@@ -223,6 +223,7 @@ void main() {
     );
     final kind = switch (method) {
       'state' => web_host.WebHostEventKind.state,
+      'diagnostics' => web_host.WebHostEventKind.diagnostics,
       'scriptRequest' => web_host.WebHostEventKind.scriptRequest,
       'scriptRequestRevoked' => web_host.WebHostEventKind.scriptRequestRevoked,
       _ => throw ArgumentError.value(method),
@@ -232,7 +233,8 @@ void main() {
     int? remainingTimeoutMs;
     web_host.WebHostRevocationReason? revocationReason;
     Completer<Object?>? pending;
-    if (kind != web_host.WebHostEventKind.state) {
+    if (kind == web_host.WebHostEventKind.scriptRequest ||
+        kind == web_host.WebHostEventKind.scriptRequestRevoked) {
       final url = message['documentUrl']! as String;
       documentIdentity = web_host.WebHostDocumentIdentity(
         frameId: message['id']! as String,
@@ -734,6 +736,119 @@ void main() {
   });
 
   test(
+    'diagnostics preserve interactive scroll without a height change',
+    () async {
+      mockHost();
+      final host = leasedSurface((_, _, _, _, _) async => null);
+      await readyScriptSurface(host);
+      Future<void> report(Object? interactive) async {
+        await native('diagnostics', {
+          ...startScope(lastStart!),
+          'revision': 1,
+          'frames': jsonEncode([
+            {
+              'id': 'message-1',
+              'height': 600,
+              'issues': <String>[],
+              'interactiveScroll': interactive,
+            },
+          ]),
+        });
+      }
+
+      await report(true);
+      expect(host.documents.single.height, 600);
+      expect(host.documents.single.interactiveScroll, isTrue);
+      await report(false);
+      expect(host.documents.single.height, 600);
+      expect(host.documents.single.interactiveScroll, isFalse);
+      await report('true');
+      expect(host.documents.single.interactiveScroll, isFalse);
+      expect(controlCalls.where((call) => call.$1 == 'rebuildFrame'), isEmpty);
+    },
+  );
+
+  test(
+    'author reload retires one mount and rejects the old document',
+    () async {
+      mockHost();
+      final oldReply = Completer<Object?>();
+      CompatibilityScriptLease? oldLease;
+      final host = leasedSurface((_, _, _, _, lease) async {
+        oldLease ??= lease;
+        // 显式等待可空结果，避免混合 String 时推断 Future<Object> 后把 Future<Object?> 当作值返回。
+        return lease == oldLease ? await oldReply.future : 'new document';
+      });
+      await readyScriptSurface(host);
+      final old = scriptRequest();
+      final revoked = expectLater(
+        native('scriptRequest', old),
+        scriptError('stale'),
+      );
+      await pumpEventQueue();
+      expect(oldLease!.isCurrent(), isTrue);
+      Future<void> report(String url, int mount, {int revision = 1}) async {
+        await native('diagnostics', {
+          ...startScope(lastStart!),
+          'revision': revision,
+          'frames': jsonEncode([
+            {
+              'id': 'message-1',
+              'issues': <String>[],
+              'reloadUrl': url,
+              'reloadMount': mount,
+            },
+          ]),
+        });
+      }
+
+      int rebuilds() =>
+          controlCalls.where((call) => call.$1 == 'rebuildFrame').length;
+
+      await report(scriptDocumentUrl, 11, revision: 2);
+      await report('$scriptDocumentUrl?unexpected=1', 11);
+      await report(
+        scriptDocumentUrl.replaceFirst('/message-1/', '/other-frame/'),
+        11,
+      );
+      await report(otherScriptDocumentUrl, 11);
+      expect(rebuilds(), 0);
+      expect(oldLease!.isCurrent(), isTrue);
+      await report(scriptDocumentUrl, 11);
+      await revoked;
+      expect(oldLease!.isCurrent(), isFalse);
+      expect(await oldLease!.ended, CompatibilityScriptRevocation.stale);
+      expect(rebuilds(), 1);
+      await report(scriptDocumentUrl, 11);
+      await report(scriptDocumentUrl, 10);
+      await report(scriptDocumentUrl, 12);
+      expect(rebuilds(), 1);
+      await expectLater(
+        native('scriptRequest', {
+          ...old,
+          'requestId': 2,
+          'requestLeaseId': '2'.padLeft(48, '0'),
+        }),
+        scriptError('stale'),
+      );
+      expect(
+        await native(
+          'scriptRequest',
+          scriptRequest(
+            requestId: 3,
+            url: otherScriptDocumentUrl,
+            documentLeaseId: 'b' * 48,
+          ),
+        ),
+        'new document',
+      );
+      oldReply.complete('ignored');
+      await report(otherScriptDocumentUrl, 12);
+      expect(rebuilds(), 2);
+    },
+  );
+
+  test(
     'projection update revokes leases and ignores an older frame ACK',
     () async {
       final oldAck = Completer<Object?>();
@@ -943,21 +1058,31 @@ void main() {
       );
       expect(CompatibilitySurface.optionalScriptMethods, {
         'state.persist': 'state.persist',
+        'chat.messages.get': 'chat.messages.get',
+        'chat.draft.get': 'chat.draft.get',
+        'chat.draft.set': 'chat.draft.set',
         'chat.messages.set': 'chat.messages.set',
         'chat.messages.create': 'chat.messages.create',
         'chat.messages.delete': 'chat.messages.delete',
         'chat.messages.rotate': 'chat.messages.rotate',
+        'vars.get': 'vars.get',
         'vars.replace': 'vars.replace',
         'resource.worldbook.get': 'resource.worldbook.get',
+        'resource.worldbook.document': 'resource.worldbook.document',
         'resource.worldbook.replace': 'resource.worldbook.replace',
         'resource.worldbook.entries': 'resource.worldbook.entries',
         'resource.worldbook.settings': 'resource.worldbook.settings',
+        'resource.worldbook.settings.set': 'resource.worldbook.settings.set',
         'resource.worldbook.character': 'resource.worldbook.character',
         'resource.worldbook.names': 'resource.worldbook.names',
         'resource.worldbook.characterNames':
             'resource.worldbook.characterNames',
         'resource.worldbook.chatName': 'resource.worldbook.chatName',
         'resource.worldbook.globalNames': 'resource.worldbook.globalNames',
+        'character.get': 'character.get',
+        'persona.get': 'persona.get',
+        'preset.get': 'preset.get',
+        'session.resources': 'session.resources',
         'commands.execute': 'commands.execute',
         'generation.start': 'generation.start',
         'generation.raw': 'generation.raw',
@@ -1149,6 +1274,343 @@ void main() {
         }),
         scriptError('unavailable'),
       );
+    },
+  );
+
+  test(
+    'ready serializes projection and script state before background activation',
+    () async {
+      final projectionAccepted = Completer<Object?>();
+      final scriptStateAccepted = Completer<Object?>();
+      final commands = <String>[];
+      mockHost((method, arguments) async {
+        commands.add(method);
+        if (method == 'getCapabilities') {
+          return <Object?>[
+            web_host.WebHostCapabilitiesMessage(backgroundScriptProtocol: 1),
+          ];
+        }
+        if (method == 'syncProjection') return projectionAccepted.future;
+        if (method == 'syncScriptState') return scriptStateAccepted.future;
+        return null;
+      });
+      final host = CompatibilitySurface(
+        sessionId: 'ready-sync-order',
+        epoch: 1,
+        projection: scriptProjection(),
+        assets: CompatibilityAssets(),
+        isCurrent: () => true,
+        buildBridgeScript: () => 'void 0;',
+        readScriptState: () => {'revision': 1, 'messages': <Object?>[]},
+        onScriptRequest: (_, _, _, _, _) async => null,
+        backgroundScriptSet: CompatibilityBackgroundScriptSet(const []),
+      );
+      addTearDown(host.dispose);
+      addTearDown(() {
+        if (!projectionAccepted.isCompleted) projectionAccepted.complete();
+        if (!scriptStateAccepted.isCompleted) scriptStateAccepted.complete();
+      });
+      expect(await host.attach(23), isTrue);
+      await host.replaceProjection(
+        scriptProjection('<html><body>最新正文</body></html>'),
+      );
+      await native('state', {
+        'sessionId': host.sessionId,
+        'epoch': host.epoch,
+        'generation': 1,
+        'state': 'ready',
+      });
+      expect(
+        commands.where((method) => method == 'syncProjection'),
+        hasLength(1),
+      );
+      expect(commands, isNot(contains('syncScriptState')));
+      expect(commands, isNot(contains('setBackgroundScriptsActive')));
+
+      projectionAccepted.complete(
+        acceptedReply(
+          controlCalls.firstWhere((call) => call.$1 == 'syncProjection').$2,
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        commands.where((method) => method == 'syncScriptState'),
+        hasLength(1),
+      );
+      expect(commands, isNot(contains('setBackgroundScriptsActive')));
+
+      scriptStateAccepted.complete(
+        acceptedReply(
+          controlCalls.firstWhere((call) => call.$1 == 'syncScriptState').$2,
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        commands.where((method) => method == 'setBackgroundScriptsActive'),
+        hasLength(1),
+      );
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+    },
+  );
+
+  test(
+    'background deactivation does not wait for an activation acknowledgement',
+    () async {
+      final activationAccepted = Completer<Object?>();
+      var holdActivation = false;
+      mockHost((method, arguments) async {
+        if (method == 'getCapabilities') {
+          return <Object?>[
+            web_host.WebHostCapabilitiesMessage(backgroundScriptProtocol: 1),
+          ];
+        }
+        if (method == 'setBackgroundScriptsActive' &&
+            holdActivation &&
+            arguments[1] == true) {
+          return activationAccepted.future;
+        }
+        return null;
+      });
+      final host = CompatibilitySurface(
+        sessionId: 'background-stop-order',
+        epoch: 1,
+        projection: scriptProjection(),
+        assets: CompatibilityAssets(),
+        isCurrent: () => true,
+        buildBridgeScript: () => 'void 0;',
+        readScriptState: () => {'revision': 1, 'messages': <Object?>[]},
+        onScriptRequest: (_, _, _, _, _) async => null,
+        backgroundScriptSet: CompatibilityBackgroundScriptSet(const []),
+      );
+      addTearDown(host.dispose);
+      addTearDown(() {
+        if (!activationAccepted.isCompleted) activationAccepted.complete();
+      });
+      await readyScriptSurface(host);
+      holdActivation = true;
+      final activation = host.setBackgroundScriptsActive(true);
+      await pumpEventQueue();
+      final start = controlCalls.lastWhere(
+        (call) => call.$1 == 'setBackgroundScriptsActive',
+      );
+      expect(start.$2[1], isTrue);
+      expect(await host.setBackgroundScriptsActive(false), isTrue);
+      expect(controlCalls.last.$1, 'setBackgroundScriptsActive');
+      expect(controlCalls.last.$2[1], isFalse);
+      activationAccepted.complete(acceptedReply(start.$2));
+      expect(await activation, isTrue);
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+    },
+  );
+
+  test(
+    'detach discards queued syncs without blocking the next generation',
+    () async {
+      final oldProjectionAccepted = Completer<Object?>();
+      late List<Object?> oldArguments;
+      mockHost((method, arguments) async {
+        if (method == 'syncProjection') {
+          oldArguments = arguments;
+          return oldProjectionAccepted.future;
+        }
+        return null;
+      });
+      final host = CompatibilitySurface(
+        sessionId: 'queued-stale-generation',
+        epoch: 1,
+        projection: scriptProjection(),
+        assets: CompatibilityAssets(),
+        isCurrent: () => true,
+        buildBridgeScript: () => 'void 0;',
+        readScriptState: () => {'revision': 1, 'messages': <Object?>[]},
+        onScriptRequest: (_, _, _, _, _) async => null,
+      );
+      addTearDown(host.dispose);
+      addTearDown(() {
+        if (!oldProjectionAccepted.isCompleted) {
+          oldProjectionAccepted.complete();
+        }
+      });
+      await readyScriptSurface(host);
+      final projection = host.replaceProjection(
+        scriptProjection('<html><body>新文档</body></html>'),
+      );
+      await pumpEventQueue();
+      final state = host.syncScriptState();
+      host.detach();
+      expect(await host.attach(23), isTrue);
+      await native('state', {...startScope(lastStart!), 'state': 'ready'});
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+      expect(await host.syncScriptState(), isTrue);
+      oldProjectionAccepted.complete(acceptedReply(oldArguments));
+      expect(await projection, isFalse);
+      expect(await state, isFalse);
+      final states = controlCalls.where((call) => call.$1 == 'syncScriptState');
+      expect(states.map((call) => scopeOf(call.$2).generation), [1, 3]);
+      expect(host.failure, isNull);
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+    },
+  );
+
+  test('projection waits for an in-flight script state sync without dropping updates', () async {
+    final stateAccepted = Completer<Object?>();
+    var holdState = false;
+    mockHost((method, arguments) async {
+      if (method == 'syncScriptState' && holdState) return stateAccepted.future;
+      return null;
+    });
+    var revision = 1;
+    final host = CompatibilitySurface(
+      sessionId: 'state-before-projection',
+      epoch: 1,
+      projection: scriptProjection(),
+      assets: CompatibilityAssets(),
+      isCurrent: () => true,
+      buildBridgeScript: () => 'void 0;',
+      readScriptState: () => {'revision': revision, 'messages': <Object?>[]},
+      onScriptRequest: (_, _, _, _, _) async => null,
+    );
+    addTearDown(host.dispose);
+    addTearDown(() {
+      if (!stateAccepted.isCompleted) stateAccepted.complete();
+    });
+    await readyScriptSurface(host);
+    holdState = true;
+    revision++;
+    final stateSync = host.syncScriptState();
+    await pumpEventQueue();
+    final projectionSync = host.replaceProjection(
+      scriptProjection('<html><body>变量同步后的正文</body></html>'),
+    );
+    await pumpEventQueue();
+    expect(controlCalls.where((call) => call.$1 == 'syncProjection'), isEmpty);
+    stateAccepted.complete(
+      acceptedReply(
+        controlCalls.lastWhere((call) => call.$1 == 'syncScriptState').$2,
+      ),
+    );
+    expect(await stateSync, isTrue);
+    expect(await projectionSync, isTrue);
+    expect(
+      controlCalls.where((call) => call.$1 == 'syncProjection'),
+      hasLength(1),
+    );
+    expect(host.state.value, CompatibilitySurfaceState.ready);
+  });
+
+  test(
+    'ready listener viewport work finishes before a projection starts',
+    () async {
+      final viewportAccepted = Completer<Object?>();
+      mockHost((method, arguments) async {
+        if (method == 'setViewportHeight') return viewportAccepted.future;
+        return null;
+      });
+      final host = surface('ready-listener-sync-order');
+      addTearDown(host.dispose);
+      addTearDown(() {
+        if (!viewportAccepted.isCompleted) viewportAccepted.complete();
+      });
+      Future<bool>? viewport;
+      host.state.addListener(() {
+        if (host.state.value == CompatibilitySurfaceState.ready) {
+          viewport = host.setViewportHeight(600);
+        }
+      });
+      expect(await host.attach(23), isTrue);
+      await host.replaceProjection(
+        scriptProjection('<html><body>加载期间的新正文</body></html>'),
+      );
+      await native('state', {...startScope(lastStart!), 'state': 'ready'});
+      expect(
+        controlCalls.where((call) => call.$1 == 'syncProjection'),
+        isEmpty,
+      );
+      expect(host.failure, isNull);
+      viewportAccepted.complete(
+        acceptedReply(
+          controlCalls.lastWhere((call) => call.$1 == 'setViewportHeight').$2,
+        ),
+      );
+      await viewport;
+      await pumpEventQueue();
+      expect(
+        controlCalls.where((call) => call.$1 == 'syncProjection'),
+        hasLength(1),
+      );
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+      expect(host.failure, isNull);
+    },
+  );
+
+  test(
+    'viewport commands cannot overtake a sync queued during their wait',
+    () async {
+      final stateAccepted = Completer<Object?>();
+      final projectionAccepted = Completer<Object?>();
+      var holdState = false;
+      var projectionInFlight = false;
+      mockHost((method, arguments) async {
+        if (method == 'syncScriptState' && holdState) {
+          return stateAccepted.future;
+        }
+        if (method == 'syncProjection') {
+          projectionInFlight = true;
+          final reply = await projectionAccepted.future;
+          projectionInFlight = false;
+          return reply;
+        }
+        if (method == 'setViewportHeight' && projectionInFlight) {
+          return rejectedReply(arguments, web_host.WebHostFailureCode.busy);
+        }
+        return null;
+      });
+      var revision = 1;
+      final host = CompatibilitySurface(
+        sessionId: 'viewport-sync-order',
+        epoch: 1,
+        projection: scriptProjection(),
+        assets: CompatibilityAssets(),
+        isCurrent: () => true,
+        buildBridgeScript: () => 'void 0;',
+        readScriptState: () => {'revision': revision, 'messages': <Object?>[]},
+        onScriptRequest: (_, _, _, _, _) async => null,
+      );
+      addTearDown(host.dispose);
+      addTearDown(() {
+        if (!stateAccepted.isCompleted) stateAccepted.complete();
+        if (!projectionAccepted.isCompleted) projectionAccepted.complete();
+      });
+      await readyScriptSurface(host);
+      holdState = true;
+      revision++;
+      final state = host.syncScriptState();
+      await pumpEventQueue();
+      final viewport = host.setViewportHeight(600);
+      final projection = host.replaceProjection(
+        scriptProjection('<html><body>更新布局</body></html>'),
+      );
+      stateAccepted.complete(
+        acceptedReply(
+          controlCalls.lastWhere((call) => call.$1 == 'syncScriptState').$2,
+        ),
+      );
+      await pumpEventQueue();
+      expect(await state, isTrue);
+      expect(host.failure, isNull);
+      expect(
+        controlCalls.where((call) => call.$1 == 'setViewportHeight'),
+        hasLength(1),
+      );
+      expect(await viewport, isTrue);
+      projectionAccepted.complete(
+        acceptedReply(
+          controlCalls.lastWhere((call) => call.$1 == 'syncProjection').$2,
+        ),
+      );
+      expect(await projection, isTrue);
+      expect(host.state.value, CompatibilitySurfaceState.ready);
+      expect(await host.setViewportHeight(700), isTrue);
     },
   );
 

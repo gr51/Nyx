@@ -216,6 +216,10 @@ internal class CompatibilityPigeonHost(
         callback: (Result<WebHostCommandResult>) -> Unit) =
         invoke("setViewportHeight", scopeArgs(scope) + ("height" to height), scope, callback)
 
+    override fun setVisibleBounds(scope: WebHostScopeMessage, top: Double, height: Double, width: Double,
+        callback: (Result<WebHostCommandResult>) -> Unit) =
+        invoke("setVisibleBounds", scopeArgs(scope) + mapOf("top" to top, "height" to height, "width" to width), scope, callback)
+
     override fun measureFrame(scope: WebHostScopeMessage, frameId: String,
         callback: (Result<WebHostFrameMeasurementResult>) -> Unit) {
         dispatchCommand("measureFrame", scopeArgs(scope) + ("id" to frameId), object : MethodChannel.Result {
@@ -314,6 +318,10 @@ internal class CompatibilityPigeonHost(
         "invalid_input" -> WebHostFailureCode.INVALID_INPUT
         "input_too_large" -> WebHostFailureCode.INPUT_TOO_LARGE
         "renderer_gone" -> WebHostFailureCode.RENDERER_GONE
+        "not_found" -> WebHostFailureCode.NOT_FOUND
+        "conflict" -> WebHostFailureCode.CONFLICT
+        "save_failed" -> WebHostFailureCode.SAVE_FAILED
+        "denied" -> WebHostFailureCode.DENIED
         else -> WebHostFailureCode.FAILED
     }
 

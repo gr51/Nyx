@@ -32,6 +32,11 @@ bool _matches(RegExp pattern, String text) =>
 
 bool _validAlias(String url) {
   if (url.length > 512) return false;
+  if (url.startsWith('/') && !url.startsWith('//')) {
+    final local = url.substring(1);
+    return _matches(_name, local) &&
+        !local.split('/').any((segment) => segment == '.' || segment == '..');
+  }
   final match = _alias.matchAsPrefix(url);
   if (match == null || match.end != url.length) return false;
   final host = match[1]!;

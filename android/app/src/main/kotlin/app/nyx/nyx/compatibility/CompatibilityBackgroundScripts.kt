@@ -59,7 +59,7 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
             val connect = if (externalResourcesEnabled) "https:" else "'none'"
             return "default-src 'none'; script-src $scripts; connect-src $connect; worker-src 'none'; " +
                 "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
-                "sandbox allow-scripts allow-same-origin; webrtc 'block'"
+                "sandbox allow-scripts allow-same-origin allow-modals; webrtc 'block'"
         }
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
@@ -238,8 +238,11 @@ internal val compatibilityBackgroundHost = """
     if (window.prompt(initial.backgroundStatusPrompt + JSON.stringify(payload), '') !== 'accepted') {
       dropBackground(slot); return;
     }
-    if (state === 'ready') { slot.ready = true; clearTimeout(slot.deadline); }
-    else dropBackground(slot);
+    if (state === 'ready') {
+      slot.ready = true; slot.transportReady = true; clearTimeout(slot.deadline);
+      // 后台页无需先发 RPC 才能接收状态；启动确认后立即跟随当前权威快照。
+      if (scriptState) scriptPost(slot, {kind:'state', state:scriptState});
+    } else dropBackground(slot);
   };
   const backgroundMessage = event => {
     const data = event.data;
@@ -259,7 +262,7 @@ internal val compatibilityBackgroundHost = """
       const frame = document.createElement('iframe');
       frame.hidden = true;
       // 与卡帧一致：后台脚本可访问兼容父页，仍不能导航顶层、弹窗或提交表单。
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-modals');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');

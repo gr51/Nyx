@@ -25,7 +25,7 @@ const backgroundHost = kotlinScript('CompatibilityBackgroundScripts', 'val compa
 const cardActions = kotlinScript('CompatibilityCardActions', 'val compatibilityCardActions');
 const assetOrigin = extract(native('CompatibilityResources'), /const val ASSET_ORIGIN = "([^"]+)"/);
 const bridgeSource = read('lib/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart');
-const runtime = extract(bridgeSource, /static const _runtime = r'''\n([\s\S]*?)\n''';/);
+const {runtime} = require('./tavern_runtime_test_support.cjs');
 const shippedCapabilities = Object.fromEntries([
   ...extract(bridgeSource, /static const cardHostCapabilities = <String, Object>\{([\s\S]*?)\n  \};/)
     .matchAll(/'([^']+)': (true|false|'partial')/g),

@@ -13,12 +13,27 @@ internal class CompatibilityViewContainer(context: Context) : FrameLayout(contex
     private var attached = false
     @Volatile var visibleForRendering = false
         private set
+    private var wasForegroundForScripts = false
+    val foregroundForScripts: Boolean
+        get() {
+            // 纯后台面没有可见区域，前台资格仍须来自真实 Activity 窗口焦点。
+            val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .firstOrNull { it is android.app.Activity } as? android.app.Activity
+            return activity != null && !activity.isFinishing && !activity.isDestroyed &&
+                activity.window.decorView.hasWindowFocus() && activity.window.decorView.windowVisibility == View.VISIBLE
+        }
 
     private fun changed() {
+        val foreground = foregroundForScripts
         val visible = attached && windowVisibility == View.VISIBLE && isShown
-        if (visible == visibleForRendering) return
+        if (visible == visibleForRendering && foreground == wasForegroundForScripts) return
         visibleForRendering = visible
+        wasForegroundForScripts = foreground
         lifecycleChanged?.invoke()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus); changed()
     }
 
     override fun onAttachedToWindow() {

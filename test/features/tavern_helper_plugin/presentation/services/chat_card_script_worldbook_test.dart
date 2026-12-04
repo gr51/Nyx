@@ -553,7 +553,7 @@ void main() {
     },
   );
 
-  for (final change in ['catalog', 'selection', 'settings']) {
+  for (final change in ['catalog', 'selection']) {
     test('$change invalidates the prepared scope permanently', () async {
       final f = await _fixture();
       await f.host.prepareWorldbooks();
@@ -569,14 +569,6 @@ void main() {
             ),
             isTrue,
           );
-        case 'settings':
-          expect(
-            f.model.setWorldbookSettings(
-              f.model.captureSettings()!,
-              ChatWorldbookSettings(scanDepth: 7),
-            ),
-            isTrue,
-          );
       }
       await Future<void>.delayed(Duration.zero);
       expect(f.resourceChanges, 1);
@@ -589,6 +581,48 @@ void main() {
       expect(f.resources.loads, 1);
     });
   }
+
+  test('settings update keeps prepared books and page revision while publishing current session settings', () async {
+    final f = await _fixture();
+    await f.host.prepareWorldbooks();
+    final discovery = f.worldbookSnapshot;
+    final first = await f.call('worldbook.get', {
+      'name': 'Primary',
+      'offset': 0,
+    }) as Map;
+    final revision = f.model.currentSession!.revision;
+    final other = f.sessions.records['session-other']!;
+    final settings = ChatWorldbookSettings(
+      scanDepth: 7,
+      characterBudget: 4000,
+      includeNames: false,
+    );
+    expect(
+      f.model.setWorldbookSettings(f.model.captureSettings()!, settings),
+      isTrue,
+    );
+    await f.model.flush();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(f.resourceChanges, 0);
+    expect(f.worldbookSnapshot, discovery);
+    await f.host.prepareWorldbooks();
+    expect(await f.call('worldbook.get', {
+      'name': 'Primary',
+      'offset': 0,
+      'revision': first['revision'],
+    }), first);
+    expect(f.resources.loads, 1);
+    expect(f.resources.saves, 0);
+    expect(f.model.currentSession!.revision, revision + 1);
+    expect(f.sessions.records['session-card']!.worldbookSettings, settings);
+    expect(f.sessions.records['session-other'], same(other));
+    final wire = await f.call('worldbook.settings', {}) as Map;
+    expect(wire['scan_depth'], 7);
+    expect(wire['include_names'], isFalse);
+    expect(wire['nyx_character_budget'], 4000);
+    expect((f.host.snapshot()['context'] as Map)['worldbookSettings'], wire);
+  });
 
   test('catalog invalidation withdraws an in-flight modern result', () async {
     final f = await _fixture();
@@ -696,27 +730,39 @@ void main() {
   });
 
   test(
-    'settings state only truthful session fields and UTF16 budget',
+    'settings state separates fixed compatibility modes from session fields and UTF16 budget',
     () async {
       final f = await _fixture();
       f.model.currentSession!.worldbookSettings = ChatWorldbookSettings(
         scanDepth: 7,
         characterBudget: 4000,
+        includeNames: false,
       );
       final settings = await f.call('worldbook.settings', {}) as Map;
-      expect(settings['scan_depth'], 7);
-      expect(settings['nyx_character_budget'], 4000);
-      expect(settings['nyx_scope'], 'session');
-      expect(settings['recursive'], isTrue);
-      for (final unavailable in [
-        'selected_global_lorebooks',
-        'budget_cap',
-        'context_percentage',
-        'insertion_strategy',
-        'overflow_alert',
-      ]) {
-        expect(settings.containsKey(unavailable), isFalse);
-      }
+      // 固定模式不把选中角色书伪装成全局选书，字符预算也不映射为词元上限。
+      expect(settings, {
+        'selected_global_lorebooks': <String>[],
+        'context_percentage': 100,
+        'budget_cap': 0,
+        'max_recursion_steps': 0,
+        'insertion_strategy': 'character_first',
+        'use_group_scoring': false,
+        'overflow_alert': false,
+        'scan_depth': 7,
+        'include_names': false,
+        'min_activations': 0,
+        'max_depth': 0,
+        'recursive': true,
+        'case_sensitive': false,
+        'match_whole_words': false,
+        'nyx_scope': 'session',
+        'nyx_character_budget': 4000,
+      });
+      expect(
+        f.model.currentSession!.worldbookSettings.effective.tokenEstimator('界😀'),
+        3,
+      );
+      expect((f.host.snapshot()['context'] as Map)['worldbookSettings'], settings);
       await expectLater(
         f.call('worldbook.settings', {'global': true}),
         throwsStateError,

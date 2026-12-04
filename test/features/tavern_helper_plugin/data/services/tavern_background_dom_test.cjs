@@ -2,11 +2,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.resolve(__dirname, '../../../../../lib/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart'), 'utf8');
-const runtime = source.split("static const _runtime = r'''")[1].split("''';")[0];
+const {runtime} = require('./tavern_runtime_test_support.cjs');
 
 function element(tag) {
   const attrs = new Map();

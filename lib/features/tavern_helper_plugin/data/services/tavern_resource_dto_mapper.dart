@@ -10,10 +10,17 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibilit
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
 
 import 'tavern_protocol.dart';
+import 'tavern_lorebook_settings.dart';
 
 abstract final class TavernResourceDtoMapper {
+  /// 酒馆扫描模式与当前会话覆盖分开映射，字符预算保持原单位。
+  static Map<String, Object?> lorebookSettings(
+    ChatWorldbookSettings settings,
+  ) => TavernLorebookSettings.snapshot(settings);
+
   /// Imported numeric UIDs are retained. Native entries get book-local numeric
   /// projection IDs, as in ST export; these are not writable Nyx identities.
   static List<Map<String, Object?>> worldbookEntries(Worldbook book) {
@@ -22,13 +29,17 @@ abstract final class TavernResourceDtoMapper {
     for (final entry in book.entries) {
       final document = entry.compatibility.document;
       final raw = document == null ? null : readWorldbookDocument(document);
-      final candidate = raw?['uid'] ?? raw?['id'] ??
+      final candidate =
+          raw?['uid'] ??
+          raw?['id'] ??
           int.tryParse(entry.compatibility.sourceKey ?? '');
       final int? uid;
       if (candidate == null) {
         uid = null;
-      } else if (candidate is int && candidate >= 0 &&
-          candidate <= 9007199254740991 && reserved.add(candidate)) {
+      } else if (candidate is int &&
+          candidate >= 0 &&
+          candidate <= 9007199254740991 &&
+          reserved.add(candidate)) {
         uid = candidate;
       } else {
         TavernProtocol.fail(TavernError.unavailable);
@@ -37,10 +48,13 @@ abstract final class TavernResourceDtoMapper {
     }
     var next = 0;
     int freshUid() {
-      while (reserved.contains(next)) { next++; }
+      while (reserved.contains(next)) {
+        next++;
+      }
       reserved.add(next);
       return next++;
     }
+
     return [
       for (final (index, entry) in book.entries.indexed)
         _worldbookEntry(entry, ids[index] ?? freshUid()),
@@ -56,7 +70,10 @@ abstract final class TavernResourceDtoMapper {
   };
 
   // Avatar, lorebook and connections are absent from Nyx's persona model.
-  static Map<String, Object?> persona(Persona value, {required bool isDefault}) => {
+  static Map<String, Object?> persona(
+    Persona value, {
+    required bool isDefault,
+  }) => {
     'name': value.name,
     'description': value.description,
     'position': switch (value.placement) {
@@ -86,15 +103,20 @@ abstract final class TavernResourceDtoMapper {
         'frequency_penalty': sampling.frequencyPenalty,
       if (sampling.presencePenalty != null)
         'presence_penalty': sampling.presencePenalty,
-      if (sampling.maxTokens != null) 'max_completion_tokens': sampling.maxTokens,
+      if (sampling.maxTokens != null)
+        'max_completion_tokens': sampling.maxTokens,
       'squash_system_messages': value.squashSystemMessages,
     };
     return {
       'settings': settings,
       'prompts': [
         for (final prompt in value.prompts)
-          _presetPrompt(prompt, identifiers[prompt.id] ??
-              stPresetIdentifiers[prompt.slot] ?? prompt.id),
+          _presetPrompt(
+            prompt,
+            identifiers[prompt.id] ??
+                stPresetIdentifiers[prompt.slot] ??
+                prompt.id,
+          ),
       ],
       // Imported unused/unsupported prompt definitions are archival data, not
       // the executable projection. Do not pretend they form an empty list.
@@ -127,7 +149,9 @@ abstract final class TavernResourceDtoMapper {
       'strategy': {
         'type': entry.constant
             ? 'constant'
-            : compatibility.vectorized ? 'vectorized' : 'selective',
+            : compatibility.vectorized
+            ? 'vectorized'
+            : 'selective',
         'keys': entry.keys,
         'keys_secondary': {
           'logic': switch (entry.logic) {
@@ -161,19 +185,20 @@ abstract final class TavernResourceDtoMapper {
     };
   }
 
-  static String _position(WorldbookEntry entry) => switch (entry.compatibility.position) {
-    WorldbookExternalPosition.beforeAuthorNote => 'before_author_note',
-    WorldbookExternalPosition.afterAuthorNote => 'after_author_note',
-    WorldbookExternalPosition.outlet => 'outlet',
-    WorldbookExternalPosition.unknown => _unsupportedPosition(),
-    null => switch (entry.position) {
-      WorldbookPosition.beforeCharacter => 'before_character_definition',
-      WorldbookPosition.afterCharacter => 'after_character_definition',
-      WorldbookPosition.examplesTop => 'before_example_messages',
-      WorldbookPosition.examplesBottom => 'after_example_messages',
-      WorldbookPosition.atDepth => 'at_depth',
-    },
-  };
+  static String _position(WorldbookEntry entry) =>
+      switch (entry.compatibility.position) {
+        WorldbookExternalPosition.beforeAuthorNote => 'before_author_note',
+        WorldbookExternalPosition.afterAuthorNote => 'after_author_note',
+        WorldbookExternalPosition.outlet => 'outlet',
+        WorldbookExternalPosition.unknown => _unsupportedPosition(),
+        null => switch (entry.position) {
+          WorldbookPosition.beforeCharacter => 'before_character_definition',
+          WorldbookPosition.afterCharacter => 'after_character_definition',
+          WorldbookPosition.examplesTop => 'before_example_messages',
+          WorldbookPosition.examplesBottom => 'after_example_messages',
+          WorldbookPosition.atDepth => 'at_depth',
+        },
+      };
 
   static Never _unsupportedPosition() =>
       TavernProtocol.fail(TavernError.unavailable);

@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import app.nyx.nyx.webview.NyxWebSystemUi
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -231,6 +232,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
     private fun openPicker(request: PendingSave, activity: Activity, intent: Intent) {
         if (pending !== request || request.abandoned) return
         try {
+            request.endSystemUi = NyxWebSystemUi.begin(activity)
             activity.startActivityForResult(intent, request.requestCode)
             request.pickerLaunched = true
         } catch (_: ActivityNotFoundException) {
@@ -402,6 +404,8 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
                 (request.destinationSelected || request.pickerLaunched))
         val deliver: (Boolean) -> Unit = { markerCommitted ->
             if (pending === request) pending = null
+            request.endSystemUi?.invoke()
+            request.endSystemUi = null
             val result = request.takeResult()
             val pigeonReply = result as? DocumentsPigeonTransferReply
             val finalErrorCode = errorCode ?: if (markerCommitted) null else "failed"
@@ -519,6 +523,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         var preparing = false
         var markerReady = false
         var pickerLaunched = false
+        var endSystemUi: (() -> Unit)? = null
         var waitingIntent: Intent? = null
         var writing = false
         var finishing = false

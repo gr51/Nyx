@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
@@ -571,9 +572,16 @@ void main() {
   );
 
   test(
-    'snapshot uses canonical indices and exposes no settings or grants',
+    'snapshot uses canonical indices and exposes only allowed session context without credentials or grants',
     () async {
-      final f = await _fixture();
+      const connection = ModelConnection(
+        baseUrl: 'https://snapshot-host-canary.invalid/v1',
+        apiKey: 'snapshot-api-key-canary',
+        modelId: 'snapshot-model-canary',
+        headers: {'X-Private-Canary': 'snapshot-header-canary'},
+        extraBody: {'private_option': 'snapshot-body-canary'},
+      );
+      final f = await _fixture(connection: connection);
       final snapshot = f.host.snapshot();
       expect(snapshot['revision'], 1);
       final messages = snapshot['messages']! as List;
@@ -590,6 +598,7 @@ void main() {
       });
       expect(snapshot['context'], {
         'chatId': 'session-card',
+        'composer': {'text': '未发送草稿', 'draftRevision': 0},
         'characterId': 'synthetic-character',
         'userName': 'User',
         'characterName': '合成角色',
@@ -600,15 +609,55 @@ void main() {
           'description': '仅用于存储测试的描述。',
           'first_messages': ['你好，我是 {{char}}。'],
         },
+        'generation': {
+          'completedSerial': 0,
+          'completedMessageIndex': null,
+          'generatingMessageIndex': null,
+        },
         'worldbooks': {
           'status': 'unavailable',
           'names': null,
           'character': null,
           'chat': {'status': 'unavailable', 'name': null},
         },
+        'worldbookSettings': {
+          'selected_global_lorebooks': <String>[],
+          'context_percentage': 100,
+          'budget_cap': 0,
+          'max_recursion_steps': 0,
+          'insertion_strategy': 'character_first',
+          'use_group_scoring': false,
+          'overflow_alert': false,
+          'scan_depth': 2,
+          'include_names': true,
+          'min_activations': 0,
+          'max_depth': 0,
+          'recursive': true,
+          'case_sensitive': false,
+          'match_whole_words': false,
+          'nyx_scope': 'session',
+          'nyx_character_budget': 32768,
+        },
         'script_buttons': <String, Object?>{},
       });
-      expect(jsonEncode(snapshot), isNot(contains('apiKey')));
+      final encoded = jsonEncode(snapshot);
+      for (final forbidden in [
+        'apiKey',
+        'baseUrl',
+        'modelId',
+        'headers',
+        'extraBody',
+        'pluginGrants',
+        connection.baseUrl,
+        connection.apiKey,
+        connection.modelId,
+        ...connection.headers.keys,
+        ...connection.headers.values,
+        ...connection.extraBody.keys,
+        ...connection.extraBody.values.cast<String>(),
+      ]) {
+        expect(encoded, isNot(contains(forbidden)), reason: forbidden);
+      }
       expect(f.model.currentSession!.pluginGrants, isEmpty);
     },
   );
@@ -1596,6 +1645,7 @@ Map<String, Object?> _set(
 
 Future<_Fixture> _fixture({
   bool selectedOnly = false,
+  ModelConnection? connection,
   ChatSessionSnapshot Function(ChatSessionSnapshot)? prepare,
 }) async {
   final repository = _GuardedRepository();
@@ -1680,7 +1730,7 @@ Future<_Fixture> _fixture({
   );
   final generation = MemoryChatGenerationRepository();
   final model = ChatViewModel(
-    connections: MemoryModelConnectionRepository(),
+    connections: MemoryModelConnectionRepository()..connection = connection,
     generation: generation,
     sessions: repository,
   );

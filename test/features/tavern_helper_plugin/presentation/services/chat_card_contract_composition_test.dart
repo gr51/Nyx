@@ -94,9 +94,12 @@ void main() {
     await f.launch();
     await f.ready();
     final revision = f.revision;
+    final before = f.sessions.memory.records[_session]!.messageStream;
+    final other = f.sessions.memory.records['card-other']!;
 
-    await expectLater(
-      f.call(
+    // 可信消息变量 owner 按当前会话的稳定消息/候选写入，来源帧不限制目标楼层。
+    expect(
+      await f.call(
         2,
         'vars.set',
         _vars(
@@ -104,33 +107,49 @@ void main() {
           target: {'type': 'message', 'message_id': 0, 'swipe_id': 0},
         ),
       ),
-      _platformError('unavailable'),
+      {'revision': revision + 1},
     );
-    expect(f.sessions.guardedWrites, 0, reason: 'reply cannot own the opening');
-    expect(await f.call(2, 'vars.set', _vars(revision)), {
-      'revision': revision + 1,
-    });
-    expect(await f.call(2, 'state.flush', {'revision': revision + 1}), {
-      'revision': revision + 1,
-    });
-    expect(await f.call(0, 'state.flush', {'revision': revision + 1}), {
-      'revision': revision + 1,
-    });
+    final messageWrite = f.sessions.memory.records[_session]!;
+    expect(messageWrite.revision, revision + 1);
+    expect(messageWrite.messageStream.opening!.selectedVariables, {'count': 4});
+    expect(
+      messageWrite.messageStream.messages.map((record) => record.swipes),
+      before.messages.map((record) => record.swipes),
+    );
+    expect(
+      messageWrite.messageStream.messages
+          .skip(1)
+          .map((record) => record.variables),
+      before.messages.skip(1).map((record) => record.variables),
+    );
+    expect(messageWrite.messageStream.chatVariables, isEmpty);
     expect(f.sessions.guardedWrites, 1);
+    expect(await f.call(2, 'vars.set', _vars(revision + 1)), {
+      'revision': revision + 2,
+    });
+    expect(await f.call(2, 'state.flush', {'revision': revision + 2}), {
+      'revision': revision + 2,
+    });
+    expect(await f.call(0, 'state.flush', {'revision': revision + 2}), {
+      'revision': revision + 2,
+    });
+    expect(f.sessions.guardedWrites, 2);
     expect(f.sessions.memory.records[_session]!.messageStream.chatVariables, {
       'count': 4,
     });
-    expect(
-      f.sessions.memory.records['card-other']!.messageStream.chatVariables,
-      isEmpty,
-    );
+    expect(f.sessions.memory.records['card-other'], same(other));
+    expect(other.messageStream.chatVariables, isEmpty);
+    expect(other.messageStream.opening!.selectedVariables, isEmpty);
     expect(await f.surface.syncScriptState(), isTrue);
     final push = f.commands.lastWhere(
       (call) => call.method == 'syncScriptState',
     );
     final pushed = (push.arguments as Map)['state'] as Map;
-    expect(pushed['revision'], revision + 1);
+    expect(pushed['revision'], revision + 2);
     expect((pushed['variables'] as Map)['chat'], {'count': 4});
+    expect(((pushed['messages'] as List).first as Map)['swipes_data'], [
+      {'count': 4},
+    ]);
     expect(
       f.commands.where((call) => call.method == 'replaceProjection'),
       isEmpty,

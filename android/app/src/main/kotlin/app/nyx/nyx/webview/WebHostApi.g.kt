@@ -206,7 +206,11 @@ enum class WebHostFailureCode(val raw: Int) {
   TIMEOUT(7),
   CLOSED(8),
   FAILED(9),
-  RENDERER_GONE(10);
+  RENDERER_GONE(10),
+  NOT_FOUND(11),
+  CONFLICT(12),
+  SAVE_FAILED(13),
+  DENIED(14);
 
   companion object {
     private val pigeonValues = values()
@@ -1632,6 +1636,8 @@ interface NyxWebHostControlApi {
   fun rebuildFrame(scope: WebHostScopeMessage, frameId: String, callback: (Result<WebHostCommandResult>) -> Unit)
   fun destroyFrame(scope: WebHostScopeMessage, frameId: String, callback: (Result<WebHostCommandResult>) -> Unit)
   fun setViewportHeight(scope: WebHostScopeMessage, height: Double, callback: (Result<WebHostCommandResult>) -> Unit)
+  /** Flutter 计算的平台视图本地可见矩形，逻辑像素；只供布局，不授予任何脚本能力。 */
+  fun setVisibleBounds(scope: WebHostScopeMessage, top: Double, height: Double, width: Double, callback: (Result<WebHostCommandResult>) -> Unit)
   fun measureFrame(scope: WebHostScopeMessage, frameId: String, callback: (Result<WebHostFrameMeasurementResult>) -> Unit)
   /**
    * requestLeaseId/documentLeaseId 用于精确关联；完成/取消/超时仅能终结一次。
@@ -1842,6 +1848,29 @@ interface NyxWebHostControlApi {
             val scopeArg = args[0] as WebHostScopeMessage
             val heightArg = args[1] as Double
             api.setViewportHeight(scopeArg, heightArg) { result: Result<WebHostCommandResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(WebHostApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(WebHostApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxWebHostControlApi.setVisibleBounds$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as WebHostScopeMessage
+            val topArg = args[1] as Double
+            val heightArg = args[2] as Double
+            val widthArg = args[3] as Double
+            api.setVisibleBounds(scopeArg, topArg, heightArg, widthArg) { result: Result<WebHostCommandResult> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(WebHostApiPigeonUtils.wrapError(error))

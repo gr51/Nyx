@@ -56,6 +56,7 @@ ChatCardSlashCommands _commands({
   ChatCardSlashConfirm? confirm,
   ChatCardSlashSendMessage? send,
   ChatCardSlashRunTrigger? trigger,
+  ChatCardSlashSendAndTriggerRunner? sendAndTrigger,
 }) => ChatCardSlashCommands(
   isAuthorized: isAuthorized ?? () => true,
   readChatVariables:
@@ -65,6 +66,7 @@ ChatCardSlashCommands _commands({
   confirmEffect: confirm,
   sendMessage: send,
   runTrigger: trigger,
+  sendAndTrigger: sendAndTrigger,
 );
 
 void main() {

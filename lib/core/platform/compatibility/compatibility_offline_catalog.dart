@@ -12,7 +12,7 @@ import 'compatibility_script_assets.dart';
 
 const _compatibilityBundle = 'assets/compatibility';
 
-// 字节和 MIT 许可证以 npm 官方固定版本归档为准；需打包的条目标注固定构建器。
+// 字节和许可证以 npm 官方固定版本归档为准；需打包的条目标注固定构建器。
 // 别名仅登记摘要相同的完整 ESM 路径，不将打包产物冒充 CDN 原始响应。
 const _bundledScripts = [
   (
@@ -21,6 +21,7 @@ const _bundledScripts = [
     version: '4.18.1',
     size: 73164,
     sha256: '6b241bbceb019f0139a6a8ef201e8485702de6eb56553d71315a27c81cf9ee0e',
+    licenseId: 'MIT',
     license: 'LICENSE.lodash-4.18.1.txt',
     licenseSize: 1952,
     licenseSha256:
@@ -32,6 +33,7 @@ const _bundledScripts = [
     version: '3.5.13',
     size: 162653,
     sha256: 'e28585ba6e1f47ab53e4784ccef9d7522437f58391b3dce7ddddce2532d6955e',
+    licenseId: 'MIT',
     license: 'vue/3.5.13/LICENSE',
     licenseSize: 1091,
     licenseSha256:
@@ -48,6 +50,7 @@ const _bundledScripts = [
     version: '4.4.3',
     size: 330739,
     sha256: '253818b07a88cf19fa3eb732379faae025235226c95d604d125e43c8ad0a16d6',
+    licenseId: 'MIT',
     license: 'LICENSE.zod-4.4.3.txt',
     licenseSize: 1072,
     licenseSha256:
@@ -59,6 +62,7 @@ const _bundledScripts = [
     version: '3.24.4',
     size: 157152,
     sha256: '7b13da8c5eaed1e387714af70c0bc4e04f83eb70d0c887e3d3855e051ecc311f',
+    licenseId: 'MIT',
     license: 'LICENSE.zod-3.24.4.txt',
     licenseSize: 1072,
     licenseSha256:
@@ -70,10 +74,24 @@ const _bundledScripts = [
     ],
   ),
   (
+    // 上游全局 YAML 来自 yaml 2，不是 js-yaml；官方浏览器入口经 esbuild 0.25.5 打包。
+    name: 'vendor/yaml-2.9.1.js',
+    version: '2.9.1',
+    size: 103860,
+    sha256: 'f2703002fda7bee0a10aa1b91ec594fb94024be8fa071bba4ef115ba1b77291b',
+    licenseId: 'ISC',
+    license: 'LICENSE.yaml-2.9.1.txt',
+    licenseSize: 738,
+    licenseSha256:
+        '5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869',
+    aliases: <String>[],
+  ),
+  (
     name: 'vendor/js-yaml-5.5.0.js', // npm: dist/js-yaml.mjs
     version: '5.5.0',
     size: 130603,
     sha256: '213470960d9c2ff1d01f9164e5017749bfc383d8a6ebb8683f35c76e8c6d052b',
+    licenseId: 'MIT',
     license: 'LICENSE.js-yaml-5.5.0.txt',
     licenseSize: 1084,
     licenseSha256:
@@ -113,7 +131,7 @@ pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 ''',
 };
 
-/// 在静态素材占用后的剩余预算内，校验脚本和随包 MIT 许可证再登记官方 ESM。
+/// 在静态素材占用后的剩余预算内，校验脚本和随包许可证再登记官方 ESM。
 /// 缺失、超预算或校验失败的单项保持未登记，不影响其他本地资源。
 Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
   required int availableBytes,
@@ -157,7 +175,7 @@ Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
           name: script.name,
           mime: compatibilityScriptAssetMime,
           version: script.version,
-          licenseId: 'MIT',
+          licenseId: script.licenseId,
           sha256Hex: script.sha256,
           bytes: Uint8List.sublistView(data),
           aliases: script.aliases,

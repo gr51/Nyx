@@ -108,9 +108,8 @@ final class ChatResourceCompiler {
       if (rule.enabled) rule,
   ];
 
-  /// With [macros], worldbook keys and text have their macros expanded and
-  /// every scanned message is headed by its speaker's name, so a name can be
-  /// a key. [random] decides entry probabilities and group draws.
+  /// Macros expand worldbook keys/text; [WorldbookScanSettings.includeNames]
+  /// controls speaker names in scanned messages. [random] decides entry probabilities and group draws.
   ChatResourceCompileResult compile({
     required List<CatalogResource> resources,
     required List<ChatMessage> messages,
@@ -132,7 +131,7 @@ final class ChatResourceCompiler {
     }
     final activation = evaluateWorldbooks(
       books: resources.whereType<Worldbook>().toList(),
-      messages: _scanMessages(messages, macros),
+      messages: _scanMessages(messages, macros, worldbookSettings.includeNames),
       sources: _matchSources(macros),
       character: character,
       expand: macros == null ? null : (text) => expandMacros(
@@ -174,7 +173,7 @@ final class ChatResourceCompiler {
     }
     final activation = await evaluateWorldbooksAsync(
       books: resources.whereType<Worldbook>().toList(),
-      messages: _scanMessages(messages, macros),
+      messages: _scanMessages(messages, macros, worldbookSettings.includeNames),
       sources: _matchSources(macros),
       character: character,
       expand: macros == null ? null : (text) => expandMacros(
@@ -197,9 +196,10 @@ final class ChatResourceCompiler {
   List<String> _scanMessages(
     List<ChatMessage> messages,
     MacroContext? macros,
+    bool includeNames,
   ) => [
     for (final message in messages)
-      if (macros == null || message.role == ChatMessageRole.system)
+      if (!includeNames || macros == null || message.role == ChatMessageRole.system)
         message.content
       else
         '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',

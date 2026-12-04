@@ -133,6 +133,32 @@ final class _ChatSessionSettingsController {
     return true;
   }
 
+  Future<int> commitCardWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) {
+    final session = model.currentSession;
+    if (session == null ||
+        !model.isSettingsCurrent(token) ||
+        !model.canChangeResources ||
+        !isCurrent() ||
+        session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    if (model._catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    return model._publishCardScriptStream(
+      session, token, session.messageStream,
+      restoredTurnId: session.restoredTurnId,
+      expectedRevision: expectedRevision,
+      isCurrent: isCurrent,
+      worldbookSettings: value,
+    );
+  }
+
   bool selectOpening(ChatSessionSettingsToken token, int index) {
     if (!model.isSettingsCurrent(token) || !model.canChangeOpening)
       return false;
@@ -176,8 +202,18 @@ final class _ChatSessionSettingsController {
   bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) {
     if (!model.isSettingsCurrent(token) || !model.canChangeModel) return false;
     final session = model.currentSession!;
-    if (session.modelTarget == target) return true;
+    if (session.modelTarget == target) {
+      if (target != null && session.failure == ChatFailureKind.notConfigured) {
+        session.failure = null;
+        model._changed(session, immediate: true);
+        model._notify();
+      }
+      return true;
+    }
     session.modelTarget = target;
+    if (session.failure == ChatFailureKind.notConfigured) {
+      session.failure = null;
+    }
     model._changed(session, immediate: true);
     model._notify();
     return true;

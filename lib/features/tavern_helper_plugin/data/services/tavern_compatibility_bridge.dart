@@ -23,23 +23,62 @@ final class TavernCompatibilityBridge {
       JsrCompatBridgeScript.cardHostCapabilitiesWithWorldbookWrites;
 
   static const _nativeMethods = <String>{
-    'session.state', 'state.snapshot', 'state.reset', 'state.persist',
-    'chat.get', 'chat.messages.get', 'chat.messages.last',
-    'chat.messages.set', 'chat.messages.create', 'chat.messages.delete',
-    'chat.messages.rotate', 'vars.get', 'vars.replace',
-    'event.subscribe', 'event.unsubscribe', 'event.emit', 'event.emitAndWait',
-    'event.ack', 'prompt.inject', 'script.buttons.set',
-    'events.subscribe', 'events.unsubscribe', 'events.emit', 'events.emitAndWait',
-    'resource.snapshot', 'resource.worldbook.get', 'resource.worldbook.document', 'resource.worldbook.replace',
-    'resource.worldbook.entries', 'resource.worldbook.settings',
-    'resource.worldbook.character', 'resource.worldbook.names',
-    'resource.worldbook.characterNames', 'resource.worldbook.chatName',
+    'session.state',
+    'state.snapshot',
+    'state.reset',
+    'state.persist',
+    'chat.get',
+    'chat.messages.get',
+    'chat.messages.last',
+    'chat.draft.get',
+    'chat.draft.set',
+    'chat.messages.set',
+    'chat.messages.create',
+    'chat.messages.delete',
+    'chat.messages.rotate',
+    'vars.get',
+    'vars.replace',
+    'event.subscribe',
+    'event.unsubscribe',
+    'event.emit',
+    'event.emitAndWait',
+    'event.ack',
+    'prompt.inject',
+    'script.buttons.set',
+    'events.subscribe',
+    'events.unsubscribe',
+    'events.emit',
+    'events.emitAndWait',
+    'resource.snapshot',
+    'resource.worldbook.get',
+    'resource.worldbook.document',
+    'resource.worldbook.replace',
+    'resource.worldbook.entries',
+    'resource.worldbook.settings',
+    'resource.worldbook.settings.set',
+    'resource.worldbook.character',
+    'resource.worldbook.names',
+    'resource.worldbook.characterNames',
+    'resource.worldbook.chatName',
     'resource.worldbook.globalNames',
-    'worldbook.globalNames', 'worldbook.names', 'worldbook.entries', 'worldbook.chatName',
-    'character.get', 'persona.get', 'preset.get', 'session.resources',
-    'macro.substitute', 'commands.execute', 'helper.version',
-    'generation.start', 'generation.raw', 'generation.cancel',
-    'storage.entries.set', 'storage.entries.remove', 'storage.entries.clear',
+    'worldbook.globalNames',
+    'worldbook.names',
+    'worldbook.entries',
+    'worldbook.chatName',
+    'character.get',
+    'persona.get',
+    'preset.get',
+    'session.resources',
+    'resource.document',
+    'macro.substitute',
+    'commands.execute',
+    'helper.version',
+    'generation.start',
+    'generation.raw',
+    'generation.cancel',
+    'storage.entries.set',
+    'storage.entries.remove',
+    'storage.entries.clear',
     'storage.entries.reset',
   };
 
@@ -56,6 +95,7 @@ final class TavernCompatibilityBridge {
     'worldbook.replace': 'resource.worldbook.replace',
     'worldbook.entries': 'resource.worldbook.entries',
     'worldbook.settings': 'resource.worldbook.settings',
+    'worldbook.settings.set': 'resource.worldbook.settings.set',
     'worldbook.character': 'resource.worldbook.character',
     'slash.trigger': 'commands.execute',
     'generate.start': 'generation.start',
@@ -72,7 +112,8 @@ final class TavernCompatibilityBridge {
     String method,
     Map<String, Object?> params,
   ) {
-    final native = _methods[method] ??
+    final native =
+        _methods[method] ??
         (_nativeMethods.contains(method)
             ? method
             : TavernProtocol.fail(TavernError.unavailable));
@@ -81,17 +122,22 @@ final class TavernCompatibilityBridge {
       final field = native == 'chat.messages.set' ? 'patches' : 'drafts';
       final source = method == native ? field : 'messages';
       if (!safe.containsKey(source) ||
-          const {'messages', 'patches', 'drafts'}.any(
-            (key) => key != source && safe.containsKey(key),
-          )) {
+          const {
+            'messages',
+            'patches',
+            'drafts',
+          }.any((key) => key != source && safe.containsKey(key))) {
         TavernProtocol.fail(TavernError.invalid);
       }
       if (source != field) {
         // 只重命名负载字段；其余参数原样交由宿主验证，不能在转换时吞掉。
-        return TavernNativeRequest._(native, Map<String, Object?>.unmodifiable({
-          for (final entry in safe.entries)
-            (entry.key == source ? field : entry.key): entry.value,
-        }));
+        return TavernNativeRequest._(
+          native,
+          Map<String, Object?>.unmodifiable({
+            for (final entry in safe.entries)
+              (entry.key == source ? field : entry.key): entry.value,
+          }),
+        );
       }
     }
     return TavernNativeRequest._(native, safe);
@@ -100,8 +146,6 @@ final class TavernCompatibilityBridge {
   String generate({
     Map<String, Object?> initialState = const {},
     Map<String, Object> hostCapabilities = const {},
-  }) => JsrCompatBridgeScript(version: version).generate(
-    initialState: initialState,
-    hostCapabilities: hostCapabilities,
-  );
+  }) => JsrCompatBridgeScript(version: version)
+      .generate(initialState: initialState, hostCapabilities: hostCapabilities);
 }

@@ -1,6 +1,11 @@
 // 生成酒馆助手兼容入口，维护同步消息变量镜像并向 Nyx 宿主异步写穿。
 import 'dart:convert';
 
+import 'tavern_composer_script.dart';
+import 'tavern_legacy_api_script.dart';
+import 'tavern_shared_events_script.dart';
+import 'tavern_write_coordinator_script.dart';
+
 /// 消息采用 TH include_swipes 形态，message 变量只存于 swipes_data。
 /// 其他变量键为 global/character/preset/chat、`script:<id>`、`extension:<id>`。
 /// 宿主须验证 expectedRevision、按 opId 幂等提交并返回递增 revision。
@@ -88,7 +93,7 @@ final class JsrCompatBridgeScript {
             .replaceAll('<', r'\u003c')
             .replaceAll('\u2028', r'\u2028')
             .replaceAll('\u2029', r'\u2029');
-    return '(function(config){"use strict";\n$_runtime\n})($config);';
+    return '(function(config){"use strict";\n${TavernSharedEventsScript.source}\n${TavernComposerScript.source}\n${TavernWriteCoordinatorScript.source}\n${TavernLegacyApiScript.source}\n$_runtime\n})($config);';
   }
 
   static const _runtime = r'''
@@ -130,7 +135,7 @@ const publicCapabilityAliases = Object.freeze({
   injectPrompts: 'prompt.inject', uninjectPrompts: 'prompt.inject',
   substitudeMacros: 'macro.substitute', substituteMacros: 'macro.substitute',
   triggerSlash: 'slash.trigger', triggerSlashWithResult: 'slash.trigger',
-  getLorebookEntries: 'worldbook.entries', getLorebookSettings: 'worldbook.settings', getCharLorebooks: 'worldbook.characterNames',
+  getLorebookEntries: 'worldbook.entries', getLorebookSettings: 'worldbook.settings', setLorebookSettings: 'worldbook.settings.set', getCharLorebooks: 'worldbook.characterNames',
   getLorebooks: 'worldbook.names', getWorldbookNames: 'worldbook.names',
   getCurrentCharPrimaryLorebook: 'worldbook.characterNames', getCharWorldbookNames: 'worldbook.characterNames',
   getChatLorebook: 'worldbook.chatName', getChatWorldbookName: 'worldbook.chatName', getWorldbook: 'worldbook.get',
@@ -145,14 +150,14 @@ const publicCapabilityAliases = Object.freeze({
 });
 const capabilityNames = [
   'getTavernHelperVersion','getFrontendVersion','getTavernVersion',
-  'state.flush','chat.get','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set','vars.schema.register',
+  'state.flush','chat.get','chat.draft.get','chat.draft.set','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set','vars.schema.register',
   'events.local','events.subscribe','events.unsubscribe','events.emit','events.emitAndWait',
   'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
   'script.buttons.read',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
-  'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.document','worldbook.replace',
+  'worldbook.entries','worldbook.settings','worldbook.settings.set','worldbook.character','worldbook.get','worldbook.document','worldbook.replace',
   'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
-  'character.get','persona.get','preset.get','session.resources','helper.version','macro.substitute',
+  'character.get','persona.get','preset.get','session.resources','resource.document','helper.version','macro.substitute',
   'compat.version','compat.diagnostics','compat.globals','compat.frameName','compat.errors',
   'context.characterName','context.characterId','context.message_id','context.script_id',
   'context.version.frontend','context.version.tavern',
@@ -162,12 +167,15 @@ const capabilityNames = [
 ];
 const nativeCapabilityAliases = Object.freeze({
   'state.flush': 'state.persist', 'chat.get': 'chat.messages.get',
+  'chat.set': 'chat.messages.set', 'chat.create': 'chat.messages.create',
+  'chat.delete': 'chat.messages.delete', 'chat.rotate': 'chat.messages.rotate',
   'events.emit': 'event.emit', 'events.emitAndWait': 'event.emitAndWait',
   'events.subscribe': 'event.subscribe', 'events.unsubscribe': 'event.unsubscribe',
   'vars.set': 'vars.replace', 'vars.schema.register': 'vars.schema.register',
   'storage.set': 'storage.entries.set', 'storage.remove': 'storage.entries.remove',
   'storage.clear': 'storage.entries.clear', 'storage.reset': 'storage.entries.reset',
   'worldbook.entries': 'resource.worldbook.entries', 'worldbook.settings': 'resource.worldbook.settings',
+  'worldbook.settings.set': 'resource.worldbook.settings.set',
   'worldbook.character': 'resource.worldbook.character', 'worldbook.get': 'resource.worldbook.get',
   'worldbook.document': 'resource.worldbook.document', 'worldbook.replace': 'resource.worldbook.replace', 'worldbook.names': 'resource.worldbook.names',
   'worldbook.characterNames': 'resource.worldbook.characterNames', 'worldbook.chatName': 'resource.worldbook.chatName',
@@ -332,13 +340,45 @@ function snapshot(value) {
   }
   return next;
 }
-let state = snapshot(config.state), committed = clone(state), sequence = 0, mutation = 0;
-let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null, pendingWriteError = null;
+let state = snapshot(config.state);
+// 草稿有独立修订，不参与消息/变量 CAS，也不能因会话 revision 未变而丢失。
+const initialComposer = state.context.composer;
+delete state.context.composer;
+let committed = clone(state), sequence = 0, mutation = 0;
+let closed = false, runtimeReady = false;
+const sourceContext = {message_id: state.context.message_id, script_id: state.context.script_id};
+const localSnapshot = value => {
+  const next = snapshot(value);
+  for (const name of ['message_id', 'script_id']) {
+    if (sourceContext[name] === undefined) delete next.context[name];
+    else next.context[name] = sourceContext[name];
+  }
+  return next;
+};
 const listeners = new Map(), generations = new Map(), prompts = new Map(), reservations = new Map();
+const authorEvents = createSharedTavernEvents(window);
+const buttonEvents = new Set();
 // registerVariableSchema 的 schema 保持真实对象引用，仅在当前兼容运行时有效。
 const variableSchemas = new Map();
 const requests = new Set();
-const requireLive = () => { if (closed) fail('unavailable'); if (fault) throw fault; };
+let legacyApi = null, legacySaving = 0;
+let refreshStDocument = () => {}, releaseStDocument = () => {};
+const writeCoordinator = createTavernWriteCoordinator(window, state, {
+  isLive: () => !closed,
+  same: sameJson,
+  error: hostError,
+  receive: (next, saved) => {
+    const previous = committed;
+    state = localSnapshot(next); committed = localSnapshot(saved); mutation++;
+    legacyApi?.notify();
+    refreshStDocument();
+    return previous;
+  },
+  announce: (previous, next) => {
+    if (runtimeReady) announceSnapshot(localSnapshot(previous), localSnapshot(next));
+  },
+});
+const requireLive = () => { if (closed) fail('unavailable'); writeCoordinator.check(); };
 // Compatibility names never cross the host boundary. Convert them to the
 // native dispatcher contract without owning or duplicating business state.
 function nativeRequest(method, params) {
@@ -348,6 +388,7 @@ function nativeRequest(method, params) {
     case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params];
     case 'worldbook.characterNames': return ['resource.worldbook.characterNames', params];
     case 'worldbook.chatName': return ['resource.worldbook.chatName', params];
+    case 'resource.document': return ['resource.document', params];
     case 'character.get': case 'persona.get': case 'preset.get': case 'session.resources':
     case 'helper.version': case 'macro.substitute': return [method, params];
     case 'events.subscribe': return ['event.subscribe', params];
@@ -371,6 +412,7 @@ function nativeRequest(method, params) {
     case 'worldbook.replace': return ['resource.worldbook.replace', params];
     case 'worldbook.entries': return ['resource.worldbook.entries', params];
     case 'worldbook.settings': return ['resource.worldbook.settings', params];
+    case 'worldbook.settings.set': return ['resource.worldbook.settings.set', params];
     case 'worldbook.character': return ['resource.worldbook.character', params];
     case 'slash.trigger': return ['commands.execute', params];
     case 'generate.start': return ['generation.start', params];
@@ -408,54 +450,19 @@ async function request(method, params = {}, {signal} = {}) {
 }
 function write(method, params, apply) {
   requireCapability(method);
-  if (outstanding >= 128) fail('limit');
   const next = clone(state); apply(next);
-  const encoded = clone(params), after = snapshot(next);
-  state = after; mutation++; outstanding++;
-  const opId = String(++sequence);
-  const pending = tail.then(async () => {
-    requireLive();
-    const ack = await request(method, { ...encoded, opId, expectedRevision: committed.revision });
-    requireLive();
-    if (!ack || !Number.isSafeInteger(ack.revision) || ack.revision <= committed.revision) fail('stale');
-    committed = { ...after, revision: ack.revision };
-    state.revision = ack.revision;
-  }).catch(error => {
-    const mapped = hostError(error);
-    state = clone(committed); mutation++;
-    // 每次 void 写的失败都先进入持久化屏障；只有既有分类中的永久错误才毒化入口。
-    pendingWriteError = pendingWriteError ?? mapped;
-    fault = fault ?? mapped;
-    throw fault;
-  }).finally(() => { outstanding--; applyPendingSnapshot(); });
-  // void API 的持久化错误由 flush、后续调用和诊断统一暴露。
-  tail = pending.catch(() => {});
-  return pending;
+  const encoded = clone(params), after = snapshot(next), opId = String(++sequence);
+  const sharedScope = method === 'vars.set' && ['global','character'].includes(encoded.target?.type);
+  return writeCoordinator.write(after, baseline =>
+    request(method, {...encoded, opId, expectedRevision: baseline}), sharedScope);
 }
 async function flushBarrier(persist, {signal} = {}) {
-  for (;;) {
-    requireLive();
-    if (signal?.aborted) fail('cancelled');
-    const pending = tail;
-    await pending; requireLive();
-    if (pending !== tail) continue;
-    if (pendingWriteError) {
-      const error = pendingWriteError;
-      pendingWriteError = null;
-      throw error;
-    }
-    const result = await persist({signal});
-    if (pending !== tail) continue;
-    if (pendingWriteError) {
-      const error = pendingWriteError;
-      pendingWriteError = null;
-      throw error;
-    }
-    return result;
-  }
+  if (closed) fail('unavailable');
+  if (signal?.aborted) fail('cancelled');
+  return writeCoordinator.flush(revision => persist({signal, revision}), signal);
 }
 async function flush({signal} = {}) {
-  await flushBarrier(({signal: persistSignal}) => request('state.flush', { revision: committed.revision }, {signal: persistSignal}), {signal});
+  await flushBarrier(({signal: persistSignal, revision}) => request('state.flush', {revision}, {signal: persistSignal}), {signal});
 }
 function index(value, length = state.messages.length, boundary = false) {
   let result = integer(value);
@@ -605,6 +612,8 @@ function replaceAt(variables, t) {
   requireCapability('vars.write.' + t.type);
   requireCapability('vars.set');
   const value = record(variables);
+  // TH 同步 setter 的同值会话变量无需重复落盘；已有写入仍由共享 flush 等待真实保存结果。
+  if (t.type === 'chat' && sameJson(value, state.variables.chat)) return;
   write('vars.set', { target: t, variables: value }, next => {
     if (t.type === 'message') next.messages[t.message_id].swipes_data[t.swipe_id] = value;
     else next.variables[variableKey(t)] = value;
@@ -686,7 +695,10 @@ const nativeListenerPacer = (() => {
     }
   } catch (_) { pacing = {nextAt: 0}; }
   const now = typeof host.performance?.now === 'function' ? host.performance.now.bind(host.performance) : Date.now;
-  const delay = typeof host.setTimeout === 'function' ? host.setTimeout.bind(host) : setTimeout;
+  const delay = (callback, wait) => {
+    const schedule = typeof host.setTimeout === 'function' ? host.setTimeout.bind(host) : setTimeout;
+    return schedule(callback, wait);
+  };
   return {pacing, now, delay};
 })();
 let nativeListenerQueue = Promise.resolve();
@@ -704,15 +716,16 @@ function queueNativeListener(method, params, report) {
   }).catch(report);
 }
 function subscribeNative(event, entry, order) {
-  // Local listener lifecycle is always available; native cross-frame delivery
-  // is advertised separately and must never be requested as an unsupported RPC.
+  // 宿主生命周期和脚本按钮由原生投递；作者钩子在同一 surface 共享真实参数引用。
+  if (!hostEventNames.has(event) && !buttonEvents.has(event)) return;
   if (!nativeEventCapable('event.subscribe')) return;
+  entry.native = true;
   const params = { event, listenerId: entry.id, once: entry.once };
   if (order) params.order = order;
   queueNativeListener('event.subscribe', params, error => { console.error(hostError(error)); });
 }
 function unsubscribeNative(event, entry) {
-  if (!nativeEventCapable('event.unsubscribe')) return;
+  if (!entry.native || !nativeEventCapable('event.unsubscribe')) return;
   queueNativeListener('event.unsubscribe', { event, listenerId: entry.id }, () => {});
 }
 // 与 SillyTavern eventSource 一致：应用级就绪事件对迟到的监听器补发上一次参数。
@@ -741,9 +754,14 @@ function eventOn(type, listener, once = false, order) {
   if (typeof once !== 'boolean' || (order !== undefined && order !== 'first' && order !== 'last')) fail('invalid');
   const entries = listeners.get(type) ?? [];
   if (!entries.some(entry => entry.listener === listener)) {
-    const entry = { listener, once, id: listenerId(listener) };
+    const entry = { listener, once, id: listenerId(listener),
+      isLive: () => !closed,
+      remove: () => eventRemoveListener(type, listener),
+      invoke: args => invokeListener(type, listener, args),
+    };
     if (order === 'first') entries.unshift(entry); else entries.push(entry);
     listeners.set(type, entries);
+    if (!hostEventNames.has(type)) authorEvents.add(type, entry, order === 'first');
     subscribeNative(type, entry, order);
     autoFire(type, entry);
   }
@@ -757,6 +775,7 @@ function reorderListener(type, listener, first) {
   const at = entries.indexOf(found);
   entries.splice(at, 1);
   if (first) entries.unshift(found); else entries.push(found);
+  if (!hostEventNames.has(type)) authorEvents.add(type, found, first);
   subscribeNative(type, found, first ? 'first' : 'last');
   return { stop: () => eventRemoveListener(type, listener) };
 }
@@ -767,6 +786,7 @@ function eventRemoveListener(type, listener, notify = true) {
   const removed = existing.filter(entry => entry.listener === listener);
   const entries = existing.filter(entry => entry.listener !== listener);
   if (entries.length) listeners.set(type, entries); else listeners.delete(type);
+  for (const entry of removed) authorEvents.remove(type, entry);
   if (notify) for (const entry of removed) unsubscribeNative(type, entry);
 }
 function eventClearAll() { for (const type of [...listeners.keys()]) eventClearEvent(type); }
@@ -792,22 +812,16 @@ async function dispatch(type, args, wait) {
     if (wait) await result;
   }
 }
-// 宿主原生事件适配器声明可用时由它投递（同时在本地调用会重复投递）；
-// 否则在本文档内派发。宿主生命周期事件名只能由宿主经 emitEvent 派发。
-// eventEmit 逐个 await 监听器后解析为 Promise<void>，不泄漏宿主回执 DTO。
+// 作者事件只在同一 surface 内广播，保留引用并允许监听器嵌套发事件。
+// eventEmit 逐个 await 监听器后解析为 Promise<void>。
 function eventEmit(type, ...args) {
   requireAuthorEvent(type);
-  if (nativeEventCapable('event.emit')) return nativeListenerQueue.then(() => request('event.emit', { event: type, args })).then(() => {});
-  return dispatch(type, args, true);
+  return authorEvents.emit(type, args, true);
 }
-// eventEmitAndWait 与 JS-Slash-Runner 一致为同步 void：监听器按序同步调用，返回值不 await。
+// eventEmitAndWait 与 JS-Slash-Runner 一致为同步 void，不等待异步监听器。
 function eventEmitAndWait(type, ...args) {
   requireAuthorEvent(type);
-  if (nativeEventCapable('event.emitAndWait')) {
-    void nativeListenerQueue.then(() => request('event.emitAndWait', { event: type, args })).catch(error => console.error(hostError(error)));
-    return;
-  }
-  void dispatch(type, args, false);
+  void authorEvents.emit(type, args, false);
 }
 // 宿主经 RPC 调用的可信派发入口，可派发生命周期事件并更新 autoFire 参数；不挂到作者 window。
 function emitEvent(name, ...args) {
@@ -854,7 +868,7 @@ function requireAuthorEvent(type) {
 function dispatchAuthorEvent(type, args, wait = true) {
   requireAuthorEvent(type);
   if (!Array.isArray(args) || typeof wait !== 'boolean') fail('invalid');
-  return dispatch(type, args, wait);
+  return authorEvents.emit(type, args, wait);
 }
 // Native -> script delivery used by ChatCardEventAdapter. The adapter sends
 // only {eventId,event,listenerId,args} in the script payload and expects exactly
@@ -926,7 +940,9 @@ function buttonScriptId(id) {
 }
 function buttonEvent(id, name) {
   if (typeof name !== 'string') fail('invalid');
-  return buttonScriptId(id) + '_' + stringHash(name);
+  const event = buttonScriptId(id) + '_' + stringHash(name);
+  buttonEvents.add(event);
+  return event;
 }
 function scriptButtonsOf(id) { return clone(scriptButtons.get(buttonScriptId(id)) ?? []); }
 function replaceButtonsOf(id, buttons) {
@@ -1860,6 +1876,23 @@ function getLorebookSettings() {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('unavailable');
   return clone(value);
 }
+// TH setter 同步更新镜像，实际会话扫描覆盖经有界写入队列持久化。
+function setLorebookSettings(settings) {
+  requireCapability('worldbook.settings.set');
+  const patch = record(settings), current = getLorebookSettings();
+  for (const [key, value] of Object.entries(patch)) {
+    if (!own(current, key) || key.startsWith('nyx_')) fail('invalid');
+    if (key === 'scan_depth') {
+      if (!Number.isSafeInteger(value) || value < 0 || value > 1000) fail('invalid');
+    } else if (key === 'include_names') {
+      if (typeof value !== 'boolean') fail('invalid');
+    } else if (!sameJson(value, current[key])) fail('unavailable');
+  }
+  if (Object.entries(patch).every(([key, value]) => sameJson(value, current[key]))) return;
+  void write('worldbook.settings.set', {settings: patch}, next => {
+    next.context.worldbookSettings = {...current, ...patch};
+  }).catch(error => console.error(hostError(error)));
+}
 // 与 TH 一致同步返回当前角色绑定的世界书；镜像缺失时按 TH 当前角色无绑定处理。
 function getCharLorebooks(options = {}) {
   requireLive();
@@ -1937,7 +1970,7 @@ isCharacterTavernRegexesEnabled isInstalledExtension isPresetNormalPrompt isPres
 loadPreset pauseAudio playAudio rebindCharWorldbooks rebindChatWorldbook rebindGlobalWorldbooks refreshOneMessage
 registerMacroLike reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
 replacePersona replacePreset replaceScriptInfo replaceScriptTrees replaceTavernRegexes retrieveDisplayedMessage
-setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setLorebookSettings setPreset uninstallExtension
+setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setPreset uninstallExtension
 unregisterMacroLike updateCharacterWith updateExtension updateFrontendVersion updatePersonaWith updatePresetWith
 updateScriptTreesWith updateTavernHelper updateTavernRegexesWith uploadTavernFile`.split(/\s+/);
 const unimplementedCalls = new Map();
@@ -1957,7 +1990,7 @@ const api = {
   getNyxCapabilities: () => capabilities,
   getNyxCapabilityDetails: () => capabilityDetails,
   getNyxBridgeState: () => Object.freeze({
-    lifecycle: closed ? 'closed' : fault ? 'failed' : 'ready', capabilities, capabilityDetails,
+    lifecycle: closed ? 'closed' : writeCoordinator.fault ? 'failed' : 'ready', capabilities, capabilityDetails,
     registeredVariableSchemas: Object.freeze([...variableSchemas.keys()]),
     unimplementedCalls: Object.fromEntries(unimplementedCalls),
   }),
@@ -1977,7 +2010,7 @@ const api = {
   triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   triggerSlashWithResult: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   getLorebookEntries,
-  getLorebookSettings, getCharLorebooks,
+  getLorebookSettings, setLorebookSettings, getCharLorebooks,
   getLorebooks: getWorldbookNames,
   getCurrentCharPrimaryLorebook,
   getChatLorebook: () => getChatWorldbookName('current'),
@@ -2004,7 +2037,8 @@ const api = {
 // 不在入口统一包裹：本地 getter 的数据缺失要报 unavailable，而不是把方法判为不存在。
 Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
-if (capabilities['worldbook.settings'] === 'supported' || capabilities['worldbook.settings'] === 'partial') {
+if (!state.context.worldbookSettings &&
+    (capabilities['worldbook.settings'] === 'supported' || capabilities['worldbook.settings'] === 'partial')) {
   request('worldbook.settings').then(value => {
     if (value && typeof value === 'object' && !Array.isArray(value)) worldbookSettingsMirror = record(value);
   }).catch(() => {});
@@ -2013,7 +2047,7 @@ if (capabilities['worldbook.settings'] === 'supported' || capabilities['worldboo
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
 const nyxMethods = Object.freeze(new Set([
   'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
-  'vars.replace','resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries',
+  'vars.replace','resource.document','resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries',
   'resource.worldbook.settings','resource.worldbook.character','resource.worldbook.names',
   'resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
   'commands.execute','generation.start','generation.raw','generation.cancel',
@@ -2034,7 +2068,7 @@ const nyx = Object.freeze({
   supports: nyxSupports,
   call: nyxCall,
   flush: (options = {}) => flushBarrier(
-    ({signal: persistSignal}) => nyxCall('state.persist', {revision: committed.revision}, {signal: persistSignal}),
+    ({signal: persistSignal, revision}) => nyxCall('state.persist', {revision}, {signal: persistSignal}),
     options,
   ),
 });
@@ -2053,10 +2087,8 @@ for (const name of ['_', 'Vue', 'z', 'YAML']) {
     console.warn('[Nyx offline script unavailable]', name);
     continue;
   }
-  // YAML.parse/stringify 由审核版 js-yaml 的 load/dump 实现。
-  const value = name === 'YAML'
-    ? Object.freeze({ ...module, parse: module.load, stringify: module.dump })
-    : name === '_' ? module.default : module;
+  // YAML 必须是审核版 yaml 2，与上游相同，保留 Document/merge/诊断而不伪造 js-yaml 别名。
+  const value = name === '_' ? module.default : module;
   initializeGlobal(name, value);
 }
 bridge.offlineLibrariesReady = Promise.resolve();
@@ -2312,6 +2344,12 @@ if (!window.jQuery && !window.$) {
     }
     if (!records.length) jqEventStore.delete(root);
   };
+  // prop 读取真实 DOM property（尤其 checkbox.checked），不能用 attr 的字符串值替代。
+  const jqPropFix = new Map([['for', 'htmlFor'], ['class', 'className'],
+    ...['tabIndex','readOnly','maxLength','cellSpacing','cellPadding','rowSpan','colSpan','useMap','frameBorder','contentEditable']
+      .map(name => [name.toLowerCase(), name])]);
+  const jqPropName = (el, key) => el.namespaceURI && el.namespaceURI !== 'http://www.w3.org/1999/xhtml'
+    ? String(key) : jqPropFix.get(String(key)) ?? String(key);
   const wrapEl = els => {
     const list = els.filter(Boolean);
     const obj = {
@@ -2334,6 +2372,17 @@ if (!window.jQuery && !window.$) {
       removeClass(c) { list.forEach(el => String(c).split(/\s+/).filter(Boolean).forEach(x => el.classList.remove(x))); return obj; },
       toggleClass(c, f) { list.forEach(el => el.classList.toggle(c, f)); return obj; },
       attr(k, v) { if (v === undefined) return list[0]?.getAttribute(k); list.forEach(el => el.setAttribute(k, String(v))); return obj; },
+      prop(k, v) {
+        if (k && typeof k === 'object') { for (const key of Object.keys(k)) obj.prop(key, k[key]); return obj; }
+        if (v === undefined) { const el = list[0]; return el && ![2,3,8].includes(el.nodeType) ? el[jqPropName(el, k)] : undefined; }
+        list.forEach((el, index) => {
+          if ([2,3,8].includes(el.nodeType)) return;
+          const key = jqPropName(el, k), next = typeof v === 'function' ? v.call(el, index, el[key]) : v;
+          if (next !== undefined) el[key] = next;
+        });
+        return obj;
+      },
+      removeProp(k) { list.forEach(el => { delete el[jqPropName(el, k)]; }); return obj; },
       css(k, v) { if (typeof k === 'object') { list.forEach(el => Object.assign(el.style, k)); } else if (v === undefined) { return list[0] ? getComputedStyle(list[0])[k] : ''; } else { list.forEach(el => { el.style[k] = v; }); } return obj; },
       on(ev, selector, fn) { list.forEach(el => jqBind(el, ev, selector, fn)); return obj; },
       off(ev, selector, fn) { list.forEach(el => jqUnbind(el, ev, selector, fn)); return obj; },
@@ -2475,7 +2524,11 @@ if (!window.SillyTavern) {
     once: (type, fn) => eventOnce(type, fn),
     off: (type, fn) => eventRemoveListener(type, fn),
     removeListener: (type, fn) => eventRemoveListener(type, fn),
-    emit: (type, ...args) => dispatch(type, args, false),
+    emit: (type, ...args) => hostEventNames.has(type) ? dispatch(type, args, true) : eventEmit(type, ...args),
+    emitAndWait: (type, ...args) => {
+      if (hostEventNames.has(type)) void dispatch(type, args, false);
+      else eventEmitAndWait(type, ...args);
+    },
   };
   const localVars = {
     get: key => getVariables({ type: 'chat' })[key],
@@ -2483,10 +2536,19 @@ if (!window.SillyTavern) {
     has: key => own(getVariables({ type: 'chat' }), key),
     del: key => deleteVariable(key, { type: 'chat' }),
   };
-  // ST 形态的活镜像：同一数组对象随快照原地刷新；脚本未保存的本地改动在底层楼层未变时保留。
+  // ST 活镜像保持数组与楼层引用；完整行仅通过分页文档读取，不向通用快照加入大聊天文件。
   const stChat = [], chatMetadata = {}, extensionSettings = {}, chatCompletionSettings = {};
-  const stBases = new WeakMap();
-  let stMutation = -1, stMetadataBase = null;
+  const stBases = new WeakMap(), stEditBases = new WeakMap(), stVariableBases = new WeakMap(), stSourceIndices = new WeakMap();
+  let stMutation = -1, stMetadataBase = null, stMetadataDocumentBase = null, stMetadataVariableBase = null;
+  let stDocumentRevision = -1, stAutoAttemptRevision = -1, stDocumentPending = null, stHydrationSequence = 0, stRefreshQueued = false;
+  const withoutVariables = value => { const copy = clone(value); delete copy.variables; return copy; };
+  const currentChatId = () => state.context.chatId ?? 'nyx-chat';
+  const stIndices = () => {
+    const values = state.context.chatMessageIndices ?? state.messages.map((_, id) => id);
+    if (!Array.isArray(values) || values.some((id, i) => !Number.isSafeInteger(id) || id < 0 ||
+        id >= state.messages.length || (i > 0 && id <= values[i - 1]))) fail('invalid');
+    return values;
+  };
   const stMessage = m => {
     const extra = clone(m.swipes_info[m.swipe_id] ?? {});
     if (m.role === 'system' && extra.type === undefined) extra.type = 'narrator';
@@ -2497,48 +2559,126 @@ if (!window.SillyTavern) {
     };
   };
   const syncStMirror = () => {
-    if (stMutation === mutation && stChat.length === state.messages.length) return;
+    const indices = stIndices();
+    if (stMutation === mutation) return;
     stMutation = mutation;
-    state.messages.forEach((m, i) => {
-      const current = stChat[i];
-      if (current && typeof current === 'object' && sameJson(stBases.get(current), m)) return;
-      // 楼层变化时原地刷新，脚本持有的楼层对象引用保持有效。
+    const currentById = new Map(stChat.map(entry => [stSourceIndices.get(entry), entry]));
+    indices.forEach((sourceId, i) => {
+      const m = state.messages[sourceId], current = currentById.get(sourceId);
+      if (current && typeof current === 'object' && sameJson(stBases.get(current), m)) { stChat[i] = current; return; }
       const next = current && typeof current === 'object' ? current : {};
-      for (const key of Object.keys(next)) delete next[key];
-      Object.assign(next, stMessage(m));
+      const projected = stMessage(m), previousBase = stEditBases.get(next);
+      // 底层消息变化先更新公开投影，send_date 与其他原文档字段保留至完整读取覆盖。
+      Object.assign(next, projected);
       stBases.set(next, clone(m));
+      stEditBases.set(next, previousBase ? {...previousBase, ...withoutVariables(projected)} : withoutVariables(next));
+      stVariableBases.set(next, clone(next.variables ?? null)); stSourceIndices.set(next, sourceId);
       stChat[i] = next;
     });
-    stChat.length = state.messages.length;
+    stChat.length = indices.length;
     const chatVariables = state.variables.chat ?? {};
     if (!sameJson(stMetadataBase, chatVariables)) {
       stMetadataBase = clone(chatVariables);
       chatMetadata.variables = clone(chatVariables);
+      stMetadataVariableBase = clone(chatVariables);
     }
-    try { chatMetadata.world_info = getCurrentCharPrimaryLorebook(); } catch (_) { chatMetadata.world_info = null; }
+    if (stDocumentRevision < 0) {
+      try { chatMetadata.world_info = getCurrentCharPrimaryLorebook(); } catch (_) { chatMetadata.world_info = null; }
+      stMetadataDocumentBase = stMetadataDocumentBase === null ? withoutVariables(chatMetadata) :
+        {...stMetadataDocumentBase, world_info: chatMetadata.world_info};
+    }
     const sampling = state.context.chatCompletionSettings ?? state.context.sampling;
     for (const key of Object.keys(chatCompletionSettings)) delete chatCompletionSettings[key];
     if (sampling && typeof sampling === 'object' && !Array.isArray(sampling)) Object.assign(chatCompletionSettings, clone(sampling));
   };
-  // 只写回变量：楼层 variables 按楼层/候选写穿，chatMetadata.variables 写 chat 作用域；其余字段改动不保存。
-  const saveChat = () => {
+  const stMirrorDirty = () => {
+    const indices = stIndices();
+    return stChat.length !== indices.length || stChat.some((entry, id) =>
+      !entry || stSourceIndices.get(entry) !== indices[id] || !sameJson(stEditBases.get(entry), withoutVariables(entry)) ||
+      !sameJson(stVariableBases.get(entry), entry.variables ?? null)) ||
+      !sameJson(stMetadataDocumentBase, withoutVariables(chatMetadata)) ||
+      !sameJson(stMetadataVariableBase, chatMetadata.variables ?? null);
+  };
+  async function hydrateStDocument({fresh = false, signal} = {}) {
+    if (!legacyApi || !nyxSupports('resource.document')) return;
+    if (stDocumentPending && !fresh) return stDocumentPending.promise;
+    if (fresh) stDocumentPending?.controller?.abort();
+    const id = currentChatId(), revision = state.revision, ticket = ++stHydrationSequence;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const abort = () => controller?.abort();
+    signal?.addEventListener('abort', abort, {once: true});
+    if (signal?.aborted) abort();
+    const pending = {controller, promise: null};
+    pending.promise = (async () => {
+      const rows = await legacyApi.readDocument('chat', id, {signal: controller?.signal ?? signal});
+      requireLive();
+      if (ticket !== stHydrationSequence || id !== currentChatId() || revision !== state.revision ||
+          !sameJson(state.messages, committed.messages) || !sameJson(state.variables.chat, committed.variables.chat)) fail('stale');
+      if (!fresh) { syncStMirror(); if (stMirrorDirty()) return; }
+      const indices = stIndices();
+      if (!Array.isArray(rows) || rows.length !== indices.length + 1 ||
+          rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) fail('invalid');
+      const metadata = rows[0].chat_metadata ?? {};
+      if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) fail('invalid');
+      rows.slice(1).forEach((row, id) => {
+        const current = stChat[id];
+        const next = current && typeof current === 'object' ? current : {};
+        for (const key of Object.keys(next)) delete next[key];
+        Object.assign(next, clone(row));
+        stChat[id] = next; stBases.set(next, clone(state.messages[indices[id]])); stEditBases.set(next, withoutVariables(next));
+        stVariableBases.set(next, clone(next.variables ?? null)); stSourceIndices.set(next, indices[id]);
+      });
+      stChat.length = rows.length - 1;
+      for (const key of Object.keys(chatMetadata)) delete chatMetadata[key];
+      Object.assign(chatMetadata, clone(metadata));
+      stMetadataBase = clone(state.variables.chat ?? {}); stMetadataDocumentBase = withoutVariables(chatMetadata);
+      stMetadataVariableBase = clone(chatMetadata.variables ?? null);
+      stMutation = mutation; stDocumentRevision = revision;
+    })().finally(() => {
+      signal?.removeEventListener('abort', abort);
+      if (stDocumentPending === pending) stDocumentPending = null;
+    });
+    stDocumentPending = pending;
+    return pending.promise;
+  }
+  refreshStDocument = () => {
+    if (closed || !runtimeReady || !legacyApi || !nyxSupports('resource.document') || legacySaving ||
+        stRefreshQueued || stDocumentPending || stDocumentRevision === state.revision || stAutoAttemptRevision === state.revision) return;
+    stRefreshQueued = true;
+    Promise.resolve().then(() => {
+      if (!closed && !legacySaving) { stAutoAttemptRevision = state.revision; return hydrateStDocument(); }
+    }).catch(() => {}).finally(() => { stRefreshQueued = false; });
+  };
+  releaseStDocument = () => { ++stHydrationSequence; stDocumentPending?.controller?.abort(); };
+  // 变量沿用既有写穿与屏障；保存完成后用同一原文档刷新 live，供作者与 JSONL 导出逐字段核对。
+  const saveChat = async ({signal} = {}) => {
+    requireLive(); syncStMirror();
+    ++legacySaving; legacyApi?.notify();
     try {
-      syncStMirror();
+      const indices = stIndices();
+      if (stChat.length !== indices.length) fail('unsupported');
       const changes = [];
       stChat.forEach((entry, id) => {
-        const source = state.messages[id];
-        if (!source || !entry || !Array.isArray(entry.variables)) return;
+        const sourceId = indices[id], source = state.messages[sourceId];
+        if (!entry || typeof entry !== 'object' || stSourceIndices.get(entry) !== sourceId ||
+            !sameJson(stEditBases.get(entry), withoutVariables(entry))) fail('unsupported');
+        if (sameJson(stVariableBases.get(entry), entry.variables ?? null)) return;
+        const tables = entry.variables;
+        if (!tables || typeof tables !== 'object') fail('invalid');
         source.swipes_data.forEach((data, swipe) => {
-          const value = entry.variables[swipe] ?? {};
-          if (!sameJson(value, data)) changes.push([value, {type: 'message', message_id: id, swipe_id: swipe}]);
+          const value = tables[swipe] ?? {};
+          if (!sameJson(value, data)) changes.push([value, {type: 'message', message_id: sourceId, swipe_id: swipe}]);
         });
       });
+      if (!sameJson(stMetadataDocumentBase, withoutVariables(chatMetadata))) fail('unsupported');
       const metadataVariables = chatMetadata.variables ?? {};
-      if (!sameJson(metadataVariables, state.variables.chat ?? {})) changes.push([metadataVariables, {type: 'chat'}]);
+      if (!sameJson(stMetadataVariableBase, chatMetadata.variables ?? null) &&
+          !sameJson(metadataVariables, state.variables.chat ?? {})) changes.push([metadataVariables, {type: 'chat'}]);
       changes.forEach(([value, t]) => replaceAt(value, t));
-      return flush();
-    } catch (error) {
-      return Promise.reject(error);
+      await flush({signal});
+      await hydrateStDocument({fresh: true, signal});
+    } finally {
+      --legacySaving; legacyApi?.notify();
     }
   };
   const POPUP_TYPE = Object.freeze({ TEXT: 1, CONFIRM: 2, INPUT: 3, DISPLAY: 4, CROP: 5 });
@@ -2556,14 +2696,46 @@ if (!window.SillyTavern) {
   };
   // 绝不暴露凭据；脚本拿到的是可自由修改的新空对象。
   const getRequestHeaders = () => ({});
-  const currentChatId = () => state.context.chatId ?? 'nyx-chat';
+  // ST 候选切换复用同一条消息写入链路，保留宿主的会话、候选和保存校验。
+  const swipeTo = async (_event, direction, options = {}) => {
+    requireLive();
+    options = record(options);
+    const id = index(options.forceMesId ?? state.messages.length - 1);
+    const entry = state.messages[id];
+    const selected = options.forceSwipeId === undefined ? entry.swipe_id +
+      (direction === 'right' ? 1 : direction === 'left' ? -1 : fail('invalid')) : integer(options.forceSwipeId);
+    if (selected < 0 || selected >= entry.swipes.length) fail('invalid');
+    if (selected === entry.swipe_id) return;
+    await setChatMessages([{message_id: id, swipe_id: selected}]);
+  };
+  window.swipe = swipeTo;
+  const currentCharacter = () => {
+    const source = state.context.characterData ?? {}, data = {}, extensions = {};
+    // 同步上下文只投影标量；完整 extensions、脚本与内嵌书由 document 分页接口返回。
+    for (const [key, value] of Object.entries(source.data ?? source)) {
+      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) data[key] = value;
+    }
+    for (const [key, value] of Object.entries(source.data?.extensions ?? source.extensions ?? {})) {
+      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) extensions[key] = value;
+    }
+    try { extensions.world = getCurrentCharPrimaryLorebook(); } catch (_) { extensions.world ??= ''; }
+    data.extensions = extensions;
+    return {
+      name: source.name ?? data.name ?? state.context.characterName ?? '',
+      avatar: source.avatar ?? state.context.avatar ?? state.context.characterAvatar,
+      chat: source.chat ?? currentChatId(), data,
+    };
+  };
   const getContext = () => {
-    syncStMirror();
+    syncStMirror(); refreshStDocument();
+    const generating = state.context.generation?.generatingMessageIndex;
     return {
       chatId: currentChatId(),
       getCurrentChatId: currentChatId,
-      characterId: state.context.characterId ?? state.context.characterName ?? 'nyx-char',
-      characters: [{ name: state.context.characterName ?? '', data: { extensions: { world: getCurrentCharPrimaryLorebook() } } }],
+      characterId: 0,
+      characters: [currentCharacter()],
+      groupId: null,
+      streamingProcessor: state.context.generation?.busy === true || (Number.isSafeInteger(generating) && generating >= 0) ? {messageId: generating} : null,
       name1: state.context.userName ?? '',
       name2: state.context.characterName ?? '',
       chat: stChat,
@@ -2576,6 +2748,8 @@ if (!window.SillyTavern) {
       variables: { local: localVars },
       substituteParams: substitudeMacros,
       saveChat,
+      openCharacterChat: (id, options) => legacyApi?.openCharacterChat(id, options) ?? Promise.reject(Object.assign(Error('unavailable'), {code: 'unavailable'})),
+      swipe: {to: swipeTo},
       saveMetadata: saveChat,
       saveMetadataDebounced: () => void saveChat().catch(() => {}),
       executeSlashCommandsWithOptions: async text => ({ pipe: await api.triggerSlash(text), isError: false }),
@@ -2586,13 +2760,18 @@ if (!window.SillyTavern) {
   };
   window.SillyTavern = {
     getContext,
+    // MVU 从顶层上下文核对消息作者；名称随权威快照更新，不能只在 getContext 中提供。
+    get name1() { return state.context.userName ?? ''; },
+    get name2() { return state.context.characterName ?? ''; },
     get chat() { syncStMirror(); return stChat; },
     get chatMetadata() { syncStMirror(); return chatMetadata; },
     extensionSettings,
+    saveSettingsDebounced: () => {},
     get chatCompletionSettings() { syncStMirror(); return chatCompletionSettings; },
     getCurrentChatId: currentChatId,
-    getCharacterId: () => state.context.characterId ?? state.context.characterName ?? 'nyx-char',
+    getCharacterId: () => 0,
     saveChat,
+    openCharacterChat: (id, options) => legacyApi?.openCharacterChat(id, options) ?? Promise.reject(Object.assign(Error('unavailable'), {code: 'unavailable'})),
     callGenericPopup, POPUP_TYPE, POPUP_RESULT, getRequestHeaders,
     eventSource,
     eventTypes: tavern_events,
@@ -2608,6 +2787,34 @@ if (!window.SillyTavern) {
     window.SillyTavern.loadWorldInfo = loadWorldInfo;
   }
 }
+// 后台脚本按 ST 惯例从 parent 取得上下文；父页只转发当前仍存活文档的真实接口。
+// 接口仍使用发布文档自己的原生租约，父页不会创建另一套请求身份。
+function publishHostFacade(name, value) {
+  const host = globalRegistry.host;
+  if (host === window || value === undefined) return;
+  const descriptor = Object.getOwnPropertyDescriptor(host, name);
+  const binding = globalRegistry.bindings.get(name);
+  if (descriptor && (!binding || descriptor.get !== binding.getter || descriptor.set !== binding.setter)) return;
+  publishGlobal(name, value, globalOwner);
+  if (!binding) {
+    const getter = () => currentGlobal(name)?.value;
+    globalRegistry.bindings.set(name, {getter});
+    Object.defineProperty(host, name, {configurable: true, get: getter});
+  }
+}
+publishHostFacade('SillyTavern', window.SillyTavern);
+publishHostFacade('swipe', window.swipe);
+legacyApi = createTavernLegacyApi(window, {
+  request, isLive: () => !closed, context: () => state.context,
+  isSaving: () => legacySaving > 0, host: globalRegistry.host,
+});
+Object.defineProperty(window, '__nyxTavernModules', {value: legacyApi, configurable: true});
+publishHostFacade('__nyxTavernModules', legacyApi);
+legacyApi.notify();
+const releaseComposer = createTavernComposerAdapter(window, request, () => !closed,
+  [true, 'partial'].includes(nativeCapabilities['chat.draft.get']) &&
+  [true, 'partial'].includes(nativeCapabilities['chat.draft.set']));
+releaseComposer.applySnapshot?.(initialComposer);
 const attachedFrames = new WeakSet();
 function attachFrame(frame) {
   if (frame === window) return;
@@ -2691,6 +2898,7 @@ function attachFrame(frame) {
   };
   Object.assign(frame,scoped); frame.TavernHelper = Object.assign(frame.TavernHelper ?? {},scoped);
   if (!frame.SillyTavern && window.SillyTavern) frame.SillyTavern = window.SillyTavern;
+  const releaseLegacyFrame = legacyApi.attachFrame(frame);
   frame.__nyxCompatBridge = bridge;
   const doc = frameDocument;
   let observer = null, scheduled = null, hidden = false, lastHeight = -1;
@@ -2722,7 +2930,7 @@ function attachFrame(frame) {
   frame.addEventListener('load',schedule);
   frame.addEventListener('resize',schedule);
   frame.addEventListener('pagehide', () => {
-    scoped.eventClearAll();
+    scoped.eventClearAll(); releaseLegacyFrame();
     hidden = true;
     observer?.disconnect();
     if (scheduled !== null) {
@@ -2758,35 +2966,38 @@ if (srcdocDescriptor?.set && srcdocDescriptor.configurable && nativeSetAttribute
     return nativeSetAttribute.apply(this,arguments);
   };
 }
-// 共享宿主只推送权威快照；等待本帧写回确认，不能覆盖仍在排队的乐观操作。
-function applyPendingSnapshot() {
-  if (closed || outstanding || !pendingSnapshot) return;
-  const next = pendingSnapshot; pendingSnapshot = null;
-  if (next.revision <= committed.revision) return;
-  const previous = committed;
-  state = next; committed = clone(next); mutation++;
+// 权威快照在会话写队列排空后统一发布；收到回复以宿主完成序号为准，不在流式占位出现时提前派发。
+function announceSnapshot(previous, next) {
+  const generation = next.context.generation, priorGeneration = previous.context.generation;
+  const completed = generation?.completedMessageIndex;
+  const received = Number.isSafeInteger(generation?.completedSerial) &&
+    generation.completedSerial > (priorGeneration?.completedSerial ?? 0) &&
+    Number.isSafeInteger(completed) && completed >= 0 &&
+    next.messages[completed]?.role === 'assistant';
   for (let i = 0; i < next.messages.length; i++) {
     const before = previous.messages[i], after = next.messages[i];
     if (!before) {
-      void dispatch(after.role === 'user' ? 'message_sent' : 'message_received', [i], false);
+      if (after.role === 'user') void dispatch('message_sent', [i], false);
+      else if (i !== generation?.generatingMessageIndex && !(received && i === completed))
+        void dispatch('message_received', [i], true);
     } else if (!sameJson(before,after)) {
       if (before.swipe_id !== after.swipe_id) void dispatch('message_swiped', [i], false);
       void dispatch('message_updated', [i], false);
     }
   }
+  if (received) void dispatch('message_received', [completed], true);
   if (previous.messages.length > next.messages.length)
     void dispatch('message_deleted', [next.messages.length], false);
 }
-function syncSnapshot(value) {
-  if (closed) return false;
+function coordinatedSnapshot(value) {
   const next = snapshot(value);
-  if (next.revision < committed.revision ||
-      (pendingSnapshot && next.revision < pendingSnapshot.revision)) return false;
-  if (next.revision === committed.revision) return sameJson(next,committed);
-  if (pendingSnapshot && next.revision === pendingSnapshot.revision) return sameJson(next,pendingSnapshot);
-  pendingSnapshot = next;
-  applyPendingSnapshot();
-  return true;
+  const composer = next.context.composer;
+  delete next.context.composer;
+  releaseComposer.applySnapshot?.(composer);
+  return next;
+}
+function syncSnapshot(value) {
+  return !closed && writeCoordinator.sync(coordinatedSnapshot(value));
 }
 Object.assign(bridge, {
   abi: config.abi, compatibility: 'nyx', capabilities, capabilityDetails, api, flush, attachFrame, syncSnapshot, eventDelivery,
@@ -2795,18 +3006,16 @@ Object.assign(bridge, {
   getSnapshot: () => clone(state),
   // 写入尚未确认时不可用外部快照覆盖乐观操作；宿主应稍后重试。
   reset: value => {
-    if (closed || outstanding) fail('busy');
-    const next = snapshot(value);
-    if (next.revision < committed.revision ||
-        (next.revision === committed.revision && !sameJson(next,committed))) fail('stale');
-    pendingSnapshot = null;
-    state = next; committed = clone(next); fault = null; mutation++;
+    if (closed) fail('busy');
+    writeCoordinator.reset(coordinatedSnapshot(value));
   },
   // Backward-compatible local author event delivery, not a trusted host port.
   dispatch: dispatchAuthorEvent,
   close: () => {
     if (closed) return;
-    closed = true; pendingSnapshot = null; variableSchemas.clear(); releaseGlobals(); releaseBackgroundScriptUi(); eventClearAll(); prompts.clear(); reservations.clear();
+    releaseStDocument(); legacyApi?.release();
+    closed = true; writeCoordinator.close(); variableSchemas.clear(); releaseComposer(); releaseGlobals(); releaseBackgroundScriptUi(); eventClearAll(); prompts.clear(); reservations.clear();
+    legacyApi?.notify();
     generations.forEach(token => { token.cancelled = true; token.cancel(); });
     generations.clear();
     requests.forEach(controller => controller.abort());
@@ -2814,6 +3023,8 @@ Object.assign(bridge, {
     bridge.closeTransport?.();
   },
 });
+runtimeReady = true;
+refreshStDocument();
 // Native revoke must not be redirected by later author assignments.
 Object.defineProperty(bridge, 'close', {value: bridge.close, writable: false, configurable: false});
 window.addEventListener('pagehide', () => bridge.close(), { once: true });

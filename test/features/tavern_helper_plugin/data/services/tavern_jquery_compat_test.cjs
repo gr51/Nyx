@@ -1,12 +1,9 @@
-// 验证真实卡片桥中的 jQuery 集合可供后台变量脚本提取节点快照，且空结果不阻断初始化。
+// 验证后台变量脚本的 jQuery 节点集合和真实 DOM 属性语义，空选择不阻断初始化。
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.resolve(__dirname, '../../../../../lib/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart'), 'utf8');
-const runtime = source.split("static const _runtime = r'''")[1].split("''';")[0];
+const {runtime} = require('./tavern_runtime_test_support.cjs');
 
 function fixture(matches = []) {
   const root = {nodeType: 1, querySelectorAll: () => matches};
@@ -49,5 +46,49 @@ test('a background script can initialize with an empty jQuery find result', () =
     const nodes = window.$('body').find('style').toArray();
     assert.ok(Array.isArray(nodes));
     assert.equal(nodes.length, 0);
+  } finally { bridge.close(); }
+});
+
+test('MVU notification preference reads checkbox state, not its HTML attribute', () => {
+  const input = {nodeType: 1, checked: false, getAttribute: () => 'checked'};
+  const {window, bridge} = fixture([input]);
+  try {
+    const selected = window.$('body').find('input');
+    assert.equal(selected.attr('checked'), 'checked');
+    assert.equal(selected.prop('checked'), false);
+    assert.equal(selected.prop('checked', true), selected);
+    assert.equal(input.checked, true);
+    assert.equal(selected.prop('checked'), true);
+    assert.equal(selected.attr('checked'), 'checked');
+  } finally { bridge.close(); }
+});
+
+test('prop handles empty selections, HTML names, functional setters and removal', () => {
+  const first = {nodeType: 1, checked: true}, second = {nodeType: 1, checked: false};
+  const text = {nodeType: 3};
+  const {window, bridge} = fixture([first, second, text]);
+  try {
+    const $ = window.$, selected = $('body').find('input');
+    assert.equal(selected.prop('checked', function(index, old) {
+      assert.equal(this, [first, second][index]);
+      return !old;
+    }), selected);
+    assert.equal(first.checked, false);
+    assert.equal(second.checked, true);
+    assert.equal(text.checked, undefined);
+    selected.prop({class: 'enabled', readonly: true, answer: 42});
+    assert.equal(first.className, 'enabled');
+    assert.equal(first.readOnly, true);
+    assert.equal(second.answer, 42);
+    assert.equal(selected.removeProp('answer'), selected);
+    assert.equal(Object.hasOwn(first, 'answer'), false);
+    assert.equal(Object.hasOwn(second, 'answer'), false);
+    const empty = $(null);
+    assert.equal(empty.prop('checked'), undefined);
+    assert.equal(empty.prop('checked', true), empty);
+    const svg = {nodeType: 1, namespaceURI: 'http://www.w3.org/2000/svg'};
+    $(svg).prop('class', 'literal');
+    assert.equal(svg.class, 'literal');
+    assert.equal(svg.className, undefined);
   } finally { bridge.close(); }
 });

@@ -37,6 +37,8 @@ internal class CompatibilityResources(
     val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
     val hostReadyPrompt = "nyx-card-ready:${UUID.randomUUID()}"
     val backgroundStatusPrompt = "nyx-background:${UUID.randomUUID()}:"
+    // 仅父页闭包与原生持有，用于把被拦截的当前文档导航转成受控重建。
+    val frameReloadToken = UUID.randomUUID().toString()
     private val background: CompatibilityBackgroundScripts
     val backgroundRequested get() = background.requested
     private val backgroundScripts: List<ByteArray>
@@ -201,7 +203,8 @@ internal class CompatibilityResources(
             rejectUnless(result.put("$SCRIPT_ORIGIN/assets/$name", script) == null)
             for (rawUrl in urls) {
                 val url = rawUrl as? String ?: throw CompatibilityRejection("invalid_input")
-                rejectUnless(validScriptAlias(url) && url !in mediaAliases && result.put(url, script) == null)
+                val address = if (url.startsWith("/")) "$origin$url" else url
+                rejectUnless(validScriptAlias(url) && address !in mediaAliases && result.put(address, script) == null)
             }
         }
         return result
@@ -223,6 +226,7 @@ internal class CompatibilityResources(
     }
 
     @Synchronized fun hasDocument(id: String) = documents.any { it.id == id }
+    @Synchronized fun isBackgroundOnly() = scriptsEnabled && backgroundRequested && documents.isEmpty()
     @Synchronized fun frameToken(id: String): Any? = routes[id]
     @Synchronized fun frameUrl(id: String): String? = routes[id]?.url
     @Synchronized fun frameDocument(id: String): CompatibilityDocument? = routes[id]?.document
@@ -309,6 +313,8 @@ internal class CompatibilityResources(
         .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")
         .put("hostReadyPrompt", hostReadyPrompt)
         .put("backgroundStatusPrompt", if (backgroundRequested) backgroundStatusPrompt else "")
+        .put("frameReloadToken", if (scriptsEnabled) frameReloadToken else "")
+
         .put("frames", JSONArray().apply {
             for (document in documents) {
                 routes[document.id]?.let { put(document.descriptor(it.url)) }
@@ -355,6 +361,9 @@ internal class CompatibilityResources(
     @Synchronized fun allowFrameNavigation(url: String): Boolean = !closed &&
         (routes.values.any { it.url == url && it.unloaded.get() } ||
             background.resolve(url)?.let { url == it.url && !it.documentServed } == true)
+
+    @Synchronized fun loadedFrameUrl(url: String): Boolean = !closed && scriptsEnabled &&
+        routes.values.any { it.url == url && !it.unloaded.get() }
 
     // 背景路由保留，不允许错误目的地、已撤销文档或未知模块落到通用资源匹配。
     private fun serveBackground(url: String, request: WebResourceRequest): WebResourceResponse {
@@ -441,7 +450,8 @@ internal class CompatibilityResources(
             }
             val script = scripts[url]
             if (script != null) {
-                if (!scriptRequest || routes.values.none { !it.unloaded.get() }) return denied()
+                val loaded = routes.values.any { !it.unloaded.get() } || background.descriptors().length() > 0
+                if (!scriptRequest || !loaded) return denied()
                 return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy())
             }
             val name = resolve(url)
@@ -521,18 +531,23 @@ internal class CompatibilityResources(
     private val commonPolicy = "default-src 'none'; connect-src 'none'; worker-src 'none'; " +
         "object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'; " +
         "manifest-src 'none'; webrtc 'block'; "
-    private val hostPolicy get() = commonPolicy + "script-src 'self'; style-src 'self'; " +
+    private val resourceSources get() = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") +
+        if (externalResourcesEnabled) " https:" else ""
+    // 获准脚本可在父页原模块环境导入已登记的本地模块；静态卡片保持静态策略。
+    private val hostPolicy get() = commonPolicy +
+        "script-src 'self'${if (scriptsEnabled) " 'unsafe-eval'" else ""}; style-src 'unsafe-inline' $resourceSources data:; " +
+        "img-src $resourceSources data: blob:; font-src $resourceSources data: blob:; " +
         "frame-src 'self'; frame-ancestors 'none'"
     // Vue 模板编译只在登记了固定审核版本的脚本文档放行，与外链开关无关。
     private fun documentPolicy(moduleUrls: List<String> = emptyList(), reviewedVue: Boolean = false): String {
         val net = if (externalResourcesEnabled) " https:" else ""
-        val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") + net
+        val sources = resourceSources
         val inline = if (scriptsEnabled) "'unsafe-inline'" else "'none'"
         val eval = if (scriptsEnabled && reviewedVue) " 'unsafe-eval'" else ""
         val blob = if (scriptsEnabled && externalResourcesEnabled) " blob:" else ""
         val script = (listOf(inline) + scripts.keys + moduleUrls).joinToString(" ") + eval + blob + net
         // 脚本帧与兼容父页同源，作者可按酒馆习惯访问 window.parent；导航、弹窗、表单仍受沙箱限制。
-        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin" else "allow-same-origin"
+        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin allow-modals" else "allow-same-origin"
         val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
@@ -625,8 +640,9 @@ internal class CompatibilityResources(
             // 全局 z 跟随上游 JS-Slash-Runner 的 Zod 4；Zod 3 的精确 URL 仍保留。
             "z" to ("vendor/zod-4.4.3.js" to
                 "253818b07a88cf19fa3eb732379faae025235226c95d604d125e43c8ad0a16d6"),
-            "YAML" to ("vendor/js-yaml-5.5.0.js" to
-                "213470960d9c2ff1d01f9164e5017749bfc383d8a6ebb8683f35c76e8c6d052b"),
+            // YAML 全局必须提供上游 yaml 2 的 Document API；js-yaml 精确导入地址仍独立保留。
+            "YAML" to ("vendor/yaml-2.9.1.js" to
+                "f2703002fda7bee0a10aa1b91ec594fb94024be8fa071bba4ef115ba1b77291b"),
         )
         private const val BACKGROUND_SUFFIX = "-background-"
         private const val MAX_BACKGROUND_SCRIPT_BYTES = 16 * 1024 * 1024
@@ -673,6 +689,10 @@ internal class CompatibilityResources(
 
         private fun validScriptAlias(url: String): Boolean {
             if (url.length > 512) return false
+            if (url.startsWith("/") && !url.startsWith("//")) {
+                val local = url.removePrefix("/")
+                return path.matches(local) && local.split('/').none { it == "." || it == ".." }
+            }
             val match = scriptAlias.matchEntire(url) ?: return false
             val host = match.groupValues[1]
             return host.length <= 253 && "https://$host" != ASSET_ORIGIN && "https://$host" != SCRIPT_ORIGIN &&

@@ -3,6 +3,69 @@ part of 'chat_card_script_host.dart';
 
 /// 消息读写与结构变更的私有实现，租约、回执和候选归属校验保持原样。
 extension ChatCardScriptMessages on ChatCardScriptHost {
+  /// 旧会话只存了选中开场时补齐原卡候选；不重跑正则，也不覆盖编辑过的开场。
+  Future<void> prepareMessages() async {
+    _check();
+    final session = _session!;
+    final stream = session.messageStream;
+    final opening = stream.opening;
+    final choices = session.openingChoices;
+    if (opening == null ||
+        stream.messages.length != 1 ||
+        stream.turnLinks.isNotEmpty ||
+        opening.swipes.length != 1 ||
+        choices.length <= 1 ||
+        choices.length > ChatMessageRecord.maxSwipes ||
+        stream.openingVisibility == ChatMessageVisibility.deleted) {
+      return;
+    }
+    final selected = choices.indexOf(opening.mes);
+    if (selected < 0) return;
+    final candidateIds = <String>[];
+    for (var index = 0; index < choices.length; index++) {
+      candidateIds.add(
+        index == selected
+            ? opening.candidateIds.single
+            : ChatCandidateIdentity.fresh([
+                ...opening.candidateIds,
+                ...candidateIds,
+              ]),
+      );
+    }
+    final record = ChatMessageRecord(
+      id: opening.id,
+      role: opening.role,
+      name: opening.name,
+      hidden: opening.hidden,
+      mes: opening.mes,
+      createdAt: opening.createdAt,
+      swipes: choices,
+      candidateIds: candidateIds,
+      swipeId: selected,
+      variables: [
+        for (var i = 0; i < choices.length; i++)
+          i == selected ? opening.selectedVariables : <String, Object?>{},
+      ],
+      swipeInfo: [
+        for (var i = 0; i < choices.length; i++)
+          i == selected ? opening.selectedInfo : <String, Object?>{},
+      ],
+      extra: opening.extra,
+    );
+    final expected = session.revision;
+    await _serializeWrite<int>(
+      session,
+      (current) => chat.commitCardScriptStream(
+        stream,
+        updates: [record],
+        expectedRevision: expected,
+        isCurrent: () => current() && session.revision == expected,
+      ),
+      isCurrent: _current,
+      revoked: ChatCardScriptHost._neverRevoked,
+    );
+  }
+
   /// The explicit allowlist excludes provider settings, credentials, global
   /// variables and plugin grants. Message indices are the canonical stream's
   /// array indices, including unprojected and hidden records.
@@ -10,6 +73,16 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     _check();
     final session = _session!;
     final stream = session.messageStream;
+    final completedTurnId = chat.completedReplyTurnId;
+    final completedLink = stream.turnLinks
+        .where((link) => link.state.id == completedTurnId)
+        .firstOrNull;
+    final generatingTurn = session.turns
+        .where((turn) => turn.status == ChatTurnStatus.generating)
+        .lastOrNull;
+    final generatingLink = stream.turnLinks
+        .where((link) => link.state.id == generatingTurn?.id)
+        .firstOrNull;
     final active = chat.readActiveVariableSnapshot(session.id);
     final global =
         _sharedVariableSnapshots['global'] ??
@@ -51,11 +124,36 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
       },
       'context': {
         'chatId': session.id,
+        'composer': {
+          'text': chat.draft,
+          'draftRevision': session.draftRevision,
+        },
         'characterId': session.character.id,
         'userName': session.macros.userName,
         'characterName': session.character.name,
-        'characterData': TavernResourceDtoMapper.character(session.character),
+        'characterData': {
+          ...TavernResourceDtoMapper.character(session.character),
+          'name': session.character.name,
+          'avatar': _characterAvatar,
+          'chat': session.id,
+        },
+        'saving': session.saving,
+        'chatMessageIndices': _chatMessageIndices(stream),
+        // 完成序号来自真实生成收尾；流式占位和变量保存都不能伪装成收到新回复。
+        'generation': {
+          'busy': chat.busy,
+          'completedSerial': chat.completedReplySerial,
+          'completedMessageIndex': completedLink == null
+              ? null
+              : stream.indexOfId(completedLink.assistantMessageId),
+          'generatingMessageIndex': generatingLink == null
+              ? null
+              : stream.indexOfId(generatingLink.assistantMessageId),
+        },
         'worldbooks': _worldbookSnapshot(),
+        'worldbookSettings': TavernResourceDtoMapper.lorebookSettings(
+          session.worldbookSettings,
+        ),
         // 文档重建后桥用该表恢复各脚本的按钮，缺失时为空。
         'script_buttons': _scriptButtons,
       },
@@ -75,6 +173,7 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     bool Function() requestCurrent, {
     ChatCardScriptRequestContext? structuralRequest,
     Future<void>? revoked,
+    bool canWriteCandidateVariables = false,
   }) {
     _check(requestCurrent);
     // 已提交的队列任务在保存期间独占会话写入；后来的请求立即得到 busy，
@@ -94,6 +193,7 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
         documentId,
         current,
         structuralRequest: structuralRequest,
+        canWriteCandidateVariables: canWriteCandidateVariables,
       ),
       isCurrent: requestCurrent,
       revoked:
@@ -111,6 +211,7 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     String documentId,
     bool Function() requestCurrent, {
     ChatCardScriptRequestContext? structuralRequest,
+    required bool canWriteCandidateVariables,
   }) async {
     _check(requestCurrent);
     final opId = params['opId'];
@@ -234,7 +335,15 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
         if (index is! int || !seen.add(index)) throw StateError('invalid');
         final old = stream.messageAt(index);
         if (old == null) throw StateError('invalid');
-        updates.add(_patch(old, patch, index, sourceIndex));
+        updates.add(
+          _patch(
+            old,
+            patch,
+            index,
+            sourceIndex,
+            canWriteCandidateVariables: canWriteCandidateVariables,
+          ),
+        );
       }
     }
     bool current() =>
@@ -395,8 +504,9 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     ChatMessageRecord old,
     Map<String, Object?> patch,
     int index,
-    int sourceIndex,
-  ) {
+    int sourceIndex, {
+    bool canWriteCandidateVariables = false,
+  }) {
     ChatCardScriptHost._keys(patch, const {
       'message_id',
       'message',
@@ -428,12 +538,14 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
         texts[swipe] = text;
       }
       final canWriteData = index == sourceIndex && swipe == old.swipeId;
+      // 仅原生租约与消息变量写授权允许批量写入；沿用本次 CAS 读到的稳定候选身份。
       final variables = _candidateMaps(
         old.variables,
         decoded.swipesData,
         decoded.variables,
         swipe,
-        canWriteData,
+        canWriteData || canWriteCandidateVariables,
+        allCandidates: canWriteCandidateVariables,
       );
       final info = _candidateMaps(
         old.swipeInfo,
@@ -631,8 +743,9 @@ List<Map<String, Object?>> _candidateMaps(
   List<Map<String, Object?>?>? supplied,
   Map<String, Object?>? selected,
   int swipe,
-  bool canWriteSelected,
-) {
+  bool canWriteSelected, {
+  bool allCandidates = false,
+}) {
   if (selected != null && !canWriteSelected) {
     throw StateError('unavailable');
   }
@@ -653,7 +766,9 @@ List<Map<String, Object?>> _candidateMaps(
     for (var i = 0; i < old.length; i++) {
       final value = supplied[i]!;
       if (_sameJson(value, old[i])) continue;
-      if (!canWriteSelected || i != swipe) throw StateError('unavailable');
+      if (!allCandidates && (!canWriteSelected || i != swipe)) {
+        throw StateError('unavailable');
+      }
       result[i] = value;
     }
   }

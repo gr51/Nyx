@@ -6,8 +6,9 @@ internal val compatibilityScriptHost = """
   const scriptKnownMethods = new Set(['state.flush','chat.set','vars.set','generate.start','generate.raw','generate.cancel','slash.trigger',
     'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
     'storage.set','storage.remove','storage.clear','storage.reset',
-    'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate','vars.replace',
-    'resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.character',
+    'state.persist','chat.messages.get','chat.draft.get','chat.draft.set','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate','vars.get','vars.replace',
+    'character.get','persona.get','preset.get','session.resources','resource.document',
+    'resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.settings.set','resource.worldbook.character',
     'resource.worldbook.names','resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
     'commands.execute','generation.start','generation.raw','generation.cancel',
     'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
@@ -105,10 +106,14 @@ internal val compatibilityScriptHost = """
       return;
     }
     if (!Number.isSafeInteger(slot.mount) || data.mount !== slot.mount) return;
+    if (!slot.background && slot.reloadRequested) return;
+    if (!slot.background && data.kind === 'reload') { requestFrameReload(slot); return; }
     if (slot.background && ['height', 'ready', 'diagnostic'].includes(data.kind)) return;
     if (data.kind === 'height') {
       if (!Number.isFinite(data.height) || data.height < 1 || data.height > 32768) return;
       const height = Math.ceil(data.height);
+      const interactive = data.interactiveScroll === true;
+      if (slot.interactiveScroll !== interactive) { slot.interactiveScroll = interactive; dirty = true; }
       if (slot.height === height) return;
       const saved = scrollState();
       slot.frame.style.height = height + 'px';
@@ -170,7 +175,7 @@ internal val compatibilityScriptHost = """
             if (!scriptResult(reply.result)) scriptRevoke(item, 'stale');
           } else {
             const error = ['invalid','invalid_input','unavailable','busy','stale','limit','input_too_large',
-              'timeout','cancelled','host_failure','failed','denied','forbidden','response_too_large'].includes(reply.error) ?
+              'timeout','cancelled','host_failure','failed','denied','forbidden','response_too_large','not_found'].includes(reply.error) ?
               reply.error : 'unavailable';
             // 传输拒绝保留固定错误码，按原业务身份结束；不尝试第二通道或重发副作用。
             scriptResult({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,

@@ -80,11 +80,16 @@ final class ChatCardSlashSend extends ChatCardSlashEffect {
   final String text;
 }
 
-/// A confirmed send-and-trigger intent committed by one generation owner.
+/// 一次确认的发送与生成动作；有变量前缀时，完整变量表与用户消息必须一次提交。
 final class ChatCardSlashSendAndTrigger extends ChatCardSlashEffect {
-  const ChatCardSlashSendAndTrigger(super.expectedRevision, this.text);
+  const ChatCardSlashSendAndTrigger(
+    super.expectedRevision,
+    this.text, {
+    this.variables,
+  });
 
   final String text;
+  final Map<String, Object?>? variables;
 }
 
 final class ChatCardSlashTrigger extends ChatCardSlashEffect {
@@ -139,10 +144,11 @@ final class ChatCardSlashException implements Exception {
 /// * chat variables: `/getvar key`, `/setvar key=key text`,
 ///   `/addvar key=key number`, plus the `/getchavar` and `/setchavar` aliases.
 /// * shared scope: `/getglobalvar key` and `/setglobalvar key=key text`.
-/// * messages: `/send text` (durably appends a user message without generation),
-///   an adjacent `/send text | /trigger` pair (one atomic send and
-///   generation attempt), `/sys text` and `/sendas text` (structural append
-///   without generation), `/del [index]` (last message by default).
+/// * messages: `/send text` durably appends a user message; an adjacent
+///   `/send text | /trigger` pair accepts preceding chat-variable writes and
+///   commits the variables and user message together before generation.
+///   `/sys text` and `/sendas text` append without generation; `/del [index]`
+///   deletes the last message by default.
 /// * generation: `/continue`, `/regenerate`, `/stop`.
 /// * durable state: `/flush`.
 /// * terminal value commands: `/pass [text]`, `/echo [text]`, `/comment [text]`
@@ -270,7 +276,16 @@ final class ChatCardSlashCommands {
           return '';
         case _Command.sendAndTrigger:
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
-          final effect = ChatCardSlashSendAndTrigger(snapshot.revision, text);
+          final effect = ChatCardSlashSendAndTrigger(
+            snapshot.revision,
+            text,
+            variables: staged.isEmpty
+                ? null
+                : Map<String, Object?>.unmodifiable({
+                    ...snapshot.values,
+                    ...staged,
+                  }),
+          );
           await _confirm(lease, effect);
           if (!await _whileCurrent(
             lease,
@@ -462,8 +477,7 @@ enum _Command {
   regenerate,
   stop;
 
-  /// Effect commands hand work to another owner and end the pipeline, so a
-  /// preceding staged variable write could never be committed.
+  /// 副作用结束管道；只有 sendAndTrigger 能同时消费暂存的聊天变量。
   bool get isEffect =>
       this == send ||
       this == sendAndTrigger ||
@@ -510,23 +524,9 @@ List<_Step> _parse(String source) {
   if (source.length > _maxSource) _fail(ChatCardSlashError.limit);
   if (_controls.hasMatch(source)) _fail(ChatCardSlashError.invalidSyntax);
   final steps = <_Step>[];
-  var writes = false;
-  var terminal = false;
   final segments = _splitPipeline(source);
   for (var index = 0; index < segments.length; index++) {
-    final step = _parseStep(segments[index], hasPipe: index > 0);
-    final sendTriggerPair =
-        index > 0 &&
-        step.command == _Command.trigger &&
-        steps.isNotEmpty &&
-        steps.last.command == _Command.send;
-    // 组合发送只豁免相邻 /trigger 的终止限制；前置变量写入仍在 /send 处拒绝。
-    if ((terminal && !sendTriggerPair) || (step.command.isEffect && writes)) {
-      _fail(ChatCardSlashError.nonAtomic);
-    }
-    writes |= step.command.writes;
-    terminal = step.command.isTerminal;
-    steps.add(step);
+    steps.add(_parseStep(segments[index], hasPipe: index > 0));
   }
   if (steps.length >= 2 &&
       steps[steps.length - 2].command == _Command.send &&
@@ -545,6 +545,19 @@ List<_Step> _parse(String source) {
     if (trigger.key != null || trigger.text != null || trigger.index != null) {
       _fail(ChatCardSlashError.invalidSyntax);
     }
+  }
+  var writes = false;
+  var sharedWrite = false;
+  var terminal = false;
+  for (final step in steps) {
+    // 仅聊天变量可与 send/trigger 合为同一次提交；共享写入和其他副作用维持隔离。
+    final atomicSend = step.command == _Command.sendAndTrigger && !sharedWrite;
+    if (terminal || (step.command.isEffect && writes && !atomicSend)) {
+      _fail(ChatCardSlashError.nonAtomic);
+    }
+    writes |= step.command.writes;
+    sharedWrite |= step.command == _Command.setGlobal;
+    terminal = step.command.isTerminal;
   }
   return steps;
 }
@@ -652,7 +665,14 @@ _Step _parseStep(String segment, {required bool hasPipe}) {
     key = _parseKey((named[1] ?? named[2])!);
     arguments = arguments.substring(named.end).trim();
   }
-  final text = arguments.isEmpty ? null : _textArgument(arguments);
+  // 部分旧卡显式写 value=；只为本地赋值接受该别名，空值不继承前一管道。
+  final namedValue = command == _Command.set && arguments.startsWith('value=');
+  if (namedValue) arguments = arguments.substring('value='.length).trim();
+  final text = namedValue && arguments.isEmpty
+      ? ''
+      : arguments.isEmpty
+      ? null
+      : _textArgument(arguments);
   if (text == null || text == _pipe) {
     if (!hasPipe) _fail(ChatCardSlashError.unsupportedArguments);
     return (command: command, key: key, text: null, index: null);

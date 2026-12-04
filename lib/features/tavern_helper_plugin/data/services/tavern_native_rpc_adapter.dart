@@ -13,8 +13,17 @@ final class TavernNativeRpcAdapter {
   static const _cancelMethod = 'generation.cancel';
   static const _generationMethods = {'generation.start', 'generation.raw'};
   static const _hostErrorCodes = {
-    'busy', 'conflict', 'denied', 'invalid', 'limit', 'revoked', 'save_failed',
-    'stale', 'storage_needs_reset', 'unavailable',
+    'busy',
+    'conflict',
+    'denied',
+    'invalid',
+    'limit',
+    'revoked',
+    'save_failed',
+    'stale',
+    'storage_needs_reset',
+    'unavailable',
+    'not_found',
   };
 
   final TavernNativeHostBridge host;
@@ -28,8 +37,10 @@ final class TavernNativeRpcAdapter {
 
   bool _isCurrent(TavernNativeRequestContext request, DateTime deadline) {
     try {
-      return !_closed && DateTime.now().isBefore(deadline) &&
-          request.isCurrent() && (request.nativeLease?.isCurrent() ?? true);
+      return !_closed &&
+          DateTime.now().isBefore(deadline) &&
+          request.isCurrent() &&
+          (request.nativeLease?.isCurrent() ?? true);
     } catch (_) {
       return false;
     }
@@ -65,12 +76,16 @@ final class TavernNativeRpcAdapter {
       TavernProtocol.fail(TavernError.unavailable);
     }
 
-    final lease = TavernWriteLease(isCurrent: () => _isCurrent(request, deadline));
+    final lease = TavernWriteLease(
+      isCurrent: () => _isCurrent(request, deadline),
+    );
     void Function()? revoke = lease.cancel;
-    unawaited(revoked.then<void>(
-      (_) => revoke?.call(),
-      onError: (Object _) => revoke?.call(),
-    ));
+    unawaited(
+      revoked.then<void>(
+        (_) => revoke?.call(),
+        onError: (Object _) => revoke?.call(),
+      ),
+    );
     if (cancel) {
       _cancelPending = true;
     } else {
@@ -83,7 +98,10 @@ final class TavernNativeRpcAdapter {
         lease.check();
         inHost = true;
         final result = await host.dispatchNative(
-          method, safe, request: request, lease: lease,
+          method,
+          safe,
+          request: request,
+          lease: lease,
         );
         inHost = false;
         lease.check();

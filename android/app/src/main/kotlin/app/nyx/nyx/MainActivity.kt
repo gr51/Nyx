@@ -44,6 +44,9 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(app.nyx.nyx.documents.LocalDocumentSavePlugin::class.java)) {
             flutterEngine.plugins.add(app.nyx.nyx.documents.LocalDocumentSavePlugin())
         }
+        if (!flutterEngine.plugins.has(app.nyx.nyx.webview.NyxWebFilePicker::class.java)) {
+            flutterEngine.plugins.add(app.nyx.nyx.webview.NyxWebFilePicker())
+        }
         if (!flutterEngine.plugins.has(ActivityPlatformViews::class.java)) {
             flutterEngine.plugins.add(ActivityPlatformViews())
         }

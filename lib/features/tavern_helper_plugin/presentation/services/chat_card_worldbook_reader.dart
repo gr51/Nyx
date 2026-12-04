@@ -313,13 +313,16 @@ final class ChatCardWorldbookReader {
       final extensions = value['extensions'] is Map<String, dynamic>
           ? value['extensions'] as Map<String, dynamic>
           : const <String, dynamic>{};
-      projected['$id'] = {
+      final converted = <String, dynamic>{
         'uid': id,
         'key': value['keys'] is List ? value['keys'] : const <Object?>[],
         'keysecondary': value['secondary_keys'] is List
             ? value['secondary_keys']
             : const <Object?>[],
         'comment': value['comment'] is String ? value['comment'] : '',
+        'addMemo':
+            value['comment'] is String &&
+            (value['comment'] as String).isNotEmpty,
         'content': value['content'] is String ? value['content'] : '',
         'constant': value['constant'] == true,
         'selective': value['selective'] == true,
@@ -330,7 +333,7 @@ final class ChatCardWorldbookReader {
         'excludeRecursion': extensions['exclude_recursion'] ?? false,
         'preventRecursion': extensions['prevent_recursion'] ?? false,
         'delayUntilRecursion': extensions['delay_until_recursion'] ?? false,
-        'disable': value['enabled'] == false,
+        'disable': value['enabled'] != true,
         'displayIndex': extensions['display_index'] ?? index,
         'probability': extensions['probability'] ?? 100,
         'useProbability': extensions['useProbability'] ?? true,
@@ -352,13 +355,37 @@ final class ChatCardWorldbookReader {
         'delay': extensions['delay'],
         'extensions': extensions,
         'triggers': extensions['triggers'] ?? const <Object?>[],
+        'matchPersonaDescription':
+            extensions['match_persona_description'] ?? false,
+        'matchCharacterDescription':
+            extensions['match_character_description'] ?? false,
+        'matchCharacterPersonality':
+            extensions['match_character_personality'] ?? false,
+        'matchCharacterDepthPrompt':
+            extensions['match_character_depth_prompt'] ?? false,
+        'matchScenario': extensions['match_scenario'] ?? false,
+        'matchCreatorNotes': extensions['match_creator_notes'] ?? false,
         'ignoreBudget': extensions['ignore_budget'] ?? false,
       };
+      if (!value.containsKey('keys')) converted.remove('key');
+      if (!value.containsKey('content')) converted.remove('content');
+      if (!value.containsKey('insertion_order')) converted.remove('order');
+      projected['$id'] = converted;
     }
+    final originalData = <String, dynamic>{
+      ...book,
+      'entries': [
+        for (final (index, value) in entries.indexed)
+          if (value is Map<String, dynamic>)
+            {...value, 'id': value['id'] ?? index}
+          else
+            value,
+      ],
+    };
     return {
       ...book,
       'entries': projected,
-      'originalData': book['originalData'] ?? book,
+      'originalData': book['originalData'] ?? originalData,
     };
   }
 

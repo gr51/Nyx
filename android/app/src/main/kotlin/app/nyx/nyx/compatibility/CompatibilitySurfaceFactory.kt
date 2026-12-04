@@ -4,6 +4,7 @@ package app.nyx.nyx.compatibility
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -20,7 +21,10 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.widget.FrameLayout
+import app.nyx.nyx.webview.NyxWebDialogs
+import app.nyx.nyx.webview.NyxWebFilePicker
 import app.nyx.nyx.webview.NyxWebHostView
+import app.nyx.nyx.webview.NyxWebSystemUi
 import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebProfileLease
 import app.nyx.nyx.webview.NyxWebViewCore
@@ -145,6 +149,7 @@ private class CompatibilityPlatformView(
     private val pending = mutableMapOf<MethodChannel.Result, Runnable>()
     private var activationDeadline: Runnable? = null
     private var sampling = false
+    private var flutterVisibleBounds: Pair<CompatibilityResources, JSONObject>? = null
     private var lastStatus: String? = null
     private var statusMonitor: Runnable? = null
     private var pendingHostReady = false
@@ -157,6 +162,8 @@ private class CompatibilityPlatformView(
     private var backgroundApplied = false
     private var backgroundCommand: Runnable? = null
     private var backgroundCommandCompletion: ((String) -> Unit)? = null
+    private var stopSystemUiObservation: (() -> Unit)? = null
+    private var reloadReported = false
     init {
         pigeonHost.register()
         container.lifecycleChanged = ::updateLifecycle
@@ -212,9 +219,9 @@ private class CompatibilityPlatformView(
                     resources = next
                     resourceOwner = null
                     scriptStateRevision = -1L
-                    backgroundWanted = false
+                    backgroundWanted = next.isBackgroundOnly()
                     trace(CompatibilityLifecycleEvent.START_ACCEPTED)
-                    // start 可以先于 AndroidView 附着；真正的创建只在可见时发生。
+                    // 普通卡面等待可见；已授权纯后台面只在 Activity 前台执行。
                     updateLifecycle()
                     result.success(true)
                 }
@@ -235,6 +242,7 @@ private class CompatibilityPlatformView(
                     finishBackgroundCommand("superseded")
                     backgroundWanted = active
                     backgroundCommandCompletion = { outcome -> result.success(outcome) }
+                    updateLifecycle()
                     syncBackground(current)
                 }
                 "syncProjection" -> {
@@ -336,6 +344,28 @@ private class CompatibilityPlatformView(
                         .put("args", payloadArgs)
                     evaluate(current, "deliverScriptEvent", payload, result)
                 }
+                "setVisibleBounds" -> {
+                    val current = resources
+                    if (current == null || !ready || !current.matches(input)) {
+                        result.success(false)
+                        return
+                    }
+                    rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "top", "height", "width"))
+                    fun number(key: String): Double = (input[key] as? Number)?.toDouble()
+                        ?.takeIf { it.isFinite() } ?: throw CompatibilityRejection("invalid_input")
+                    val top = number("top"); val height = number("height"); val width = number("width")
+                    val view = web ?: throw CompatibilityRejection("unavailable")
+                    val density = view.resources.displayMetrics.density.toDouble()
+                    rejectUnless(density.isFinite() && density > 0.0)
+                    // top 是整块多帧 surface 的逻辑偏移，不能套用单帧高度上限；容许物理像素取整误差。
+                    val layoutHeight = view.height / density
+                    val layoutWidth = view.width / density
+                    rejectUnless(top >= 0.0 && height >= 1.0 && width in 1.0..8192.0 &&
+                        top + height <= layoutHeight + 1.0 && width <= layoutWidth + 1.0)
+                    flutterVisibleBounds = current to JSONObject().put("top", top)
+                        .put("height", height).put("width", width)
+                    result.success(true)
+                }
                 "destroyFrame", "rebuildFrame", "measureFrame", "setViewportHeight" -> {
                     val current = resources
                     if (current == null || !ready || !current.matches(input)) {
@@ -376,16 +406,21 @@ private class CompatibilityPlatformView(
         }
     }
 
+    private fun canRun(current: CompatibilityResources) = container.visibleForRendering ||
+        (current.isBackgroundOnly() && backgroundWanted && container.foregroundForScripts)
+
     private fun updateLifecycle() {
         val current = resources ?: return
         if (projectionUpdating) return
         if (disposed) return
-        if (!container.visibleForRendering) {
+        webOwner?.setOffscreenExecutionAllowed(current.isBackgroundOnly())
+        if (!canRun(current)) {
             // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，暂停轮询并休眠离屏渲染以保留状态且释放瓦片缓存。
             statusMonitor?.let(main::removeCallbacks)
             statusMonitor = null
             webOwner?.setActive(false)
-            syncBackground(current)
+            // 系统窗口只暂时接管焦点；保留正在等文件/确认结果的后台文档及其闭包。
+            if (web?.let(NyxWebSystemUi::isPending) != true) syncBackground(current)
             pausedForVisibility = web != null
             return
         }
@@ -415,6 +450,12 @@ private class CompatibilityPlatformView(
         }
     }
 
+    private fun requestHostReload(current: CompatibilityResources, view: WebView) {
+        if (reloadReported || !current.scriptsEnabled || !ready || !hostCurrent(current, view)) return
+        reloadReported = true
+        pigeonHost.publish("state", current.scope + mapOf("state" to "reload_requested"))
+    }
+
     private fun hostCurrent(current: CompatibilityResources, view: WebView): Boolean {
         val owner = webOwner ?: return false
         return !disposed && resources === current && web === view && resourceOwner === owner && owner.view === view
@@ -440,7 +481,11 @@ private class CompatibilityPlatformView(
             finishBackgroundCommand("unavailable")
             return
         }
-        val active = backgroundWanted && container.visibleForRendering
+        if (NyxWebSystemUi.isPending(view) && !canRun(current) && backgroundWanted) {
+            finishBackgroundCommand("deferred")
+            return
+        }
+        val active = backgroundWanted && canRun(current)
         // 意图反转时先撤销读取和终态身份，不等待旧 JavaScript 回执。
         if (!active && backgroundMounted) {
             backgroundMounted = false
@@ -494,7 +539,7 @@ private class CompatibilityPlatformView(
 
     private fun backgroundPrompt(current: CompatibilityResources, url: String, message: String): Boolean {
         if (!current.backgroundRequested || !backgroundMounted || !backgroundWanted ||
-            !container.visibleForRendering || url != current.page || web?.url != current.page ||
+            !canRun(current) || url != current.page || web?.url != current.page ||
             !message.startsWith(current.backgroundStatusPrompt) || message.length > 1024) return false
         return try {
             val payload = JSONObject(message.substring(current.backgroundStatusPrompt.length))
@@ -536,6 +581,8 @@ private class CompatibilityPlatformView(
             host = NyxWebHostView.forView(configured)
             configured.settings.apply {
                 javaScriptEnabled = true // 宿主自有脚本；作者脚本仅在显式开启的同源沙箱帧中执行。
+                // 已授权脚本通过文件输入读取系统选择的 content URI；本机文件路径仍保持禁用。
+                allowContentAccess = current.scriptsEnabled
                 // 当前会话授权后允许 HTTPS 网络能力；资源仍必须经过本实例的受控拦截器。
                 blockNetworkLoads = !current.externalResourcesEnabled
                 setSupportMultipleWindows(true)
@@ -550,6 +597,13 @@ private class CompatibilityPlatformView(
         resourceOwner = host
         web = view
         val activeOwner = checkNotNull(host)
+        reloadReported = false
+        stopSystemUiObservation = NyxWebSystemUi.observe(view) { active ->
+            if (hostCurrent(current, view)) {
+                pigeonHost.publish("state", current.scope + mapOf("state" to "system_ui", "active" to active))
+                updateLifecycle()
+            }
+        }
         fun hostCurrent() = !disposed && web === view && resources === current &&
             webOwner === activeOwner && resourceOwner === activeOwner && activeOwner.view === view
         scriptRelay = CompatibilityScriptRelay(main, current, view,
@@ -567,7 +621,7 @@ private class CompatibilityPlatformView(
                         runCatching { compatibilityInteger(request.params.get("mount"), 1) }.getOrNull() != current.surfaceMount) {
                         reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
                     } else {
-                        if (container.visibleForRendering) completeReady(current, view) else pendingHostReady = true
+                        if (canRun(current)) completeReady(current, view) else pendingHostReady = true
                         reply.success("{}")
                     }
                 } else if (request.method == "script.request" || request.method == "script.cancel") {
@@ -602,7 +656,7 @@ private class CompatibilityPlatformView(
             readyPrompt = if (bridgeTransport == "prompt") current.hostReadyPrompt else "",
             onReady = { readyView ->
                 if (!ready) {
-                    if (container.visibleForRendering) {
+                    if (canRun(current)) {
                         completeReady(current, readyView)
                     } else {
                         // 短暂离屏（如 Reparenting/弹层）后恢复可见时立即完成就绪握手。
@@ -634,39 +688,74 @@ private class CompatibilityPlatformView(
                 return true
             }
             override fun onJsAlert(v: WebView, url: String, message: String, result: JsResult): Boolean {
-                result.cancel()
-                return true
+                if (v !== view || !hostCurrent() || !current.scriptsEnabled) {
+                    result.cancel()
+                    return true
+                }
+                return NyxWebDialogs.alert(v, message, result)
             }
             override fun onJsConfirm(v: WebView, url: String, message: String, result: JsResult): Boolean {
-                result.cancel()
-                return true
+                if (v !== view || !hostCurrent() || !current.scriptsEnabled) {
+                    result.cancel()
+                    return true
+                }
+                return NyxWebDialogs.confirm(v, message, result)
             }
             override fun onJsPrompt(v: WebView, url: String, message: String, default: String?, result: JsPromptResult): Boolean =
                 promptInteraction.handle(v, url, message, result)
             override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                callback.onReceiveValue(null)
-                return true
+                if (v !== view || !hostCurrent() || !current.scriptsEnabled) {
+                    callback.onReceiveValue(null)
+                    return true
+                }
+                return NyxWebFilePicker.show(v, callback, params)
             }
         }
         view.webViewClient = object : NyxWebViewCore.RendererAwareClient() {
-            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest) = current.serve(request)
-            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame || request.method != "GET" ||
-                    !current.allowFrameNavigation(request.url.toString())
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse {
+                if (request.isForMainFrame && request.url.toString() == current.page && ready) {
+                    main.post { requestHostReload(current, v) }
+                }
+                return current.serve(request)
+            }
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (request.isForMainFrame) {
+                    if (url == current.page) requestHostReload(current, v)
+                    return true
+                }
+                if (request.method != "GET") return true
+                if (current.allowFrameNavigation(url)) return false
+                // WebView 取消重复文档导航时没有后续 load；由可信父页标记当前 slot 并交 Dart 重建。
+                if (hostCurrent() && ready && current.loadedFrameUrl(url)) {
+                    val args = JSONObject().put("token", current.frameReloadToken)
+                        .put("revision", current.revision).put("url", url)
+                    v.evaluateJavascript("window.__nyxCompatibility.dispatch('requestFrameReload',JSON.parse(" +
+                        compatibilityQuote(args.toString()) + "))", null)
+                }
+                return true
+            }
             @Suppress("OVERRIDE_DEPRECATION")
-            override fun shouldOverrideUrlLoading(v: WebView, url: String) = true
+            override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean {
+                if (url == current.page) requestHostReload(current, v)
+                return true
+            }
             override fun onPageStarted(v: WebView, url: String, icon: Bitmap?) {
+                if (v === web && resources === current && url == current.page && ready) {
+                    requestHostReload(current, v)
+                    v.stopLoading()
+                }
                 if (v === web && resources === current && url != current.page) {
                     fail()
                 }
             }
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (v === web && resources === current && request.isForMainFrame) {
+                if (v === web && resources === current && request.isForMainFrame && !reloadReported) {
                     fail()
                 }
             }
             override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, error: android.webkit.WebResourceResponse) {
-                if (v === web && resources === current && request.isForMainFrame) fail()
+                if (v === web && resources === current && request.isForMainFrame && !reloadReported) fail()
             }
             override fun onRendererGone(view: WebView, didCrash: Boolean) {
                 if (view === web && resources === current) {
@@ -677,6 +766,8 @@ private class CompatibilityPlatformView(
         }
         // 不注册 addJavascriptInterface；没有可供任意子 frame 调用的原生桥。
         container.addView(view, FrameLayout.LayoutParams(-1, -1))
+        activeOwner.setOffscreenExecutionAllowed(current.isBackgroundOnly())
+        activeOwner.setActive(canRun(current))
         val deadline = Runnable {
             if (web === view && resources === current && !ready) fail()
         }
@@ -791,7 +882,18 @@ private class CompatibilityPlatformView(
         if (sampling || resources !== current || !ready) return
         val view = web?.takeIf { hostCurrent(current, it) } ?: return
         sampling = true
-        val script = "window.__nyxCompatibility.dispatch('readStatus',{})"
+        val bounds = Rect()
+        val args = JSONObject()
+        val trustedBounds = flutterVisibleBounds?.takeIf { it.first === current }?.second
+        if (trustedBounds != null) {
+            // Hybrid composition 的 Android 裁剪不包含 Flutter RenderViewport，优先采用可信布局采样。
+            args.put("visibleBounds", trustedBounds)
+        } else if (view.getLocalVisibleRect(bounds) && bounds.width() > 0 && bounds.height() > 0) {
+            args.put("visibleBounds", JSONObject().put("top", bounds.top)
+                .put("height", bounds.height()).put("width", view.width))
+        }
+        val script = "window.__nyxCompatibility.dispatch('readStatus',JSON.parse(" +
+            compatibilityQuote(args.toString()) + "))"
         try {
             view.evaluateJavascript(script) { raw ->
                 if (!hostCurrent(current, view) || !ready) return@evaluateJavascript
@@ -818,8 +920,15 @@ private class CompatibilityPlatformView(
                             if (issue in setOf("missing_resource", "unsupported_document", "layout_overflow", "load_failed", "script_failed")) safeIssues.put(issue)
                         }
                         val entry = JSONObject().put("id", id).put("issues", safeIssues)
+                            .put("interactiveScroll", frame.optBoolean("interactiveScroll", false))
                         val height = frame.optDouble("height", Double.NaN)
                         if (height.isFinite() && height in 1.0..32768.0) entry.put("height", height)
+                        if (current.scriptsEnabled && current.loadedFrameUrl(frame.optString("url")) &&
+                            frame.has("reloadMount")) {
+                            val mount = compatibilityInteger(frame.get("reloadMount"), 1)
+                            scriptRelay?.revoke(code = "stale", frameId = id)
+                            entry.put("reloadUrl", frame.getString("url")).put("reloadMount", mount)
+                        }
                         reports.put(entry)
                     }
                     val encoded = reports.toString()
@@ -872,6 +981,8 @@ private class CompatibilityPlatformView(
         val view = web
         val retiringOwner = webOwner
         val retiringResourceOwner = resourceOwner
+        stopSystemUiObservation?.invoke()
+        stopSystemUiObservation = null
         // 先关闭跨线程资源与消息准入，随后才触发可能重入的撤销回调。
         resourceOwner = null
         backgroundWanted = false
@@ -894,6 +1005,7 @@ private class CompatibilityPlatformView(
         pendingHostReady = false
         pausedForVisibility = false
         sampling = false
+        flutterVisibleBounds = null
         web = null
         webOwner = null
         resourceOwner = null
@@ -915,6 +1027,11 @@ private class CompatibilityPlatformView(
         for ((result, deadline) in cancelled) {
             main.removeCallbacks(deadline)
             runCatching { result.success(null) }
+        }
+        if (view != null) {
+            NyxWebFilePicker.cancel(view)
+            NyxWebDialogs.cancel(view)
+            NyxWebSystemUi.cancel(view)
         }
         // renderer 回调内 owner 已封闭，dispose 幂等返回，最终仍由该 owner 的 finally 销毁。
         runCatching { retiringOwner?.dispose() }

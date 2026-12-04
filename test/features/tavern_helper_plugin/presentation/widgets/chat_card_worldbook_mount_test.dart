@@ -174,15 +174,17 @@ void main() {
             builder: (context, _) => TavernHelperSurfaceView(
               chat: chat,
               characters: characters,
-              fallback: ListView(children: [
-                const Text('Native body'),
-                ...presentChatMessages(
-                  character: chat.currentSession?.character,
-                  opening: chat.opening,
-                  turns: chat.turns,
-                  sessionId: chat.sessionId,
-                ),
-              ]),
+              fallback: ListView(
+                children: [
+                  const Text('Native body'),
+                  ...presentChatMessages(
+                    character: chat.currentSession?.character,
+                    opening: chat.opening,
+                    turns: chat.turns,
+                    sessionId: chat.sessionId,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -233,24 +235,20 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets(
-    '切换会话撤销仍在准备的卡片',
-    (tester) async {
-      await mount(tester);
-      final gate = Completer<ResourceCatalogSnapshot>();
-      resources.loadBarrier = gate.future;
-      await authorize(tester);
-      expect(platform.scriptStarts, isEmpty);
-      chat.openSession('other-session');
-      await tester.pumpAndSettle();
-      gate.complete(resources.catalog);
-      await tester.pumpAndSettle();
-      expect(platform.starts, isEmpty);
-      expect(find.text('Native body'), findsOneWidget);
-      await unmount(tester);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+  testWidgets('切换会话撤销仍在准备的卡片', (tester) async {
+    await mount(tester);
+    final gate = Completer<ResourceCatalogSnapshot>();
+    resources.loadBarrier = gate.future;
+    await authorize(tester);
+    expect(platform.scriptStarts, isEmpty);
+    chat.openSession('other-session');
+    await tester.pumpAndSettle();
+    gate.complete(resources.catalog);
+    await tester.pumpAndSettle();
+    expect(platform.starts, isEmpty);
+    expect(find.text('Native body'), findsOneWidget);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'resource change stops current scripts and requires explicit authorization again',
@@ -312,36 +310,32 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets(
-    '同一楼层切换到相同 HTML 的开场白时保留单个 WebView',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1000));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      chat.openSession('swipes-session');
-      await mount(tester);
-      await authorize(tester);
-      expect(find.byType(PlatformViewLink), findsOneWidget);
-      final original = (platform.starts.single['frames'] as List).cast<Map>();
-      expect(original.map((f) => f['messageIndex']), [1]);
-      expect(original.map((f) => f['selection']), [1]);
-      await chat.selectNativeSwipe(chat.sessionId!, 'msg-opening', 0);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.pumpAndSettle();
-      final openingChanged = (platform.projections.last['frames'] as List)
-          .cast<Map>();
-      expect(openingChanged.map((f) => f['selection']), [0]);
-      expect(openingChanged.map((f) => f['id']), original.map((f) => f['id']));
-      expect(
-        openingChanged.map((f) => f['document']),
-        original.map((f) => f['document']),
-      );
-      expect(platform.starts, hasLength(1));
-      expect(platform.views, hasLength(1));
-      expect(find.text('Ordinary reply', findRichText: true), findsOneWidget);
-      await unmount(tester);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+  testWidgets('同一楼层切换到相同 HTML 的开场白时保留单个 WebView', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    chat.openSession('swipes-session');
+    await mount(tester);
+    await authorize(tester);
+    expect(find.byType(PlatformViewLink), findsOneWidget);
+    final original = (platform.starts.single['frames'] as List).cast<Map>();
+    expect(original.map((f) => f['messageIndex']), [1]);
+    expect(original.map((f) => f['selection']), [1]);
+    await chat.selectNativeSwipe(chat.sessionId!, 'msg-opening', 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    final openingChanged = (platform.projections.last['frames'] as List)
+        .cast<Map>();
+    expect(openingChanged.map((f) => f['selection']), [0]);
+    expect(openingChanged.map((f) => f['id']), original.map((f) => f['id']));
+    expect(
+      openingChanged.map((f) => f['document']),
+      original.map((f) => f['document']),
+    );
+    expect(platform.starts, hasLength(1));
+    expect(platform.views, hasLength(1));
+    expect(find.text('Ordinary reply', findRichText: true), findsOneWidget);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'failed metadata remains diagnostic and does not hide native body',
@@ -377,6 +371,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('卡片未能加载。'), findsNothing);
     expect(find.byType(PlatformViewLink), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(PlatformViewLink)).height,
+      greaterThan(1),
+      reason: '重试重建宿主后仍有首帧高度，不依赖新的 MediaQuery 通知或诊断',
+    );
     expect(find.text('Native body'), findsOneWidget);
     await unmount(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

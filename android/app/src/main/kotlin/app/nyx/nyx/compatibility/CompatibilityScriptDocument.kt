@@ -159,7 +159,7 @@ internal fun compatibilityScriptPrelude(
   // 定位壳与视口测高上限；流式内容另由 maxInline 约束。
   const maxViewport = 20000;
   const pending = new Map(); let sequence = 0, closed = false, queued = 0, observer;
-  let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1, lastOverflow = false;
+  let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1, lastOverflow = false, lastInteractiveScroll = false;
   let rootScroll = false, layoutObserver, layoutTimer = 0, clickTimer1 = 0, clickTimer2 = 0;
   const error = code => Object.assign(new Error(code), {code});
   const emit = value => {
@@ -562,8 +562,19 @@ internal fun compatibilityScriptPrelude(
       body.style.setProperty('overflow', rootScroll ? 'visible' : 'hidden', 'important');
       emit({kind: 'diagnostic', code: overflowing ? 'layout_overflow' : 'layout_fit'});
     }
-    if (height === lastHeight) return;
-    lastHeight = height; emit({kind: 'height', height});
+    let interactiveScroll = nextRootScroll;
+    if (!interactiveScroll) {
+      for (const element of document.querySelectorAll('*')) {
+        const computed = getComputedStyle(element), bounds = element.getBoundingClientRect();
+        if (computed.display === 'none' || computed.visibility === 'hidden' || bounds.width <= 0 || bounds.height <= 0) continue;
+        if (/(auto|scroll)/.test(computed.overflowY) && element.scrollHeight > element.clientHeight + 2) {
+          interactiveScroll = true; break;
+        }
+      }
+    }
+    if (height === lastHeight && interactiveScroll === lastInteractiveScroll) return;
+    lastHeight = height; lastInteractiveScroll = interactiveScroll;
+    emit({kind: 'height', height, interactiveScroll});
   };
   const schedule = () => { if (!background && !queued && !closed) queued = requestAnimationFrame(measure); };
   window.addEventListener('message', event => {
@@ -635,7 +646,11 @@ internal fun compatibilityScriptPrelude(
     if (event.target === window || event.target?.tagName === 'SCRIPT') failed();
   }, true);
   window.addEventListener('unhandledrejection', failed);
-  window.addEventListener('pagehide', close, {once: true});
+  window.addEventListener('pagehide', event => {
+    // 作者自己的 reload 先通知父页退休旧挂载；宿主销毁后的消息会被 WindowProxy/mount 校验丢弃。
+    if (!background && event.isTrusted && !closed) try { emit({kind: 'reload'}); } catch (_) {}
+    close();
+  }, {once: true});
   if (!background) document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('overflow', 'hidden', 'important');
     // 固定根包含块为零，流式 body 仍按内容增长；百分比最小高度不再继承上一帧高度。

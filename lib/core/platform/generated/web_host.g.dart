@@ -118,7 +118,11 @@ enum WebHostFailureCode {
   timeout,
   closed,
   failed,
-  rendererGone;
+  rendererGone,
+  notFound,
+  conflict,
+  saveFailed,
+  denied;
 }
 
 enum WebHostCommandOutcome {
@@ -1688,6 +1692,25 @@ class NyxWebHostControlApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, height]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+
+  /// Flutter 计算的平台视图本地可见矩形，逻辑像素；只供布局，不授予任何脚本能力。
+  Future<WebHostCommandResult> setVisibleBounds(WebHostScopeMessage scope, double top, double height, double width) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxWebHostControlApi.setVisibleBounds$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, top, height, width]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
         pigeonVar_replyList,

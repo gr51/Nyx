@@ -192,6 +192,131 @@ ${compatibilityScriptHost}
     following = document.documentElement.scrollHeight - window.scrollY - innerHeight < 48;
   };
   window.addEventListener('scroll', onScroll, {passive: true});
+  // 父 surface 上由作者挂载的模态面板可能拥有独立滚动区；变化后重新报告给 Flutter，
+  // 让卡片手势交给 WebView，而不是被外层聊天列表抢走。
+  let visibleTop = 0, visibleHeight = viewport, parentScroll = false;
+  const overlayFrames = new WeakSet(), floatingControls = new WeakMap();
+  const overlaps = (a, b, gap = 8) => a.left < b.right + gap && a.right > b.left - gap &&
+    a.top < b.bottom + gap && a.bottom > b.top - gap;
+  // 父页浮动入口不能遮住楼层内的表单导航；只移动小型 fixed 控件，不改作者的全屏面板或消息布局。
+  const fitFloatingControls = () => {
+    const protectedRects = [], selector = 'button,input,textarea,select,a[href],[role="button"]';
+    for (const slot of slots.values()) {
+      if (!slot.loaded || !slot.frame || slot.background) continue;
+      try {
+        const frame = slot.frame, doc = frame.contentDocument, win = frame.contentWindow;
+        if (!doc || !win) continue;
+        const box = frame.getBoundingClientRect(), ratio = box.width / (win.innerWidth || box.width);
+        for (const node of Array.from(doc.querySelectorAll(selector)).slice(0, 256)) {
+          const style = win.getComputedStyle(node), rect = node.getBoundingClientRect();
+          if (!rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none') continue;
+          const mapped = {left: box.left + rect.left * ratio, right: box.left + rect.right * ratio,
+            top: box.top + rect.top * ratio, bottom: box.top + rect.bottom * ratio};
+          if (mapped.bottom > visibleTop && mapped.top < visibleTop + visibleHeight) protectedRects.push(mapped);
+        }
+      } catch (_) { /* 已撤销文档不参与布局，也不复活其控件。 */ }
+    }
+    const candidates = [];
+    for (const root of topLevelNodes()) {
+      if (shellNodes.has(root) || root === shellRoot || root.contains(shellRoot)) continue;
+      if (root.matches(selector)) candidates.push(root);
+      candidates.push(...Array.from(root.querySelectorAll(selector)).slice(0, 64));
+    }
+    for (const node of candidates.slice(0, 64)) {
+      const style = getComputedStyle(node), rect = node.getBoundingClientRect();
+      if (style.position !== 'fixed' || style.display === 'none' || style.visibility === 'hidden' ||
+          !rect.width || !rect.height || rect.width > innerWidth * 0.6 || rect.height > visibleHeight * 0.25) continue;
+      let saved = floatingControls.get(node);
+      // 独立 translate 不覆盖作者的 transform 动画、拖拽 top/left 或 CSS 定位规则。
+      if (!saved) {
+        if (style.translate && style.translate !== 'none') continue;
+        saved = {value: node.style.getPropertyValue('translate'), priority: node.style.getPropertyPriority('translate'), delta: 0, applied: ''};
+        floatingControls.set(node, saved);
+      } else if (saved.delta && node.style.getPropertyValue('translate') !== saved.applied) {
+        floatingControls.delete(node); continue; // 作者主动改变了 translate，交还控制权。
+      }
+      const base = {left: rect.left, right: rect.right, top: rect.top - saved.delta, bottom: rect.bottom - saved.delta};
+      let delta = 0;
+      if (protectedRects.some(other => overlaps(base, other))) {
+        const offsets = protectedRects.flatMap(other => [other.top - 8 - base.bottom, other.bottom + 8 - base.top]);
+        offsets.push(visibleTop + 4 - base.top, visibleTop + visibleHeight - 4 - base.bottom);
+        const safe = offsets.filter(value => {
+          const moved = {...base, top: base.top + value, bottom: base.bottom + value};
+          return moved.top >= visibleTop + 4 && moved.bottom <= visibleTop + visibleHeight - 4 &&
+            !protectedRects.some(other => overlaps(moved, other, 7));
+        }).sort((a, b) => Math.abs(a) - Math.abs(b));
+        if (safe.length) delta = safe[0];
+      }
+      if (delta !== saved.delta) {
+        if (delta) node.style.setProperty('translate', '0px ' + delta + 'px', 'important');
+        else if (saved.value) node.style.setProperty('translate', saved.value, saved.priority);
+        else node.style.removeProperty('translate');
+        saved.delta = delta; saved.applied = node.style.getPropertyValue('translate');
+      }
+      protectedRects.push({...base, top: base.top + delta, bottom: base.bottom + delta});
+    }
+  };
+  const fitSurfaceOverlays = bounds => {
+    if (!scriptsEnabled || !bounds || !Number.isFinite(bounds.width) || bounds.width <= 0 ||
+        !Number.isFinite(bounds.top) || !Number.isFinite(bounds.height) || bounds.height <= 0) return;
+    const ratio = innerWidth / bounds.width;
+    const top = Math.max(0, bounds.top * ratio), height = Math.max(1, bounds.height * ratio);
+    visibleTop = top; visibleHeight = height;
+    const set = (node, name, value) => {
+      if (node.style.getPropertyValue(name) !== value)
+        node.style.setProperty(name, value, 'important');
+    };
+    // 作者常用零高度静态容器包住 fixed 面板；只检查父页直属节点会漏掉其标题与关闭按钮。
+    // 不进入宿主消息帧，且每次最多测量 256 个作者节点，避免把长正文扫描引入状态轮询。
+    const candidates = [];
+    for (const root of topLevelNodes()) {
+      if (shellNodes.has(root) || root === shellRoot || root.contains(shellRoot)) continue;
+      candidates.push(root);
+      for (const child of root.querySelectorAll('*')) {
+        if (candidates.length >= 256) break;
+        candidates.push(child);
+      }
+      if (candidates.length >= 256) break;
+    }
+    for (const node of candidates) {
+      const style = getComputedStyle(node), rect = node.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || style.position !== 'fixed' ||
+          !rect.width || !rect.height) continue;
+      if (!overlayFrames.has(node) && (rect.width < innerWidth * 0.6 || rect.height < height * 0.6)) continue;
+      overlayFrames.add(node);
+      // 平台视图随聊天列表裁剪；作者挂到父页的全屏弹层只使用屏幕上真正可见的片段。
+      set(node, 'top', top + 'px'); set(node, 'bottom', 'auto');
+      set(node, 'height', height + 'px'); set(node, 'max-height', height + 'px');
+      set(node, 'min-height', '0px'); set(node, '--TH-viewport-height', (height / 100) + 'px');
+      for (const child of [node, ...node.querySelectorAll('[style]')]) {
+        for (const name of ['height','max-height','min-height','top','bottom','padding','gap']) {
+          const value = child.style.getPropertyValue(name), next = viewportUnits(value);
+          if (value !== next) child.style.setProperty(name, next, child.style.getPropertyPriority(name));
+        }
+      }
+    }
+    fitFloatingControls();
+  };
+  const interactiveScroll = () => {
+    const elements = [document.documentElement, document.body,
+      ...Array.from(document.querySelectorAll('*'))];
+    for (const element of elements) {
+      if (element === shellRoot || shellRoot.contains(element)) continue;
+      const style = window.getComputedStyle(element), rect = element.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || rect.height <= 0 ||
+          rect.bottom <= visibleTop || rect.top >= visibleTop + visibleHeight) continue;
+      // 可见模态层也应截留竖向拖动，避免触摸弹层时把底下的聊天列表拖走。
+      if (style.position === 'fixed' && rect.width >= innerWidth * 0.6 && rect.height >= visibleHeight * 0.6) return true;
+      if (/(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 2) return true;
+    }
+    return false;
+  };
+  const surfaceMutationObserver = window.MutationObserver ? new MutationObserver(() => schedule()) : null;
+  if (surfaceMutationObserver && document.body) {
+    surfaceMutationObserver.observe(document.body, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden']
+    });
+  }
   const measure = slot => {
     if (!slot.loaded || !slot.frame) return null;
     if (scriptsEnabled) {
@@ -459,6 +584,20 @@ ${compatibilityCardActions}
     return count;
   };
   // 只在创建时把 anchor 插到逻辑后继之前；已挂载 iframe 不移动，DOM 顺序即阅读与焦点顺序。
+  // 作者刷新仍走 Dart 的文档退休与原生重签路由；一个挂载只报告一次，并按帧限制刷新频率。
+  const reloadTimes = new Map();
+  const requestFrameReload = slot => {
+    if (!scriptsEnabled || stopped || slot.background || !slot.frame ||
+        slots.get(slot.id) !== slot || slot.reloadRequested || !Number.isSafeInteger(slot.mount)) return false;
+    const now = performance.now(), recent = (reloadTimes.get(slot.id) || []).filter(time => now - time < 10000);
+    if (recent.length >= 4) { issue(slot, 'load_failed'); return false; }
+    recent.push(now); reloadTimes.set(slot.id, recent);
+    slot.reloadRequested = true; slot.reloadReported = false;
+    scriptReject(slot, 'stale'); slot.transportReady = false; slot.loaded = false;
+    clearTimeout(slot.deadline);
+    slot.height = 1; slot.frame.style.height = '1px'; dirty = true;
+    return true;
+  };
   const create = (entry, before = null) => {
     let slot = slots.get(entry.id);
     if (!slot) {
@@ -468,6 +607,7 @@ ${compatibilityCardActions}
     destroy(entry.id);
     slot.url = entry.url; slot.variables = deepFreeze(entry.variables);
     slot.issues = new Set(); slot.height = 1; slot.viewport = null; slot.rootScroll = false;
+    slot.interactiveScroll = false;
     slot.placeholder = false; slot.anchor.style.minHeight = ''; slot.anchor.onclick = null;
     // 超预算的文档保持占位；滚动回收与重建都不会伪造渲染或业务事件。
     if (activeFrames() >= maxActiveFrames) { showPlaceholder(slot, entry); return true; }
@@ -478,22 +618,32 @@ ${compatibilityCardActions}
     slot.mount = ++mountSequence;
     const frame = document.createElement('iframe');
     // 脚本帧与兼容父页同源（作者可访问 window.parent）；仍禁止导航顶层、弹窗、表单与下载。
-    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts allow-same-origin' : 'allow-same-origin');
+    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts allow-same-origin allow-modals' : 'allow-same-origin');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');
     frame.style.height = slot.height + 'px';
     slot.frame = frame; slot.loaded = false; slot.transportReady = false;
+    slot.reloadRequested = false; slot.reloadReported = false;
+    let loadSeen = false, navigationStart = null;
     frame.addEventListener('load', () => {
       if (slot.frame !== frame || stopped) return;
-      // 脚本帧的 load 也可能是浏览器错误页；只由子帧的 ready 握手解除期限。
-      if (scriptsEnabled) { scriptPost(slot, {kind: 'viewport', height: viewport}); return; }
+      let nextStart = null;
+      try { nextStart = frame.contentWindow.performance.timeOrigin; } catch (_) {}
+      const replacedDocument = loadSeen && navigationStart !== nextStart;
+      loadSeen = true; navigationStart = nextStart;
+      // 离线库预载的 document.open/write 不改变导航时间；只把真正换文档的 load 当作刷新。
+      if (scriptsEnabled) {
+        if (replacedDocument) requestFrameReload(slot);
+        else scriptPost(slot, {kind: 'viewport', height: viewport});
+        return;
+      }
       clearTimeout(slot.deadline);
       try {
         if (frame.contentWindow.location.href !== entry.url) throw new Error();
         slot.loaded = true; prepare(slot); dirty = true; schedule();
       } catch (_) { issue(slot, 'load_failed'); }
-    }, {once: true});
+    });
     slot.deadline = setTimeout(() => {
       if (slot.frame === frame && !slot.loaded) issue(slot, 'load_failed');
     }, 10000);
@@ -504,7 +654,7 @@ ${compatibilityCardActions}
     const entries = new Map(config.frames.map(entry => [entry.id, entry]));
     if (config.revision !== revision) for (const slot of slots.values()) scriptReject(slot, 'stale');
     const saved = scrollState();
-    const drop = (id, slot) => { destroy(id); slot.anchor.remove(); slots.delete(id); };
+    const drop = (id, slot) => { destroy(id); slot.anchor.remove(); slots.delete(id); reloadTimes.delete(id); };
     for (const [id, slot] of slots) {
       const entry = entries.get(id);
       // 已移除、空 anchor 或换了文档的帧整体卸载，新文档随后获得全新 mount。
@@ -531,7 +681,8 @@ ${compatibilityCardActions}
       if (!slots.has(entry.id)) create(entry, successors[order]);
     }
     frameOrder = config.frames.map(entry => entry.id);
-    if (config.frames.length === 0) sweepSurfaceNodes();
+    // 后台文档可独立于消息帧存活；其父页控件随后台租约退休，不因纯文本投影被清除。
+    if (config.frames.length === 0 && backgroundSlots.size === 0) sweepSurfaceNodes();
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();
     return true;
   };
@@ -568,6 +719,12 @@ ${compatibilityBackgroundHost}
         return true;
       }
       if (method === 'syncProjection') return sync(args);
+      if (method === 'requestFrameReload') {
+        if (!scriptsEnabled || !args || args.token !== initial.frameReloadToken ||
+            args.revision !== revision || typeof args.url !== 'string') return false;
+        const slot = Array.from(slots.values()).find(item => item.frame && item.url === args.url);
+        return slot ? requestFrameReload(slot) : false;
+      }
       if (method === 'destroyFrame') return destroy(args.id);
       if (method === 'rebuildFrame') { const saved = scrollState(); create(args); restoreScroll(saved); return true; }
       if (method === 'measureFrame') {
@@ -579,12 +736,19 @@ ${compatibilityBackgroundHost}
         hasHostViewport = true; viewport = args.height; schedule(); return true;
       }
       if (method === 'readStatus') {
+        fitSurfaceOverlays(args.visibleBounds);
+        const nextParentScroll = scriptsEnabled && interactiveScroll();
+        if (nextParentScroll !== parentScroll) { parentScroll = nextParentScroll; dirty = true; }
         const action = scriptsEnabled ? null : takeCardAction();
         if (!dirty && !action) return null;
         const frames = dirty ? frameOrder.map(id => slots.get(id)).filter(Boolean).map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues),
-          ...(slot.loaded || !scriptsEnabled ? {height: slot.height} : {})
+          interactiveScroll: parentScroll || slot.interactiveScroll === true,
+          ...(slot.loaded || !scriptsEnabled ? {height: slot.height} : {}),
+          ...(slot.reloadRequested && !slot.reloadReported && Number.isSafeInteger(slot.mount)
+            ? {reloadMount: slot.mount} : {})
         })) : null;
+        for (const slot of slots.values()) if (slot.reloadRequested) slot.reloadReported = true;
         dirty = false;
         return {revision, frames, action};
       }

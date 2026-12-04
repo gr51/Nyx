@@ -30,14 +30,24 @@ abstract final class ChatOpeningOrigin {
     });
   }
 
-  /// Unrecognized/imported metadata cannot change greeting selection behavior.
-  /// Existing sessions without this record continue using the legacy contract.
+  /// 来源元数据记录正则处理后的候选；旧会话补齐的原文候选可直接按完整文本核对。
   static ChatMessageRecord? resolve(
     ChatMessageStream? stream,
     CharacterCard card,
   ) {
     if (stream == null) return null;
     final raw = stream.chatMetadata[metadataKey];
+    if (raw == null) {
+      final opening = stream.opening;
+      final expected = [card.openingMessage, ...card.alternateGreetings];
+      if (opening == null || opening.swipes.length != expected.length) {
+        return null;
+      }
+      for (var i = 0; i < expected.length; i++) {
+        if (opening.swipes[i] != expected[i]) return null;
+      }
+      return opening;
+    }
     if (raw is! Map<String, Object?> ||
         raw.length != 4 ||
         !raw.keys.toSet().containsAll(const {

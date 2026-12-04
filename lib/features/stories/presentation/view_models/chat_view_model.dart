@@ -330,6 +330,19 @@ final class ChatViewModel extends ChangeNotifier
     ChatWorldbookSettings value,
   ) => _settings.setWorldbookSettings(token, value);
 
+  /// 脚本扫描设置采用租约与会话 CAS，保存完成后再发布。
+  Future<int> commitCardWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) => _settings.commitCardWorldbookSettings(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
+  );
+
   bool selectOpening(ChatSessionSettingsToken token, int index) =>
       _settings.selectOpening(token, index);
 
@@ -822,6 +835,105 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
+  final _detachedSessionWrites = <String>{};
+
+  /// 保存新的独立会话，保留当前选择和草稿；导入方负责提供已校验的完整快照。
+  Future<bool> saveDetachedSession(
+    ChatSessionSnapshot snapshot, {
+    required bool Function() isCurrent,
+  }) async {
+    final key =
+        '${snapshot.character.id}\u0000${snapshot.customTitle ?? snapshot.id}';
+    final repository = _catalog.repository;
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !isCurrent() ||
+        repository is! ChatSessionRestore ||
+        _catalog.find(snapshot.id) != null ||
+        _catalog.sessions.any(
+          (session) =>
+              session.character.id == snapshot.character.id &&
+              session.customTitle == snapshot.customTitle &&
+              snapshot.customTitle != null,
+        ) ||
+        !_detachedSessionWrites.add(key)) {
+      return false;
+    }
+    try {
+      final saved = await _trackWrite(
+        (repository as ChatSessionRestore).restoreIfAbsent(snapshot),
+      );
+      if (!saved) return false;
+      // 备份冻结会等待已准入写入；仍同步目录，避免磁盘已有但列表缺失。
+      if (!_disposed && !_retiredAfterRestore) {
+        final admitted = _catalog.accept(snapshot, select: false);
+        _personas.apply([admitted]);
+        _notify();
+      }
+      return true;
+    } finally {
+      _detachedSessionWrites.remove(key);
+    }
+  }
+
+  /// 串行保存角色文档并发布当前会话的新快照，保留消息、变量和草稿。
+  Future<bool> updateSessionCharacterSnapshot(
+    Future<CharacterCard> Function(bool Function() isCurrent) saveCharacter, {
+    required bool Function() isCurrent,
+  }) async {
+    final session = currentSession;
+    final token = captureSettings();
+    if (session == null || token == null || !canEditMessages || !isCurrent()) {
+      return false;
+    }
+    final revision = session.revision;
+    bool ownsRevision() =>
+        !_retiredAfterRestore &&
+        identical(_catalog.find(session.id), session) &&
+        session.revision == revision;
+    bool current() =>
+        !_disposed &&
+        !_writesFrozen &&
+        isCurrent() &&
+        isSettingsCurrent(token) &&
+        identical(currentSession, session) &&
+        ownsRevision();
+    _editingMessage = true;
+    _committingCardScript = true;
+    Future<bool> publish() async {
+      final character = await saveCharacter(current);
+      if (!current() || character.id != session.character.id) return false;
+      final candidate = ChatSession.fromSnapshot(
+        session.snapshot().copyWith(character: character),
+      )..changed(DateTime.now().toUtc());
+      final saved = await _persistence.saveGuarded(
+        session,
+        candidate.snapshot(),
+        expectedRevision: revision,
+        isCurrent: current,
+      );
+      if (!saved) return false;
+      if (ownsRevision()) {
+        session.character = character.frozen();
+        session.revision = candidate.revision;
+        session.updatedAt = candidate.updatedAt;
+        session.savedRevision = candidate.revision;
+        session.saveFailed = false;
+        if (identical(currentSession, session)) _previewEpoch++;
+      }
+      return true;
+    }
+
+    try {
+      return await _trackWrite(publish());
+    } finally {
+      _committingCardScript = false;
+      _editingMessage = false;
+      _notify();
+    }
+  }
+
   /// Card scripts never mutate the live session before durable publication.
   /// The renderer lease is checked again at the repository's rename admission
   /// boundary; an OS rename already in flight cannot be cancelled by revocation.
@@ -954,6 +1066,7 @@ final class ChatViewModel extends ChangeNotifier
 
   /// Commit only membership and order from a frozen plan. The live owner
   /// supplies surviving records, projection links and session metadata.
+  /// [chatVariables] optionally joins the same guarded publication.
   /// New unlinked records are canonical, but the legacy turn UI omits them.
   Future<int> commitCardScriptStructure(
     ChatMessageStream stream, {
@@ -963,6 +1076,7 @@ final class ChatViewModel extends ChangeNotifier
     required String sourceId,
     required int sourceSwipeId,
     required bool Function() isCurrent,
+    Map<String, Object?>? chatVariables,
   }) async {
     final session = currentSession;
     final token = captureSettings();
@@ -985,11 +1099,19 @@ final class ChatViewModel extends ChangeNotifier
 
     final before = session.messageStream;
     if (!matchesSource(before)) throw StateError('stale');
-    final next = const ChatCardStructuralPlan().rebuild(
+    var next = const ChatCardStructuralPlan().rebuild(
       before: before,
       messages: stream.messages,
     );
     if (identical(next, before)) return expectedRevision;
+    if (chatVariables != null) {
+      next = next.copyWith(
+        chatMetadata: {
+          ...next.chatMetadata,
+          'variables': VariableValues(chatVariables).entries,
+        },
+      );
+    }
 
     final last = next.turnLinks.lastOrNull?.state.id;
     final timing = session.worldbookTiming;
@@ -1033,8 +1155,12 @@ final class ChatViewModel extends ChangeNotifier
     required String? restoredTurnId,
     required int expectedRevision,
     required bool Function() isCurrent,
+    ChatWorldbookSettings? worldbookSettings,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
+    if (worldbookSettings != null) {
+      candidate.worldbookSettings = worldbookSettings;
+    }
     candidate.replaceMessageStream(next);
     candidate.restoredTurnId = restoredTurnId;
     candidate.changed(DateTime.now().toUtc());
@@ -1068,6 +1194,9 @@ final class ChatViewModel extends ChangeNotifier
       if (saved && ownsRevision()) {
         session.replaceMessageStream(next);
         session.restoredTurnId = restoredTurnId;
+        if (worldbookSettings != null) {
+          session.worldbookSettings = worldbookSettings;
+        }
         session.revision = snapshot.revision;
         session.updatedAt = snapshot.updatedAt;
         session.savedRevision = snapshot.revision;

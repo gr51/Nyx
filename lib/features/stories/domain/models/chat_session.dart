@@ -89,7 +89,9 @@ final class ChatSession {
   }
 
   final String id;
-  final CharacterCard character;
+
+  /// 当前会话冻结的角色快照；角色文档更新由会话持久化 owner 发布后替换。
+  CharacterCard character;
 
   /// The greeting as stored: the card's text with its macros left in place.
   String opening;
@@ -585,19 +587,25 @@ final class ChatSession {
   String? _openingSource;
   Persona? _openingPersona;
 
-  List<String> get openingChoices => List.unmodifiable([
-    character.openingMessage,
-    ...character.alternateGreetings,
-  ]);
+  // 已保存的多候选由消息记录管理，正文被编辑后仍按同一候选身份切换。
+  ChatMessageRecord? get _openingCandidates {
+    final stream = messageStream;
+    final record = stream.opening;
+    if (record != null && record.swipes.length > 1) return record;
+    return ChatOpeningOrigin.resolve(stream, character);
+  }
+
+  List<String> get openingChoices =>
+      _openingCandidates?.swipes ??
+      List.unmodifiable([
+        character.openingMessage,
+        ...character.alternateGreetings,
+      ]);
 
   int get openingIndex =>
-      ChatOpeningOrigin.resolve(_messageStream, character)?.swipeId ??
-      openingChoices.indexOf(opening);
+      _openingCandidates?.swipeId ?? openingChoices.indexOf(opening);
 
-  String previewOpening(int index) => _expandOpening(
-    ChatOpeningOrigin.resolve(_messageStream, character)?.swipes[index] ??
-        openingChoices[index],
-  );
+  String previewOpening(int index) => _expandOpening(openingChoices[index]);
 
   bool selectOpening(int index) {
     final choices = openingChoices;
@@ -607,7 +615,7 @@ final class ChatSession {
         index >= choices.length) {
       return false;
     }
-    final prepared = ChatOpeningOrigin.resolve(messageStream, character);
+    final prepared = _openingCandidates;
     if (prepared != null) {
       if (prepared.swipeId == index) return true;
       final selected = prepared.selectSwipe(index)!;

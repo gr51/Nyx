@@ -1,6 +1,16 @@
 // 将获准的角色卡脚本连接到当前会话，按真实消息候选归属校验并持久化有界写入。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_document_transfer.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_document_downloads.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
+import 'package:nyx/features/stories/data/models/st_chat_document.dart';
+import 'package:nyx/features/stories/data/services/st_chat_stream_mapper.dart';
+import 'package:nyx/features/stories/data/services/st_chat_snapshot_adapter.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
@@ -14,6 +24,7 @@ import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_ho
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_rpc_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_resource_dto_mapper.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_lorebook_settings.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/message_api_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
 
@@ -44,9 +55,13 @@ import 'chat_card_worldbook_patch.dart';
 import 'chat_card_worldbook_reader.dart';
 
 part 'chat_card_script_buttons.dart';
+part 'chat_card_script_composer.dart';
+part 'chat_card_script_documents.dart';
 part 'chat_card_script_generation.dart';
 part 'chat_card_script_messages.dart';
+part 'chat_card_script_slash.dart';
 part 'chat_card_script_variables.dart';
+part 'chat_card_script_worldbook_settings.dart';
 
 /// Atomic stable-message variable CAS owner callback. The default host
 /// implementation uses the current ChatViewModel guarded stream owner.
@@ -160,8 +175,8 @@ final class ChatCardStructuralMessageSummary {
 ///
 /// Supported chat.set fields: message_id, message, name, unchanged role,
 /// is_hidden, swipe_id, and same-length swipes (candidate identity is positional).
-/// data/extra may replace only the source's previously selected candidate.
-/// Aligned swipes_data/swipes_info may echo other slots but cannot change them.
+/// 获得原生租约与消息变量写授权的调用可原子替换各既有候选的 data/swipes_data。
+/// 旧本地入口仍只写来源候选；extra/swipes_info 始终保留原归属限制。
 /// Source IDs, dates, envelope metadata and turn links remain document-owned.
 /// Linked reply text changes require the owner to retain generation metadata;
 /// otherwise they are rejected. Edited text loses its old MVU authorization.
@@ -172,6 +187,8 @@ final class ChatCardStructuralMessageSummary {
 final class ChatCardScriptHost implements TavernNativeHostBridge {
   ChatCardScriptHost({
     required this.chat,
+    this.characters,
+    this.onSystemUiChanged,
     required bool Function() isCurrent,
     required this._isAuthorized,
     this.onGenerationRequest,
@@ -193,6 +210,12 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
        _token = chat.captureSettings();
 
   final ChatViewModel chat;
+  final CharacterRepository? characters;
+  final void Function(bool)? onSystemUiChanged;
+  final _documentTransfer = TavernDocumentTransfer();
+  late final _documentDownloads = TavernDocumentDownloads(
+    onSystemUiChanged: onSystemUiChanged,
+  );
   final bool Function() _isCurrent;
   final bool Function() _isAuthorized;
   final ChatSession? _session;
@@ -259,6 +282,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   Map<String, Object> get nativeCapabilities => Map.unmodifiable({
     'state.persist': true,
     'chat.messages.get': 'partial',
+    'chat.draft.get': true,
+    'chat.draft.set': true,
     'chat.messages.set': 'partial',
     'chat.messages.create': _enableStructuralWrites && confirmStructural != null
         ? 'partial'
@@ -324,10 +349,12 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'persona.get': chat.currentSession?.persona != null ? 'partial' : false,
     'preset.get': chat.resources != null ? 'partial' : false,
     'session.resources': true,
+    'resource.document': characters is CharacterDocumentRepository,
     for (final name in ['get', 'entries', 'character'])
       'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
     'resource.worldbook.document': chat.resources != null ? 'partial' : false,
     'resource.worldbook.settings': 'partial',
+    'resource.worldbook.settings.set': 'partial',
     // Field writes require the existing explicit write grant and confirmation;
     // transport staging adds no global resource permission.
     'resource.worldbook.replace':
@@ -352,6 +379,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   static const _nativeMethods = <String, String>{
     'state.flush': 'state.persist',
     'chat.get': 'chat.messages.get',
+    'chat.draft.get': 'chat.draft.get',
+    'chat.draft.set': 'chat.draft.set',
     'chat.set': 'chat.messages.set',
     'chat.create': 'chat.messages.create',
     'chat.delete': 'chat.messages.delete',
@@ -365,6 +394,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'worldbook.entries': 'resource.worldbook.entries',
     'worldbook.character': 'resource.worldbook.character',
     'worldbook.settings': 'resource.worldbook.settings',
+    'worldbook.settings.set': 'resource.worldbook.settings.set',
     'worldbook.globalNames': 'resource.worldbook.globalNames',
     'worldbook.names': 'resource.worldbook.names',
     'worldbook.characterNames': 'resource.worldbook.characterNames',
@@ -373,6 +403,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'persona.get': 'persona.get',
     'preset.get': 'preset.get',
     'session.resources': 'session.resources',
+    'resource.document': 'resource.document',
     'events.subscribe': 'event.subscribe',
     'events.unsubscribe': 'event.unsubscribe',
     'events.emit': 'event.emit',
@@ -448,15 +479,10 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     final matches = _nativeMethods.entries.where(
       (entry) => entry.value == method,
     );
-    // 会话与消息级变量仍走脚本写入器，校验来源帧；只有预设、脚本与
-    // 全局/角色作用域才进入通用替换路径。
-    final varType = switch (params['target']) {
-      final Map<Object?, Object?> target => target['type'],
-      _ => null,
-    };
+    // 变量分发器在同一租约内按 chat/message/共享表选择对应持久化 owner。
     final operation = switch (method) {
-      'vars.replace' =>
-        varType == 'chat' || varType == 'message' ? 'vars.set' : 'vars.replace',
+      // 通用变量分发器负责按目标选择写入 owner，消息变量也必须经过稳定候选路径。
+      'vars.replace' => 'vars.replace',
       'vars.get' => 'vars.get',
       'resource.worldbook.globalNames' => 'worldbook.globalNames',
       'resource.worldbook.names' => 'worldbook.names',
@@ -575,12 +601,10 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     final repository = chat.resources;
     if (repository == null) return;
     final selection = session.resources;
-    final settings = session.worldbookSettings;
     bool scopeCurrent() =>
         _current() &&
         !_worldbooksInvalidated &&
-        identical(session.resources, selection) &&
-        identical(session.worldbookSettings, settings);
+        identical(session.resources, selection);
     _worldbookScopeCurrent = scopeCurrent;
     var pending = true;
     try {
@@ -657,6 +681,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     if (_revoked) return;
     _revoked = true;
     _nativeHostInstance?.dispose();
+    _documentTransfer.close();
+    _documentDownloads.close();
     _eventAdapter?.dispose();
     _eventDocuments.clear();
     // 撤销或禁用后不得继续向生成管线提供过期注入。
@@ -1409,6 +1435,26 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     final source = _session!.messageStream.messageAt(messageIndex);
     if (source == null) throw StateError('stale');
     switch (method) {
+      case 'resource.document':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _resourceDocument(params, documentId, requestCurrent);
+      case 'chat.draft.get':
+        _keys(params, const {});
+        if (requestCurrent == null ||
+            nativeLease == null ||
+            !nativeLease.isCurrent()) {
+          throw StateError('unavailable');
+        }
+        return _readComposer(requestCurrent);
+      case 'chat.draft.set':
+        if (requestCurrent == null ||
+            nativeLease == null ||
+            !nativeLease.isCurrent()) {
+          throw StateError('unavailable');
+        }
+        return _fillComposer(params, requestCurrent);
       case 'state.flush':
         if (requestCurrent == null) throw StateError('unavailable');
         _keys(params, const {'revision'});
@@ -1442,6 +1488,11 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           documentId,
           requestCurrent,
           revoked: requestRevoked ?? _neverRevoked,
+          canWriteCandidateVariables:
+              method == 'chat.set' &&
+              nativeLease != null &&
+              nativeLease.isCurrent() &&
+              nativeCapabilities['vars.write.message'] == true,
         );
       case 'vars.get':
         if (requestCurrent == null) throw StateError('unavailable');
@@ -1462,6 +1513,16 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         // changing its length is rejected by commitCardScriptStream. Even an
         // apparent no-op must not advertise a structural capability we lack.
         throw StateError('unavailable');
+      case 'worldbook.settings.set':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _writeWorldbookSettings(
+          params,
+          documentId,
+          requestCurrent,
+          requestRevoked ?? _neverRevoked,
+        );
       case 'worldbook.get':
         if (requestCurrent == null) throw StateError('unavailable');
         return _getWorldbook(_safe(params), requestCurrent);
@@ -1542,10 +1603,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           'worldbookIds': List<String>.of(session.resources.worldbookIds),
           'regexRuleIds': List<String>.of(session.resources.regexRuleIds),
           'quickPhraseIds': List<String>.of(session.resources.quickPhraseIds),
-          'worldbookSettings': {
-            'scanDepth': session.worldbookSettings.effective.scanDepth,
-            'characterBudget': session.worldbookSettings.effective.budget,
-          },
+          'worldbookSettings': TavernResourceDtoMapper.lorebookSettings(
+            session.worldbookSettings,
+          ),
         };
       case 'worldbook.globalNames':
         _keys(params, const {});
@@ -1610,7 +1670,15 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         try {
           return await executor.execute(command, lease: nativeLease);
         } on ChatCardSlashException catch (failure) {
-          throw StateError(failure.code.name);
+          throw StateError(switch (failure.code) {
+            ChatCardSlashError.invalidSyntax ||
+            ChatCardSlashError.unsupportedCommand ||
+            ChatCardSlashError.unsupportedArguments ||
+            ChatCardSlashError.nonAtomic ||
+            ChatCardSlashError.invalidValue => 'invalid',
+            ChatCardSlashError.saveFailed => 'save_failed',
+            _ => failure.code.name,
+          });
         }
       case 'prompt.inject':
         if (requestCurrent == null) throw StateError('unavailable');
@@ -1679,7 +1747,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     }
 
     final structural = _enableStructuralWrites && confirmStructural != null;
-    bool sendAndTrigger(
+    FutureOr<bool> sendAndTrigger(
       CompatibilityScriptLease sourceLease,
       ChatCardSlashSendAndTrigger effect,
     ) {
@@ -1687,6 +1755,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       if (!sourceLease.isCurrent() ||
           session.revision != effect.expectedRevision) {
         return false;
+      }
+      if (effect.variables != null) {
+        return _sendSlashWithVariables(effect, request, source);
       }
       if (_token == null) return false;
       final token = _token;
@@ -1951,19 +2022,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       }
     }
     if (method == 'worldbook.settings') {
-      final effective = settings.effective;
-      // ST token-budget/global-selection fields have no truthful Nyx equivalent.
-      // Omit them rather than relabel UTF-16 budget as tokens or invent globals.
-      return {
-        'scan_depth': effective.scanDepth,
-        'min_activations': effective.minimumActivations,
-        'max_depth': effective.minimumDepthMax,
-        'recursive': effective.recursive,
-        'case_sensitive': effective.caseSensitive,
-        'match_whole_words': effective.matchWholeWords,
-        'nyx_scope': 'session',
-        'nyx_character_budget': effective.budget,
-      };
+      return TavernResourceDtoMapper.lorebookSettings(settings);
     }
     final repository = chat.resources;
     if (repository == null) throw StateError('unavailable');

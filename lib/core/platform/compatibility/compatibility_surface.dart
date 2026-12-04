@@ -81,10 +81,12 @@ class CompatibilityDocumentStatus {
     required this.messageId,
     this.issues = const [],
     this.height,
+    this.interactiveScroll = false,
   });
   final String messageId;
   final List<CompatibilityDocumentIssue> issues;
   final double? height;
+  final bool interactiveScroll;
 }
 
 class CompatibilityFrameMeasurement {
@@ -125,6 +127,8 @@ class CompatibilitySurface {
     this.onScriptRequest,
     this.onLeasedScriptRequest,
     this.onBackgroundScriptRequest,
+    this.onSystemUiChanged,
+    this.onReloadRequested,
     this.externalResourcesEnabled = false,
     List<String> backgroundScripts = const [],
     this.backgroundScriptSet,
@@ -158,6 +162,10 @@ class CompatibilitySurface {
   final CompatibilityScriptRequest? onScriptRequest;
   final CompatibilityLeasedScriptRequest? onLeasedScriptRequest;
   final CompatibilityBackgroundScriptRequest? onBackgroundScriptRequest;
+
+  /// 系统选择器或确认窗口暂时接管焦点，调用方保留原文档等待结果。
+  final ValueChanged<bool>? onSystemUiChanged;
+  final VoidCallback? onReloadRequested;
   final bool externalResourcesEnabled;
   final List<String> backgroundScripts;
 
@@ -172,21 +180,31 @@ class CompatibilitySurface {
     // Runtime-native requests are admitted only when the trusted business host
     // reports the corresponding method as available or partial.
     'state.persist': 'state.persist',
+    'chat.messages.get': 'chat.messages.get',
+    'chat.draft.get': 'chat.draft.get',
+    'chat.draft.set': 'chat.draft.set',
     'chat.messages.set': 'chat.messages.set',
     'chat.messages.create': 'chat.messages.create',
     'chat.messages.delete': 'chat.messages.delete',
     'chat.messages.rotate': 'chat.messages.rotate',
+    'vars.get': 'vars.get',
     'vars.replace': 'vars.replace',
     'resource.worldbook.get': 'resource.worldbook.get',
     'resource.worldbook.document': 'resource.worldbook.document',
     'resource.worldbook.replace': 'resource.worldbook.replace',
     'resource.worldbook.entries': 'resource.worldbook.entries',
     'resource.worldbook.settings': 'resource.worldbook.settings',
+    'resource.worldbook.settings.set': 'resource.worldbook.settings.set',
     'resource.worldbook.character': 'resource.worldbook.character',
     'resource.worldbook.names': 'resource.worldbook.names',
     'resource.worldbook.characterNames': 'resource.worldbook.characterNames',
     'resource.worldbook.chatName': 'resource.worldbook.chatName',
     'resource.worldbook.globalNames': 'resource.worldbook.globalNames',
+    'character.get': 'character.get',
+    'persona.get': 'persona.get',
+    'preset.get': 'preset.get',
+    'session.resources': 'session.resources',
+    'resource.document': 'resource.document',
     'commands.execute': 'commands.execute',
     'generation.start': 'generation.start',
     'generation.raw': 'generation.raw',
@@ -233,6 +251,7 @@ class CompatibilitySurface {
     workBudget: _scriptWorkBudget,
   );
   final _scriptFrames = <String, _ScriptFrameGate>{};
+  final _frameReloadMounts = <String, int>{};
   final _backgroundFrames =
       <String, ({String scriptId, int mount, _ScriptFrameGate gate})>{};
   final _backgroundStatuses = <String, CompatibilityBackgroundScriptStatus>{};
@@ -258,6 +277,7 @@ class CompatibilitySurface {
   Future<void>? _teardown;
   Future<bool>? _syncing;
   Future<bool>? _scriptSync;
+  Future<void> _hostSyncTail = Future<void>.value();
   String? _sentScriptState;
   int _generation = 0;
   int _revision = 1;
@@ -268,12 +288,10 @@ class CompatibilitySurface {
   bool get _current => !_disposed && _host != null && isCurrent();
   bool get _ready =>
       _current && _state.value == CompatibilitySurfaceState.ready;
-  bool get _canAttach => !_disposed && _host == null && !_starting && isCurrent();
-  WebHostScope get _scope => (
-    sessionId: sessionId,
-    epoch: epoch,
-    generation: _generation,
-  );
+  bool get _canAttach =>
+      !_disposed && _host == null && !_starting && isCurrent();
+  WebHostScope get _scope =>
+      (sessionId: sessionId, epoch: epoch, generation: _generation);
 
   /// 兼容已有调用；聊天生产入口直接提供已创建视图的宿主端口。
   Future<bool> attach(int viewId) async {
@@ -329,9 +347,12 @@ class CompatibilitySurface {
     });
     if (!_scriptsEnabled) return;
     host.setMessageHandler(instance, (message, lease) async {
-      if (!identical(host, _host) || message.document.instance != _hostInstance ||
-          message.document.instance.scope != _scope || lease == null ||
-          lease.document != message.document || lease.request != message.request ||
+      if (!identical(host, _host) ||
+          message.document.instance != _hostInstance ||
+          message.document.instance.scope != _scope ||
+          lease == null ||
+          lease.document != message.document ||
+          lease.request != message.request ||
           !lease.isCurrent()) {
         throw const WebHostException('stale');
       }
@@ -383,9 +404,17 @@ class CompatibilitySurface {
         _ready && generation == _generation && identical(host, _host);
     var issue = CompatibilityIssue.unavailable;
     try {
-      final result = await host
-          .setBackgroundScriptsActive(_scope, active)
-          .timeout(const Duration(seconds: 10));
+      Future<WebHostBackgroundActivation>? response;
+      await _serializeHostSync(() async {
+        if (!live() || request != _backgroundRequestSerial) return;
+        // 只将发送排在投影/状态之后；不占住更新门等待启用回执，停用意图仍可立即跟进。
+        response = host
+            .setBackgroundScriptsActive(_scope, active)
+            .timeout(const Duration(seconds: 10));
+      });
+      final pending = response;
+      if (pending == null) return live();
+      final result = await pending;
       if (result != WebHostBackgroundActivation.rejected) return live();
     } on WebHostException catch (error) {
       issue = _issue(error.code);
@@ -416,6 +445,17 @@ class CompatibilitySurface {
     _backgroundMounts.clear();
   }
 
+  /// 原生投影与变量同步共享更新门；按发送顺序串行，避免 ready 后互相触发 busy。
+  /// 每个调用在出队时仍须核对宿主/代次，不把等待中的旧工作交给新文档。
+  Future<T> _serializeHostSync<T>(Future<T> Function() send) {
+    final result = _hostSyncTail.then((_) => send());
+    _hostSyncTail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
   /// 与投影版本分开：正文不变时仍刷新变量/消息镜像，不重建 iframe 或重置输入。
   /// 仅脚本宿主重绑后的宿主恢复同步可允许快照 revision 回退。
   Future<bool> syncScriptState({bool allowRevisionRollback = false}) {
@@ -431,31 +471,37 @@ class CompatibilitySurface {
     unawaited(() async {
       var accepted = true;
       try {
-        while (_ready && generation == _generation) {
-          final state = readScriptState!();
-          final encoded = jsonEncode(state);
-          if (encoded == _sentScriptState) break;
-          if (encoded.length > 1024 * 1024 ||
-              utf8.encode(encoded).length > 1024 * 1024) {
-            throw const CompatibilityException(
-              CompatibilityIssue.inputTooLarge,
-            );
+        accepted = await _serializeHostSync(() async {
+          if (!_ready || generation != _generation || !identical(host, _host)) {
+            return false;
           }
-          final acceptedByHost = await host
-              .syncScriptState(
-                _scope,
-                state: allowRevisionRollback
-                    ? {...state, 'allowRevisionRollback': true}
-                    : state,
-                bridgeScript: _bridgeSource(),
-              )
-              .timeout(const Duration(seconds: 10));
-          if (!_ready || generation != _generation || !acceptedByHost) {
-            accepted = false;
-            break;
+          while (_ready && generation == _generation) {
+            // 排队期间可能已有更新；只在获得更新门后读取最新快照。
+            final state = readScriptState!();
+            final encoded = jsonEncode(state);
+            if (encoded == _sentScriptState) break;
+            if (encoded.length > 1024 * 1024 ||
+                utf8.encode(encoded).length > 1024 * 1024) {
+              throw const CompatibilityException(
+                CompatibilityIssue.inputTooLarge,
+              );
+            }
+            final acceptedByHost = await host
+                .syncScriptState(
+                  _scope,
+                  state: allowRevisionRollback
+                      ? {...state, 'allowRevisionRollback': true}
+                      : state,
+                  bridgeScript: _bridgeSource(),
+                )
+                .timeout(const Duration(seconds: 10));
+            if (!_ready || generation != _generation || !acceptedByHost) {
+              return false;
+            }
+            _sentScriptState = encoded;
           }
-          _sentScriptState = encoded;
-        }
+          return true;
+        });
       } catch (_) {
         accepted = false;
         if (_current && generation == _generation) {
@@ -479,30 +525,35 @@ class CompatibilitySurface {
     unawaited(() async {
       var accepted = true;
       try {
-        while (_ready &&
-            generation == _generation &&
-            !(_sent?.sameAs(_projection) ?? false)) {
-          final projection = _projection;
-          final revision = ++_revision;
-          _useScriptProjection(projection);
-          final acceptedByHost = await host
-              .syncProjection(
-                _scope,
-                revision: revision,
-                projection: projection,
-                bridgeScript: _scriptsEnabled ? _bridgeSource() : null,
-              )
-              .timeout(const Duration(seconds: 15));
-          if (!_ready || _generation != generation || !acceptedByHost) {
-            accepted = false;
-            if (_ready && _generation == generation) {
-              _fail(CompatibilityIssue.failed);
-            }
-            break;
+        accepted = await _serializeHostSync(() async {
+          if (!_ready || generation != _generation || !identical(host, _host)) {
+            return false;
           }
-          _sent = projection;
-          _sentRevision = revision;
-        }
+          while (_ready &&
+              generation == _generation &&
+              !(_sent?.sameAs(_projection) ?? false)) {
+            final projection = _projection;
+            final revision = ++_revision;
+            _useScriptProjection(projection);
+            final acceptedByHost = await host
+                .syncProjection(
+                  _scope,
+                  revision: revision,
+                  projection: projection,
+                  bridgeScript: _scriptsEnabled ? _bridgeSource() : null,
+                )
+                .timeout(const Duration(seconds: 15));
+            if (!_ready || _generation != generation || !acceptedByHost) {
+              if (_ready && _generation == generation) {
+                _fail(CompatibilityIssue.failed);
+              }
+              return false;
+            }
+            _sent = projection;
+            _sentRevision = revision;
+          }
+          return true;
+        });
       } on CompatibilityException catch (error) {
         accepted = false;
         if (_current && generation == _generation) _fail(error.issue);
@@ -526,6 +577,7 @@ class CompatibilitySurface {
     if (!_current || _starting) return false;
     _starting = true;
     final generation = ++_generation;
+    _frameReloadMounts.clear();
     final host = _host!;
     final scope = _scope;
     _bindSharedHost(host, scope);
@@ -547,9 +599,9 @@ class CompatibilitySurface {
       if (!live()) return false;
       final scriptSet = backgroundScriptSet;
       if (scriptSet != null) {
-        final supported = await host
-            .supportsBackgroundScripts()
-            .timeout(const Duration(seconds: 15));
+        final supported = await host.supportsBackgroundScripts().timeout(
+          const Duration(seconds: 15),
+        );
         if (!live()) return false;
         if (!supported) {
           throw const CompatibilityException(CompatibilityIssue.unavailable);
@@ -644,6 +696,12 @@ class CompatibilitySurface {
       }
       return null;
     }
+    if (kind == WebHostEventKind.state && value['state'] == 'system_ui') {
+      if (!_disposed && value['active'] is bool) {
+        onSystemUiChanged?.call(value['active']! as bool);
+      }
+      return null;
+    }
     if (kind == WebHostEventKind.scriptRequestRevoked) {
       _scriptRequestRevoked(value);
       return null;
@@ -660,7 +718,9 @@ class CompatibilitySurface {
       return null;
     }
     if (kind == WebHostEventKind.state) {
-      if (value['state'] == 'ready' &&
+      if (value['state'] == 'reload_requested' && _ready) {
+        onReloadRequested?.call();
+      } else if (value['state'] == 'ready' &&
           _state.value == CompatibilitySurfaceState.loading) {
         _state.value = CompatibilitySurfaceState.ready;
         if (!_ready || event.scope != _scope || !identical(host, _host)) {
@@ -689,6 +749,7 @@ class CompatibilitySurface {
         final decoded = jsonDecode(encoded);
         if (decoded is! List || decoded.length > 16) return null;
         final next = <CompatibilityDocumentStatus>[];
+        final reloads = <String>[];
         for (final frame in decoded) {
           if (frame is! Map ||
               frame['id'] is! String ||
@@ -697,6 +758,23 @@ class CompatibilitySurface {
           }
           final id = frame['id'] as String;
           if (!_knownFrame(id)) continue;
+          final reloadUrl = frame['reloadUrl'];
+          final reloadMount = frame['reloadMount'];
+          final gate = _scriptFrames[id];
+          // 刷新只认平台报告的当前文档，且同一/更旧 mount 不重复重建。
+          if (_scriptsEnabled &&
+              reloadUrl is String &&
+              reloadMount is int &&
+              reloadMount > (_frameReloadMounts[id] ?? 0) &&
+              reloadMount <= 9007199254740991 &&
+              _isCurrentFrameUrl(id, reloadUrl) &&
+              gate?.changing != true &&
+              gate?.blocked != true &&
+              gate?.retired?.url != reloadUrl &&
+              (gate?.document == null || gate!.document!.url == reloadUrl)) {
+            _frameReloadMounts[id] = reloadMount;
+            reloads.add(id);
+          }
           final rawHeight = frame['height'];
           final height =
               rawHeight is num &&
@@ -709,6 +787,7 @@ class CompatibilitySurface {
             CompatibilityDocumentStatus(
               messageId: id,
               height: height,
+              interactiveScroll: frame['interactiveScroll'] == true,
               issues: List.unmodifiable([
                 for (final issue in frame['issues'] as List)
                   if (issue == 'missing_resource')
@@ -727,6 +806,9 @@ class CompatibilitySurface {
         }
         documents = List.unmodifiable(next);
         _diagnosticRevision.value++;
+        for (final id in reloads) {
+          unawaited(rebuildFrame(id));
+        }
       } on FormatException {
         // 诊断不携带正文，损坏的非必要报告直接丢弃。
       }
@@ -740,13 +822,23 @@ class CompatibilitySurface {
 
   static const _scriptMethods = {
     'state.flush',
+    'chat.get',
+    'chat.messages.get',
     'chat.set',
+    'chat.messages.set',
+    'vars.get',
     'vars.set',
     'worldbook.entries',
     'worldbook.get',
     'worldbook.replace',
     'worldbook.settings',
     'worldbook.character',
+    'worldbook.globalNames',
+    'character.get',
+    'persona.get',
+    'preset.get',
+    'session.resources',
+    'commands.execute',
     'storage.set',
     'storage.remove',
     'storage.clear',
@@ -786,7 +878,9 @@ class CompatibilitySurface {
     if (script == null || revision != 1) return;
     final previousUrl = _backgroundDocuments[id];
     final previousMount = _backgroundMounts[id];
-    if (rawState == 'revoked' || rawState == 'failed' || rawState == 'timeout') {
+    if (rawState == 'revoked' ||
+        rawState == 'failed' ||
+        rawState == 'timeout') {
       _revokeBackgroundFrames(url: documentUrl);
     }
     if (rawState == 'revoked') {
@@ -875,22 +969,25 @@ class CompatibilitySurface {
       throw const WebHostException('unavailable');
     }
     if (identity.revision != _revision ||
-        identity.sessionId != sessionId || identity.epoch != epoch ||
+        identity.sessionId != sessionId ||
+        identity.epoch != epoch ||
         identity.generation != _generation ||
         (sharedLease != null && !sharedLease.isCurrent())) {
       throw const WebHostException('stale');
     }
     if (sharedLease != null) {
-      unawaited(sharedLease.ended.then((failure) {
-        if (failure == null) return;
-        final reason = switch (failure.code) {
-          'timeout' => CompatibilityScriptRevocation.timeout,
-          'cancelled' => CompatibilityScriptRevocation.cancelled,
-          'closed' => CompatibilityScriptRevocation.closed,
-          _ => CompatibilityScriptRevocation.stale,
-        };
-        _scriptLeases.revoke(identity, reason);
-      }));
+      unawaited(
+        sharedLease.ended.then((failure) {
+          if (failure == null) return;
+          final reason = switch (failure.code) {
+            'timeout' => CompatibilityScriptRevocation.timeout,
+            'cancelled' => CompatibilityScriptRevocation.cancelled,
+            'closed' => CompatibilityScriptRevocation.closed,
+            _ => CompatibilityScriptRevocation.stale,
+          };
+          _scriptLeases.revoke(identity, reason);
+        }),
+      );
     }
     final activeFrame = projection.frames
         .where(
@@ -993,15 +1090,19 @@ class CompatibilitySurface {
       () => (scriptId: id, mount: mount, gate: _ScriptFrameGate()),
     );
     final gate = bound.gate;
-    if (bound.scriptId != id || bound.mount != mount || !gate.admits(document)) {
+    if (bound.scriptId != id ||
+        bound.mount != mount ||
+        !gate.admits(document)) {
       throw const WebHostException('stale');
     }
     if (sharedLease != null) {
-      unawaited(sharedLease.ended.then((failure) {
-        if (failure != null) {
-          _scriptLeases.revoke(identity, CompatibilityScriptRevocation.stale);
-        }
-      }));
+      unawaited(
+        sharedLease.ended.then((failure) {
+          if (failure != null) {
+            _scriptLeases.revoke(identity, CompatibilityScriptRevocation.stale);
+          }
+        }),
+      );
     }
     try {
       return await _scriptLeases.run(
@@ -1073,11 +1174,11 @@ class CompatibilitySurface {
         generation != _generation ||
         (background == null
             ? revision != _revision ||
-                projection == null ||
-                !projection.frames.any((frame) => frame.messageId == frameId)
+                  projection == null ||
+                  !projection.frames.any((frame) => frame.messageId == frameId)
             : revision != 1 ||
-                !_backgroundScriptsActiveWanted ||
-                !isBackgroundScriptsVisible()) ||
+                  !_backgroundScriptsActiveWanted ||
+                  !isBackgroundScriptsVisible()) ||
         gate == null ||
         !gate.admits(document) ||
         eventId.isEmpty ||
@@ -1102,22 +1203,25 @@ class CompatibilitySurface {
     try {
       final instance = _hostInstance;
       final bool accepted;
-      if (host case final WebHostMessagePort messagePort when instance != null) {
-        accepted = await messagePort.dispatchMessage(WebHostMessage(
-          document: WebHostDocumentIdentity(
-            instance: instance,
-            revision: revision,
-            frameId: frameId,
-            documentUrl: documentUrl,
-            documentLeaseId: documentLeaseId,
-            origin: Uri.parse(documentUrl).origin,
-            isMainFrame: false,
+      if (host case final WebHostMessagePort messagePort
+          when instance != null) {
+        accepted = await messagePort.dispatchMessage(
+          WebHostMessage(
+            document: WebHostDocumentIdentity(
+              instance: instance,
+              revision: revision,
+              frameId: frameId,
+              documentUrl: documentUrl,
+              documentLeaseId: documentLeaseId,
+              origin: Uri.parse(documentUrl).origin,
+              isMainFrame: false,
+            ),
+            eventId: eventId,
+            name: event,
+            capability: event,
+            payload: {'listenerId': listenerId, 'args': args},
           ),
-          eventId: eventId,
-          name: event,
-          capability: event,
-          payload: {'listenerId': listenerId, 'args': args},
-        ));
+        );
       } else {
         accepted = await host.dispatchScriptEvent(_scope, (
           revision: revision,
@@ -1133,11 +1237,16 @@ class CompatibilitySurface {
       final current = _scriptProjection;
       return accepted &&
           _ready &&
-          identical(_backgroundFrames[frameId]?.gate ?? _scriptFrames[frameId], gate) &&
+          identical(
+            _backgroundFrames[frameId]?.gate ?? _scriptFrames[frameId],
+            gate,
+          ) &&
           gate.admits(document) &&
           (background != null
               ? _backgroundScriptsActiveWanted
-              : current != null && projection != null && projection.sameAs(current));
+              : current != null &&
+                    projection != null &&
+                    projection.sameAs(current));
     } on WebHostException {
       return false;
     }
@@ -1177,6 +1286,29 @@ class CompatibilitySurface {
       }
     }
   }
+
+  bool _isCurrentFrameUrl(String id, String value) {
+    if (value.length > 512) return false;
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        !uri.isScheme('https') ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !_frameOrigin.hasMatch(uri.host)) {
+      return false;
+    }
+    final parts = uri.pathSegments;
+    return parts.length == 3 &&
+        parts[0] == 'frame' &&
+        parts[1] == id &&
+        (int.tryParse(parts[2]) ?? 0) > 0;
+  }
+
+  static final _frameOrigin = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.invalid$',
+  );
 
   bool _knownFrame(String id) =>
       isCompatibilityIdentifier(id) &&
@@ -1221,17 +1353,24 @@ class CompatibilitySurface {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
     return await _command((host, scope) {
-      final instance = _hostInstance;
-      if (host case final WebHostViewportPort viewportPort when instance != null) {
-        return viewportPort.updateViewport(instance, WebHostViewport(width: 0, height: height));
-      }
-      return host.setViewportHeight(scope, height);
-    }) ?? false;
+          final instance = _hostInstance;
+          if (host case final WebHostViewportPort viewportPort
+              when instance != null) {
+            return viewportPort.updateViewport(
+              instance,
+              WebHostViewport(width: 0, height: height),
+            );
+          }
+          return host.setViewportHeight(scope, height);
+        }, serializeWithSync: true) ??
+        false;
   }
 
   Future<CompatibilityFrameMeasurement?> measureFrame(String id) async {
     if (!_knownFrame(id)) return null;
-    final result = await _command((host, scope) => host.measureFrame(scope, id));
+    final result = await _command(
+      (host, scope) => host.measureFrame(scope, id),
+    );
     if (result == null) return null;
     final height = result.height;
     final viewport = result.viewportHeight;
@@ -1253,17 +1392,36 @@ class CompatibilitySurface {
   Future<CompatibilityFakeMirror?> readFakeMirror(String id) async => null;
 
   Future<T?> _command<T>(
-    Future<T?> Function(WebHostPort host, WebHostScope scope) send,
-  ) async {
+    Future<T?> Function(WebHostPort host, WebHostScope scope) send, {
+    bool serializeWithSync = false,
+  }) async {
     if (!_ready) return null;
     final generation = _generation;
     final revision = _revision;
+    final host = _host!;
+    bool live() =>
+        _ready &&
+        generation == _generation &&
+        revision == _revision &&
+        identical(host, _host);
+    Future<T?> deliver() async {
+      if (!live()) return null;
+      final result = await send(
+        host,
+        _scope,
+      ).timeout(const Duration(seconds: 10));
+      return live() ? result : null;
+    }
+
     try {
-      final result = await send(_host!, _scope)
-          .timeout(const Duration(seconds: 10));
-      return _ready && generation == _generation && revision == _revision
-          ? result
-          : null;
+      // ready 的同步监听器会先提交视口；将它也登记在更新门中，后来的投影不能越过它。
+      if (serializeWithSync) return await _serializeHostSync(deliver);
+      // 测量和重建只等当前投影稳定，不占住更新门等待旧文档回执。
+      final projectionSync = _syncing;
+      final scriptSync = _scriptSync;
+      if (projectionSync != null) await projectionSync;
+      if (scriptSync != null) await scriptSync;
+      return await deliver();
     } on WebHostException catch (error) {
       if (_current && generation == _generation) _fail(_issue(error.code));
     } on TimeoutException {
@@ -1301,6 +1459,7 @@ class CompatibilitySurface {
     _starting = false;
     _syncing = null;
     _scriptSync = null;
+    _hostSyncTail = Future<void>.value();
     _sentScriptState = null;
     _sent = null;
     _sentRevision = 0;
@@ -1308,10 +1467,12 @@ class CompatibilitySurface {
     if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
     if (host != null) {
       host.setEventHandler(null);
-      if (host case final WebHostMessagePort messagePort when instance != null) {
+      if (host case final WebHostMessagePort messagePort
+          when instance != null) {
         messagePort.setMessageHandler(instance, null);
       }
-      if (host case final WebHostLifecyclePort lifecyclePort when instance != null) {
+      if (host case final WebHostLifecyclePort lifecyclePort
+          when instance != null) {
         lifecyclePort.setLifecycleHandler(instance, null);
         _teardown = lifecyclePort
             .disposeInstance(instance)

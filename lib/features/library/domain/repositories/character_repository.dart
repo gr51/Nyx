@@ -92,6 +92,29 @@ abstract interface class CharacterPublicDataRepository {
   Future<Map<String, Object?>?> loadPublicData(String characterId);
 }
 
+/// 可选能力：按本地 ID 读写完整的公开 V2/V3 角色文档，不创建新角色。
+/// 文档沿用导出隐私投影，包含扩展、世界书和未知作者字段，不包含本机私有状态。
+abstract interface class CharacterDocumentRepository {
+  /// 缺失、已移除、非 V2/V3 或无法读取的角色返回 null。
+  Future<Uint8List?> readCardDocument(String characterId);
+
+  /// 独立读取静态 PNG 托管头像，不经过兼容素材预算，也不返回本机路径。
+  /// 没有头像、角色不可用或头像校验失败时返回 null。
+  Future<Uint8List?> readCardPortrait(String characterId);
+
+  /// [expected] 必须是先前 [readCardDocument] 返回的完整公开文档。
+  /// 在角色锁内比较公开投影，并保留本地 ID、变量身份及当前私有状态。
+  /// [portrait] 为可选的静态 PNG 字节；[isCurrent] 在最终发布前核对。
+  /// 公开文档冲突或租约失效时抛出 conflict，保存成功的 added 恒为 false。
+  Future<SavedCharacter> replaceCardDocument(
+    String characterId,
+    Uint8List document, {
+    required Uint8List expected,
+    Uint8List? portrait,
+    required bool Function() isCurrent,
+  });
+}
+
 /// 单独读取经信封校验的原生声明，不向酒馆兼容消费者公开保留扩展。
 abstract interface class CharacterNativeBlueprintRepository {
   Future<NyxCardNativeBlueprint?> loadNativeBlueprint(String characterId);

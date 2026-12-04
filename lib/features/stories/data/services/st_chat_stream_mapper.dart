@@ -1,4 +1,4 @@
-﻿// 在 ST 原始字段与 v17 消息流之间保留归档和候选索引，并将消息修改合并回 JSONL。
+// 在 ST 原始字段与 v17 消息流之间保留归档和候选索引，并将消息修改合并回 JSONL。
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_message.dart';
@@ -17,52 +17,70 @@ import 'st_chat_wire_value.dart';
 
 /// 消息流保存本地候选身份，归档保存源字段；写回时仅合并可证明来源的槽。
 abstract final class StChatStreamMapper {
-  static ChatMessageStream decode(StChatDocument document, {
-    required CharacterCard character, required DateTime now,
+  static ChatMessageStream decode(
+    StChatDocument document, {
+    required CharacterCard character,
+    required DateTime now,
   }) {
     final messages = <ChatMessageRecord>[];
     for (final row in document.messages) {
       try {
         final candidates = StChatCandidateWindow.fromRow(row);
-        final name = row.name ?? (row.isUser
-            ? (document.header.fields['user_name'] as String? ?? '')
-            : character.name);
+        final name =
+            row.name ??
+            (row.isUser
+                ? (document.header.fields['user_name'] as String? ?? '')
+                : character.name);
         final date = _date(row.fields['send_date'], now);
-        final archive = StChatArchive.payload(row.fields,
-          name: name, createdAt: date.toIso8601String());
+        final archive = StChatArchive.payload(
+          row.fields,
+          name: name,
+          createdAt: date.toIso8601String(),
+        );
         final id = StChatArchive.messageId(archive);
-        messages.add(ChatMessageRecord(
-          id: id, role: _role(row), name: name,
-          hidden: row.isHidden, mes: row.text, createdAt: date,
-          swipes: candidates.texts, swipeId: candidates.selected,
-          // 身份按源槽位编号，窗口外候选也能在写回时被识别。
-          candidateIds: candidates.candidateIds(id),
-          variables: candidates.variables, swipeInfo: candidates.info,
-          extra: {
-            ...?row.extra,
-            StChatArchive.key: archive,
-          },
-        ));
+        messages.add(
+          ChatMessageRecord(
+            id: id,
+            role: _role(row),
+            name: name,
+            hidden: row.isHidden,
+            mes: row.text,
+            createdAt: date,
+            swipes: candidates.texts,
+            swipeId: candidates.selected,
+            // 身份按源槽位编号，窗口外候选也能在写回时被识别。
+            candidateIds: candidates.candidateIds(id),
+            variables: candidates.variables,
+            swipeInfo: candidates.info,
+            extra: {...?row.extra, StChatArchive.key: archive},
+          ),
+        );
       } on ChatSessionFailure catch (failure) {
         _sessionFailure(failure, row.sourceLineNumber);
       }
     }
-    final metadata = document.header.fields['chat_metadata']! as Map<String, Object?>;
+    final metadata =
+        document.header.fields['chat_metadata']! as Map<String, Object?>;
     try {
-      return ChatMessageStream(messages: messages, chatMetadata: {
-        ...metadata,
-        // Preserve null/scalar/absent variables in the raw header archive.
-        'variables': metadata['variables'] is Map<String, Object?>
-            ? metadata['variables'] : <String, Object?>{},
-        StChatArchive.key: StChatArchive.payload(document.header.fields),
-      });
+      return ChatMessageStream(
+        messages: messages,
+        chatMetadata: {
+          ...metadata,
+          // Preserve null/scalar/absent variables in the raw header archive.
+          'variables': metadata['variables'] is Map<String, Object?>
+              ? metadata['variables']
+              : <String, Object?>{},
+          StChatArchive.key: StChatArchive.payload(document.header.fields),
+        },
+      );
     } on ChatSessionFailure catch (failure) {
       // Aggregate stream budgets are file errors, not a particular bad row.
       _sessionFailure(failure);
     }
   }
 
-  static StChatDocument encode(ChatSessionSnapshot snapshot, {
+  static StChatDocument encode(
+    ChatSessionSnapshot snapshot, {
     required String userName,
   }) {
     try {
@@ -95,36 +113,57 @@ abstract final class StChatStreamMapper {
     }
   }
 
-  static StChatHeader _header(ChatMessageStream stream,
-      ChatSessionSnapshot snapshot, String userName) {
+  static StChatHeader _header(
+    ChatMessageStream stream,
+    ChatSessionSnapshot snapshot,
+    String userName,
+  ) {
     final archive = StChatArchive.header(snapshot.id, stream.chatMetadata);
     if (archive == null) {
       return StChatHeader.fromJson({
-        'user_name': userName, 'character_name': snapshot.character.name,
+        'user_name': userName,
+        // 原生聊天的历史角色名来自已有消息，角色卡更新不改写旧 JSONL 头。
+        'character_name':
+            stream.opening?.name ??
+            stream.messages
+                .where((message) => message.role == ChatMessageRole.assistant)
+                .firstOrNull
+                ?.name ??
+            snapshot.character.name,
         'create_date': snapshot.createdAt.toUtc().toIso8601String(),
         'chat_metadata': stream.chatMetadata,
       });
     }
     final fields = archive['fields']! as Map<String, Object?>;
     final original = fields['chat_metadata']! as Map<String, Object?>;
-    final current = StChatMessageData.envelopePayload(stream.chatMetadata, original);
+    final current = StChatMessageData.envelopePayload(
+      stream.chatMetadata,
+      original,
+    );
     final baseline = <String, Object?>{
       ...original,
       'variables': original['variables'] is Map<String, Object?>
-          ? original['variables'] : <String, Object?>{},
+          ? original['variables']
+          : <String, Object?>{},
     };
     return StChatHeader.fromJson({
-      ...fields, 'chat_metadata': _merge(original, baseline, current),
+      ...fields,
+      'chat_metadata': _merge(original, baseline, current),
     });
   }
 
-  static StChatMessage _message(ChatMessageRecord message, String userName,
-      ChatTurn? legacy) {
+  static StChatMessage _message(
+    ChatMessageRecord message,
+    String userName,
+    ChatTurn? legacy,
+  ) {
     final archive = StChatArchive.message(message.id, message.extra);
     if (archive == null) {
       return _nativeMessage(message, userName, legacy);
     }
-    final row = StChatMessage.fromJson(archive['fields']! as Map<String, Object?>);
+    final row = StChatMessage.fromJson(
+      archive['fields']! as Map<String, Object?>,
+    );
     final baseline = StChatCandidateWindow.fromRow(row);
     final fields = <String, Object?>{...row.fields};
     if (message.mes != row.text) {
@@ -142,8 +181,10 @@ abstract final class StChatStreamMapper {
         fields['is_hidden'] = message.hidden;
       }
     }
-    final extra = StChatMessageData.envelopePayload(message.extra,
-      row.extra ?? const <String, Object?>{});
+    final extra = StChatMessageData.envelopePayload(
+      message.extra,
+      row.extra ?? const <String, Object?>{},
+    );
     if (message.role != _role(row)) {
       fields['is_user'] = message.role == ChatMessageRole.user;
       if (message.role == ChatMessageRole.system) {
@@ -165,19 +206,26 @@ abstract final class StChatStreamMapper {
     return StChatMessage.fromJson(fields);
   }
 
-  static StChatMessage _nativeMessage(ChatMessageRecord message,
-      String userName, ChatTurn? legacy) {
+  static StChatMessage _nativeMessage(
+    ChatMessageRecord message,
+    String userName,
+    ChatTurn? legacy,
+  ) {
     final fields = <String, Object?>{
       'name': message.name.isEmpty && message.role == ChatMessageRole.user
-          ? userName : message.name,
+          ? userName
+          : message.name,
       'is_user': message.role == ChatMessageRole.user,
       'is_system': message.hidden,
       'send_date': message.createdAt.toUtc().toIso8601String(),
-      'mes': message.mes, 'swipes': message.swipes, 'swipe_id': message.swipeId,
+      'mes': message.mes,
+      'swipes': message.swipes,
+      'swipe_id': message.swipeId,
       'variables': message.variables,
       'swipe_info': [
         for (var index = 0; index < message.swipeInfo.length; index++)
-          if (index == message.swipeId && message.role == ChatMessageRole.system)
+          if (index == message.swipeId &&
+              message.role == ChatMessageRole.system)
             {...message.swipeInfo[index], 'type': 'narrator'}
           else
             message.swipeInfo[index],
@@ -193,19 +241,25 @@ abstract final class StChatStreamMapper {
     if (legacy != null && legacy.replies.length > 1) {
       final complete = [
         for (final (index, reply) in legacy.replies.indexed)
-          if (reply.status == ChatTurnStatus.complete && reply.text.trim().isNotEmpty)
+          if (reply.status == ChatTurnStatus.complete &&
+              reply.text.trim().isNotEmpty)
             index,
       ];
       if (complete.isNotEmpty) {
         final selected = complete.contains(legacy.selectedReply)
-            ? complete.indexOf(legacy.selectedReply) : complete.length - 1;
-        fields['swipes'] = [for (final index in complete) legacy.replies[index].text];
+            ? complete.indexOf(legacy.selectedReply)
+            : complete.length - 1;
+        fields['swipes'] = [
+          for (final index in complete) legacy.replies[index].text,
+        ];
         fields['swipe_id'] = selected;
         fields['mes'] = legacy.replies[complete[selected]].text;
         // Filtering legacy incomplete replies must move their candidate data
         // with the text. Migrated v16 and native streams can carry independent
         // variables and rule state even when their reply bodies are identical.
-        fields['variables'] = [for (final index in complete) message.variables[index]];
+        fields['variables'] = [
+          for (final index in complete) message.variables[index],
+        ];
         final info = fields['swipe_info']! as List;
         fields['swipe_info'] = [for (final index in complete) info[index]];
       }
@@ -213,20 +267,27 @@ abstract final class StChatStreamMapper {
     return StChatMessage.fromJson(fields);
   }
 
-  static void _mergeCandidates(Map<String, Object?> fields, StChatMessage row,
-      StChatCandidateWindow baseline, ChatMessageRecord message,
-      Map<String, Object?> archive) {
+  static void _mergeCandidates(
+    Map<String, Object?> fields,
+    StChatMessage row,
+    StChatCandidateWindow baseline,
+    ChatMessageRecord message,
+    Map<String, Object?> archive,
+  ) {
     final indices = baseline.checkedSourceOrder(message, archive);
-    final structural = indices.length != baseline.sourceIndices.length ||
-        indices.asMap().entries.any((entry) =>
-            entry.value != baseline.sourceIndices[entry.key]);
+    final structural =
+        indices.length != baseline.sourceIndices.length ||
+        indices.asMap().entries.any(
+          (entry) => entry.value != baseline.sourceIndices[entry.key],
+        );
     final swipes = structural && baseline.hasSourceSelection
         ? <String>[
             ...row.swipes.take(baseline.windowStart),
             ...message.swipes,
             ...row.swipes.skip(baseline.sourceIndices.last + 1),
           ]
-        : structural ? [...message.swipes]
+        : structural
+        ? [...message.swipes]
         : [...row.swipes];
     var changed = structural;
     if (!structural && baseline.hasSourceSelection) {
@@ -245,12 +306,17 @@ abstract final class StChatStreamMapper {
           ? baseline.windowStart + message.swipeId
           : indices[message.swipeId];
     }
-    if (structural || message.swipeId != baseline.selected ||
+    if (structural ||
+        message.swipeId != baseline.selected ||
         message.mes != row.text) {
       fields['mes'] = message.mes;
     }
-    void mergeSlots(String key, List<Object?>? original,
-        List<Map<String, Object?>> before, List<Map<String, Object?>> after) {
+    void mergeSlots(
+      String key,
+      List<Object?>? original,
+      List<Map<String, Object?>> before,
+      List<Map<String, Object?>> after,
+    ) {
       if (structural) {
         // The wire swipe slice is replaced in current candidate-ID order.
         // Move its aligned data slice the same way, retaining opaque values on
@@ -260,7 +326,8 @@ abstract final class StChatStreamMapper {
         }
         final start = baseline.hasSourceSelection ? baseline.windowStart : 0;
         final end = baseline.hasSourceSelection
-            ? baseline.sourceIndices.last : -1;
+            ? baseline.sourceIndices.last
+            : -1;
         final result = <Object?>[...?(original?.take(start))];
         while (result.length < start) {
           result.add(null);
@@ -268,7 +335,9 @@ abstract final class StChatStreamMapper {
         for (var index = 0; index < after.length; index++) {
           final source = indices[index];
           final oldIndex = baseline.sourceIndices.indexOf(source);
-          final unchanged = baseline.hasSourceSelection && oldIndex >= 0 &&
+          final unchanged =
+              baseline.hasSourceSelection &&
+              oldIndex >= 0 &&
               StChatWireValue.same(before[oldIndex], after[index]);
           if (unchanged) {
             if (original != null && source < original.length) {
@@ -288,7 +357,8 @@ abstract final class StChatStreamMapper {
       }
       List<Object?>? result;
       for (var index = 0; index < after.length; index++) {
-        if (index < before.length && StChatWireValue.same(before[index], after[index])) {
+        if (index < before.length &&
+            StChatWireValue.same(before[index], after[index])) {
           continue;
         }
         result ??= [...?original];
@@ -301,26 +371,43 @@ abstract final class StChatStreamMapper {
         fields[key] = result;
       }
     }
-    mergeSlots('variables', row.variables, baseline.variables, message.variables);
+
+    mergeSlots(
+      'variables',
+      row.variables,
+      baseline.variables,
+      message.variables,
+    );
     final info = StChatMessageData.mergedSwipeInfo(
-      row, baseline, message, archive, indices,
-      targetOrder: structural ? [
-        for (var index = 0; index < message.swipes.length; index++)
-          (baseline.hasSourceSelection ? baseline.windowStart : 0) + index,
-      ] : null,
+      row,
+      baseline,
+      message,
+      archive,
+      indices,
+      targetOrder: structural
+          ? [
+              for (var index = 0; index < message.swipes.length; index++)
+                (baseline.hasSourceSelection ? baseline.windowStart : 0) +
+                    index,
+            ]
+          : null,
     );
     if (structural || !StChatWireValue.same(info, row.swipeInfo)) {
       fields['swipe_info'] = info;
     }
   }
 
-  static Map<String, Object?> _merge(Map<String, Object?> original,
-      Map<String, Object?> baseline, Map<String, Object?> current) {
+  static Map<String, Object?> _merge(
+    Map<String, Object?> original,
+    Map<String, Object?> baseline,
+    Map<String, Object?> current,
+  ) {
     final result = {...original};
     for (final key in {...baseline.keys, ...current.keys}) {
       if (!current.containsKey(key)) {
         result.remove(key);
-      } else if (!baseline.containsKey(key) || !StChatWireValue.same(current[key], baseline[key])) {
+      } else if (!baseline.containsKey(key) ||
+          !StChatWireValue.same(current[key], baseline[key])) {
         result[key] = current[key];
       }
     }
@@ -330,15 +417,19 @@ abstract final class StChatStreamMapper {
   static ChatMessageRole _role(StChatMessage row) => row.isUser
       ? ChatMessageRole.user
       : row.isNarrator || row.isComment
-          ? ChatMessageRole.system : ChatMessageRole.assistant;
+      ? ChatMessageRole.system
+      : ChatMessageRole.assistant;
 
   static DateTime _date(Object? value, DateTime fallback) =>
       (value is String && value.length <= 64 ? DateTime.tryParse(value) : null)
-          ?.toUtc() ?? fallback.toUtc();
+          ?.toUtc() ??
+      fallback.toUtc();
 
   static Never _sessionFailure(ChatSessionFailure failure, [int? line]) =>
-      throw ChatTransferFailure(failure.kind == ChatSessionFailureKind.tooLarge
-          ? ChatTransferIssue.tooLarge : ChatTransferIssue.malformed,
-        lineNumber: line);
+      throw ChatTransferFailure(
+        failure.kind == ChatSessionFailureKind.tooLarge
+            ? ChatTransferIssue.tooLarge
+            : ChatTransferIssue.malformed,
+        lineNumber: line,
+      );
 }
-

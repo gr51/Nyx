@@ -20,9 +20,10 @@ internal object CompatibilityScriptProtocol {
         "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get", "worldbook.replace",
         "storage.set", "storage.remove", "storage.clear", "storage.reset",
         // Canonical native business methods emitted by the compatibility runtime.
-        "state.persist", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
-        "vars.replace", "resource.worldbook.get", "resource.worldbook.document", "resource.worldbook.replace", "resource.worldbook.entries",
-        "resource.worldbook.settings", "resource.worldbook.character",
+        "state.persist", "chat.messages.get", "chat.draft.get", "chat.draft.set", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
+        "vars.get", "vars.replace", "character.get", "persona.get", "preset.get", "session.resources", "resource.document",
+        "resource.worldbook.get", "resource.worldbook.document", "resource.worldbook.replace", "resource.worldbook.entries",
+        "resource.worldbook.settings", "resource.worldbook.settings.set", "resource.worldbook.character",
         "resource.worldbook.names", "resource.worldbook.characterNames",
         "resource.worldbook.chatName", "resource.worldbook.globalNames", "commands.execute",
         "generation.start", "generation.raw", "generation.cancel",
@@ -35,7 +36,7 @@ internal object CompatibilityScriptProtocol {
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
         "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied",
-        "forbidden", "response_too_large")
+        "forbidden", "response_too_large", "conflict", "revoked", "save_failed", "storage_needs_reset", "not_found")
 
     fun errorCode(code: String?): String = code?.takeIf { it in errors } ?: "host_failure"
 

@@ -11,6 +11,7 @@ import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_dependency_inventory.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_script_assets.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
 import 'package:nyx/core/platform/web_host_port.dart';
@@ -19,6 +20,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_module_assets.dart';
 import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
@@ -27,6 +29,7 @@ import 'package:nyx/features/stories/data/services/card_view_authorization_store
 import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
 
 import '../services/chat_card_script_host.dart';
+import 'card_interaction_gesture_recognizer.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
@@ -47,8 +50,8 @@ typedef _InlineCardProjection = ({
   CompatibilityIssue? issue,
 });
 
-/// 在会话切换时保留最近 3 个活跃会话的卡片 WebView 实例，避免切走再切回整页重载。
-/// 切离的会话立刻注销脚本宿主并停放到离屏子树；切回时复用原 WebView 并重新绑定脚本宿主。
+/// 保留最近 3 个会话的卡片平台视图；静态面切回可直接复用。
+/// 脚本面切离时撤销宿主，切回后重建文档组，防止父页残留已退休后台文档的监听器。
 class TavernHelperSurfacePool extends StatefulWidget {
   const TavernHelperSurfacePool({
     super.key,
@@ -245,6 +248,13 @@ class TavernHelperSurfacePoolState extends State<TavernHelperSurfacePool>
     final showCurrentInline =
         hasCurrentCard &&
         _inlineSlots[currentId]?.$1 == currentBinding.messageKey;
+    final currentHost = _hosts[currentId]?.currentState;
+    final hiddenFailure =
+        widget.active &&
+            !hasCurrentCard &&
+            (currentHost?._projectionIssue ?? currentHost?._failure) != null
+        ? currentBinding?.card
+        : null;
     final binding = (
       sessionId: currentId,
       messageKey: hasCurrentCard ? currentBinding.messageKey : null,
@@ -286,7 +296,26 @@ class TavernHelperSurfacePoolState extends State<TavernHelperSurfacePool>
     ];
     return Stack(
       fit: StackFit.expand,
-      children: [widget.builder(context, binding), ...hosts],
+      children: [
+        widget.builder(context, binding),
+        ...hosts,
+        // 当前排版不显示旧楼层时，失败仍应留在可见位置，不能藏进离屏平台视图。
+        if (hiddenFailure != null)
+          Positioned(
+            top: kToolbarHeight,
+            left: 12,
+            right: 12,
+            child: SafeArea(
+              bottom: false,
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: hiddenFailure,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -314,7 +343,7 @@ class TavernHelperSurfaceView extends StatefulWidget {
   final CharacterRepository? characters;
   final bool active;
 
-  /// 非空时该表面只绑定指定会话：切去其他会话后在后台保留 WebView 与 DOM，切回时重绑脚本宿主。
+  /// 非空时该面只绑定指定会话；切离时保留视图，已退休的脚本文档在切回后重建。
   final String? targetSessionId;
 
   /// 由外层多会话池传入：表示当前帧外层是否正在将本会话卡片挂入对话流，避免同一 GlobalKey 同帧双挂载。
@@ -358,6 +387,13 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   bool _authorizingScripts = false;
   bool _foreground = true;
   bool _appVisible = true;
+  bool _nativeSystemUi = false;
+  bool _documentSystemUi = false;
+  Timer? _backgroundRetirement;
+  bool get _systemUiPending => _nativeSystemUi || _documentSystemUi;
+  bool get _runtimeAvailable =>
+      _appVisible || _systemUiPending || _backgroundRetirement != null;
+  bool _retiredScriptSurface = false;
   bool _confirmingAction = false;
   static const _minCardHeight = 1.0;
   ValueNotifier<double> _cardHeight = ValueNotifier<double>(_minCardHeight);
@@ -366,6 +402,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   Map<String, Object?>? _lastScriptState;
   bool _hostReadyAnnounced = false;
   Widget? _inlineView;
+  ({CompatibilityIssue issue, bool retry, Widget card})? _failureView;
   String? _publishedMessageKey;
   Widget? _publishedCard;
   CompatibilityAssets? _dependencyAssets;
@@ -391,6 +428,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.chat.addListener(_schedule);
+    widget.chat.draftChanges.addListener(_schedule);
     widget.display?.addListener(_schedule);
     _capture();
     unawaited(
@@ -410,7 +448,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.chat, widget.chat)) {
       oldWidget.chat.removeListener(_schedule);
+      oldWidget.chat.draftChanges.removeListener(_schedule);
       widget.chat.addListener(_schedule);
+      widget.chat.draftChanges.addListener(_schedule);
       _dropSurface();
     } else if (!identical(oldWidget.characters, widget.characters) ||
         oldWidget.targetSessionId != widget.targetSessionId) {
@@ -443,20 +483,26 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 脚本后台文档跟随前台授权休眠；消息 WebView 仍保留状态。
+    // 后台文档退休后，父页弹层也只能随新文档组恢复，不能继续复用旧监听器。
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       _appVisible = false;
-      unawaited(_setBackgroundScriptsActive(false));
+      _scheduleBackgroundRetirement();
     } else if (state == AppLifecycleState.detached) {
       _appVisible = false;
       _foreground = false;
       _dropSurface();
       if (mounted) setState(_capture);
     } else if (state == AppLifecycleState.resumed) {
+      _backgroundRetirement?.cancel();
+      _backgroundRetirement = null;
       _appVisible = true;
       _foreground = true;
+      if (_retiredScriptSurface) {
+        if (mounted) setState(_capture);
+        return;
+      }
       unawaited(_syncBackgroundScriptsForCurrentVisibility());
       final surface = _surface;
       if (surface != null &&
@@ -466,6 +512,30 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       } else if (mounted) {
         setState(_capture);
       }
+    }
+  }
+
+  void _scheduleBackgroundRetirement() {
+    _backgroundRetirement?.cancel();
+    // 原生先发布系统 UI 标记；留一轮通道派发，避免焦点通知抢先退休等待结果的文档。
+    _backgroundRetirement = Timer(const Duration(milliseconds: 100), () {
+      _backgroundRetirement = null;
+      if (mounted && !_appVisible && !_systemUiPending) _pauseScriptHost();
+    });
+  }
+
+  void _systemUiChanged(bool active, {required bool native}) {
+    if (!mounted) return;
+    if (native) {
+      _nativeSystemUi = active;
+    } else {
+      _documentSystemUi = active;
+    }
+    if (_systemUiPending) {
+      _backgroundRetirement?.cancel();
+      _backgroundRetirement = null;
+    } else if (!_appVisible) {
+      _scheduleBackgroundRetirement();
     }
   }
 
@@ -518,6 +588,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   Future<void> _syncBackgroundScriptsForCurrentVisibility() async {
     final surface = _surface;
     if (surface == null || !_scripts) return;
+    if (!_appVisible && _systemUiPending) return;
     final shouldRun =
         _hostEnabled &&
         _appVisible &&
@@ -528,6 +599,12 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   }
 
   void _pauseScriptHost() {
+    if (_scripts &&
+        (_surface != null ||
+            _scriptHost != null ||
+            _attachingActivation == _activation)) {
+      _retiredScriptSurface = true;
+    }
     unawaited(_setBackgroundScriptsActive(false));
     _scriptRebindEpoch++;
     _preparingScriptHost = false;
@@ -602,6 +679,15 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         return;
       }
     }
+    if (!_appVisible) {
+      if (!_systemUiPending) _scheduleBackgroundRetirement();
+      return;
+    }
+    if (_retiredScriptSurface ||
+        (_scriptHost != null && !identical(_scriptHostSession, session))) {
+      // 文档已经退休或其宿主快照已被替换：新建整个脚本面，父页不残留旧弹层的闭包。
+      _dropSurface();
+    }
     if (session.character.format == CharacterCardFormat.nyxCard) {
       // 声明式原生卡始终由 Flutter 呈现，不为正文或保留扩展创建 WebView。
       _projection = null;
@@ -643,8 +729,20 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       _cards = true;
     }
     final card = _project(session);
-    final projection = card?.projection;
-    if (_inlineMessageKey != card?.key ||
+    // 后台脚本属于已授权的会话，不依赖正文是否还包含 HTML。
+    final backgroundOnly =
+        card == null &&
+        session.character.hasEmbeddedScripts &&
+        CardViewAuthorizationStore.isAuthorized(
+          sessionId: session.id,
+          characterId: session.character.id,
+        );
+    final projection =
+        card?.projection ??
+        (backgroundOnly ? CompatibilityProjection(messages: const []) : null);
+    // 同会话换楼层由投影替换消息帧，保留后台脚本接收完整回复的生命周期。
+    // 切会话、切授权及离开前台仍由前面的分支撤销整块脚本面。
+    if ((_inlineMessageKey != card?.key && _surface == null) ||
         (_failure != null &&
             projection != null &&
             _projection?.sameAs(projection) == false)) {
@@ -681,9 +779,6 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     if (surface == null) {
       if (_viewHost case final host?) unawaited(_attach(host, _activation));
       return;
-    }
-    if (_scriptHost != null && !identical(_scriptHostSession, session)) {
-      _pauseScriptHost();
     }
     if (_preparingScriptHost) {
       return;
@@ -921,7 +1016,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     bool hostCurrent() =>
         mounted &&
         (_isPinnedSession
-            ? (_hostEnabled && widget.active && _appVisible)
+            ? (_hostEnabled && widget.active && _runtimeAvailable)
             : _enabled) &&
         _activation == activation &&
         identical(chat, widget.chat) &&
@@ -938,6 +1033,12 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     );
     return ChatCardScriptHost(
       chat: chat,
+      characters: widget.characters,
+      onSystemUiChanged: (active) {
+        if (mounted && _activation == activation) {
+          _systemUiChanged(active, native: false);
+        }
+      },
       isCurrent: hostCurrent,
       isAuthorized: () => _scripts && _cards,
       generationCoordinator: generationHost,
@@ -1001,9 +1102,8 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
                 revision == null) {
               return null;
             }
-            // Shared-owner revision differs from the session revision, so the
-            // host receipt returns the host's CAS baseline plus one.
-            return expectedRevision + 1;
+            // 共享表由各自仓库递增修订；不能为未改动的会话虚增修订号。
+            return expectedRevision;
           },
       storageRepository: widget.storageRepository,
       prepareTimeout: const Duration(seconds: 20),
@@ -1062,11 +1162,25 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _scriptHost = host;
     _scriptHostSession = session;
     _preparingScriptHost = true;
-    await Future.wait([
-      host.prepareWorldbooks(),
-      host.prepareStorage(),
-      host.prepareVariables(),
-    ]);
+    try {
+      await host.prepareMessages();
+      await Future.wait([
+        host.prepareWorldbooks(),
+        host.prepareStorage(),
+        host.prepareVariables(),
+      ]);
+    } catch (_) {
+      host.dispose();
+      if (mounted && identical(_scriptHost, host)) {
+        _scriptHost = null;
+        _scriptHostSession = null;
+        _preparingScriptHost = false;
+        if (_hostEnabled && _appVisible && _activation == activation) {
+          setState(() => _failure = CompatibilityIssue.failed);
+        }
+      }
+      return;
+    }
     if (!mounted ||
         !identical(surface, _surface) ||
         !identical(_scriptHost, host) ||
@@ -1143,6 +1257,22 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _scriptHost = scriptHost;
     _scriptHostSession = scriptHost == null ? null : session;
     _preparingScriptHost = scriptHost != null;
+    if (scriptHost != null) {
+      try {
+        await scriptHost.prepareMessages();
+      } catch (_) {
+        scriptHost.dispose();
+        if (mounted && identical(_scriptHost, scriptHost)) {
+          _scriptHost = null;
+          _scriptHostSession = null;
+          _preparingScriptHost = false;
+          if (current()) {
+            setState(() => _failure = CompatibilityIssue.failed);
+          }
+        }
+        return;
+      }
+    }
     final assetsFuture = loadChatCardAssets(
       widget.characters,
       session.character,
@@ -1154,7 +1284,17 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     final variablesFuture =
         scriptHost?.prepareVariables() ?? Future<void>.value();
     final scriptsFuture = _loadBackgroundScripts(session.character);
-    final assets = await assetsFuture;
+    final loadedAssets = await assetsFuture;
+    final assets = scriptHost == null
+        ? loadedAssets
+        : CompatibilityAssets(
+            files: loadedAssets.files,
+            aliases: loadedAssets.aliases,
+            scriptManifest: CompatibilityScriptManifest.reviewed([
+              ...loadedAssets.scriptManifest.entries,
+              ...TavernModuleAssets.assets,
+            ]),
+          );
     await worldbookFuture;
     await storageFuture;
     await variablesFuture;
@@ -1223,9 +1363,17 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       backgroundScriptsInitiallyActive:
           _appVisible && (!_isPinnedSession || widget.active),
       isBackgroundScriptsVisible: () =>
-          _appVisible && (!_isPinnedSession || widget.active),
+          _runtimeAvailable && (!_isPinnedSession || widget.active),
       enabledScriptMethods: _scripts ? enabledNativeMethods : const {},
       isCurrent: surfaceCurrent,
+      onSystemUiChanged: (active) {
+        if (mounted && _activation == activation) {
+          _systemUiChanged(active, native: true);
+        }
+      },
+      onReloadRequested: () {
+        if (mounted && surfaceCurrent()) _retry();
+      },
       onAction: (action) => unawaited(_confirmAction(action)),
       buildBridgeScript: !_scripts
           ? null
@@ -1628,9 +1776,15 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
 
   void _dropSurface() {
     _activation++;
+    _backgroundRetirement?.cancel();
+    _backgroundRetirement = null;
+    _nativeSystemUi = false;
+    _documentSystemUi = false;
+    _retiredScriptSurface = false;
     _scriptRebindEpoch++;
     _preparingScriptHost = false;
     _inlineView = null;
+    _failureView = null;
     _viewHost = null;
     _lastScriptState = null;
     _dependencyAssets = null;
@@ -1642,7 +1796,8 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _cardHeightMeasured = false;
     // 旧卡片可能仍在同一帧的对话子树中，不能通知它在另一分支构建时重建。
     _cardHeight.dispose();
-    _cardHeight = ValueNotifier<double>(_minCardHeight);
+    // 重试、切会话或授权重建并不保证重新触发 didChangeDependencies；首帧仍用视口兜底。
+    _cardHeight = ValueNotifier<double>(_viewportHeight);
     _scriptHost?.dispose();
     _scriptHost = null;
     _scriptHostSession = null;
@@ -1761,6 +1916,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _refreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.chat.removeListener(_schedule);
+    widget.chat.draftChanges.removeListener(_schedule);
     widget.display?.removeListener(_schedule);
     _dropSurface();
     _cardHeight.dispose();
@@ -1774,8 +1930,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     for (final document in surface.documents) {
       final height = document.height ?? 0;
       if (offset < height) {
-        // 普通流式内容交给聊天列表滚动；定位壳和原生上限以上的内容在文档内滚动。
-        return height >= 32768 ||
+        // 可见弹层和作者内部滚动区交给 WebView，普通流式正文仍由聊天列表滚动。
+        return document.interactiveScroll ||
+            height >= 32768 ||
             (height == _viewportHeight &&
                 document.issues.contains(
                   CompatibilityDocumentIssue.layoutOverflow,
@@ -1804,8 +1961,8 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
                 Factory<HorizontalDragGestureRecognizer>(
                   () => HorizontalDragGestureRecognizer(),
                 ),
-                Factory<_CardVerticalDragRecognizer>(
-                  () => _CardVerticalDragRecognizer(_scrollInsideCard),
+                Factory<CardInteractionGestureRecognizer>(
+                  () => CardInteractionGestureRecognizer(_scrollInsideCard),
                 ),
               },
               onHostCreated: (host) {
@@ -1820,6 +1977,16 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       ),
     );
   }
+
+  Widget _parkInlineView(Widget view) => Positioned(
+    left: 0,
+    right: 0,
+    top: 0,
+    child: Offstage(
+      offstage: true,
+      child: TickerMode(enabled: false, child: view),
+    ),
+  );
 
   void _publishInlineCard(String? messageKey, Widget? card) {
     final notify = widget.onInlineCardChanged;
@@ -1838,6 +2005,32 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     });
   }
 
+  Widget _inlineFailure(CompatibilityIssue issue) {
+    final retry = _projectionIssue == null && _cards;
+    final cached = _failureView;
+    if (cached != null && cached.issue == issue && cached.retry == retry) {
+      return cached.card;
+    }
+    final card = Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            issue == CompatibilityIssue.inputTooLarge
+                ? '卡片内容过长，无法显示。'
+                : '卡片未能加载。',
+          ),
+          _buildCardNotices(allowRetry: false),
+          if (retry) TextButton(onPressed: _retry, child: const Text('重试加载')),
+        ],
+      ),
+    );
+    _failureView = (issue: issue, retry: retry, card: card);
+    return card;
+  }
+
   @override
   Widget build(BuildContext context) {
     final messageKey = _inlineMessageKey;
@@ -1853,76 +2046,40 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
           ? null
           : issue == null
           ? (_inlineView ??= _buildInlineAndroidView())
-          : Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    issue == CompatibilityIssue.inputTooLarge
-                        ? '卡片内容过长，无法显示。'
-                        : '卡片未能加载。',
-                  ),
-                  _buildCardNotices(allowRetry: false),
-                  if (_projectionIssue == null && _cards)
-                    TextButton(onPressed: _retry, child: const Text('重试加载')),
-                ],
-              ),
-            );
+          : _inlineFailure(issue);
       if (_isSelectedSession) {
         _publishInlineCard(canShow ? messageKey : null, card);
       }
-      // 处于其他会话或暂时隐藏时把已有卡片视图停放在离屏子树，保留 Android WebView 运行态；
-      // 若本帧外层尚未将卡片挂入对话流（!widget.inlineMounted），由本侧托管 GlobalKey，绝不同帧双挂载。
+      // 失败提示已改由当前可见楼层或池展示，不再把同一旧 GlobalKey 留在离屏树里。
+      if (issue != null) return const SizedBox.shrink();
+      // 纯文本楼层也为已授权后台脚本创建离屏宿主，不向正文发布空卡片。
+      if (_inlineView == null && issue == null && _enabled) {
+        _inlineView = _buildInlineAndroidView();
+      }
+      // 外层未挂载时由本侧托管同一视图，绝不同帧双挂载 GlobalKey。
       final parked = !widget.inlineMounted ? _inlineView : null;
-      if (parked == null) return const SizedBox.shrink();
-      return Positioned(
-        left: 0,
-        right: 0,
-        top: 0,
-        child: Offstage(
-          offstage: true,
-          child: TickerMode(enabled: false, child: parked),
-        ),
-      );
+      return parked == null ? const SizedBox.shrink() : _parkInlineView(parked);
     }
-    if (!widget.active || !_foreground || messageKey == null) {
-      return widget.fallback;
+    if (!widget.active || !_foreground) return widget.fallback;
+    if (messageKey == null) {
+      if (!_enabled || issue != null) return widget.fallback;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          widget.fallback,
+          _parkInlineView(_inlineView ??= _buildInlineAndroidView()),
+        ],
+      );
     }
     if (issue == null && !_enabled) return widget.fallback;
     return ChatInlineCompatibilityScope(
       messageKey: messageKey,
       card: issue == null
           ? _inlineView ??= _buildInlineAndroidView()
-          : Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    issue == CompatibilityIssue.inputTooLarge
-                        ? '卡片内容过长，无法显示。'
-                        : '卡片未能加载。',
-                  ),
-                  _buildCardNotices(allowRetry: false),
-                  if (_projectionIssue == null && _cards)
-                    TextButton(onPressed: _retry, child: const Text('重试加载')),
-                ],
-              ),
-            ),
+          : _inlineFailure(issue),
       child: widget.fallback,
     );
   }
-}
-
-class _CardVerticalDragRecognizer extends VerticalDragGestureRecognizer {
-  _CardVerticalDragRecognizer(this.allowAt);
-
-  final bool Function(double offset) allowAt;
-
-  @override
-  bool isPointerAllowed(PointerEvent event) =>
-      allowAt(event.localPosition.dy) && super.isPointerAllowed(event);
 }
 
 /// 懒加载楼层尚未构建时，平台视图仍由保活池托管。

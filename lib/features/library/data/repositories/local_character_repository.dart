@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
+
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
@@ -26,6 +27,7 @@ import '../services/character_card_decoder.dart';
 import '../services/character_variable_document_owner.dart';
 import '../services/character_card_document_editor.dart';
 import '../services/character_card_encoder.dart';
+import '../services/character_public_document.dart';
 import '../services/character_card_package_encoder.dart';
 import '../services/nyxcard_package_codec.dart';
 import '../services/nyxcard_document_codec.dart';
@@ -44,6 +46,7 @@ final class LocalCharacterRepository
         CharacterFormatExportRepository,
         CharacterOfflineAssetRepository,
         CharacterPublicDataRepository,
+        CharacterDocumentRepository,
         CharacterNativeBlueprintRepository,
         CharacterPortraitEditRepository,
         CharacterExpressionEditRepository,
@@ -242,7 +245,8 @@ final class LocalCharacterRepository
         final portrait = format == CharacterExportFormat.json && !nativePackage
             ? null
             : await _readExportPortrait(directory);
-        final offlineAssets = format == CharacterExportFormat.charx || nativePackage
+        final offlineAssets =
+            format == CharacterExportFormat.charx || nativePackage
             ? await _readExportOfflineAssets(directory, bytes)
             : const <String, Uint8List>{};
         return (bytes, portrait, offlineAssets);
@@ -397,6 +401,173 @@ final class LocalCharacterRepository
       return null;
     } on FormatException {
       return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> readCardDocument(String characterId) async {
+    if (!_validId(characterId)) return null;
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return null;
+        }
+        final source = await _storage(directory).read();
+        return source == null
+            ? null
+            : projectCharacterPublicDocument(source, characterId: characterId);
+      });
+    } on CharacterSaveException {
+      return null;
+    } on CharacterImportException {
+      return null;
+    } on CharacterExportException {
+      return null;
+    } on DocumentTooLargeException {
+      return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> readCardPortrait(String characterId) async {
+    if (!_validId(characterId)) return null;
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return null;
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return null;
+        decodeCharacterDocument(source, id: characterId);
+        final bytes = await _readExportPortrait(directory);
+        return bytes != null &&
+                isStaticCharacterOfflineImage(_portraitFileName, bytes)
+            ? bytes
+            : null;
+      });
+    } on CharacterImportException {
+      return null;
+    } on CharacterExportException {
+      return null;
+    } on DocumentTooLargeException {
+      return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<SavedCharacter> replaceCardDocument(
+    String characterId,
+    Uint8List document, {
+    required Uint8List expected,
+    Uint8List? portrait,
+    required bool Function() isCurrent,
+  }) async {
+    if (!_validId(characterId) ||
+        document.length > maxCardDocumentBytes ||
+        expected.length > maxCardDocumentBytes ||
+        (portrait != null && portrait.length > maxCardFileBytes)) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    // 跨异步等待前冻结所有调用方字节，避免排队期间改变 CAS 或待发布内容。
+    final snapshot = Uint8List.fromList(document);
+    final before = Uint8List.fromList(expected);
+    final image = portrait == null ? null : Uint8List.fromList(portrait);
+    if (image != null &&
+        !isStaticCharacterOfflineImage(_portraitFileName, image)) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (!isCurrent()) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          throw const CharacterSaveException(CharacterSaveIssue.unavailable);
+        }
+        final source = await _storage(directory).read();
+        if (source == null) {
+          throw const CharacterSaveException(CharacterSaveIssue.unavailable);
+        }
+        // 完整公开投影在同一角色锁内比较；私有状态以当前存储原文为准。
+        final current = projectCharacterPublicDocument(
+          source,
+          characterId: characterId,
+        );
+        if (!sameCharacterPublicDocument(before, current)) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
+        final next = replaceCharacterPublicDocument(
+          source,
+          snapshot,
+          characterId: characterId,
+          currentPublicDocument: current,
+        );
+        // 此入口只发布正文和可选头像，不让已托管的整份素材侧车失去声明。
+        // 改掉仍有侧车字节的资源声明会令全部素材不可读，必须在提交前拒绝。
+        final offlineAssets = await _offlineAssetStorage(directory).read();
+        if (offlineAssets != null) {
+          CharacterOfflineAssetDocument.decode(offlineAssets, next);
+        }
+        final decoded = decodeCharacterDocument(next, id: characterId);
+        final card = image == null
+            ? await _withPortrait(decoded, directory)
+            : decoded.withPortraitPath(_portrait(directory).path);
+        if (image == null) {
+          await _storage(directory)
+              .replace(expected: source, next: next, isCurrent: isCurrent);
+          _publicDataCache.remove(directory.path);
+        } else {
+          // 沿用编辑器的头像发布顺序：先暂存，正文 CAS 成功后替换托管头像。
+          // 取消或冲突均发生在正文发布前，不会改动原头像。
+          await _checkDirectory(directory);
+          final staging = await directory.createTemp('.card-portrait-');
+          try {
+            await _checkDirectory(staging);
+            final pending = _portrait(staging);
+            await pending.writeAsBytes(image, flush: true);
+            if (await FileSystemEntity.type(pending.path, followLinks: false) !=
+                FileSystemEntityType.file) {
+              throw const FileSystemException('Invalid staged portrait');
+            }
+            await _storage(directory)
+                .replace(expected: source, next: next, isCurrent: isCurrent);
+            _publicDataCache.remove(directory.path);
+            await pending.rename(_portrait(directory).path);
+          } finally {
+            if (await _type(staging) == FileSystemEntityType.directory) {
+              await staging.delete(recursive: true);
+            }
+          }
+        }
+        return (card: card, added: false);
+      });
+    } on DocumentConflictException {
+      throw const CharacterSaveException(CharacterSaveIssue.conflict);
+    } on DocumentWriteCancelledException {
+      throw const CharacterSaveException(CharacterSaveIssue.conflict);
+    } on CharacterImportException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on CharacterExportException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on ChatSessionFailure {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on DocumentTooLargeException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on FormatException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on FileSystemException {
+      throw const CharacterSaveException(CharacterSaveIssue.unavailable);
     }
   }
 
@@ -563,7 +734,9 @@ final class LocalCharacterRepository
   }
 
   @override
-  Future<Map<String, Uint8List>> loadExpressionSprites(String characterId) async {
+  Future<Map<String, Uint8List>> loadExpressionSprites(
+    String characterId,
+  ) async {
     if (!_validId(characterId)) return const {};
     try {
       return await _exclusive<Map<String, Uint8List>>(characterId, (
@@ -603,7 +776,10 @@ final class LocalCharacterRepository
     return Map.unmodifiable(result);
   }
 
-  Future<Uint8List?> _readExpressionFile(Directory directory, String path) async {
+  Future<Uint8List?> _readExpressionFile(
+    Directory directory,
+    String path,
+  ) async {
     try {
       final file = File.fromUri(directory.uri.resolve(path));
       final type = await FileSystemEntity.type(file.path, followLinks: false);
@@ -896,9 +1072,9 @@ final class LocalCharacterRepository
       }
       // 角色锁内最后一次异步读取即为完整文档比对，随后直接提交重命名。
       await _checkRestoreSource(directory, source, state);
-      await pending.rename(File.fromUri(
-        directory.uri.resolve(removalFileName),
-      ).path);
+      await pending.rename(
+        File.fromUri(directory.uri.resolve(removalFileName)).path,
+      );
     } finally {
       if (await _type(staging) == FileSystemEntityType.directory) {
         await staging.delete(recursive: true);
@@ -913,7 +1089,8 @@ final class LocalCharacterRepository
     Uint8List? portrait,
     Map<String, Uint8List> assets,
   ) async {
-    final restoredPortrait = portrait ??
+    final restoredPortrait =
+        portrait ??
         (_importId.stringMatch(card.id) == card.id
             ? decodeCharacterFile(snapshot).portraitBytes
             : null);
@@ -960,7 +1137,8 @@ final class LocalCharacterRepository
     Map<String, dynamic> expected,
     Map<String, dynamic> actual,
     String characterId,
-  ) => _validRestoreIdentity(actual, characterId) &&
+  ) =>
+      _validRestoreIdentity(actual, characterId) &&
       _sameRestoreJson(
         _restoreComparisonDocument(
           expected,

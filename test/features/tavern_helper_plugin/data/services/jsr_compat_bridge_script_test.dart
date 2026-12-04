@@ -142,12 +142,27 @@ void main() {
 
     test('所有公开 API 都有能力映射或精确的宿主能力别名', () {
       final script = const JsrCompatBridgeScript().generate();
-      final api = RegExp(r'const api = \{([\s\S]*?)\n\};').firstMatch(script)!.group(1)!;
-      final aliases = RegExp(r'const publicCapabilityAliases = Object.freeze\(\{([\s\S]*?)\n\}\);').firstMatch(script)!.group(1)!;
-      final names = RegExp(r'^\s{2}([A-Za-z_$][\w$]*)(?::|,|\s)', multiLine: true).allMatches(api).map((m) => m.group(1)).toSet();
-      final mapped = RegExp(r"([A-Za-z_$][\w$]*)\s*:\s*'").allMatches(aliases).map((m) => m.group(1)).toSet();
+      final api = RegExp(r'const api = \{([\s\S]*?)\n\};')
+          .firstMatch(script)!
+          .group(1)!;
+      final aliases = RegExp(
+        r'const publicCapabilityAliases = Object.freeze\(\{([\s\S]*?)\n\}\);',
+      ).firstMatch(script)!.group(1)!;
+      final names = RegExp(
+        r'^\s{2}([A-Za-z_$][\w$]*)(?::|,|\s)',
+        multiLine: true,
+      ).allMatches(api).map((m) => m.group(1)).toSet();
+      final mapped = RegExp(r"([A-Za-z_$][\w$]*)\s*:\s*'")
+          .allMatches(aliases)
+          .map((m) => m.group(1))
+          .toSet();
       expect(names.difference(mapped), isEmpty);
-      expect(script, contains("requireCapability('getTavernHelperVersion'); return config.version"));
+      expect(
+        script,
+        contains(
+          "requireCapability('getTavernHelperVersion'); return config.version",
+        ),
+      );
     });
 
     test('兼容请求转换到规范原生方法并保留完整写入参数', () {
@@ -175,26 +190,63 @@ void main() {
       ]) {
         expect(script, contains(mapping), reason: mapping);
       }
-      expect(script, contains('options: params.options, opId: params.opId, expectedRevision: params.expectedRevision'));
-      expect(script, contains("'storage.set': 'storage.entries.set'"));
-      expect(script, contains("'storage.reset': 'storage.entries.reset'"));
-      expect(script, contains('const key = own(nativeCapabilities, native) ? native : alias'));
-      expect(script, contains("if (own(capabilities, name) && capabilities[name] === 'unsupported') fail('unsupported')"));
-      expect(script, contains("? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial'"));
-      expect(script, contains('if (signal?.aborted) fail(\'cancelled\')'));
-      expect(script, contains('state = clone(committed); mutation++;'));
       expect(
         script,
         contains(
-          "request('state.flush', { revision: committed.revision }, {signal: persistSignal})",
+          'options: params.options, opId: params.opId, expectedRevision: params.expectedRevision',
         ),
+      );
+      expect(script, contains("'storage.set': 'storage.entries.set'"));
+      expect(script, contains("'storage.reset': 'storage.entries.reset'"));
+      expect(
+        script,
+        contains(
+          'const key = own(nativeCapabilities, native) ? native : alias',
+        ),
+      );
+      expect(
+        script,
+        contains(
+          "if (own(capabilities, name) && capabilities[name] === 'unsupported') fail('unsupported')",
+        ),
+      );
+      expect(
+        script,
+        contains(
+          "? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial'",
+        ),
+      );
+      expect(script, contains('if (signal?.aborted) fail(\'cancelled\')'));
+      expect(script, contains('shared.state = copy(shared.committed);'));
+      expect(
+        script,
+        contains(
+          'state = localSnapshot(next); committed = localSnapshot(saved); mutation++;',
+        ),
+      );
+      expect(
+        script,
+        contains("request('state.flush', {revision}, {signal: persistSignal})"),
       );
       expect(script, contains("return ['vars.get', params]"));
       expect(script, contains("'vars.read.' + t.type"));
-      expect(script, contains("injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected]"));
-      expect(script, contains('for (const [name, alias] of Object.entries(publicCapabilityAliases))'));
+      expect(
+        script,
+        contains(
+          "injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected]",
+        ),
+      );
+      expect(
+        script,
+        contains(
+          'for (const [name, alias] of Object.entries(publicCapabilityAliases))',
+        ),
+      );
       expect(script, contains("const { filter, once, ...prompt } = entry"));
-      expect(script, contains('context.characterData = record(context.characterData)'));
+      expect(
+        script,
+        contains('context.characterData = record(context.characterData)'),
+      );
       expect(script, contains('getNyxCapabilities: \'compat.diagnostics\''));
     });
 
@@ -217,16 +269,29 @@ void main() {
         script,
         contains('new Set(books.names).size !== books.names.length'),
       );
-      expect(script, contains("getGlobalWorldbookNames: 'worldbook.globalNames'"));
-      expect(script, contains("case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params]"));
+      expect(
+        script,
+        contains("getGlobalWorldbookNames: 'worldbook.globalNames'"),
+      );
+      expect(
+        script,
+        contains(
+          "case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params]",
+        ),
+      );
       expect(script, contains("request('worldbook.globalNames', {})"));
-      expect(script, contains("'getGlobalWorldbookNames': nativeCapabilities['resource.worldbook.globalNames']"));
+      expect(
+        script,
+        contains(
+          "'getGlobalWorldbookNames': nativeCapabilities['resource.worldbook.globalNames']",
+        ),
+      );
       expect(script, contains("request('worldbook.replace'"));
     });
 
     test('读取冲突校验与可选取消信号留在桥内且不伪造生成生命周期', () {
       final script = const JsrCompatBridgeScript().generate();
-      expect(script, contains('sameJson(next,committed)'));
+      expect(script, contains('hooks.same(next, shared.committed)'));
       expect(script, contains('async function flush({signal} = {})'));
       expect(
         script,
@@ -266,7 +331,6 @@ void main() {
         'const offlineLibraryModules = bridge.offlineLibraryModules ?? {};',
         "for (const name of ['_', 'Vue', 'z', 'YAML'])",
         'if (!module) {',
-        'parse: module.load, stringify: module.dump',
         "name === '_' ? module.default : module",
         'initializeGlobal(name, value);',
         'bridge.offlineLibrariesReady = Promise.resolve();',

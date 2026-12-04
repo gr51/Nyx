@@ -98,6 +98,7 @@ class _ChatWorldbookSettingsDialogState
                   ChatWorldbookSettings(
                     scanDepth: int.tryParse(_depth.text),
                     characterBudget: int.tryParse(_budget.text),
+                    includeNames: widget.initial.includeNames,
                   ),
                 );
               }

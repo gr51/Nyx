@@ -1,13 +1,18 @@
-// 保存当前会话的世界书扫描覆盖，校验整数边界并转换为既有激活选项。
+// 保存当前会话的世界书扫描深度、字符预算和说话人名称覆盖，并转换为激活选项。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
 final class ChatWorldbookSettings {
   const ChatWorldbookSettings.defaults()
     : scanDepth = null,
-      characterBudget = null;
+      characterBudget = null,
+      includeNames = null;
 
-  factory ChatWorldbookSettings({int? scanDepth, int? characterBudget}) {
+  factory ChatWorldbookSettings({
+    int? scanDepth,
+    int? characterBudget,
+    bool? includeNames,
+  }) {
     if (scanDepth != null && (scanDepth < 0 || scanDepth > maxScanDepth)) {
       throw RangeError.range(scanDepth, 0, maxScanDepth, 'scanDepth');
     }
@@ -23,10 +28,15 @@ final class ChatWorldbookSettings {
     return ChatWorldbookSettings._(
       scanDepth,
       characterBudget == activationDefaults.budget ? null : characterBudget,
+      includeNames,
     );
   }
 
-  const ChatWorldbookSettings._(this.scanDepth, this.characterBudget);
+  const ChatWorldbookSettings._(
+    this.scanDepth,
+    this.characterBudget,
+    this.includeNames,
+  );
 
   // Stored/UI budgets are explicitly UTF-16, including the inherited default.
   static const activationDefaults = WorldbookScanSettings(
@@ -37,10 +47,12 @@ final class ChatWorldbookSettings {
 
   final int? scanDepth;
   final int? characterBudget;
+  final bool? includeNames;
 
   /// 会话预算始终按 UTF-16 计量；书级词元预算在激活时独立检查。
   WorldbookScanSettings get effective => WorldbookScanSettings(
     scanDepthOverride: scanDepth,
+    includeNames: includeNames ?? true,
     budget: characterBudget ?? activationDefaults.budget,
     tokenEstimator: worldbookCharacterBudgetCost,
   );
@@ -49,8 +61,9 @@ final class ChatWorldbookSettings {
   bool operator ==(Object other) =>
       other is ChatWorldbookSettings &&
       other.scanDepth == scanDepth &&
-      other.characterBudget == characterBudget;
+      other.characterBudget == characterBudget &&
+      other.includeNames == includeNames;
 
   @override
-  int get hashCode => Object.hash(scanDepth, characterBudget);
+  int get hashCode => Object.hash(scanDepth, characterBudget, includeNames);
 }

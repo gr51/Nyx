@@ -27,6 +27,7 @@ internal class NyxWebHostView private constructor(
     private var rendererNotified = false
     @Volatile private var current: WebView? = initialView
     private var active = true
+    private var allowOffscreen = false
     private var resumed: Boolean? = null
     private var paused: Boolean? = null
     private var attached = initialView.isAttachedToWindow
@@ -177,11 +178,20 @@ internal class NyxWebHostView private constructor(
         val target = view ?: return
         // 注册不能证明 Activity 已 resumed；首次前台状态由窗口焦点确认。
         val foreground = resumed ?: target.hasWindowFocus()
-        val nextPaused = !active || !attached || !foreground ||
-            target.windowVisibility != View.VISIBLE || !target.isShown
+        val nextPaused = !active || !foreground || (!allowOffscreen &&
+            (!attached || target.windowVisibility != View.VISIBLE || !target.isShown))
         if (paused == nextPaused) return
         paused = nextPaused
         if (nextPaused) target.onPause() else target.onResume()
+    }
+
+    // 仅受信任宿主为无可见正文的脚本面启用；Activity 暂停和 active 撤销仍立即生效。
+    fun setOffscreenExecutionAllowed(allowed: Boolean) {
+        requireMainThread()
+        if (closing.get()) return
+        allowOffscreen = allowed
+        if (allowed && resumed == null) resumed = activity?.get()?.window?.decorView?.hasWindowFocus() == true
+        refresh()
     }
 
     fun setActive(active: Boolean) {

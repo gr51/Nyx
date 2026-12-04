@@ -129,7 +129,7 @@ final class _ScriptJob {
 
   final CompatibilityScriptIdentity identity;
   final CompatibilityScriptLease lease;
-  final outcome = Completer<({Object? value, bool failed})>();
+  final outcome = Completer<({Object? value, String? errorCode})>();
   Timer? timer;
 }
 
@@ -147,6 +147,20 @@ final class CompatibilityScriptLeaseRegistry {
        _now = monotonicNow ?? _clock();
 
   static const _capacity = 16;
+  // 只透传固定通用错误码，绝不把异常文本、路径或正文带回脚本。
+  static const _hostErrorCodes = {
+    'busy',
+    'conflict',
+    'denied',
+    'invalid',
+    'limit',
+    'revoked',
+    'save_failed',
+    'stale',
+    'storage_needs_reset',
+    'unavailable',
+    'not_found',
+  };
   final CompatibilityScriptWorkBudget _budget;
   final Duration Function() _now;
   final _active = <int, _ScriptJob>{};
@@ -234,9 +248,8 @@ final class CompatibilityScriptLeaseRegistry {
           (job.lease.revocation ?? CompatibilityScriptRevocation.stale).name,
         );
       }
-      if (outcome.failed) {
-        // 宿主异常可能带有路径、正文或模型信息，不透传。
-        throw const CompatibilityScriptLeaseRejection('unavailable');
+      if (outcome.errorCode case final code?) {
+        throw CompatibilityScriptLeaseRejection(code);
       }
       return outcome.value;
     } finally {
@@ -251,17 +264,21 @@ final class CompatibilityScriptLeaseRegistry {
     try {
       final value = await dispatch(job.lease);
       if (!job.outcome.isCompleted) {
-        job.outcome.complete((value: value, failed: false));
+        job.outcome.complete((value: value, errorCode: null));
       }
-    } catch (_) {
-      // 宿主异常可能包含正文、路径或凭据，只向调用方返回固定失败码。
+    } catch (error) {
+      final code =
+          error is StateError && _hostErrorCodes.contains(error.message)
+          ? error.message.toString()
+          : 'unavailable';
       if (!job.outcome.isCompleted) {
-        job.outcome.complete((value: null, failed: true));
+        job.outcome.complete((value: null, errorCode: code));
       }
     } finally {
       _budget._working--;
     }
   }
+
   void revoke(
     CompatibilityScriptIdentity identity,
     CompatibilityScriptRevocation reason,
@@ -281,7 +298,7 @@ final class CompatibilityScriptLeaseRegistry {
   void _revoke(_ScriptJob job, CompatibilityScriptRevocation reason) {
     if (!_finish(job, reason)) return;
     if (!job.outcome.isCompleted) {
-      job.outcome.complete((value: null, failed: true));
+      job.outcome.complete((value: null, errorCode: reason.name));
     }
   }
 

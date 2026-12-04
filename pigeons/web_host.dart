@@ -31,6 +31,10 @@ enum WebHostFailureCode {
   closed,
   failed,
   rendererGone,
+  notFound,
+  conflict,
+  saveFailed,
+  denied,
 }
 
 enum WebHostCommandOutcome {
@@ -43,7 +47,9 @@ enum WebHostCommandOutcome {
 }
 
 enum WebHostReplyOutcome { completed, cancelled, failed }
+
 enum WebHostRevocationReason { cancelled, timeout, stale, unavailable, closed }
+
 enum WebHostEventKind {
   state,
   diagnostics,
@@ -384,6 +390,15 @@ abstract class NyxWebHostControlApi {
   WebHostCommandResult setViewportHeight(
     WebHostScopeMessage scope,
     double height,
+  );
+
+  /// Flutter 计算的平台视图本地可见矩形，逻辑像素；只供布局，不授予任何脚本能力。
+  @asyncCallback
+  WebHostCommandResult setVisibleBounds(
+    WebHostScopeMessage scope,
+    double top,
+    double height,
+    double width,
   );
 
   @asyncCallback

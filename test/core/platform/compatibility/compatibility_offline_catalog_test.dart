@@ -20,6 +20,7 @@ void main() {
           'vendor/vue/3.5.13/vue.esm-browser.prod.js',
           'vendor/zod-4.4.3.js',
           'vendor/zod-3.24.4.js',
+          'vendor/yaml-2.9.1.js',
           'vendor/js-yaml-5.5.0.js',
         ]),
       );
@@ -27,6 +28,12 @@ void main() {
         (entry) => entry.name == 'vendor/zod-4.4.3.js',
       );
       expect(zod4.aliases, isEmpty);
+      final yaml = manifest.entries.singleWhere(
+        (entry) => entry.name == 'vendor/yaml-2.9.1.js',
+      );
+      expect(yaml.version, '2.9.1');
+      expect(yaml.licenseId, 'ISC');
+      expect(yaml.aliases, isEmpty);
       expect(
         manifest
             .find('https://cdn.jsdelivr.net/npm/zod@3.24.4/lib/index.mjs')

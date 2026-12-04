@@ -441,18 +441,43 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
         ChatCardScriptHost._keys(target, const {'type'});
         final writer = writeScopedVariables;
         if (writer == null) throw StateError('unavailable');
-        final revision = await writer(
-          type,
-          values,
-          opId: opId,
-          expectedRevision: expectedRevision,
+        final digest = sha256
+            .convert(
+              utf8.encode(jsonEncode(ChatCardScriptHost._canonical(params))),
+            )
+            .toString();
+        final key = (documentId, opId);
+        final session = _session!;
+        return _serializeWrite<Object?>(
+          session,
+          (current) async {
+            final receipt = _receipts[key];
+            if (receipt != null) {
+              if (receipt.digest != digest) throw StateError('conflict');
+              return {'revision': receipt.revision};
+            }
+            if (_receipts.length >= 256) throw StateError('limit');
+            if (session.revision != expectedRevision) throw StateError('stale');
+            final revision = await writer(
+              type,
+              values,
+              opId: opId,
+              expectedRevision: expectedRevision,
+              isCurrent: current,
+              revoked: requestRevoked,
+            );
+            _check(current);
+            if (revision != expectedRevision ||
+                session.revision != expectedRevision) {
+              throw StateError('stale');
+            }
+            _sharedVariableSnapshots[type] = values;
+            _receipts[key] = (digest: digest, revision: expectedRevision);
+            return {'revision': expectedRevision};
+          },
           isCurrent: requestCurrent,
           revoked: requestRevoked,
         );
-        _check(requestCurrent);
-        if (revision == null) throw StateError('stale');
-        _sharedVariableSnapshots[type] = values;
-        return {'revision': revision};
       case 'preset' || 'script' || 'extension':
         final key = _scriptScopeKey(type, target);
         final session = _session!;

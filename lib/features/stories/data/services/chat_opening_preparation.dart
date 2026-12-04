@@ -29,8 +29,9 @@ Future<void> prepareChatOpening({
             ),
       )
       .toList();
-  if (applicable.isEmpty) return;
-  if (matcher == null) throw const RegexFailure(RegexFailureKind.timeout);
+  if (applicable.isNotEmpty && matcher == null) {
+    throw const RegexFailure(RegexFailureKind.timeout);
+  }
   final stream = session.messageStream;
   final opening = stream.opening;
   if (session.turns.isNotEmpty ||
@@ -43,13 +44,15 @@ Future<void> prepareChatOpening({
   final origin = ChatOpeningOrigin.create(session.character, opening.id);
   final rewritten = <String>[];
   for (final text in session.openingChoices) {
-    final next = await RegexRewriter(matcher).rewriteOne(
-      text,
-      applicable,
-      stage: RegexStage.message,
-      placement: RegexPlacement.aiOutput,
-      macros: session.macros.withValues({MacroValue.greeting: text}),
-    );
+    final next = applicable.isEmpty
+        ? text
+        : await RegexRewriter(matcher!).rewriteOne(
+            text,
+            applicable,
+            stage: RegexStage.message,
+            placement: RegexPlacement.aiOutput,
+            macros: session.macros.withValues({MacroValue.greeting: text}),
+          );
     if (next.length > ChatMessageLimits.opening || next.contains('\u0000')) {
       throw const RegexFailure(RegexFailureKind.tooLarge);
     }

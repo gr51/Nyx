@@ -16,10 +16,11 @@ import 'background_scripts.dart';
 import 'compatibility_assets.dart';
 import 'compatibility_projection.dart';
 import 'compatibility_script_lease.dart';
+import 'compatibility_visible_bounds.dart';
 
 const compatibilitySurfaceViewType = 'app.nyx/compatibility_surface';
 
-class AndroidCompatibilityView extends StatelessWidget {
+class AndroidCompatibilityView extends StatefulWidget {
   const AndroidCompatibilityView({
     super.key,
     required this.gestureRecognizers,
@@ -30,11 +31,102 @@ class AndroidCompatibilityView extends StatelessWidget {
   final ValueChanged<WebHostPort> onHostCreated;
 
   @override
+  State<AndroidCompatibilityView> createState() =>
+      _AndroidCompatibilityViewState();
+}
+
+class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
+  AndroidCompatibilityWebHost? _host;
+  Timer? _boundsTimer;
+  Rect? _lastBounds;
+  WebHostInstance? _lastBoundsInstance;
+  bool _samplingBounds = false;
+  bool _boundsActive = true;
+  int _boundsEpoch = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _startBoundsSampling();
+  }
+
+  void _startBoundsSampling() {
+    // Flutter 的列表裁剪不一定进入 Android getLocalVisibleRect；只在矩形或宿主身份变化后提交。
+    _boundsTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
+      unawaited(_syncVisibleBounds());
+    });
+  }
+
+  void _stopBoundsSampling() {
+    _boundsActive = false;
+    _boundsEpoch++;
+    _boundsTimer?.cancel();
+    _boundsTimer = null;
+    _samplingBounds = false;
+  }
+
+  @override
+  void deactivate() {
+    // GlobalKey 搬移期间 mounted 仍为 true，但 inactive 元素不能读取 renderObject。
+    _stopBoundsSampling();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _boundsActive = true;
+    _lastBounds = null;
+    _lastBoundsInstance = null;
+    _startBoundsSampling();
+  }
+
+  Future<void> _syncVisibleBounds() async {
+    if (!mounted || !_boundsActive || _samplingBounds) return;
+    final host = _host;
+    if (host == null) return;
+    final instance = host._sharedInstance;
+    if (instance == null) return;
+    final render = context.findRenderObject();
+    if (render is! RenderBox || !render.attached) return;
+    final bounds = compatibilityVisibleBounds(render);
+    if (bounds == null ||
+        bounds.isEmpty ||
+        (bounds == _lastBounds && instance == _lastBoundsInstance)) {
+      return;
+    }
+    final epoch = _boundsEpoch;
+    _samplingBounds = true;
+    try {
+      if (await host.setVisibleBounds(bounds) &&
+          mounted &&
+          _boundsActive &&
+          epoch == _boundsEpoch &&
+          identical(host, _host) &&
+          instance == host._sharedInstance) {
+        _lastBounds = bounds;
+        _lastBoundsInstance = instance;
+      }
+    } on WebHostException {
+      // 宿主尚未 ready 或旧 scope 已撤销，下次采样只重试布局而不重试业务。
+    } finally {
+      if (epoch == _boundsEpoch) _samplingBounds = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopBoundsSampling();
+    _host = null;
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => PlatformViewLink(
     viewType: compatibilitySurfaceViewType,
     surfaceFactory: (context, controller) => AndroidViewSurface(
       controller: controller as AndroidViewController,
-      gestureRecognizers: gestureRecognizers,
+      gestureRecognizers: widget.gestureRecognizers,
       hitTestBehavior: PlatformViewHitTestBehavior.opaque,
     ),
     onCreatePlatformView: (params) {
@@ -49,7 +141,10 @@ class AndroidCompatibilityView extends StatelessWidget {
             ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
             ..addOnPlatformViewCreatedListener((id) {
               if (context.mounted) {
-                onHostCreated(AndroidCompatibilityWebHost(id));
+                final host = AndroidCompatibilityWebHost(id);
+                _host = host;
+                _lastBounds = null;
+                widget.onHostCreated(host);
               }
             })
             ..create();
@@ -111,6 +206,10 @@ final class AndroidCompatibilityWebHost
       web_host.WebHostFailureCode.closed => 'closed',
       web_host.WebHostFailureCode.failed => 'failed',
       web_host.WebHostFailureCode.rendererGone => 'renderer_gone',
+      web_host.WebHostFailureCode.notFound => 'not_found',
+      web_host.WebHostFailureCode.conflict => 'conflict',
+      web_host.WebHostFailureCode.saveFailed => 'save_failed',
+      web_host.WebHostFailureCode.denied => 'denied',
     };
     final recovery = switch (failure.recovery) {
       web_host.WebHostRecoveryAction.retry => WebHostRecovery.retry,
@@ -126,7 +225,9 @@ final class AndroidCompatibilityWebHost
   // Pigeon 在通道未注册时返回 channel-error；与旧 MethodChannel 的
   // MissingPluginException 同义，统一归类为宿主不可用。
   WebHostException _platformFailure(PlatformException error) =>
-      WebHostException(error.code == 'channel-error' ? 'unavailable' : error.code);
+      WebHostException(
+        error.code == 'channel-error' ? 'unavailable' : error.code,
+      );
 
   Future<bool> _accepted(
     WebHostScope scope,
@@ -441,9 +542,9 @@ final class AndroidCompatibilityWebHost
         uri.hasFragment ||
         !(raw.containsKey('backgroundScriptId')
             ? RegExp(r'^/background/[0-9a-f-]{36}$').hasMatch(uri.path) &&
-                identity.frameId == 'background-${uri.pathSegments.last}'
+                  identity.frameId == 'background-${uri.pathSegments.last}'
             : RegExp('^/frame/${RegExp.escape(identity.frameId)}/[1-9][0-9]*\$')
-                .hasMatch(uri.path))) {
+                  .hasMatch(uri.path))) {
       throw const WebHostException('invalid_input');
     }
     return WebHostMessage(
@@ -481,10 +582,7 @@ final class AndroidCompatibilityWebHost
     return switch (method) {
       'setViewportHeight' => _accepted(
         scope,
-        _control.setViewportHeight(
-          message,
-          arguments['height']! as double,
-        ),
+        _control.setViewportHeight(message, arguments['height']! as double),
       ),
       'scriptEvent' => _accepted(
         scope,
@@ -553,6 +651,21 @@ final class AndroidCompatibilityWebHost
     if (_sharedInstance == instance) await _closeEvents();
   }
 
+  /// 仅可信 Flutter 布局可调用，脚本方法集合中不暴露此通道。
+  Future<bool> setVisibleBounds(Rect bounds) async {
+    final instance = _sharedInstance;
+    if (instance == null || _closed) return false;
+    return _accepted(
+      instance.scope,
+      _control.setVisibleBounds(
+        _scopeMessage(instance.scope),
+        bounds.top,
+        bounds.height,
+        bounds.width,
+      ),
+    );
+  }
+
   @override
   Future<bool> updateViewport(
     WebHostInstance instance,
@@ -591,13 +704,18 @@ final class AndroidCompatibilityWebHost
           'unavailable' => web_host.WebHostFailureCode.unavailable,
           'busy' => web_host.WebHostFailureCode.busy,
           'stale' => web_host.WebHostFailureCode.stale,
+          'invalid' ||
           'invalid_input' => web_host.WebHostFailureCode.invalidInput,
           'input_too_large' => web_host.WebHostFailureCode.inputTooLarge,
           'forbidden' => web_host.WebHostFailureCode.forbidden,
-          'resource_limit' => web_host.WebHostFailureCode.limit,
+          'limit' || 'resource_limit' => web_host.WebHostFailureCode.limit,
           'timeout' => web_host.WebHostFailureCode.timeout,
           'closed' => web_host.WebHostFailureCode.closed,
           'renderer_gone' => web_host.WebHostFailureCode.rendererGone,
+          'not_found' => web_host.WebHostFailureCode.notFound,
+          'conflict' => web_host.WebHostFailureCode.conflict,
+          'save_failed' => web_host.WebHostFailureCode.saveFailed,
+          'denied' => web_host.WebHostFailureCode.denied,
           _ => web_host.WebHostFailureCode.failed,
         },
         recovery: switch (failure.recovery) {
@@ -689,13 +807,15 @@ final class AndroidCompatibilityWebHost
     final adapter = _sharedAdapter!;
     adapter.publishLifecycle(WebHostLifecycleState.loading);
     await _attachEvents();
-    final startScripts = backgroundScriptSet?.scripts ?? [
-      for (var index = 0; index < backgroundScripts.length; index++)
-        CompatibilityBackgroundScript(
-          id: 'legacy-$index',
-          content: backgroundScripts[index],
-        ),
-    ];
+    final startScripts =
+        backgroundScriptSet?.scripts ??
+        [
+          for (var index = 0; index < backgroundScripts.length; index++)
+            CompatibilityBackgroundScript(
+              id: 'legacy-$index',
+              content: backgroundScripts[index],
+            ),
+        ];
     try {
       final result = await _control.start(
         web_host.WebHostStartRequest(

@@ -1,18 +1,12 @@
 // 执行真实测高前导脚本与静态准备逻辑，验证流式伸缩、定位壳、内部滚动和有界观察器。
 'use strict';
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
+const {literal, scope, origin, prelude: documentPrelude} = require('./compatibility_runtime_test_support.cjs');
 
-const sourceDir = path.resolve(__dirname, '../../../../../../main/kotlin/app/nyx/nyx/compatibility');
-const source = name => readFileSync(path.join(sourceDir, name + '.kt'), 'utf8');
-const literal = text => text.split('"""')[1];
-const bootstrap = literal(source('CompatibilityBootstrap'));
-const prelude = literal(source('CompatibilityScriptDocument'))
-  .replace('${compatibilityQuote(ticket)}', JSON.stringify('layout-ticket'))
-  .replace('${document.messageIndex ?: "null"}', '0');
+const bootstrap = literal('CompatibilityBootstrap', 'fun compatibilityBootstrap(');
+const prelude = documentPrelude();
 const staticMeasure = bootstrap.slice(bootstrap.indexOf('const measure ='), bootstrap.indexOf('const schedule ='));
 
 function style(values = {}) {
@@ -20,17 +14,24 @@ function style(values = {}) {
   return {entries, writes,
     setProperty(key, value, priority) { entries.set(key, value); writes.push([key, value, priority]); },
     getPropertyValue: key => entries.get(key) || '',
+    removeProperty(key) { entries.delete(key); },
   };
 }
 function geometry({flow = 900, top = 0, margin = 0, padding = 0, descendants = []} = {}) {
   let flowHeight = flow, scrollHeight = flow, visits = 0;
   const html = {style: style(), scrollHeight: 30000, scrollWidth: 320};
+  // 新测高逻辑按真实流式节点和直接文本计算；夹具提供实际几何，而非只伪造 body.scrollHeight。
+  const content = {tagName: 'DIV', computed: {position: 'static', overflowY: 'visible'}, children: [],
+    getBoundingClientRect: () => ({top: top + padding, bottom: top + flowHeight, height: Math.max(0, flowHeight - padding)}),
+  };
   const body = {style: style(), computed: {marginBottom: `${margin}px`, paddingTop: `${padding}px`},
+    children: [content, ...descendants], childNodes: [],
     get scrollHeight() { return scrollHeight; },
     get offsetHeight() { return flowHeight; },
     getBoundingClientRect: () => ({top, height: flowHeight}),
   };
   const document = {body, documentElement: html,
+    querySelectorAll: selector => selector === '*' ? body.children : [],
     createTreeWalker() { let index = 0; return {nextNode() { visits++; return descendants[index++] || null; }}; },
   };
   const win = {scrollY: 0, innerHeight: 600,
@@ -65,16 +66,18 @@ function childFixture(options) {
     addEventListener: (type, fn) => events[type] = fn,
   };
   const context = vm.createContext({window, document: geom.document, MutationObserver: Mutations, ResizeObserver: Resize,
-    TextEncoder, performance: {now: () => 0},
+    TextEncoder, URL, getComputedStyle: window.getComputedStyle, performance: {now: () => 0},
     setTimeout(fn, ms) {const id = ++sequence; timers.set(id, {fn, ms}); return id;},
     clearTimeout: id => timers.delete(id),
     requestAnimationFrame(fn) { const id = ++sequence; raf.set(id, fn); return id; },
     cancelAnimationFrame: id => raf.delete(id),
   });
   vm.runInContext(prelude, context);
+  // 与浏览器中的真实父页一样，先完成同源作用域与 mount 握手，再交付视口消息。
+  events.message({source: parent, origin, data: {marker: 'nyx-card-v1', ...scope, kind: 'mount', mount: 1}});
   const flush = () => { const work = [...raf.values()]; raf.clear(); work.forEach(fn => fn()); };
-  const viewport = height => events.message({source: parent,
-    data: {marker: 'nyx-card-v1', ticket: 'layout-ticket', kind: 'viewport', height}});
+  const viewport = height => events.message({source: parent, origin,
+    data: {marker: 'nyx-card-v1', ...scope, mount: 1, kind: 'viewport', height}});
   const heights = () => posts.filter(item => item.kind === 'height').map(item => item.height);
   return {geom, events, posts, timers, raf, flush, viewport, heights,
     ready() {domEvents.DOMContentLoaded(); flush();},
@@ -156,7 +159,7 @@ test('layout mutations are coalesced, scan work is bounded, and close drains obs
   child.fireMutationTimer(); assert.deepEqual(child.heights(), [100, 250]);
   for (let i = 0; i < 1000; i++) child.mutate();
   child.fireMutationTimer(); assert.deepEqual(child.heights(), [100, 250]);
-  child.mutate(); child.events.pagehide();
+  child.mutate(); child.events.pagehide({isTrusted: true});
   assert.equal(child.timers.size, 0); assert.equal(child.raf.size, 0);
   assert.equal(child.mutation().disconnected, true); assert.equal(child.resize().disconnected, true);
   child.mutate(); assert.equal(child.timers.size, 0, 'closed layout cannot schedule more work');
