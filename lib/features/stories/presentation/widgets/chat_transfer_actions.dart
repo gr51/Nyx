@@ -1,5 +1,6 @@
 // 在更多资源或会话列表提供显式聊天文件交换入口及简短失败反馈。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 class ChatTransferActions extends StatelessWidget {
@@ -176,14 +177,11 @@ class ChatTransferActions extends StatelessWidget {
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
               asDrawerTile ? 14 : 0,
-              4,
+              6,
               asDrawerTile ? 14 : 0,
               asDrawerTile ? 8 : 0,
             ),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(error!, style: TextStyle(color: colors.error)),
-            ),
+            child: NyxStatusBanner(compact: true, message: error!),
           ),
       ],
     );

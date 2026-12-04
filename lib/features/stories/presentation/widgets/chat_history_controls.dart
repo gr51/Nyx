@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 class ChatHistoryControls extends StatefulWidget {
   const ChatHistoryControls({
@@ -169,20 +170,19 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
           ),
         ),
         if (widget.loadFailed || widget.saveFailed) ...[
-          const SizedBox(height: 6),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              widget.loadFailed ? '无法读取置顶和归档设置。' : '置顶或归档未保存，请重新读取后重试。',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
-            ),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: widget.onRetry,
-              child: const Text('重新读取设置'),
-            ),
+          const SizedBox(height: 8),
+          NyxStatusBanner(
+            compact: true,
+            message: widget.loadFailed
+                ? '无法读取置顶和归档设置。'
+                : '置顶或归档未保存，请重新读取后重试。',
+            actions: [
+              TextButton(
+                onPressed: widget.onRetry,
+                style: nyxBannerActionStyle(context),
+                child: const Text('重新读取设置'),
+              ),
+            ],
           ),
         ],
       ],

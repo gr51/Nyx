@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
@@ -17,6 +18,7 @@ class ChatHeader extends StatelessWidget {
     this.subtitle,
     this.portrait,
     this.progress,
+    this.isGenerating = false,
     this.diagnosticCount = 0,
     this.onShowDiagnostics,
   });
@@ -27,6 +29,7 @@ class ChatHeader extends StatelessWidget {
   final String? subtitle;
   final Widget? portrait;
   final double? progress;
+  final bool isGenerating;
   final int diagnosticCount;
   final VoidCallback? onShowDiagnostics;
   final VoidCallback onOpenHistory;
@@ -128,7 +131,7 @@ class ChatHeader extends StatelessWidget {
                   ),
                 _HeaderButton(
                   tooltip: '打开当前会话侧栏',
-                  icon: Icons.view_sidebar_outlined,
+                  icon: Icons.tune_rounded,
                   onPressed: onOpenSessionContext,
                 ),
               ],
@@ -139,14 +142,16 @@ class ChatHeader extends StatelessWidget {
               semanticsLabel: '会话进度',
               value: value.clamp(0.0, 1.0),
               minHeight: 1.5,
-              backgroundColor: colors.outlineVariant,
+              backgroundColor: colors.outlineVariant.withValues(alpha: 0.35),
               color: colors.primary,
             )
+          else if (isGenerating)
+            _HeaderGeneratingBar(color: nyx?.accent ?? colors.primary)
           else
             Divider(
               height: 1,
-              thickness: 0.6,
-              color: colors.outlineVariant.withValues(alpha: 0.6),
+              thickness: 0.5,
+              color: colors.outlineVariant.withValues(alpha: 0.28),
             ),
         ],
       ),
@@ -191,6 +196,32 @@ class _HeaderButton extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
       ),
       icon: Icon(icon, size: 20, color: foreground),
+    );
+  }
+}
+
+class _HeaderGeneratingBar extends StatelessWidget {
+  const _HeaderGeneratingBar({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final animate =
+        !NyxMotion.reduced(context) &&
+        TickerMode.valuesOf(context).enabled &&
+        WidgetsBinding.instance is WidgetsFlutterBinding;
+    if (!animate) {
+      return SizedBox(
+        height: 1.5,
+        child: ColoredBox(color: color.withValues(alpha: 0.55)),
+      );
+    }
+    return LinearProgressIndicator(
+      semanticsLabel: '正在生成回复',
+      minHeight: 1.5,
+      backgroundColor: color.withValues(alpha: 0.12),
+      color: color.withValues(alpha: 0.85),
     );
   }
 }

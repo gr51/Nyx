@@ -1,5 +1,6 @@
 // 展示首次使用引导，提供选角、模型配置与进入应用的操作。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../view_models/onboarding_view_model.dart';
 import '../widgets/onboarding_intro.dart';
@@ -122,15 +123,7 @@ class OnboardingPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (viewModel.error case final error?) ...[
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            error,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.error,
-                            ),
-                          ),
-                        ),
+                        NyxStatusBanner(message: error),
                         const SizedBox(height: 12),
                       ],
                       FilledButton(

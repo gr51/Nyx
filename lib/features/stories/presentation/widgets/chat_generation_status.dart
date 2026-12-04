@@ -1,5 +1,6 @@
 // 展示回复生成失败与恢复操作，不承担聊天存储重试。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/chat_failure.dart';
 
@@ -56,34 +57,130 @@ class ChatGenerationStatus extends StatelessWidget {
       ChatFailureKind.emptyResponse => true,
       _ => false,
     };
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    final isError = failure != null;
+    final accent = isError ? theme.colorScheme.error : nyx.accent;
+    final isDark = nyx.brightness == Brightness.dark;
+    final hasActions =
+        onRetry != null ||
+        (onNewResourceSend != null &&
+            (failure == ChatFailureKind.resourcesUnavailable ||
+                failure == ChatFailureKind.resourcesChanged ||
+                failure == ChatFailureKind.resourceProcessing)) ||
+        configure;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            liveRegion: true,
-            child: Text(message, style: Theme.of(context).textTheme.bodySmall),
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isError
+              ? theme.colorScheme.errorContainer.withValues(
+                  alpha: isDark ? 0.22 : 0.38,
+                )
+              : nyx.surface.withValues(alpha: isDark ? 0.72 : 0.88),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: accent.withValues(alpha: isError ? 0.28 : 0.22),
+            width: 0.75,
           ),
-          Wrap(
-            spacing: 8,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (onRetry != null)
-                TextButton(onPressed: onRetry, child: const Text('重试原消息')),
-              if (onNewResourceSend != null &&
-                  (failure == ChatFailureKind.resourcesUnavailable ||
-                      failure == ChatFailureKind.resourcesChanged ||
-                      failure == ChatFailureKind.resourceProcessing))
-                TextButton(
-                  onPressed: onNewResourceSend,
-                  child: const Text('按当前设置新发'),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      isError
+                          ? Icons.error_outline_rounded
+                          : Icons.pause_circle_outline_rounded,
+                      size: 16,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: nyx.text,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (hasActions) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (onRetry != null)
+                      TextButton(
+                        onPressed: onRetry,
+                        style: TextButton.styleFrom(
+                          backgroundColor: theme.colorScheme.secondaryContainer
+                              .withValues(alpha: isDark ? 0.55 : 0.75),
+                          foregroundColor:
+                              theme.colorScheme.onSecondaryContainer,
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          textStyle: theme.textTheme.labelMedium,
+                        ),
+                        child: const Text('重试原消息'),
+                      ),
+                    if (onNewResourceSend != null &&
+                        (failure == ChatFailureKind.resourcesUnavailable ||
+                            failure == ChatFailureKind.resourcesChanged ||
+                            failure == ChatFailureKind.resourceProcessing))
+                      TextButton(
+                        onPressed: onNewResourceSend,
+                        style: TextButton.styleFrom(
+                          backgroundColor: theme.colorScheme.secondaryContainer
+                              .withValues(alpha: isDark ? 0.55 : 0.75),
+                          foregroundColor:
+                              theme.colorScheme.onSecondaryContainer,
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          textStyle: theme.textTheme.labelMedium,
+                        ),
+                        child: const Text('按当前设置新发'),
+                      ),
+                    if (configure)
+                      TextButton(
+                        onPressed: onConfigure,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          visualDensity: VisualDensity.compact,
+                          textStyle: theme.textTheme.labelMedium,
+                        ),
+                        child: const Text('配置模型'),
+                      ),
+                  ],
                 ),
-              if (configure)
-                TextButton(onPressed: onConfigure, child: const Text('配置模型')),
+              ],
             ],
           ),
-        ],
+        ),
       ),
     );
   }

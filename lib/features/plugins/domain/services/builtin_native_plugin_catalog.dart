@@ -19,6 +19,7 @@ final class BuiltinNativePluginEntry {
     required this.entrypoint,
     required this.summary,
     required this.replacesStWorkflow,
+    this.defaultEnabled = true,
     this.cardSurface,
     this.cardProtocols = const {},
   }) : release = NyxPluginRelease(
@@ -37,6 +38,7 @@ final class BuiltinNativePluginEntry {
   final NyxPluginEntrypoint entrypoint;
   final String summary;
   final String replacesStWorkflow;
+  final bool defaultEnabled;
 
   /// 展示层提供的卡片视图工厂；领域目录只保存引用，不依赖 Flutter 类型。
   final Object? cardSurface;
@@ -76,6 +78,11 @@ final class BuiltinNativePluginCatalog {
 
   BuiltinNativePluginEntry? byId(String id) => _byId[id];
 
+  Set<String> defaultEnabledIds() => {
+    for (final entry in entries)
+      if (entry.defaultEnabled) entry.id,
+  };
+
   /// 只查找已登记的卡片展示实现；读取目录本身不启动插件或授予脚本权限。
   BuiltinNativePluginEntry? cardSurfaceFor(String protocol) {
     for (final entry in entries) {
@@ -110,6 +117,7 @@ final class BuiltinNativePluginCatalog {
       entrypoint: DynamicStoryEventsNativePlugin.start,
       summary: '在关键回合独立推演剧情事件与分支转折，支持冷却与单轮提示注入。',
       replacesStWorkflow: 'JSR / TSE 动态事件推演与提示注入',
+      defaultEnabled: false,
     ),
     BuiltinNativePluginEntry(
       manifest: PhoneNativePlugin.manifest(),

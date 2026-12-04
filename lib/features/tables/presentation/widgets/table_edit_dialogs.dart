@@ -1,5 +1,6 @@
 // 提供新建表、添加行与单元格编辑弹窗，并保留提交失败时的输入。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/table_row.dart';
@@ -573,16 +574,10 @@ class _DialogError extends StatelessWidget {
   final String? message;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: message == null
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              message!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-  );
+  Widget build(BuildContext context) => message == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: NyxStatusBanner(compact: true, message: message!),
+        );
 }

@@ -694,6 +694,7 @@ class ChatDialogueMessage extends StatelessWidget {
               ),
       ),
     );
+    final isDark = nyx.brightness == Brightness.dark;
     final bubbleBox = DecoratedBox(
       decoration: BoxDecoration(
         color: customFill != null
@@ -703,19 +704,27 @@ class ChatDialogueMessage extends StatelessWidget {
               ),
         border: customBorder != null
             ? Border.all(color: Color(customBorder))
+            : isStreaming && !userBubble
+            ? Border.all(
+                color: nyx.accent.withValues(alpha: 0.38),
+                width: 0.9,
+              )
             : userBubble
             ? Border.all(
-                color: nyx.bubbleUser.withValues(alpha: 0.2),
+                color: nyx.bubbleUser.withValues(alpha: 0.16),
                 width: 0.5,
               )
-            : Border.all(color: nyx.border.withValues(alpha: 0.85), width: 0.8),
+            : Border.all(
+                color: nyx.border.withValues(alpha: isDark ? 0.45 : 0.35),
+                width: 0.6,
+              ),
         borderRadius: bubbleRadius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: nyx.brightness == Brightness.dark ? 0.18 : 0.04,
-            ),
-            blurRadius: 10,
+            color: isStreaming && !userBubble
+                ? nyx.accent.withValues(alpha: isDark ? 0.12 : 0.07)
+                : Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
+            blurRadius: isStreaming && !userBubble ? 14 : 10,
             offset: const Offset(0, 2),
           ),
         ],

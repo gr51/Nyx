@@ -1,5 +1,6 @@
 // 呈现待审阅的表格提取草稿，并列出批准前可检查的具体变更。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/table_batch.dart';
 import '../../domain/models/table_row.dart';
@@ -142,20 +143,11 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
                       icon: const Icon(Icons.link),
                       label: const Text('来源消息'),
                     ),
-                  Semantics(
-                    liveRegion: true,
-                    child: error == null
-                        ? const SizedBox.shrink()
-                        : Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              error,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ),
-                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: NyxStatusBanner(compact: true, message: error),
+                    ),
                   Flexible(
                     child: ListView.separated(
                       shrinkWrap: true,

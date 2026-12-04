@@ -1,5 +1,6 @@
 // 展示当前会话的自动摘要间隔、上次自动摘要位置，以及后台生成状态与取消入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 
 import '../../domain/models/memory_summary_draft.dart';
@@ -93,22 +94,14 @@ class MemoryAutoSummarySection extends StatelessWidget {
             ],
             if (failure != null) ...[
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _failureText(failure),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  ),
+              NyxStatusBanner(
+                compact: true,
+                message: _failureText(failure),
+                actions: [
                   if (_needsModel(failure))
                     TextButton(
                       onPressed: onConfigureModel,
+                      style: nyxBannerActionStyle(context),
                       child: const Text('模型配置'),
                     ),
                 ],

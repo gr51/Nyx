@@ -90,7 +90,11 @@ class ChatHistoryDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: colors.outlineVariant),
+            Divider(
+              height: 1,
+              thickness: 0.5,
+              color: colors.outlineVariant.withValues(alpha: 0.35),
+            ),
             Expanded(
               child: CustomScrollView(
                 key: const ValueKey('chat-history-scroll'),
@@ -166,7 +170,11 @@ class ChatHistoryDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: colors.outlineVariant),
+            Divider(
+              height: 1,
+              thickness: 0.5,
+              color: colors.outlineVariant.withValues(alpha: 0.35),
+            ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Column(

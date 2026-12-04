@@ -143,7 +143,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
+            Divider(height: 1, thickness: 0.5, color: nyx.border.withValues(alpha: 0.35)),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
@@ -155,7 +155,8 @@ class CurrentSessionDrawer extends StatelessWidget {
                         color: theme.colorScheme.surfaceContainerLow,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: nyx.border.withValues(alpha: 0.7),
+                          color: nyx.border.withValues(alpha: 0.35),
+                          width: 0.6,
                         ),
                       ),
                       child: Row(
@@ -407,9 +408,9 @@ class CurrentSessionDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
+            Divider(height: 1, thickness: 0.5, color: nyx.border.withValues(alpha: 0.35)),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final restartButton = onRestart == null
@@ -436,47 +437,35 @@ class CurrentSessionDrawer extends StatelessWidget {
                     key: const Key('current-session-search'),
                     icon: Icons.search_rounded,
                     label: '会话内搜索',
+                    primary: true,
                     onPressed: hasSession
                         ? _afterClose(context, onOpenSearch)
                         : null,
                   );
-                  final actions = <Widget>[
+                  final secondary = <Widget>[
                     ?restartButton,
                     ?statsButton,
-                    searchButton,
                   ];
                   final scaledFont = MediaQuery.textScalerOf(context).scale(14);
-                  final stackAll =
-                      scaledFont > 21 ||
-                      (actions.length == 2 && constraints.maxWidth < 230);
-                  if (stackAll) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: actions,
-                    );
-                  }
-                  if (actions.length == 3 &&
-                      (constraints.maxWidth < 310 || scaledFont > 17)) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [
-                        Row(
-                          spacing: 8,
-                          children: [
-                            Expanded(child: actions[0]),
-                            Expanded(child: actions[1]),
-                          ],
-                        ),
-                        actions[2],
-                      ],
-                    );
-                  }
-                  return Row(
+                  final stackSecondary =
+                      scaledFont > 20 ||
+                      (secondary.length == 2 && constraints.maxWidth < 230);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 8,
                     children: [
-                      for (final action in actions) Expanded(child: action),
+                      searchButton,
+                      if (secondary.isNotEmpty)
+                        if (stackSecondary)
+                          ...secondary
+                        else
+                          Row(
+                            spacing: 8,
+                            children: [
+                              for (final action in secondary)
+                                Expanded(child: action),
+                            ],
+                          ),
                     ],
                   );
                 },
@@ -495,24 +484,52 @@ class _DrawerFooterAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
+    this.primary = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
+  final bool primary;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    onPressed: onPressed,
-    style: OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ),
-    icon: Icon(icon, size: 18),
-    label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final enabled = onPressed != null;
+    final background = primary
+        ? colors.surfaceContainerHigh.withValues(alpha: enabled ? 0.9 : 0.45)
+        : colors.surface;
+    final foreground = enabled
+        ? (primary ? colors.onSurface : nyx.text)
+        : theme.disabledColor;
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: foreground,
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        side: BorderSide(
+          color: nyx.border.withValues(alpha: primary ? 0.25 : 0.4),
+          width: 0.6,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        textStyle: theme.textTheme.labelLarge?.copyWith(
+          fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
+        ),
+      ),
+    );
+  }
 }
 
 class _DrawerCardGroup extends StatelessWidget {
@@ -523,12 +540,18 @@ class _DrawerCardGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final colors = Theme.of(context).colorScheme;
+    final isDark = nyx.brightness == Brightness.dark;
     return Material(
       color: colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: nyx.border, width: 0.9),
+        side: BorderSide(
+          color: nyx.border.withValues(alpha: isDark ? 0.45 : 0.35),
+          width: 0.6,
+        ),
       ),
+      elevation: isDark ? 2 : 1,
+      shadowColor: Colors.black.withValues(alpha: isDark ? 0.28 : 0.08),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -18,6 +18,7 @@ class ChatPageHeaderSection extends StatelessWidget {
     required this.group,
     required this.groupSpeakerName,
     required this.diagnosticCount,
+    this.isGenerating = false,
     required this.onShowDiagnostics,
     required this.onOpenHistory,
     required this.onOpenSessionContext,
@@ -30,6 +31,7 @@ class ChatPageHeaderSection extends StatelessWidget {
   final ChatGroup? group;
   final String? groupSpeakerName;
   final int diagnosticCount;
+  final bool isGenerating;
   final VoidCallback onShowDiagnostics;
   final VoidCallback onOpenHistory;
   final VoidCallback onOpenSessionContext;
@@ -41,6 +43,7 @@ class ChatPageHeaderSection extends StatelessWidget {
     final portraitPath = character?.portraitPath;
     return ChatHeader(
       diagnosticCount: diagnosticCount,
+      isGenerating: isGenerating,
       onShowDiagnostics: onShowDiagnostics,
       title: hasCharacter
           ? name

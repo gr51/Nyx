@@ -1,5 +1,6 @@
 // 在供应商编辑页内发起、取消并展示一次真实连接测试，结果直接显示在表单中。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/model_connection_test.dart';
 import '../view_models/model_provider_view_model.dart';
@@ -68,55 +69,40 @@ class ModelConnectionTestPanel extends StatelessWidget {
                   child: const Text('测试连接'),
                 ),
         ),
-        Semantics(
-          container: true,
-          liveRegion: true,
-          child: switch (viewModel.testResult) {
-            null => const SizedBox.shrink(),
-            ModelConnectionTestSuccess(
-              :final firstTokenLatency,
-              :final excerpt,
-            ) =>
-              _ResultText(
-                [
+        switch (viewModel.testResult) {
+          null => const SizedBox.shrink(),
+          ModelConnectionTestSuccess(
+            :final firstTokenLatency,
+            :final excerpt,
+          ) =>
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: NyxStatusBanner(
+                tone: NyxStatusTone.success,
+                message: [
                   '连接成功',
                   '首字延迟 ${firstTokenLatency.inMilliseconds} ms',
                   if (excerpt.isNotEmpty) excerpt,
                 ].join(' · '),
-                color: theme.colorScheme.primary,
               ),
-            ModelConnectionTestFailure(
-              :final kind,
-              :final statusCode,
-              :final summary,
-            ) =>
-              _ResultText(
-                [
+            ),
+          ModelConnectionTestFailure(
+            :final kind,
+            :final statusCode,
+            :final summary,
+          ) =>
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: NyxStatusBanner(
+                message: [
                   '${statusCode == null ? '' : 'HTTP $statusCode · '}'
                       '${failureReason(kind)}',
                   ?summary,
                 ].join('\n'),
-                color: theme.colorScheme.error,
               ),
-          },
-        ),
+            ),
+        },
       ],
     );
   }
-}
-
-class _ResultText extends StatelessWidget {
-  const _ResultText(this.text, {required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
-    ),
-  );
 }

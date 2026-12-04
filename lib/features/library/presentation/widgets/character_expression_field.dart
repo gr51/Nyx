@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/character_expression.dart';
 import '../view_models/character_editor_view_model.dart';
@@ -141,15 +142,7 @@ class CharacterExpressionField extends StatelessWidget {
             ],
           ),
         if (draft.expressionError case final error?)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              error,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ),
+          NyxStatusBanner(compact: true, message: error),
       ],
     );
   }

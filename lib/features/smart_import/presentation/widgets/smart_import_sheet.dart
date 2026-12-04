@@ -1,5 +1,6 @@
 // 组装按内容识别的单文件导入流程，预览确认后返回结果，保存期间阻止关闭。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
@@ -110,13 +111,7 @@ class SmartImportSheet extends StatelessWidget {
             ],
             if (viewModel.error case final error?) ...[
               const SizedBox(height: 16),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
+              NyxStatusBanner(message: error),
             ],
             if (preview != null) ...[
               const SizedBox(height: 20),

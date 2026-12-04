@@ -1,5 +1,6 @@
 // 仅在手动备份操作或失败恢复时展示反馈，不占用正常空闲状态的页面空间。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/backup_failure.dart';
 import '../view_models/backup_view_model.dart';
@@ -77,25 +78,17 @@ class BackupOperationStatus extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(top: 20),
-      child: Semantics(
-        liveRegion: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              text,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+      child: NyxStatusBanner(
+        message: text,
+        actions: [
+          if (retry != null)
+            TextButton(
+              key: const Key('backup-recover'),
+              onPressed: retry,
+              style: nyxBannerActionStyle(context),
+              child: const Text('重试'),
             ),
-            if (retry != null) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                key: const Key('backup-recover'),
-                onPressed: retry,
-                child: const Text('重试'),
-              ),
-            ],
-          ],
-        ),
+        ],
       ),
     );
   }

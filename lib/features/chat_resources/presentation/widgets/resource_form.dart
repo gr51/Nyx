@@ -1,6 +1,7 @@
 // 资源编辑共用的称呼、名称校验、弹窗与文字字段，保持工坊表单一致。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -90,15 +91,7 @@ class ResourceFormDialog extends StatelessWidget {
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
+                  child: NyxStatusBanner(compact: true, message: error!),
                 ),
               const SizedBox(height: 16),
               Wrap(

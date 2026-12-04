@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../view_models/character_editor_view_model.dart';
 import 'character_portrait.dart';
@@ -54,15 +55,7 @@ class CharacterPortraitField extends StatelessWidget {
                 label: Text(image == null ? '选择头像' : '更换头像'),
               ),
               if (draft.portraitError case final error?)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
+                NyxStatusBanner(compact: true, message: error),
             ],
           ),
         ),

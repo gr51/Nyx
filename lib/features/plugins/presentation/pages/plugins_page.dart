@@ -1,6 +1,7 @@
 // 组装工坊内置原生插件预览、包管理、权限确认和版本卸载。
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/repositories/builtin_plugin_preferences.dart';
 import '../../data/services/plugin_package_picker.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_package_repository.dart';
@@ -15,9 +16,11 @@ class PluginsPage extends StatefulWidget {
   const PluginsPage({
     super.key,
     required this.repository,
+    this.builtinPlugins,
     this.picker,
   });
   final PluginPackageRepository repository;
+  final BuiltinPluginPreferencesController? builtinPlugins;
   final PickPluginPackage? picker;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
@@ -122,7 +125,9 @@ class _PluginsPageState extends State<PluginsPage> {
         busy: _viewModel.busy,
         onRemove: _remove,
         // 工坊专属目录不接入会话授权页；搜索时沿用包列表的匹配结果。
-        overview: _viewModel.hasQuery ? null : const PluginCenterOverview(),
+        overview: _viewModel.hasQuery
+            ? null
+            : PluginCenterOverview(builtinPlugins: widget.builtinPlugins),
       ),
     ),
   );

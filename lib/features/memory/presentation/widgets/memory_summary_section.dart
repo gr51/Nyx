@@ -1,6 +1,7 @@
 // 展示近期摘要的手动生成、取消、来源范围与可编辑预览，不自动提交结果。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_generation_status.dart';
 
 import '../../domain/models/memory_summary_draft.dart';
@@ -98,15 +99,7 @@ class MemorySummarySection extends StatelessWidget {
               ),
             if (model.summaryError case final error?) ...[
               const SizedBox(height: 8),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
+              NyxStatusBanner(compact: true, message: error),
             ],
           ],
         ),

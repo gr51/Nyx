@@ -175,7 +175,9 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     elevatedButtonTheme: const ElevatedButtonThemeData(style: buttonStyle),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: buttonStyle.copyWith(
-        side: WidgetStatePropertyAll(BorderSide(color: nyx.border)),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: nyx.border.withValues(alpha: 0.65), width: 0.8),
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -225,11 +227,18 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(14)),
-        side: BorderSide(color: nyx.border),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        side: BorderSide(
+          color: nyx.border.withValues(alpha: 0.45),
+          width: 0.6,
+        ),
       ),
     ),
-    dividerTheme: DividerThemeData(color: nyx.border, thickness: 1, space: 1),
+    dividerTheme: DividerThemeData(
+      color: nyx.border.withValues(alpha: 0.45),
+      thickness: 0.6,
+      space: 1,
+    ),
     listTileTheme: ListTileThemeData(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       iconColor: nyx.muted,

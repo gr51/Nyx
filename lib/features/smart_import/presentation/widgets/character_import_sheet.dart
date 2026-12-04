@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
@@ -98,13 +99,7 @@ class _CharacterImportSheetState extends State<CharacterImportSheet> {
               const SizedBox(height: 12),
             ],
             if (_model.error case final error?) ...[
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
+              NyxStatusBanner(message: error),
               const SizedBox(height: 12),
             ],
             if (draft == null)

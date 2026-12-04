@@ -1,6 +1,7 @@
 // 展示世界书草稿的独立离线试算，只接受上层注入的运行器，不访问会话或存储。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -285,15 +286,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
                   if (_model.error case final error?)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          error,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
+                      child: NyxStatusBanner(compact: true, message: error),
                     ),
                   if (_model.result case final result?) _TrialResult(result),
                 ],

@@ -247,25 +247,27 @@ class _ChatComposerState extends State<ChatComposer> {
                   curve: NyxMotion.curve,
                   decoration: BoxDecoration(
                     color: floating ? editorColor : null,
-                    borderRadius: BorderRadius.circular(floating ? 26 : 12),
+                    borderRadius: BorderRadius.circular(floating ? 24 : 12),
                     border: Border.all(
-                      color: floating || _focused
+                      color: _focused
                           ? borderColor
-                          : Colors.transparent,
-                      width: _focused ? 1.6 : 1.0,
+                          : (floating
+                                ? borderColor.withValues(alpha: 0.45)
+                                : Colors.transparent),
+                      width: _focused ? 1.4 : 0.7,
                     ),
                     boxShadow: floating
                         ? [
                             BoxShadow(
                               color: _focused
                                   ? colors.primary.withValues(
-                                      alpha: isDark ? 0.18 : 0.12,
+                                      alpha: isDark ? 0.16 : 0.10,
                                     )
                                   : Colors.black.withValues(
-                                      alpha: isDark ? 0.24 : 0.05,
+                                      alpha: isDark ? 0.20 : 0.04,
                                     ),
                               blurRadius: _focused ? 16 : 12,
-                              spreadRadius: _focused ? 1 : 0,
+                              spreadRadius: _focused ? 0.5 : 0,
                               offset: Offset(0, _focused ? 3 : 2),
                             ),
                           ]
@@ -300,7 +302,8 @@ class _ChatComposerState extends State<ChatComposer> {
                       const SizedBox(width: 4),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: widget.controller,
-                        builder: (context, draft, child) => _ComposerButton(
+                        builder: (context, draft, child) => _ComposerActionButton(
+                          canStop: canStop,
                           tooltip: canStop
                               ? '停止生成'
                               : (canSend ? '发送' : '发送（暂不可用）'),
@@ -311,9 +314,6 @@ class _ChatComposerState extends State<ChatComposer> {
                                   : null),
                           background: colors.primary,
                           foreground: colors.onPrimary,
-                          icon: canStop
-                              ? Icons.stop_rounded
-                              : Icons.arrow_upward_rounded,
                         ),
                       ),
                     ],
@@ -432,4 +432,106 @@ class _ComposerButton extends StatelessWidget {
     ),
     icon: Icon(icon, size: iconSize),
   );
+}
+
+class _ComposerActionButton extends StatefulWidget {
+  const _ComposerActionButton({
+    required this.canStop,
+    required this.tooltip,
+    required this.onPressed,
+    required this.background,
+    required this.foreground,
+  });
+
+  final bool canStop;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color background;
+  final Color foreground;
+
+  @override
+  State<_ComposerActionButton> createState() => _ComposerActionButtonState();
+}
+
+class _ComposerActionButtonState extends State<_ComposerActionButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1300),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ComposerActionButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.canStop != widget.canStop) {
+      _syncPulse();
+    }
+  }
+
+  void _syncPulse() {
+    final shouldAnimate =
+        widget.canStop &&
+        !NyxMotion.reduced(context) &&
+        TickerMode.valuesOf(context).enabled &&
+        WidgetsBinding.instance is WidgetsFlutterBinding;
+    if (shouldAnimate && !_animating) {
+      _animating = true;
+      _pulse.repeat(reverse: true);
+    } else if (!shouldAnimate && _animating) {
+      _animating = false;
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final button = _ComposerButton(
+      tooltip: widget.tooltip,
+      onPressed: widget.onPressed,
+      background: widget.background,
+      foreground: widget.foreground,
+      icon: widget.canStop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+    );
+    if (!widget.canStop) return button;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = _animating ? Curves.easeInOut.transform(_pulse.value) : 0.4;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: widget.background.withValues(alpha: 0.18 + 0.18 * t),
+                blurRadius: 6 + 6 * t,
+                spreadRadius: 1 + 1.5 * t,
+              ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: button,
+    );
+  }
 }

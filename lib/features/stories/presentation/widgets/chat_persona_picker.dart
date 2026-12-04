@@ -1,5 +1,6 @@
 // 让当前会话选择沿用默认人设或改用另一个人设；只保存引用，不编辑人设。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
@@ -67,12 +68,9 @@ class ChatPersonaPicker extends StatelessWidget {
               ),
             ),
             if (unavailable)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                child: Text(
-                  '人设无法读取。到工坊检查人设后重试。',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: NyxStatusBanner(message: '人设无法读取。到工坊检查人设后重试。'),
               )
             else
               Flexible(

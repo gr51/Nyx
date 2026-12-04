@@ -2,11 +2,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import '../../data/repositories/builtin_plugin_preferences.dart';
 import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/services/builtin_native_plugin_catalog.dart';
 
 class PluginCenterOverview extends StatelessWidget {
-  const PluginCenterOverview({super.key});
+  const PluginCenterOverview({super.key, this.builtinPlugins});
+
+  final BuiltinPluginPreferencesController? builtinPlugins;
 
   static final _catalog = BuiltinNativePluginCatalog();
 
@@ -32,6 +35,20 @@ class PluginCenterOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controller = builtinPlugins;
+    if (controller == null) {
+      return _buildContent(context, null);
+    }
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _buildContent(context, controller),
+    );
+  }
+
+  Widget _buildContent(
+    BuildContext context,
+    BuiltinPluginPreferencesController? controller,
+  ) {
     final colors = Theme.of(context).colorScheme;
     final nyx = context.nyx;
 
@@ -87,18 +104,30 @@ class PluginCenterOverview extends StatelessWidget {
                       height: 1.4,
                     ),
                   ),
-                  trailing: Tooltip(
-                    message: '${entry.manifest.name} · 能力与设置',
-                    child: TextButton(
-                      key: ValueKey('builtin-native-preview-${entry.id}'),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message: '${entry.manifest.name} · 能力与设置',
+                        child: TextButton(
+                          key: ValueKey('builtin-native-preview-${entry.id}'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _preview(context, entry),
+                          child: const Text('预览'),
+                        ),
                       ),
-                      onPressed: () => _preview(context, entry),
-                      child: const Text('预览'),
-                    ),
+                      if (controller != null)
+                        Switch.adaptive(
+                          key: ValueKey('builtin-native-toggle-${entry.id}'),
+                          value: controller.isEnabled(entry.id),
+                          onChanged: (value) =>
+                              controller.setEnabled(entry.id, value),
+                        ),
+                    ],
                   ),
                   onTap: () => _preview(context, entry),
                 ),
