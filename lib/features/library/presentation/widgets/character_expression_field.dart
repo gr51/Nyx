@@ -170,53 +170,47 @@ class _ExpressionTile extends StatelessWidget {
     final nyx = context.nyx;
     final bytes = image;
     return SizedBox(
-      width: 84,
+      width: 100,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 4,
         children: [
-          Stack(
-            children: [
-              InkWell(
-                onTap: busy ? null : onTap,
+          InkWell(
+            onTap: busy ? null : onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 84,
+              decoration: BoxDecoration(
+                color: nyx.surfaceAlt,
                 borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  height: 84,
-                  decoration: BoxDecoration(
-                    color: nyx.surfaceAlt,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: nyx.border, width: 0.8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: bytes == null
-                      ? Icon(Icons.image_outlined, color: nyx.muted)
-                      : Image.memory(bytes, fit: BoxFit.cover),
+                border: Border.all(color: nyx.border, width: 0.8),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: bytes == null
+                  ? Icon(Icons.image_outlined, color: nyx.muted)
+                  : Image.memory(bytes, fit: BoxFit.cover),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  characterExpressionName(label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
                 ),
               ),
-              Positioned(
-                top: 0,
-                right: 0,
-                child: IconButton(
-                  tooltip: '删除 ${characterExpressionName(label)}',
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(28, 28),
-                    padding: EdgeInsets.zero,
-                  ),
-                  onPressed: busy ? null : onDelete,
-                  icon: const Icon(Icons.close_rounded, size: 16),
+              IconButton(
+                tooltip: '删除 ${characterExpressionName(label)}',
+                onPressed: busy ? null : onDelete,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 16,
+                  color: nyx.muted,
                 ),
               ),
             ],
-          ),
-          Text(
-            characterExpressionName(label),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
           ),
         ],
       ),

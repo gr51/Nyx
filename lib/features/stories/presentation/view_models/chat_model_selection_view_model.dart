@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/models/model_usage_purpose.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -52,14 +53,17 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
   Future<ModelConfiguration> loadConfiguration() =>
       _repository.loadConfiguration();
 
-  /// 决策用途单独指定的连接优先，其次是会话模型，最后是当前目标。
+  /// 决策用途单独指定的连接优先，其次是会话模型、当前目标或首个可用模型。
   ModelTarget? decisionTarget(
     ModelConfiguration configuration,
     ChatSession session,
   ) {
     final assigned = configuration.purposeTargets[ModelUsagePurpose.decision];
-    if (assigned != null && configuration.contains(assigned)) return assigned;
-    return session.modelTarget ?? configuration.currentTarget;
+    if (_isTargetUsable(configuration, assigned)) return assigned;
+    return _resolveEffectiveTarget(
+      configuration,
+      sessionTarget: session.modelTarget,
+    );
   }
 
   /// 按会话覆盖、目标与重试路径准备本轮候选；没有可用候选时返回 null。
@@ -70,12 +74,53 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
     ChatTurnRouting? retry,
   }) => ChatRouteAllocation.prepare(
     configuration: configuration.select(
-      target ?? session.modelTarget ?? configuration.currentTarget,
+      _resolveEffectiveTarget(
+        configuration,
+        explicit: target,
+        sessionTarget: session.modelTarget,
+      ),
     ),
     cursors: session.routingCursors,
     retry: retry,
     tokenizerProvider: _tokenizerProvider,
   );
+
+  /// 按显式目标 -> 会话目标 -> 全局目标的顺序解析；仅三者均未指定时回退到首个可用模型/路由组。
+  /// 若显式/会话/全局目标指向已删除或不可用的条目，保留原目标以便交由规划器报错，不静默回退。
+  ModelTarget? _resolveEffectiveTarget(
+    ModelConfiguration configuration, {
+    ModelTarget? explicit,
+    ModelTarget? sessionTarget,
+  }) {
+    if (explicit != null) return explicit;
+    if (sessionTarget != null) return sessionTarget;
+    if (configuration.currentTarget != null) return configuration.currentTarget;
+    for (final provider in configuration.providers) {
+      if (provider.modelIds.isNotEmpty) {
+        return DirectModelTarget(
+          ModelReference(
+            providerId: provider.id,
+            modelId: provider.modelIds.first,
+          ),
+        );
+      }
+    }
+    for (final group in configuration.groups) {
+      if (group.members.isNotEmpty) {
+        return RoutingModelTarget(group.id);
+      }
+    }
+    return null;
+  }
+
+  bool _isTargetUsable(ModelConfiguration configuration, ModelTarget? target) =>
+      switch (target) {
+        null => false,
+        DirectModelTarget(:final reference) =>
+          configuration.containsModel(reference),
+        RoutingModelTarget(:final groupId) =>
+          configuration.group(groupId)?.members.isNotEmpty ?? false,
+      };
 
   /// 会话覆盖只替换显式参数，未指定的项沿用预设与模型默认值。
   SamplingParameters resolveSampling(SamplingParameters? preset) =>
@@ -90,6 +135,15 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
         omitMaxTokens: preset?.omitMaxTokens == true,
       );
 
+  bool hasUsableTarget(ModelTarget? sessionTarget) {
+    final config = configuration;
+    if (config == null) return false;
+    return _isTargetUsable(
+      config,
+      _resolveEffectiveTarget(config, sessionTarget: sessionTarget),
+    );
+  }
+
   bool available(ModelTarget? target) => switch (target) {
     null => configuration != null,
     DirectModelTarget(:final reference) =>
@@ -101,9 +155,11 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
   String label(ModelTarget? override) {
     if (loadFailed) return '无法读取模型配置';
     if (configuration == null) return '读取模型配置';
-    final target = override ?? configuration!.currentTarget;
-    return configuration!.label(target) ??
-        (target == null ? '未选择模型' : '当前选择不可用');
+    if (override != null) {
+      return configuration!.label(override) ?? '当前选择不可用';
+    }
+    final target = _resolveEffectiveTarget(configuration!);
+    return configuration!.label(target) ?? '未选择模型';
   }
 
   @override

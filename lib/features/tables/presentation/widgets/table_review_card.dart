@@ -127,7 +127,7 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
               maxHeight: maxDialogHeight,
             ),
             child: SizedBox(
-              width: 440,
+              width: double.maxFinite,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -629,21 +629,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       thinkingMode: _thinkingMode,
       requestTimeoutSeconds: timeoutSeconds,
     );
-    // 首次建立可用连接时同时选定模型；已有可用模型时保留用户的显式选择或清空。
-    final firstConnection = _base.providers.every(
-      (existing) => existing.modelIds.isEmpty,
-    );
-    final target =
-        _target ??
-        (firstConnection && provider.modelIds.isNotEmpty
-            ? DirectModelTarget(
-                ModelReference(
-                  providerId: provider.id,
-                  modelId: provider.modelIds.first,
-                ),
-              )
-            : null);
-    final draft = _base.putProvider(provider).select(target);
+    final updated = _base.putProvider(provider);
+    final selectedTarget = _resolveSaveTarget(updated, provider);
+    final draft = updated.select(selectedTarget);
     final input = _input;
     final models = [..._modelIds];
     final bodyText = extraBody.text;
@@ -696,6 +684,41 @@ final class ModelProviderViewModel extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  ModelTarget? _resolveSaveTarget(
+    ModelConfiguration updated,
+    ModelProvider provider,
+  ) {
+    final current = _target;
+    if (current != null && updated.contains(current)) {
+      return current;
+    }
+    // 明确清空当前目标时保留 null，不自动回填。
+    if (current == null && _base.currentTarget != null) {
+      return null;
+    }
+    if (provider.modelIds.isNotEmpty) {
+      return DirectModelTarget(
+        ModelReference(
+          providerId: provider.id,
+          modelId: provider.modelIds.first,
+        ),
+      );
+    }
+    for (final item in updated.providers) {
+      if (item.modelIds.isNotEmpty) {
+        return DirectModelTarget(
+          ModelReference(providerId: item.id, modelId: item.modelIds.first),
+        );
+      }
+    }
+    for (final group in updated.groups) {
+      if (group.members.isNotEmpty) {
+        return RoutingModelTarget(group.id);
+      }
+    }
+    return null;
   }
 
   /// Used only after explicit confirmation to discard the old draft.

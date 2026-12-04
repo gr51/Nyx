@@ -161,9 +161,11 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
     child: AlertDialog(
       title: const Text('新建表格'),
       scrollable: true,
-      content: SizedBox(
-        width: 420,
-        child: Column(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -330,6 +332,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
             ],
             _DialogError(_error),
           ],
+          ),
         ),
       ),
       actions: [
@@ -510,19 +513,22 @@ class _TableRowEditorState extends State<_TableRowEditor> {
     child: AlertDialog(
       title: Text(widget.row == null ? '添加行' : '编辑单元格'),
       scrollable: true,
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final input in _inputs)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _field(input),
-              ),
-            _DialogError(_error),
-          ],
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final input in _inputs)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _field(input),
+                ),
+              _DialogError(_error),
+            ],
+          ),
         ),
       ),
       actions: [
