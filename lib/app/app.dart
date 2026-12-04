@@ -87,9 +87,20 @@ import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
 
-/// 内置第一方插件随应用发布，没有安装记录；插件中心将其列为常驻内置能力，
-/// 因此默认全部启用。列表只构建一次，保证会话宿主比较注册对象时身份稳定。
-final _builtinNativePlugins = ChatNativePluginHost.builtinRegistrations();
+/// 内置第一方插件随应用发布，没有安装记录；按当前启用集合缓存注册列表，
+/// 保证启用集合未变化时会话宿主比较注册对象身份稳定。
+final _builtinNativePluginsCache = <String, List<ChatNativePluginRegistration>>{};
+
+List<ChatNativePluginRegistration> _resolveBuiltinNativePlugins(
+  Set<String> enabledIds,
+) {
+  final sorted = enabledIds.toList()..sort();
+  final key = sorted.join('|');
+  return _builtinNativePluginsCache.putIfAbsent(
+    key,
+    () => ChatNativePluginHost.builtinRegistrations(enabledIds: enabledIds),
+  );
+}
 
 class NyxApp extends StatefulWidget {
   const NyxApp({
@@ -648,6 +659,7 @@ class _NyxAppState extends State<NyxApp> {
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: dependencies.regex,
           pluginPackageRepository: dependencies.plugins,
+          builtinPlugins: shell.builtinPlugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
           modelConnectionTester: dependencies.connectionTester,
@@ -758,35 +770,44 @@ class _NyxHome extends ConsumerWidget {
     AppDependencies dependencies,
   ) => PersonaAvatarScope(
     repository: personaAvatars,
-    child: ChatPage(
-      initialCharacter: shell.onboarding.selectedCharacter,
-      connectionRepository: connections,
-      generationRepository: generation,
-      sessionRepository: dependencies.sessions,
-      tableRepository: shell.chatPersistence.tables,
-      ruleRepository: shell.chatPersistence.rules,
-      cardStorageRepository: shell.chatPersistence.cardStorage,
-      globalVariableRepository: globalVariables,
-      historyRepository: dependencies.history,
-      bookmarkRepository: bookmarks,
-      transferRepository: transfer,
-      transcriptExporter: transcriptExporter,
-      characterRepository: dependencies.characters,
-      resourceRepository: dependencies.resources,
-      regexMatcher: dependencies.regex,
-      personaRepository: personas,
-      memoryRepository: dependencies.memory,
-      memoryVectors: shell.memoryVectors.indexer,
-      pluginPackageRepository: dependencies.plugins,
-      pluginStateRepository: dependencies.pluginStates,
-      nativePlugins: (_) => _builtinNativePlugins,
-      registerBackupWriter: dependencies.backupLifecycle.register,
-      tokenizerProvider: dependencies.tokenizerProvider,
-      onOpenCharacters: () =>
-          Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
-      onOpenStudio: () => _go(context, NyxRoutes.studio),
-      appearanceDefaults: shell.appearance.value,
-      onOpenImport: onImport,
+    child: ListenableBuilder(
+      listenable: shell.builtinPlugins,
+      builder: (context, _) {
+        final registrations = _resolveBuiltinNativePlugins(
+          shell.builtinPlugins.enabledIds,
+        );
+        return ChatPage(
+          initialCharacter: shell.onboarding.selectedCharacter,
+          connectionRepository: connections,
+          generationRepository: generation,
+          sessionRepository: dependencies.sessions,
+          tableRepository: shell.chatPersistence.tables,
+          ruleRepository: shell.chatPersistence.rules,
+          cardStorageRepository: shell.chatPersistence.cardStorage,
+          globalVariableRepository: globalVariables,
+          historyRepository: dependencies.history,
+          bookmarkRepository: bookmarks,
+          transferRepository: transfer,
+          transcriptExporter: transcriptExporter,
+          characterRepository: dependencies.characters,
+          resourceRepository: dependencies.resources,
+          regexMatcher: dependencies.regex,
+          personaRepository: personas,
+          memoryRepository: dependencies.memory,
+          memoryVectors: shell.memoryVectors.indexer,
+          pluginPackageRepository: dependencies.plugins,
+          pluginStateRepository: dependencies.pluginStates,
+          nativePlugins: (_) => registrations,
+          registerBackupWriter: dependencies.backupLifecycle.register,
+          tokenizerProvider: dependencies.tokenizerProvider,
+          onOpenCharacters: () => Navigator.of(
+            context,
+          ).pushNamed<CharacterCard>(NyxRoutes.characters),
+          onOpenStudio: () => _go(context, NyxRoutes.studio),
+          appearanceDefaults: shell.appearance.value,
+          onOpenImport: onImport,
+        );
+      },
     ),
   );
 }

@@ -161,6 +161,37 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('右侧重新开始只新建一次会话并保留旧会话与草稿', (tester) async {
+    final original = _snapshot(
+      'restart-source',
+      title: '旧提问',
+      reply: '旧回答',
+      draft: '旧草稿',
+    );
+    sessions.records[original.id] = original;
+    await launch(tester);
+    await tester.tap(find.byTooltip('打开当前会话侧栏'));
+    await tester.pumpAndSettle();
+    final restart = find.byKey(const Key('current-session-restart'));
+    await tester.tap(restart);
+    await tester.tap(restart);
+    await tester.pumpAndSettle();
+
+    expect(sessions.records, hasLength(2));
+    expect(sessions.records[original.id]!.turns.single.assistantText, '旧回答');
+    expect(sessions.records[original.id]!.draft, '旧草稿');
+    final created = sessions.records.values.singleWhere(
+      (record) => record.id != original.id,
+    );
+    expect(created.opening, _character.openingMessage);
+    expect(created.turns, isEmpty);
+    expect(created.draft, isEmpty);
+    expect(find.text(_character.openingMessage), findsOneWidget);
+    expect(find.text('旧回答'), findsNothing);
+    expect(generation.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('搜索只读当前会话，切换会话清空查询且保留草稿和原文', (tester) async {
     final first = _snapshot(
       'search-first',
@@ -179,7 +210,7 @@ void main() {
     await open(tester, first.id);
     await tester.tap(find.byTooltip('打开当前会话侧栏'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.tap(find.byKey(const Key('current-session-search')));
     await tester.pumpAndSettle();
     final search = find.descendant(
       of: find.byType(InChatSearchBar),

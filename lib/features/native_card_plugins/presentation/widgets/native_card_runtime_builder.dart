@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/services/native_card_plugin_runtime.dart';
 
@@ -53,15 +54,11 @@ class _NativeCardRuntimeBuilderState<C extends Object>
   @override
   Widget build(BuildContext context) {
     final runtime = widget.runtime;
-    final theme = Theme.of(context);
     final config = runtime.config;
     if (config == null) {
       final error = runtime.configError;
       if (error == null) return const SizedBox.shrink();
-      return Text(
-        '卡片配置无效：$error',
-        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
-      );
+      return NyxStatusBanner(compact: true, message: '卡片配置无效：$error');
     }
     final failure = runtime.failure;
     return Column(
@@ -72,13 +69,7 @@ class _NativeCardRuntimeBuilderState<C extends Object>
         if (failure != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure,
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-              ),
-            ),
+            child: NyxStatusBanner(compact: true, message: failure),
           ),
       ],
     );

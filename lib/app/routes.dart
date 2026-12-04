@@ -37,6 +37,7 @@ import 'package:nyx/features/model_settings/presentation/pages/model_settings_pa
 import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
+import 'package:nyx/features/plugins/data/repositories/builtin_plugin_preferences.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
@@ -99,6 +100,7 @@ abstract final class NyxRoutes {
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
+    BuiltinPluginPreferencesController? builtinPlugins,
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
     ModelConnectionTester? modelConnectionTester,
@@ -308,7 +310,10 @@ abstract final class NyxRoutes {
         onImport: importOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
-      plugins: (context) => PluginsPage(repository: pluginPackageRepository),
+      plugins: (context) => PluginsPage(
+        repository: pluginPackageRepository,
+        builtinPlugins: builtinPlugins,
+      ),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
         pickQuickPhraseImport: pickQuickPhraseImport,

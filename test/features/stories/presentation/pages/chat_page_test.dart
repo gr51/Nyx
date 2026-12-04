@@ -272,7 +272,7 @@ void main() {
     }
 
     await _tapIcon(tester, '打开当前会话侧栏');
-    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.tap(find.byKey(const Key('current-session-search')));
     await tester.pumpAndSettle();
     expect(find.byType(InChatSearchBar), findsOneWidget);
   });
@@ -307,7 +307,7 @@ void main() {
       initialCharacter: builtInCharacters.single,
     );
     await _tapIcon(tester, '打开当前会话侧栏');
-    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.tap(find.byKey(const Key('current-session-search')));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, '星野');

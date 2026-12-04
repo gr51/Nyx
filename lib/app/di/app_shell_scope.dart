@@ -10,6 +10,7 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/model_settings/domain/services/model_configuration_validation.dart';
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/plugins/data/repositories/builtin_plugin_preferences.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
@@ -56,6 +57,8 @@ final class AppShellScope {
   final CustomStyleViewModel customStyle;
   final ChatPersistenceOwner chatPersistence;
   final OnboardingViewModel onboarding;
+  final BuiltinPluginPreferencesController builtinPlugins =
+      BuiltinPluginPreferencesController();
   final _unregisterWriters = <void Function()>[];
 
   void registerWriters(
@@ -74,6 +77,7 @@ final class AppShellScope {
   Future<void> load({Future<void>? entranceReady}) async {
     await Future.wait<void>([
       onboarding.load(),
+      builtinPlugins.load(),
       appearance.ready,
       backgrounds.ready,
       customStyle.load(),
@@ -88,6 +92,7 @@ final class AppShellScope {
     }
     _unregisterWriters.clear();
     onboarding.dispose();
+    builtinPlugins.dispose();
     appearance.dispose();
     backgrounds.dispose();
     customStyle.dispose();

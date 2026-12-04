@@ -571,6 +571,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       )..addListener(_onChoicesChanged);
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
+      if (_model?.failure == ChatFailureKind.notConfigured) {
+        unawaited(_modelChoices!.load());
+      }
       _draft.addListener(_onDraftChanged);
       if (widget.transferRepository != null ||
           widget.transcriptExporter != null) {
@@ -606,6 +609,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       unawaited(_model?.refreshRestoredSessions());
       unawaited(_model?.refreshPersonas());
       unawaited(_model?.refreshActiveVariables());
+      if (_model?.failure == ChatFailureKind.notConfigured ||
+          _modelChoices?.configuration != null) {
+        unawaited(_modelChoices?.load() ?? Future<void>.value());
+      }
     }
     _routeCurrent = current;
   }
@@ -1689,8 +1696,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onConfigure: _openModelPicker,
             onNewResourceSend: model.sendWithCurrentResources,
             onChooseCharacter: _openCharacters,
+            suppressNotConfigured:
+                _modelChoices?.hasUsableTarget(
+                  model.currentSession?.modelTarget,
+                ) ??
+                false,
           );
     final sessionTitle = _sessionTitle;
+    final conversationState = _conversationState;
+    final permissions = conversationState?.permissions;
+    final messageStream = conversationState?.messageStream;
+    final generationState = conversationState?.generationState;
     final header = ChatPageHeaderSection(
       character: character,
       characterName: widget.characterName,
@@ -1702,6 +1718,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           model != null && _nativeCardDiagnosticSessionId == model.sessionId
           ? _nativeCardDiagnostics.length
           : 0,
+      isGenerating: generationState?.busy == true,
       onShowDiagnostics: _showNativeCardDiagnosticNotice,
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
@@ -1713,10 +1730,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _scaffoldKey.currentState?.openEndDrawer();
       },
     );
-    final conversationState = _conversationState;
-    final permissions = conversationState?.permissions;
-    final messageStream = conversationState?.messageStream;
-    final generationState = conversationState?.generationState;
     final openingIndex = model?.currentSession?.openingIndex ?? -1;
     final openingCount = model?.currentSession?.openingChoices.length ?? 0;
     final greetingControls = permissions?.canChangeOpening == true
@@ -1853,7 +1866,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenRegex: () =>
             _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
         onOpenSearch: _openSearch,
-        onRestart: model == null ? null : _newSession,
+        // 右侧入口已由 onNavigateAfterClose 等待侧栏关闭，不能再进入 _afterDrawer。
+        onRestart: model == null
+            ? null
+            : () {
+                if (_ready) unawaited(model.newSession());
+              },
         onOpenStats: model == null ? null : _openStats,
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         onOpenTables: model == null || widget.tableRepository == null
