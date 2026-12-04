@@ -15,6 +15,15 @@ abstract final class NyxMotion {
       MediaQuery.disableAnimationsOf(context) ||
       MediaQuery.accessibleNavigationOf(context);
 
+  /// Whether continuous ambient indicators (streaming shimmer, pulse, progress)
+  /// should animate. Honors OS animation removal while remaining active when
+  /// Android accessibility services set `accessibleNavigation`. Defaults to off
+  /// under widget tests so `pumpAndSettle` completes unless [animateInTests] is set.
+  static bool ambient(BuildContext context, {bool animateInTests = false}) =>
+      !MediaQuery.disableAnimationsOf(context) &&
+      TickerMode.valuesOf(context).enabled &&
+      (animateInTests || WidgetsBinding.instance is WidgetsFlutterBinding);
+
   /// [value], or no time at all when motion is reduced.
   static Duration duration(BuildContext context, [Duration value = short]) =>
       reduced(context) ? Duration.zero : value;

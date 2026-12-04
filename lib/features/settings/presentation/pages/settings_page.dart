@@ -143,19 +143,14 @@ class SettingsPage extends StatelessWidget {
             data: ListTileTheme.of(context)
                 .copyWith(titleAlignment: ListTileTitleAlignment.center),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
+                _SettingsSectionHeader(title: '外观'),
                 Card(
+                  clipBehavior: Clip.antiAlias,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                        child: Semantics(
-                          header: true,
-                          child: Text('外观', style: theme.textTheme.titleMedium),
-                        ),
-                      ),
                       RadioGroup<ThemeMode>(
                         groupValue: themeMode,
                         onChanged: (mode) {
@@ -186,7 +181,7 @@ class SettingsPage extends StatelessWidget {
                                 controlAffinity:
                                     ListTileControlAffinity.trailing,
                                 contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
+                                  horizontal: 16,
                                   vertical: 4,
                                 ),
                                 secondary: ExcludeSemantics(
@@ -199,7 +194,8 @@ class SettingsPage extends StatelessWidget {
                                 ),
                                 title: Text(
                                   option.$2,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w500,
                                     color: colors.onSurface,
                                   ),
                                 ),
@@ -208,11 +204,11 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                       if (onImmersiveModeChanged != null) ...[
-                        const Divider(height: 1),
+                        const Divider(height: 1, indent: 52),
                         SwitchListTile(
                           key: const Key('settings-immersive-mode'),
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
+                            horizontal: 16,
                             vertical: 4,
                           ),
                           secondary: Icon(
@@ -226,11 +222,11 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ],
                       if (onCharacterExpressionsChanged != null) ...[
-                        const Divider(height: 1),
+                        const Divider(height: 1, indent: 52),
                         SwitchListTile(
                           key: const Key('settings-character-expressions'),
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
+                            horizontal: 16,
                             vertical: 4,
                           ),
                           secondary: Icon(
@@ -245,7 +241,7 @@ class SettingsPage extends StatelessWidget {
                       ],
                       if (saveFailed)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 4, 8, 12),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
                           child: Row(
                             children: [
                               Expanded(
@@ -262,15 +258,14 @@ class SettingsPage extends StatelessWidget {
                               ),
                             ],
                           ),
-                        )
-                      else
-                        const SizedBox(height: 12),
+                        ),
                     ],
                   ),
                 ),
                 if (onSendKeyChanged != null ||
                     onSmoothPriorityChanged != null) ...[
                   const SizedBox(height: 20),
+                  const _SettingsSectionHeader(title: '交互与性能'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -279,7 +274,7 @@ class SettingsPage extends StatelessWidget {
                           ListTile(
                             key: const Key('settings-send-key'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -293,12 +288,12 @@ class SettingsPage extends StatelessWidget {
                           ),
                         if (onSendKeyChanged != null &&
                             onSmoothPriorityChanged != null)
-                          const Divider(height: 1),
+                          const Divider(height: 1, indent: 52),
                         if (onSmoothPriorityChanged != null)
                           SwitchListTile(
                             key: const Key('settings-smooth-priority'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             secondary: Icon(
@@ -318,26 +313,17 @@ class SettingsPage extends StatelessWidget {
                     onConfirmBeforeRegenerateChanged != null ||
                     onConfirmBeforeDeleteChanged != null) ...[
                   const SizedBox(height: 20),
+                  const _SettingsSectionHeader(title: '操作确认'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              '操作确认',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                          ),
-                        ),
                         if (onConfirmBeforeSendChanged != null)
                           SwitchListTile(
                             key: const Key('settings-confirm-send'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             secondary: Icon(
@@ -351,12 +337,12 @@ class SettingsPage extends StatelessWidget {
                         if (onConfirmBeforeSendChanged != null &&
                             (onConfirmBeforeRegenerateChanged != null ||
                                 onConfirmBeforeDeleteChanged != null))
-                          const Divider(height: 1),
+                          const Divider(height: 1, indent: 52),
                         if (onConfirmBeforeRegenerateChanged != null)
                           SwitchListTile(
                             key: const Key('settings-confirm-regenerate'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             secondary: Icon(
@@ -369,12 +355,12 @@ class SettingsPage extends StatelessWidget {
                           ),
                         if (onConfirmBeforeRegenerateChanged != null &&
                             onConfirmBeforeDeleteChanged != null)
-                          const Divider(height: 1),
+                          const Divider(height: 1, indent: 52),
                         if (onConfirmBeforeDeleteChanged != null)
                           SwitchListTile(
                             key: const Key('settings-confirm-delete'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             secondary: Icon(
@@ -385,7 +371,6 @@ class SettingsPage extends StatelessWidget {
                             value: confirmBeforeDelete,
                             onChanged: onConfirmBeforeDeleteChanged,
                           ),
-                        const SizedBox(height: 8),
                       ],
                     ),
                   ),
@@ -395,6 +380,7 @@ class SettingsPage extends StatelessWidget {
                     onOpenStorage != null ||
                     onOpenUsageStats != null) ...[
                   const SizedBox(height: 20),
+                  const _SettingsSectionHeader(title: '数据与存储'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -403,7 +389,7 @@ class SettingsPage extends StatelessWidget {
                           ListTile(
                             key: const Key('settings-backup'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -419,11 +405,12 @@ class SettingsPage extends StatelessWidget {
                               '/settings/restore-diagnosis',
                             )
                             case final open?) ...[
-                          const Divider(height: 1),
+                          if (onOpenBackup != null)
+                            const Divider(height: 1, indent: 52),
                           ListTile(
                             key: const Key('settings-restore-diagnosis'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -436,11 +423,12 @@ class SettingsPage extends StatelessWidget {
                           ),
                         ],
                         if (openTrash != null) ...[
-                          if (onOpenBackup != null) const Divider(height: 1),
+                          if (onOpenBackup != null)
+                            const Divider(height: 1, indent: 52),
                           ListTile(
                             key: const Key('settings-trash'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -455,11 +443,11 @@ class SettingsPage extends StatelessWidget {
                         ],
                         if (onOpenStorage != null) ...[
                           if (onOpenBackup != null || openTrash != null)
-                            const Divider(height: 1),
+                            const Divider(height: 1, indent: 52),
                           ListTile(
                             key: const Key('settings-storage'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -475,11 +463,11 @@ class SettingsPage extends StatelessWidget {
                           if (onOpenBackup != null ||
                               openTrash != null ||
                               onOpenStorage != null)
-                            const Divider(height: 1),
+                            const Divider(height: 1, indent: 52),
                           ListTile(
                             key: const Key('settings-usage-stats'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -497,7 +485,8 @@ class SettingsPage extends StatelessWidget {
                 ],
                 if (onOpenOnboarding != null ||
                     onOpenKernelDiagnosis != null) ...[
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
+                  const _SettingsSectionHeader(title: '支持与诊断'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -506,7 +495,7 @@ class SettingsPage extends StatelessWidget {
                           ListTile(
                             key: const Key('settings-onboarding'),
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             leading: Icon(
@@ -519,12 +508,12 @@ class SettingsPage extends StatelessWidget {
                           ),
                         if (onOpenOnboarding != null &&
                             onOpenKernelDiagnosis != null)
-                          const Divider(height: 1),
+                          const Divider(height: 1, indent: 52),
                         if (onOpenKernelDiagnosis != null)
                           ListTile(
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 8,
+                              horizontal: 16,
+                              vertical: 4,
                             ),
                             leading: Icon(
                               Icons.memory_outlined,
@@ -547,6 +536,30 @@ class SettingsPage extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSectionHeader extends StatelessWidget {
+  const _SettingsSectionHeader({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),

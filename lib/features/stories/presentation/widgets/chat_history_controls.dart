@@ -1,6 +1,7 @@
 // 提供历史对话的搜索过滤、清晰清除入口及进行中/已归档视图分段切换。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
@@ -34,7 +35,6 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.query,
   );
-  bool _focused = false;
 
   @override
   void didUpdateWidget(covariant ChatHistoryControls oldWidget) {
@@ -67,66 +67,14 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Focus(
-          onFocusChange: (focused) {
-            if (_focused != focused) setState(() => _focused = focused);
-          },
-          child: AnimatedContainer(
-            duration: duration,
-            curve: NyxMotion.curve,
-            decoration: BoxDecoration(
-              color: _focused ? nyx.surface : colors.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _focused ? nyx.accent : colors.outline,
-                width: _focused ? 1.6 : 1.0,
-              ),
-              boxShadow: _focused
-                  ? [
-                      BoxShadow(
-                        color: nyx.accent.withValues(alpha: 0.12),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                      ),
-                    ]
-                  : const [],
-            ),
-            child: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _controller,
-              builder: (context, value, _) => TextField(
-                key: const ValueKey('chat-history-search'),
-                controller: _controller,
-                enabled: widget.enabled,
-                onChanged: widget.onQueryChanged,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: '搜索标题或角色',
-                  prefixIcon: Icon(
-                    Icons.search_rounded,
-                    size: 19,
-                    color: _focused ? nyx.accent : nyx.muted,
-                  ),
-                  suffixIcon: value.text.isEmpty || !widget.enabled
-                      ? null
-                      : IconButton(
-                          tooltip: '清空搜索',
-                          onPressed: _clear,
-                          icon: const Icon(Icons.close_rounded, size: 17),
-                        ),
-                  filled: false,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                ),
-              ),
-            ),
-          ),
+        NyxSearchCapsule(
+          fieldKey: const ValueKey('chat-history-search'),
+          controller: _controller,
+          enabled: widget.enabled,
+          hintText: '搜索标题或角色',
+          hasQuery: widget.query.isNotEmpty,
+          onChanged: widget.onQueryChanged,
+          onClear: _clear,
         ),
         const SizedBox(height: 10),
         DecoratedBox(
@@ -231,17 +179,6 @@ class _HistoryFilterTab extends StatelessWidget {
           border: selected
               ? Border.all(color: nyx.border.withValues(alpha: 0.9), width: 0.8)
               : null,
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: nyx.brightness == Brightness.dark ? 0.25 : 0.06,
-                    ),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : const [],
         ),
         child: Material(
           color: Colors.transparent,

@@ -1,4 +1,4 @@
-// 以两行（标题与最近一句）呈现单条本机会话，当前会话用强调色高亮，并保留状态图标、操作与保存失败恢复入口。
+// 以两行（标题与最近一句）呈现单条本机会话，当前会话用清晰卡片态标识，并保留状态图标、操作与保存失败恢复入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
@@ -29,8 +29,8 @@ class ChatHistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final accent = context.nyx.accent;
+    final nyx = context.nyx;
+    final accent = nyx.accent;
     final title = session.displayTitle;
     final preview = readableChatHistoryPreview(session.preview);
     final groupLabel = session.group == null
@@ -46,13 +46,11 @@ class ChatHistoryTile extends StatelessWidget {
       if (preview.isNotEmpty) preview,
     ].join('\n');
     return Material(
-      color: selected
-          ? colors.surfaceContainerHighest.withValues(alpha: 0.85)
-          : Colors.transparent,
+      color: selected ? nyx.surface : Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         side: selected
-            ? BorderSide(color: accent.withValues(alpha: 0.32), width: 1)
+            ? BorderSide(color: nyx.border, width: 0.9)
             : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
@@ -77,7 +75,7 @@ class ChatHistoryTile extends StatelessWidget {
                       onTap: onOpen,
                       child: Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(
-                          12,
+                          10,
                           8,
                           actions != null ? 2 : 10,
                           8,
@@ -87,9 +85,9 @@ class ChatHistoryTile extends StatelessWidget {
                             ExcludeSemantics(
                               child: CharacterPortrait(
                                 name: session.character.name,
-                                width: 44,
-                                height: 44,
-                                radius: 22,
+                                width: 42,
+                                height: 42,
+                                radius: 21,
                                 canOpen: false,
                                 showZoomIcon: false,
                                 image: session.character.portraitPath == null
@@ -110,7 +108,7 @@ class ChatHistoryTile extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall?.copyWith(
-                                      color: selected ? accent : null,
+                                      color: nyx.text,
                                       fontWeight: selected
                                           ? FontWeight.w600
                                           : FontWeight.w500,
@@ -123,11 +121,7 @@ class ChatHistoryTile extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: selected
-                                                ? accent.withValues(alpha: 0.82)
-                                                : colors.onSurfaceVariant,
-                                          ),
+                                          ?.copyWith(color: nyx.muted),
                                     ),
                                   ],
                                 ],
@@ -135,27 +129,27 @@ class ChatHistoryTile extends StatelessWidget {
                             ),
                             if (pinned)
                               SizedBox(
-                                width: 24,
+                                width: 22,
                                 height: 40,
                                 child: Center(
                                   child: Icon(
                                     Icons.push_pin_rounded,
-                                    size: 16,
+                                    size: 15,
                                     semanticLabel: '已置顶',
-                                    color: colors.onSurfaceVariant,
+                                    color: nyx.muted,
                                   ),
                                 ),
                               ),
                             if (selected)
                               SizedBox(
-                                width: 24,
+                                width: 22,
                                 height: 40,
                                 child: Center(
                                   child: Icon(
                                     Icons.check_circle_outline,
                                     color: accent,
                                     semanticLabel: '当前对话',
-                                    size: 18,
+                                    size: 17,
                                   ),
                                 ),
                               ),
@@ -175,7 +169,7 @@ class ChatHistoryTile extends StatelessWidget {
           ),
           if (session.saveFailed)
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 8),
               child: ChatSessionSaveStatus(
                 session: session,
                 compact: true,

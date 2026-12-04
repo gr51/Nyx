@@ -23,42 +23,60 @@ class GalgameReplyPager extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    crossAxisAlignment: WrapCrossAlignment.center,
-    alignment: WrapAlignment.center,
-    spacing: 2,
-    runSpacing: 4,
-    children: [
-      IconButton(
-        style: IconButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          visualDensity: VisualDensity.standard,
-        ),
-        tooltip: '上一个备选回复',
-        onPressed: onPrevious == null ? null : () => _step(onPrevious),
-        icon: const Icon(Icons.chevron_left_rounded),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final buttonStyle = IconButton.styleFrom(
+      fixedSize: const Size(32, 32),
+      minimumSize: const Size(32, 32),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      foregroundColor: colors.onSurfaceVariant,
+      disabledForegroundColor: colors.onSurfaceVariant.withValues(alpha: 0.36),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.52),
+        borderRadius: BorderRadius.circular(16),
       ),
-      Semantics(
-        label: '备选回复',
-        value: '第 ${index + 1} 条，共 $total 条',
-        excludeSemantics: true,
-        child: Text(
-          '${index + 1} / $total',
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.center,
+        spacing: 0,
+        runSpacing: 2,
+        children: [
+          IconButton(
+            style: buttonStyle,
+            tooltip: '上一个备选回复',
+            onPressed: onPrevious == null ? null : () => _step(onPrevious),
+            icon: const Icon(Icons.chevron_left_rounded, size: 18),
+          ),
+          Semantics(
+            label: '备选回复',
+            value: '第 ${index + 1} 条，共 $total 条',
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                '${index + 1} / $total',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            style: buttonStyle,
+            tooltip: '下一个备选回复',
+            onPressed: onNext == null ? null : () => _step(onNext),
+            icon: const Icon(Icons.chevron_right_rounded, size: 18),
+          ),
+        ],
       ),
-      IconButton(
-        style: IconButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          visualDensity: VisualDensity.standard,
-        ),
-        tooltip: '下一个备选回复',
-        onPressed: onNext == null ? null : () => _step(onNext),
-        icon: const Icon(Icons.chevron_right_rounded),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 /// Handles reply alternatives on the message itself, not on the drawer edges.

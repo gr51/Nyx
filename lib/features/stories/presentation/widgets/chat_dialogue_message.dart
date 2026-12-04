@@ -382,6 +382,11 @@ class ChatDialogueMessage extends StatelessWidget {
         ChatInlineCompatibilityScope.maybeOf(context)
                 ?.cardFor(compatibilityMessageKey!) !=
             null;
+    final visibleBody = body.isEmpty
+        ? ''
+        : ((!isUser && !searching)
+              ? _stripVisibleThoughtTags(visibleText)
+              : visibleText);
     final content = GestureDetector(
       onTap: hasInlineCard ? null : onToggleBatchSelect,
       onLongPress: hasInlineCard
@@ -436,7 +441,10 @@ class ChatDialogueMessage extends StatelessWidget {
                     isStreaming &&
                     reasoning != null &&
                     reasoning!.isNotEmpty)
-                  ChatReasoningPanel(text: reasoning!),
+                  ChatReasoningPanel(
+                    text: reasoning!,
+                    isStreaming: visibleBody.isEmpty,
+                  ),
                 if (!isHidden && !isFolded && images.isNotEmpty)
                   ChatImageStrip(images: images),
                 if (isHidden || isFolded)
@@ -449,13 +457,9 @@ class ChatDialogueMessage extends StatelessWidget {
                     ),
                     label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
                   )
-                else if (body.isNotEmpty)
+                else if (visibleBody.isNotEmpty)
                   Builder(
                     builder: (context) {
-                      final visibleBody = (!isUser && !searching)
-                          ? _stripVisibleThoughtTags(visibleText)
-                          : visibleText;
-                      if (visibleBody.isEmpty) return const SizedBox.shrink();
                       Widget markdown(BuildContext context, String text) =>
                           ChatMarkdownBody(
                             text,
@@ -486,17 +490,18 @@ class ChatDialogueMessage extends StatelessWidget {
                       );
                     },
                   ),
-                if (isStreaming && !isHidden && !isFolded && !searching)
+                if (isStreaming &&
+                    !isHidden &&
+                    !isFolded &&
+                    !searching &&
+                    !(reasoning != null &&
+                        reasoning!.isNotEmpty &&
+                        visibleBody.isEmpty))
                   Padding(
-                    padding: EdgeInsets.only(top: body.isNotEmpty ? 4 : 0),
+                    padding: EdgeInsets.only(top: visibleBody.isNotEmpty ? 4 : 0),
                     child: NyxStreamingIndicator(
-                      compact: body.isNotEmpty,
-                      label:
-                          (reasoning != null &&
-                              reasoning!.isNotEmpty &&
-                              body.isEmpty)
-                          ? '正在深度思考'
-                          : '正在组织回复',
+                      compact: visibleBody.isNotEmpty,
+                      label: '正在组织回复',
                     ),
                   ),
                 if (statusLabel != null)
@@ -572,7 +577,7 @@ class ChatDialogueMessage extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: isUser ? 2 : 0,
-            vertical: isUser ? 8 : 10,
+            vertical: isUser ? 6 : 8,
           ),
           child: isUser
               ? DecoratedBox(
@@ -585,7 +590,7 @@ class ChatDialogueMessage extends StatelessWidget {
                     ),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 5,
@@ -667,33 +672,21 @@ class ChatDialogueMessage extends StatelessWidget {
             bottomEnd: roundCorner,
           )
         : BorderRadius.circular(customRadius);
-    final avatar = DecoratedBox(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: (isUser ? nyx.accent : nyx.border).withValues(alpha: 0.45),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(1),
-        child: isUser
-            ? PersonaAvatar(
-                name: speakerLabel,
-                size: 34,
-                avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
-              )
-            : CharacterPortrait(
-                name: speakerLabel,
-                image: portrait,
-                width: 34,
-                height: 34,
-                radius: 17,
-                canOpen: false,
-                showZoomIcon: false,
-              ),
-      ),
-    );
+    final avatar = isUser
+        ? PersonaAvatar(
+            name: speakerLabel,
+            size: 34,
+            avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
+          )
+        : CharacterPortrait(
+            name: speakerLabel,
+            image: portrait,
+            width: 34,
+            height: 34,
+            radius: 17,
+            canOpen: false,
+            showZoomIcon: false,
+          );
     final isDark = nyx.brightness == Brightness.dark;
     final bubbleBox = DecoratedBox(
       decoration: BoxDecoration(
@@ -706,7 +699,7 @@ class ChatDialogueMessage extends StatelessWidget {
             ? Border.all(color: Color(customBorder))
             : isStreaming && !userBubble
             ? Border.all(
-                color: nyx.accent.withValues(alpha: 0.38),
+                color: nyx.accent.withValues(alpha: 0.45),
                 width: 0.9,
               )
             : userBubble
@@ -715,19 +708,19 @@ class ChatDialogueMessage extends StatelessWidget {
                 width: 0.5,
               )
             : Border.all(
-                color: nyx.border.withValues(alpha: isDark ? 0.45 : 0.35),
-                width: 0.6,
+                color: nyx.border.withValues(alpha: isDark ? 0.28 : 0.16),
+                width: 0.5,
               ),
+        boxShadow: customBorder != null || userBubble || isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
         borderRadius: bubbleRadius,
-        boxShadow: [
-          BoxShadow(
-            color: isStreaming && !userBubble
-                ? nyx.accent.withValues(alpha: isDark ? 0.12 : 0.07)
-                : Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
-            blurRadius: isStreaming && !userBubble ? 14 : 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Padding(
         padding: hasInlineCard
@@ -853,37 +846,55 @@ class _MessageReplyPager extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.center,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    runSpacing: 4,
-    children: [
-      IconButton(
-        tooltip: '上一个备选回复',
-        onPressed: controls.previous == null
-            ? null
-            : () => _step(controls.previous),
-        icon: const Icon(Icons.chevron_left_rounded),
-      ),
-      Semantics(
-        label: '备选回复',
-        value: '第 ${controls.index + 1} 条，共 ${controls.total} 条',
-        excludeSemantics: true,
-        child: Text(
-          '${controls.index + 1} / ${controls.total}',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final pagerButtonStyle = IconButton.styleFrom(
+      foregroundColor: nyx.muted,
+      disabledForegroundColor: nyx.muted.withValues(alpha: 0.35),
+      minimumSize: const Size(34, 32),
+      fixedSize: const Size(34, 32),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 4,
+      children: [
+        IconButton(
+          tooltip: '上一个备选回复',
+          style: pagerButtonStyle,
+          onPressed: controls.previous == null
+              ? null
+              : () => _step(controls.previous),
+          icon: const Icon(Icons.chevron_left_rounded, size: 18),
+        ),
+        Semantics(
+          label: '备选回复',
+          value: '第 ${controls.index + 1} 条，共 ${controls.total} 条',
+          excludeSemantics: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              '${controls.index + 1} / ${controls.total}',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: nyx.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
         ),
-      ),
-      IconButton(
-        tooltip: '下一个备选回复',
-        onPressed: controls.next == null ? null : () => _step(controls.next),
-        icon: const Icon(Icons.chevron_right_rounded),
-      ),
-    ],
-  );
+        IconButton(
+          tooltip: '下一个备选回复',
+          style: pagerButtonStyle,
+          onPressed: controls.next == null ? null : () => _step(controls.next),
+          icon: const Icon(Icons.chevron_right_rounded, size: 18),
+        ),
+      ],
+    );
+  }
 }
 
 class _ReplyQuickBar extends StatelessWidget {
@@ -956,15 +967,15 @@ class _QuickIconAction extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+    constraints: const BoxConstraints.tightFor(width: 34, height: 30),
     padding: EdgeInsets.zero,
-    visualDensity: VisualDensity.standard,
+    visualDensity: VisualDensity.compact,
     style: IconButton.styleFrom(
-      tapTargetSize: MaterialTapTargetSize.padded,
-      foregroundColor: color,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: color.withValues(alpha: 0.72),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
-    icon: Icon(icon, size: 16),
+    icon: Icon(icon, size: 15),
   );
 }
 

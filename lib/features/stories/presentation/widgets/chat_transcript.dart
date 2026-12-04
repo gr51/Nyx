@@ -161,7 +161,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
               context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
               16,
               context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
-              24,
+              10,
             ),
             sliver: SliverList.separated(
               itemCount: widget.messages.length,
@@ -203,7 +203,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
           PositionedDirectional(
             start: 16,
             end: 16,
-            bottom: 12,
+            bottom: 8,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: FilledButton.tonalIcon(

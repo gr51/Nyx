@@ -1,4 +1,4 @@
-// 组装可滚动的本机会话列表、新建入口与角色、工坊和导入导航。
+// 组装顶部角色与工坊导航及下方可滚动的本机会话列表。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -49,51 +49,144 @@ class ChatHistoryDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final isDark = theme.brightness == Brightness.dark;
     final ready = !loading && !loadFailed;
     final useFixedExtent =
-        context.nyx.smoothPriority &&
+        nyx.smoothPriority &&
         MediaQuery.textScalerOf(context).scale(1) <= 1.1 &&
         sessions.every((s) => !s.saveFailed);
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    final characterStyle = OutlinedButton.styleFrom(
+      backgroundColor: Color.lerp(
+        nyx.surface,
+        nyx.accent,
+        isDark ? 0.14 : 0.08,
+      ),
+      foregroundColor: nyx.text,
+      side: BorderSide(
+        color: nyx.accent.withValues(alpha: isDark ? 0.34 : 0.28),
+        width: 0.8,
+      ),
+      shape: buttonShape,
+      minimumSize: const Size.fromHeight(44),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      textStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    final studioStyle = OutlinedButton.styleFrom(
+      backgroundColor: nyx.surface,
+      foregroundColor: nyx.text,
+      side: BorderSide(
+        color: nyx.border.withValues(alpha: 0.72),
+        width: 0.75,
+      ),
+      shape: buttonShape,
+      minimumSize: const Size.fromHeight(44),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      textStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: FontWeight.w500,
+      ),
+    );
+
     return Drawer(
       width: (MediaQuery.sizeOf(context).width * 0.86).clamp(0.0, 360.0),
+      backgroundColor: nyx.bg,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      '对话',
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final vertical =
+                      MediaQuery.textScalerOf(context).scale(14) > 20 ||
+                      constraints.maxWidth < 240;
+                  final characters = OutlinedButton.icon(
+                    style: characterStyle,
+                    onPressed: ready ? onOpenCharacters : null,
+                    icon: Icon(
+                      Icons.people_outline_rounded,
+                      size: 18,
+                      color: ready
+                          ? nyx.accent
+                          : nyx.muted.withValues(alpha: 0.5),
+                    ),
+                    label: const Text(
+                      '角色',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge,
+                      textAlign: TextAlign.center,
                     ),
-                  ),
-                  if (onNewSession != null) ...[
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: ready ? onNewSession : null,
-                      icon: const Icon(Icons.add),
-                      label: const Text(
-                        '新建对话',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  );
+                  final studio = OutlinedButton.icon(
+                    style: studioStyle,
+                    onPressed: onOpenStudio,
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      size: 18,
+                      color: nyx.muted,
                     ),
-                  ],
-                ],
+                    label: const Text(
+                      '工坊',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                  final primaryRow = vertical
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            characters,
+                            const SizedBox(height: 8),
+                            studio,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: characters),
+                            const SizedBox(width: 8),
+                            Expanded(child: studio),
+                          ],
+                        );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      primaryRow,
+                      if (transferActions case final actions?) ...[
+                        const SizedBox(height: 8),
+                        actions,
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
             Divider(
               height: 1,
               thickness: 0.5,
-              color: colors.outlineVariant.withValues(alpha: 0.35),
+              color: nyx.border.withValues(alpha: 0.55),
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 14, 2),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  '对话',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: nyx.muted,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
             ),
             Expanded(
               child: CustomScrollView(
@@ -103,7 +196,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                   if (controls != null)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                         child: controls,
                       ),
                     ),
@@ -119,7 +212,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                   ),
                   if (ready)
                     SliverPadding(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 16),
                       sliver: useFixedExtent
                           ? SliverFixedExtentList.builder(
                               itemExtent: 72,
@@ -167,91 +260,6 @@ class ChatHistoryDrawer extends StatelessWidget {
                                   const SizedBox(height: 4),
                             ),
                     ),
-                ],
-              ),
-            ),
-            Divider(
-              height: 1,
-              thickness: 0.5,
-              color: colors.outlineVariant.withValues(alpha: 0.35),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final vertical =
-                          MediaQuery.textScalerOf(context).scale(14) > 20 ||
-                          constraints.maxWidth < 240;
-                      final buttonShape = RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      );
-                      final characters = OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          shape: buttonShape,
-                          minimumSize: const Size.fromHeight(44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                        ),
-                        onPressed: ready ? onOpenCharacters : null,
-                        icon: const Icon(Icons.people_outline, size: 18),
-                        label: const Text(
-                          '角色',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      );
-                      final studio = OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          shape: buttonShape,
-                          minimumSize: const Size.fromHeight(44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                        ),
-                        onPressed: onOpenStudio,
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text(
-                          '工坊',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      );
-                      final primaryRow = vertical
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                characters,
-                                const SizedBox(height: 8),
-                                studio,
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(child: characters),
-                                const SizedBox(width: 8),
-                                Expanded(child: studio),
-                              ],
-                            );
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          primaryRow,
-                          if (transferActions case final actions?) ...[
-                            const SizedBox(height: 8),
-                            actions,
-                          ],
-                        ],
-                      );
-                    },
-                  ),
                 ],
               ),
             ),

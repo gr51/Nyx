@@ -55,23 +55,13 @@ class LibraryContent extends StatelessWidget {
                   onQueryChanged: viewModel.updateQuery,
                 ),
                 const SizedBox(height: 12),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  primary: false,
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      LibraryFilterTabs(
-                        selected: viewModel.filter,
-                        onChanged: viewModel.updateFilter,
-                        scrollable: false,
-                      ),
-                      LibraryOrganizationControls(
-                        viewModel: viewModel,
-                        scrollable: false,
-                      ),
-                    ],
+                LibraryOrganizationControls(
+                  viewModel: viewModel,
+                  scrollable: false,
+                  leading: LibraryFilterTabs(
+                    selected: viewModel.filter,
+                    onChanged: viewModel.updateFilter,
+                    scrollable: false,
                   ),
                 ),
               ],
@@ -105,9 +95,7 @@ class LibraryContent extends StatelessWidget {
                   TextButton(
                     onPressed: viewModel.resetFilters,
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
                     child: const Text('重置筛选'),
                   ),

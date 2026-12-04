@@ -49,6 +49,7 @@ class NyxSearchCapsule extends StatefulWidget {
     this.onSubmitted,
     this.onClear,
     this.hasQuery,
+    this.enabled = true,
     this.clearTooltip = '清空搜索',
   });
 
@@ -60,6 +61,7 @@ class NyxSearchCapsule extends StatefulWidget {
   final VoidCallback? onSubmitted;
   final VoidCallback? onClear;
   final bool? hasQuery;
+  final bool enabled;
   final String clearTooltip;
 
   @override
@@ -116,6 +118,7 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
           key: widget.fieldKey,
           controller: widget.controller,
           focusNode: widget.focusNode,
+          enabled: widget.enabled,
           textInputAction: TextInputAction.search,
           onChanged: (value) {
             widget.onChanged?.call(value);
@@ -134,6 +137,7 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
             ),
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
             prefixIcon: ExcludeSemantics(
               child: Icon(
@@ -142,7 +146,7 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
                 color: _focused ? nyx.accent : nyx.muted,
               ),
             ),
-            suffixIcon: hasText
+            suffixIcon: hasText && widget.enabled
                 ? IconButton(
                     tooltip: widget.clearTooltip,
                     onPressed: _handleClear,

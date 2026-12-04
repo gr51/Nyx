@@ -59,7 +59,7 @@ class ChatHeader extends StatelessWidget {
         children: [
           SafeArea(
             bottom: false,
-            minimum: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+            minimum: const EdgeInsets.fromLTRB(6, 2, 6, 3),
             child: Row(
               children: [
                 _HeaderButton(
@@ -76,9 +76,7 @@ class ChatHeader extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: portrait != null
-                          ? CrossAxisAlignment.start
-                          : CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 1,
                       children: [
                         Semantics(
@@ -87,8 +85,7 @@ class ChatHeader extends StatelessWidget {
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 16,
+                            style: theme.textTheme.titleSmall?.copyWith(
                               height: 1.25,
                               color: colors.onSurface,
                             ),
@@ -99,10 +96,35 @@ class ChatHeader extends StatelessWidget {
                             value,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontSize: 11.5,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              height: 1.25,
                               color: colors.onSurfaceVariant,
                             ),
+                          )
+                        else if (isGenerating)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 5,
+                            children: [
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: nyx?.accent ?? colors.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const SizedBox(width: 5, height: 5),
+                              ),
+                              Flexible(
+                                child: Text(
+                                  '正在回应',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    height: 1.2,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                       ],
                     ),
@@ -115,10 +137,25 @@ class ChatHeader extends StatelessWidget {
                       144.0,
                     ),
                   ),
-                  child: const SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: PluginSlotHost(
-                      slot: PluginSlotId.chatAppBarActions,
+                  child: ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Colors.transparent,
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [0.0, 0.04, 0.92, 1.0],
+                    ).createShader(bounds),
+                    blendMode: BlendMode.dstIn,
+                    child: const SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: PluginSlotHost(
+                        slot: PluginSlotId.chatAppBarActions,
+                      ),
                     ),
                   ),
                 ),
@@ -189,11 +226,12 @@ class _HeaderButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      constraints: const BoxConstraints.tightFor(width: 42, height: 42),
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
         foregroundColor: foreground,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       icon: Icon(icon, size: 20, color: foreground),
     );
@@ -207,10 +245,7 @@ class _HeaderGeneratingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final animate =
-        !NyxMotion.reduced(context) &&
-        TickerMode.valuesOf(context).enabled &&
-        WidgetsBinding.instance is WidgetsFlutterBinding;
+    final animate = NyxMotion.ambient(context);
     if (!animate) {
       return SizedBox(
         height: 1.5,

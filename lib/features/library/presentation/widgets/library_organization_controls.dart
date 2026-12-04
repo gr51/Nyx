@@ -1,4 +1,4 @@
-// 提供单行横向可组合的收藏、来源、标签筛选与排序控件。
+// 提供可换行或横向组合的收藏、来源、标签筛选与排序控件。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -10,10 +10,12 @@ class LibraryOrganizationControls extends StatelessWidget {
     super.key,
     required this.viewModel,
     this.scrollable = true,
+    this.leading,
   });
 
   final LibraryViewModel viewModel;
   final bool scrollable;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -26,83 +28,89 @@ class LibraryOrganizationControls extends StatelessWidget {
           viewModel.source == TestCharacterSource.test)
         TestCharacterSource.test,
     ];
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        PopupMenuButton<String>(
-          tooltip: '筛选标签',
-          initialValue: tag ?? '',
-          position: PopupMenuPosition.under,
-          onSelected: (value) =>
-              viewModel.updateTag(value.isEmpty ? null : value),
-          itemBuilder: (context) => [
-            _menuItem(context, value: '', label: '全部标签', selected: tag == null),
-            for (final value in tags)
-              _menuItem(
-                context,
-                value: value,
-                label: value,
-                selected: tag == value,
-              ),
-          ],
-          child: _MenuLabel(label: tag ?? '标签', active: tag != null),
-        ),
-        PopupMenuButton<String>(
-          tooltip: '筛选来源',
-          initialValue: viewModel.source?.name ?? '',
-          position: PopupMenuPosition.under,
-          onSelected: (value) => viewModel.updateSource(
-            value.isEmpty ? null : TestCharacterSource.values.byName(value),
-          ),
-          itemBuilder: (context) => [
+    final items = <Widget>[
+      ?leading,
+      PopupMenuButton<String>(
+        tooltip: '筛选标签',
+        initialValue: tag ?? '',
+        position: PopupMenuPosition.under,
+        onSelected: (value) =>
+            viewModel.updateTag(value.isEmpty ? null : value),
+        itemBuilder: (context) => [
+          _menuItem(context, value: '', label: '全部标签', selected: tag == null),
+          for (final value in tags)
             _menuItem(
               context,
-              value: '',
-              label: '全部来源',
-              selected: viewModel.source == null,
+              value: value,
+              label: value,
+              selected: tag == value,
             ),
-            for (final source in sources)
-              _menuItem(
-                context,
-                value: source.name,
-                label: _sourceLabel(source),
-                selected: viewModel.source == source,
-              ),
-          ],
-          child: _MenuLabel(
-            label: _sourceLabel(viewModel.source),
-            active: viewModel.source != null,
-          ),
+        ],
+        child: _MenuLabel(label: tag ?? '标签', active: tag != null),
+      ),
+      PopupMenuButton<String>(
+        tooltip: '筛选来源',
+        initialValue: viewModel.source?.name ?? '',
+        position: PopupMenuPosition.under,
+        onSelected: (value) => viewModel.updateSource(
+          value.isEmpty ? null : TestCharacterSource.values.byName(value),
         ),
-        PopupMenuButton<LibrarySort>(
-          tooltip: '角色排序',
-          initialValue: viewModel.sort,
-          position: PopupMenuPosition.under,
-          onSelected: viewModel.updateSort,
-          itemBuilder: (context) => [
-            for (final sort in LibrarySort.values)
-              _menuItem(
-                context,
-                value: sort,
-                label: _sortLabel(sort),
-                selected: viewModel.sort == sort,
-              ),
-          ],
-          child: _MenuLabel(
-            label: _sortLabel(viewModel.sort),
-            active: viewModel.sort != LibrarySort.libraryOrder,
+        itemBuilder: (context) => [
+          _menuItem(
+            context,
+            value: '',
+            label: '全部来源',
+            selected: viewModel.source == null,
           ),
+          for (final source in sources)
+            _menuItem(
+              context,
+              value: source.name,
+              label: _sourceLabel(source),
+              selected: viewModel.source == source,
+            ),
+        ],
+        child: _MenuLabel(
+          label: _sourceLabel(viewModel.source),
+          active: viewModel.source != null,
         ),
-      ],
-    );
+      ),
+      PopupMenuButton<LibrarySort>(
+        tooltip: '角色排序',
+        initialValue: viewModel.sort,
+        position: PopupMenuPosition.under,
+        onSelected: viewModel.updateSort,
+        itemBuilder: (context) => [
+          for (final sort in LibrarySort.values)
+            _menuItem(
+              context,
+              value: sort,
+              label: _sortLabel(sort),
+              selected: viewModel.sort == sort,
+            ),
+        ],
+        child: _MenuLabel(
+          label: _sortLabel(viewModel.sort),
+          active: viewModel.sort != LibrarySort.libraryOrder,
+        ),
+      ),
+    ];
     return scrollable
         ? SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             primary: false,
-            child: row,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: items,
+            ),
           )
-        : row;
+        : Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: items,
+          );
   }
 
   PopupMenuItem<T> _menuItem<T>(

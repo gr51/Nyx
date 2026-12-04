@@ -32,7 +32,7 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     nyx.border,
     isDark ? 0.55 : 0.45,
   )!;
-  final inputStroke = Color.lerp(nyx.border, nyx.text, isDark ? 0.36 : 0.48)!;
+  final inputStroke = Color.lerp(nyx.border, nyx.text, isDark ? 0.16 : 0.22)!;
   final inputFill = Color.lerp(
     nyx.surface,
     nyx.surfaceAlt,
@@ -166,10 +166,14 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      centerTitle: false,
-      titleSpacing: 20,
-      titleTextStyle: textTheme.titleLarge,
-      iconTheme: IconThemeData(color: nyx.text, size: 22),
+      toolbarHeight: 46,
+      centerTitle: true,
+      titleSpacing: 16,
+      titleTextStyle: textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.2,
+      ),
+      iconTheme: IconThemeData(color: nyx.text, size: 20),
     ),
     filledButtonTheme: const FilledButtonThemeData(style: buttonStyle),
     elevatedButtonTheme: const ElevatedButtonThemeData(style: buttonStyle),
@@ -246,7 +250,7 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       selectedColor: nyx.accent,
       selectedTileColor: nyx.surfaceAlt,
       shape: shape,
-      titleTextStyle: textTheme.titleMedium,
+      titleTextStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500),
       subtitleTextStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
     ),
     navigationBarTheme: NavigationBarThemeData(

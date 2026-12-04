@@ -1,4 +1,4 @@
-// 以视觉双色色卡展示四种主题预设，并用轻柔描边与勾选反馈当前选择。
+// 以带有微型画布与气泡缩略图的视觉卡片展示四种主题预设，并用边框与勾选反馈当前选择。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -11,8 +11,8 @@ class AppearanceThemeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 8.0;
-      final minimum = 76 + 4 * MediaQuery.textScalerOf(context).scale(12);
+      const gap = 10.0;
+      final minimum = 100 + 4 * MediaQuery.textScalerOf(context).scale(12);
       final width = constraints.maxWidth >= 2 * minimum + gap
           ? (constraints.maxWidth - gap) / 2
           : constraints.maxWidth;
@@ -40,87 +40,92 @@ class _ThemeSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = context.nyx;
-    final colors = Theme.of(context).colorScheme;
     final selected = current.presetId == preset.presetId;
     return Semantics(
       selected: selected,
       child: OutlinedButton(
         onPressed: onSelect == null ? null : () => onSelect!(preset),
         style: OutlinedButton.styleFrom(
-          alignment: AlignmentDirectional.centerStart,
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          backgroundColor: preset.bg,
+          foregroundColor: preset.text,
+          padding: const EdgeInsets.all(10),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           side: BorderSide(
-            color: selected ? current.accent : current.border,
-            width: selected ? 1.5 : 0.9,
+            color: selected ? current.accent : preset.border,
+            width: selected ? 1.8 : 0.9,
           ),
-          backgroundColor: selected
-              ? current.accent.withValues(alpha: 0.08)
-              : colors.surfaceContainerLow,
-          foregroundColor: current.text,
-          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           spacing: 8,
           children: [
-            SizedBox(
-              width: 22,
-              height: 16,
-              child: Stack(
-                clipBehavior: Clip.none,
+            // 微型对话画布缩略图：直观呈现背景、AI 气泡与用户气泡色调
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: preset.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: preset.border.withValues(alpha: 0.65),
+                  width: 0.6,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 5,
                 children: [
-                  PositionedDirectional(
-                    start: 0,
-                    top: 1,
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
                     child: Container(
-                      width: 14,
-                      height: 14,
+                      width: 44,
+                      height: 7,
                       decoration: BoxDecoration(
-                        color: preset.bg,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: preset.border),
+                        color: preset.muted.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                     ),
                   ),
-                  PositionedDirectional(
-                    start: 8,
-                    top: 1,
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
                     child: Container(
-                      width: 14,
-                      height: 14,
+                      width: 34,
+                      height: 7,
                       decoration: BoxDecoration(
                         color: preset.accent,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: preset.surface,
-                          width: 1.5,
-                        ),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: Text(
-                preset.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: current.text,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            Row(
+              spacing: 6,
+              children: [
+                Expanded(
+                  child: Text(
+                    preset.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: preset.text,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
+                if (selected)
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 15,
+                    color: current.accent,
+                  ),
+              ],
             ),
-            if (selected)
-              Icon(
-                Icons.check_circle_rounded,
-                size: 15,
-                color: current.accent,
-              ),
           ],
         ),
       ),

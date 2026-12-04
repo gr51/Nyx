@@ -1,5 +1,6 @@
 // 在输入框上方展示当前会话的卡片脚本按钮，点击后交由卡片运行时派发对应脚本事件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../view_models/chat_view_model.dart';
 import 'chat_compatibility_surface.dart';
@@ -27,8 +28,9 @@ class ChatScriptButtonsBar extends StatelessWidget {
         final buttons = session?.scriptButtons() ?? const [];
         if (session == null || buttons.isEmpty) return const SizedBox.shrink();
         final theme = Theme.of(context);
+        final nyx = context.nyx;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: SingleChildScrollView(
@@ -38,16 +40,27 @@ class ChatScriptButtonsBar extends StatelessWidget {
                 spacing: 8,
                 children: [
                   for (final button in buttons)
-                    FilledButton.tonal(
+                    OutlinedButton(
                       key: ValueKey(('chat-script-button', button.id)),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 40),
-                        tapTargetSize: MaterialTapTargetSize.padded,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: nyx.surface,
+                        foregroundColor: nyx.text,
+                        side: BorderSide(
+                          color: nyx.border.withValues(alpha: 0.85),
+                          width: 0.75,
                         ),
-                        textStyle: theme.textTheme.labelLarge,
+                        minimumSize: const Size(44, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        textStyle: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                       onPressed: () => session.triggerScriptButton(button.id),
                       child: ConstrainedBox(

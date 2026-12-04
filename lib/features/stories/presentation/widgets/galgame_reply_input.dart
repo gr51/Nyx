@@ -1,7 +1,8 @@
-// 提供自适应窄屏的舞台回复与语音输入，加载会话期间禁用编辑和提交。
+// 提供自适应窄屏的舞台回复与语音输入，尾端在空草稿与有草稿间切换麦克风和发送键。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
+import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 
 class GalgameReplyInput extends StatelessWidget {
   const GalgameReplyInput({
@@ -44,7 +45,7 @@ class GalgameReplyInput extends StatelessWidget {
     final colors = theme.colorScheme;
     final nyx = context.nyx;
     final isDark = theme.brightness == Brightness.dark;
-    const buttonSize = 48.0;
+    const buttonSize = 38.0;
     final buttonStyle = IconButton.styleFrom(
       fixedSize: const Size.square(buttonSize),
       minimumSize: const Size.square(buttonSize),
@@ -97,7 +98,7 @@ class GalgameReplyInput extends StatelessWidget {
               focusedBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 6,
-                vertical: 10,
+                vertical: 6,
               ),
               isDense: true,
             ),
@@ -115,28 +116,37 @@ class GalgameReplyInput extends StatelessWidget {
           onPressed: inputEnabled ? onExpand : null,
           padding: EdgeInsets.zero,
           style: buttonStyle,
-          icon: const Icon(Icons.open_in_full_rounded, size: 18),
+          icon: const Icon(Icons.open_in_full_rounded, size: 17),
         ),
-      SpeechInputButton(
-        controller: controller,
-        enabled: inputEnabled,
-        size: buttonSize,
-      ),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
-        builder: (context, value, child) => IconButton.filled(
-          tooltip: _canSend ? '发送' : '发送（暂不可用）',
-          onPressed: _canSend && value.text.trim().isNotEmpty ? _submit : null,
-          padding: EdgeInsets.zero,
-          style: buttonStyle.copyWith(
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.disabled)
-                  ? colors.onSurface.withValues(alpha: 0.38)
-                  : colors.onPrimary,
+        builder: (context, value, child) {
+          final hasText = value.text.trim().isNotEmpty;
+          final speech = SpeechInputScope.maybeOf(context);
+          final listening = speech?.isListeningTo(controller) ?? false;
+          final showSpeechOnly =
+              speech != null && !speech.unavailable && (listening || !hasText);
+          if (showSpeechOnly) {
+            return SpeechInputButton(
+              controller: controller,
+              enabled: inputEnabled,
+              size: buttonSize,
+            );
+          }
+          return IconButton.filled(
+            tooltip: _canSend ? '发送' : '发送（暂不可用）',
+            onPressed: _canSend && hasText ? _submit : null,
+            padding: EdgeInsets.zero,
+            style: buttonStyle.copyWith(
+              foregroundColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.disabled)
+                    ? colors.onSurface.withValues(alpha: 0.38)
+                    : colors.onPrimary,
+              ),
             ),
-          ),
-          icon: const Icon(Icons.arrow_upward_rounded, size: 19),
-        ),
+            icon: const Icon(Icons.arrow_upward_rounded, size: 19),
+          );
+        },
       ),
     ];
     return TextFieldTapRegion(
@@ -154,7 +164,7 @@ class GalgameReplyInput extends StatelessWidget {
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // 按实际按钮数量和字号保留至少八个字宽，不挤压窄屏编辑区。

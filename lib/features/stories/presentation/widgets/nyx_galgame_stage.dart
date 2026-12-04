@@ -205,31 +205,71 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
     final scrimColor = nyx.brightness == Brightness.dark
         ? Colors.black
         : nyx.bg;
-    final buttonStyle = TextButton.styleFrom(
-      backgroundColor: nyx.surface.withValues(alpha: 0.88),
-      foregroundColor: nyx.text,
-      disabledBackgroundColor: nyx.surface.withValues(alpha: 0.62),
-      disabledForegroundColor: nyx.muted.withValues(alpha: 0.72),
-      minimumSize: const Size(48, 48),
-      visualDensity: VisualDensity.standard,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      side: BorderSide(color: nyx.border.withValues(alpha: 0.78), width: 0.8),
-      textStyle: Theme.of(context).textTheme.labelMedium,
+    final compactActionStyle = TextButton.styleFrom(
+      foregroundColor: nyx.muted,
+      disabledForegroundColor: nyx.muted.withValues(alpha: 0.45),
+      minimumSize: const Size(32, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+      textStyle: Theme.of(
+        context,
+      ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
     );
-    final iconButtonStyle = IconButton.styleFrom(
-      backgroundColor: nyx.surface.withValues(alpha: 0.88),
-      foregroundColor: nyx.text,
-      disabledBackgroundColor: nyx.surface.withValues(alpha: 0.62),
-      disabledForegroundColor: nyx.muted.withValues(alpha: 0.72),
-      minimumSize: const Size(48, 48),
-      visualDensity: VisualDensity.standard,
-      side: BorderSide(color: nyx.border.withValues(alpha: 0.78), width: 0.8),
+    final primaryActionStyle = TextButton.styleFrom(
+      backgroundColor: nyx.accent.withValues(alpha: 0.14),
+      foregroundColor: nyx.accent,
+      disabledForegroundColor: nyx.muted.withValues(alpha: 0.45),
+      side: BorderSide(color: nyx.accent.withValues(alpha: 0.24), width: 0.7),
+      minimumSize: const Size(32, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+      textStyle: Theme.of(
+        context,
+      ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
     );
+    final compactIconStyle = IconButton.styleFrom(
+      foregroundColor: nyx.muted.withValues(alpha: 0.76),
+      disabledForegroundColor: nyx.muted.withValues(alpha: 0.4),
+      minimumSize: const Size(32, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(5),
+      iconSize: 16,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    );
+    final footerChildren = <Widget>[
+      ?widget.greetingControls,
+      if (widget.replyCount > 1)
+        GalgameReplyPager(
+          index: widget.replyIndex,
+          total: widget.replyCount,
+          onPrevious: widget.onPreviousReply,
+          onNext: widget.onNextReply,
+        ),
+      if (widget.onStop != null)
+        TextButton.icon(
+          style: compactActionStyle,
+          onPressed: widget.onStop,
+          icon: const Icon(Icons.stop_rounded, size: 15),
+          label: const Text('停止生成'),
+        ),
+      if (widget.onContinue != null)
+        TextButton(
+          style: primaryActionStyle,
+          onPressed: widget.onContinue,
+          child: const Text('继续剧情'),
+        ),
+    ];
     return Stack(
       fit: StackFit.expand,
       children: [
         GalgameScene(
           topInset: _hidden ? 0 : kToolbarHeight,
+          softenEdges: !_hidden,
           sprite: widget.sprite,
           backdrop: AppearanceBackdrop(
             fallback: GalgameSceneBackground(background: widget.background),
@@ -287,18 +327,19 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             left: 0,
             right: 0,
             bottom: 0,
-            height: math.min(340.0, screenHeight * 0.56),
+            height: math.min(360.0, screenHeight * 0.54),
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: const [0.0, 0.45, 1.0],
+                    stops: const [0.0, 0.35, 0.72, 1.0],
                     colors: [
                       Colors.transparent,
-                      scrimColor.withValues(alpha: 0.42),
-                      scrimColor.withValues(alpha: 0.84),
+                      scrimColor.withValues(alpha: 0.22),
+                      scrimColor.withValues(alpha: 0.62),
+                      scrimColor.withValues(alpha: 0.88),
                     ],
                   ),
                 ),
@@ -344,10 +385,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                               widget.bottomOverlay == null &&
                               viewInsetsBottom == 0,
                           minimum: EdgeInsets.fromLTRB(
-                            14,
+                            8,
                             0,
-                            14,
-                            compactHeight ? 8 : 16,
+                            8,
+                            compactHeight ? 2 : 4,
                           ),
                           child: LayoutBuilder(
                             builder: (context, contentConstraints) => Column(
@@ -363,30 +404,29 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                       children: [
                                         GalgameDialogueBox(
                                           speaker: widget.speaker,
-                                          minHeight: compactHeight ? 88 : 132,
+                                          minHeight: compactHeight ? 72 : 96,
                                           speakerAvatar: context.nyx.showAvatar
                                               ? widget.speakerAvatar
                                               : null,
                                           actions: [
-                                            if (widget.onMessageActions != null)
-                                              IconButton(
-                                                style: iconButtonStyle,
-                                                tooltip: '消息操作',
-                                                onPressed:
-                                                    widget.onMessageActions,
-                                                icon: const Icon(
-                                                  Icons.more_horiz_rounded,
-                                                ),
-                                              ),
                                             if (widget.onReveal != null)
                                               TextButton(
-                                                style: buttonStyle,
+                                                style: compactActionStyle,
                                                 onPressed: widget.onReveal,
                                                 child: const Text('展开消息'),
                                               ),
+                                            if (widget.onCopy != null)
+                                              IconButton(
+                                                style: compactIconStyle,
+                                                tooltip: '复制',
+                                                onPressed: widget.onCopy,
+                                                icon: const Icon(
+                                                  Icons.content_copy_rounded,
+                                                ),
+                                              ),
                                             if (widget.onEdit != null)
                                               IconButton(
-                                                style: iconButtonStyle,
+                                                style: compactIconStyle,
                                                 tooltip: '编辑消息',
                                                 onPressed: widget.onEdit,
                                                 icon: const Icon(
@@ -394,7 +434,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                 ),
                                               ),
                                             TextButton(
-                                              style: buttonStyle,
+                                              style: compactActionStyle,
                                               onPressed: () {
                                                 _replyFocus.unfocus();
                                                 widget.onOpenBacklog();
@@ -403,7 +443,11 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                             ),
                                             if (widget.bottomOverlay == null)
                                               TextButton(
-                                                style: buttonStyle,
+                                                style:
+                                                    _replyOpen ||
+                                                        widget.inputEnabled
+                                                    ? primaryActionStyle
+                                                    : compactActionStyle,
                                                 onPressed:
                                                     _replyOpen ||
                                                         widget.inputEnabled
@@ -411,6 +455,16 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                     : null,
                                                 child: Text(
                                                   _replyOpen ? '收起' : '回复',
+                                                ),
+                                              ),
+                                            if (widget.onMessageActions != null)
+                                              IconButton(
+                                                style: compactIconStyle,
+                                                tooltip: '消息操作',
+                                                onPressed:
+                                                    widget.onMessageActions,
+                                                icon: const Icon(
+                                                  Icons.more_horiz_rounded,
                                                 ),
                                               ),
                                           ],
@@ -429,6 +483,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                     widget.replyIndex,
                                                   )),
                                                   text: text,
+                                                  isStreaming:
+                                                      widget.onStop != null &&
+                                                      displayText.isEmpty,
                                                 ),
                                               if (displayText.isNotEmpty)
                                                 GalgameReplySwipe(
@@ -484,72 +541,27 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                               ?inlineCard,
                                             ],
                                           ),
-                                          footer: Wrap(
-                                            alignment:
-                                                WrapAlignment.spaceBetween,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            spacing: 6,
-                                            runSpacing: 4,
-                                            children: [
-                                              ?widget.greetingControls,
-                                              if (widget.replyCount > 1)
-                                                GalgameReplyPager(
-                                                  index: widget.replyIndex,
-                                                  total: widget.replyCount,
-                                                  onPrevious:
-                                                      widget.onPreviousReply,
-                                                  onNext: widget.onNextReply,
+                                          footer: footerChildren.isEmpty
+                                              ? null
+                                              : Wrap(
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  spacing: 4,
+                                                  runSpacing: 4,
+                                                  children: footerChildren,
                                                 ),
-                                              if (widget.onStop != null)
-                                                TextButton.icon(
-                                                  onPressed: widget.onStop,
-                                                  icon: const Icon(
-                                                    Icons.stop_rounded,
-                                                  ),
-                                                  label: const Text('停止生成'),
-                                                ),
-                                              if (widget.onCopy != null)
-                                                TextButton.icon(
-                                                  onPressed: widget.onCopy,
-                                                  icon: const Icon(
-                                                    Icons.content_copy_rounded,
-                                                    size: 15,
-                                                  ),
-                                                  label: const Text('复制'),
-                                                ),
-                                              if (widget.onContinue != null)
-                                                TextButton(
-                                                  onPressed: widget.onContinue,
-                                                  child: const Text('继续剧情'),
-                                                ),
-                                            ],
-                                          ),
                                         ),
-                                        if (widget.onStop != null)
+                                        if (widget.onStop != null &&
+                                            !(widget.reasoning != null &&
+                                                widget.reasoning!.isNotEmpty &&
+                                                displayText.isEmpty))
                                           Padding(
                                             padding: const EdgeInsets.only(
                                               top: 6,
                                             ),
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: nyx.surface.withValues(
-                                                  alpha: 0.88,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: NyxStreamingIndicator(
-                                                compact: displayText.isNotEmpty,
-                                                label:
-                                                    (widget.reasoning != null &&
-                                                        widget
-                                                            .reasoning!
-                                                            .isNotEmpty &&
-                                                        widget.text.isEmpty)
-                                                    ? '正在深度思考'
-                                                    : '正在组织回复',
-                                              ),
+                                            child: NyxStreamingIndicator(
+                                              compact: displayText.isNotEmpty,
+                                              label: '正在组织回复',
                                             ),
                                           ),
                                         if (widget.statusLabel != null)
@@ -592,14 +604,14 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                 ),
                                 if (_replyOpen &&
                                     widget.bottomOverlay == null) ...[
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: 6),
                                   // 回复区独立于履历滚动；极短视口下仍能滚到发送操作。
                                   ConstrainedBox(
                                     constraints: BoxConstraints(
                                       maxHeight:
                                           math.max(
                                             0,
-                                            contentConstraints.maxHeight - 8,
+                                            contentConstraints.maxHeight - 6,
                                           ) *
                                           0.65,
                                     ),

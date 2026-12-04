@@ -24,14 +24,13 @@ class ChatGroupSpeakerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
-    final colors = theme.colorScheme;
     final current = speaker?.id;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 6),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 8, 4),
       child: Row(
         children: [
-          Icon(Icons.groups_rounded, size: 18, color: nyx.muted),
-          const SizedBox(width: 6),
+          Icon(Icons.groups_rounded, size: 17, color: nyx.muted),
+          const SizedBox(width: 8),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -50,24 +49,51 @@ class ChatGroupSpeakerBar extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        labelStyle: theme.textTheme.labelMedium?.copyWith(
+                          color: member.id == current ? nyx.text : nyx.muted,
+                          fontWeight: member.id == current
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
                         selected: member.id == current,
                         onSelected:
                             enabled && member.canSpeak && member.id != current
                             ? (_) => onSelect(member.id)
                             : null,
+                        showCheckmark: false,
+                        backgroundColor: nyx.surface,
+                        selectedColor: nyx.surfaceAlt,
+                        side: BorderSide(
+                          color: member.id == current
+                              ? nyx.accent.withValues(alpha: 0.45)
+                              : nyx.border.withValues(alpha: 0.75),
+                          width: member.id == current ? 1 : 0.75,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                 ],
               ),
             ),
           ),
+          const SizedBox(width: 4),
           IconButton(
             tooltip: '群聊设置',
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              foregroundColor: nyx.muted,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
             onPressed: onOpenSettings,
-            icon: Icon(Icons.tune_rounded, size: 19, color: colors.onSurface),
+            icon: Icon(Icons.tune_rounded, size: 18, color: nyx.muted),
           ),
         ],
       ),

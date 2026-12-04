@@ -1,5 +1,6 @@
-// 统一的内联状态与错误提示卡片，提供柔和底色、细边框、状态图标与可选操作区。
+// 统一的内联状态与错误提示卡片，提供干净的卡片底色、细边框、语义图标徽章与紧凑操作区。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 enum NyxStatusTone { error, info, success }
 
@@ -29,45 +30,59 @@ class NyxStatusBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
+    final nyx = NyxSurfaceTokens.of(theme);
+    final isDark = nyx.brightness == Brightness.dark;
 
-    final (Color bg, Color border, Color accent, IconData defaultIcon) =
-        switch (tone) {
-          NyxStatusTone.error => (
-            colors.errorContainer.withValues(alpha: isDark ? 0.22 : 0.38),
-            colors.error.withValues(alpha: 0.28),
-            colors.error,
-            Icons.error_outline_rounded,
-          ),
-          NyxStatusTone.success => (
-            colors.primaryContainer.withValues(alpha: isDark ? 0.22 : 0.36),
-            colors.primary.withValues(alpha: 0.26),
-            colors.primary,
-            Icons.check_circle_outline_rounded,
-          ),
-          NyxStatusTone.info => (
-            colors.surfaceContainerHighest.withValues(
-              alpha: isDark ? 0.45 : 0.65,
-            ),
-            colors.outlineVariant.withValues(alpha: 0.32),
-            colors.onSurfaceVariant,
-            Icons.info_outline_rounded,
-          ),
-        };
+    final (Color accent, IconData defaultIcon) = switch (tone) {
+      NyxStatusTone.error => (colors.error, Icons.error_outline_rounded),
+      NyxStatusTone.success => (nyx.accent, Icons.check_circle_outline_rounded),
+      NyxStatusTone.info => (nyx.muted, Icons.info_outline_rounded),
+    };
+
+    final borderColor = switch (tone) {
+      NyxStatusTone.error => colors.error.withValues(alpha: isDark ? 0.32 : 0.24),
+      NyxStatusTone.success => nyx.accent.withValues(alpha: isDark ? 0.28 : 0.20),
+      NyxStatusTone.info => nyx.border.withValues(alpha: isDark ? 0.8 : 0.9),
+    };
 
     final textWidget = Text(
       message,
       style: theme.textTheme.bodySmall?.copyWith(
-        color: colors.onSurface,
-        height: 1.4,
+        color: nyx.text,
+        height: 1.45,
+      ),
+    );
+
+    final badgeSize = compact ? 20.0 : 24.0;
+    final iconBadge = Container(
+      width: badgeSize,
+      height: badgeSize,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(compact ? 6 : 8),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon ?? defaultIcon,
+        size: compact ? 13.5 : 15,
+        color: accent,
       ),
     );
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: bg,
+        color: nyx.surface,
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: border, width: 0.75),
+        border: Border.all(color: borderColor, width: 0.8),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Padding(
         padding: compact
@@ -80,25 +95,24 @@ class NyxStatusBanner extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Icon(
-                    icon ?? defaultIcon,
-                    size: compact ? 15 : 16,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(width: 8),
+                iconBadge,
+                const SizedBox(width: 9),
                 Expanded(
-                  child: liveRegion
-                      ? Semantics(liveRegion: true, child: textWidget)
-                      : textWidget,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: compact ? 1 : 2),
+                    child: liveRegion
+                        ? Semantics(liveRegion: true, child: textWidget)
+                        : textWidget,
+                  ),
                 ),
               ],
             ),
             if (actions.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 4, children: actions),
+              SizedBox(height: compact ? 6 : 8),
+              Padding(
+                padding: EdgeInsetsDirectional.only(start: badgeSize + 9),
+                child: Wrap(spacing: 8, runSpacing: 6, children: actions),
+              ),
             ],
           ],
         ),
@@ -109,16 +123,22 @@ class NyxStatusBanner extends StatelessWidget {
 
 ButtonStyle nyxBannerActionStyle(BuildContext context) {
   final theme = Theme.of(context);
-  final isDark = theme.brightness == Brightness.dark;
+  final nyx = NyxSurfaceTokens.of(theme);
+  final isDark = nyx.brightness == Brightness.dark;
   return TextButton.styleFrom(
-    backgroundColor: theme.colorScheme.secondaryContainer.withValues(
-      alpha: isDark ? 0.55 : 0.75,
-    ),
-    foregroundColor: theme.colorScheme.onSecondaryContainer,
+    backgroundColor: nyx.surfaceAlt.withValues(alpha: isDark ? 0.72 : 0.8),
+    foregroundColor: nyx.text,
     minimumSize: const Size(0, 32),
-    padding: const EdgeInsets.symmetric(horizontal: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     visualDensity: VisualDensity.compact,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    textStyle: theme.textTheme.labelMedium,
+    side: BorderSide(
+      color: nyx.border.withValues(alpha: isDark ? 0.85 : 0.9),
+      width: 0.75,
+    ),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    textStyle: theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+    ),
   );
 }

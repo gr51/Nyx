@@ -61,7 +61,7 @@ class ChatDraftField extends StatelessWidget {
             focusedErrorBorder: InputBorder.none,
             contentPadding: EdgeInsets.symmetric(
               horizontal: expanded ? 16 : 8,
-              vertical: expanded ? 12 : 8,
+              vertical: expanded ? 12 : 6,
             ),
             isDense: true,
           ),

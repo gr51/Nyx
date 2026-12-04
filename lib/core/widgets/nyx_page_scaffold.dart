@@ -31,7 +31,18 @@ class NyxPageScaffold extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay,
       child: Scaffold(
-        appBar: AppBar(title: Text(title), actions: actions),
+        appBar: AppBar(
+          title: Text(title),
+          actions: actions,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(0.5),
+            child: Divider(
+              height: 0.5,
+              thickness: 0.5,
+              color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+            ),
+          ),
+        ),
         body: SafeArea(top: false, child: body),
         floatingActionButton: floatingActionButton,
       ),

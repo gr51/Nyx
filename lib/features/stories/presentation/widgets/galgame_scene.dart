@@ -12,12 +12,14 @@ class GalgameScene extends StatelessWidget {
     this.sprite,
     this.backdrop,
     this.topInset = 0,
+    this.softenEdges = false,
   });
 
   final ImageProvider? background;
   final ImageProvider? sprite;
   final Widget? backdrop;
   final double topInset;
+  final bool softenEdges;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -26,10 +28,12 @@ class GalgameScene extends StatelessWidget {
       children: [
         backdrop ?? shared.GalgameSceneBackground(background: background),
         SafeArea(
+          bottom: false,
           child: Padding(
             padding: EdgeInsets.only(top: topInset),
             child: shared.GalgameScene(
               sprite: sprite,
+              softenEdges: softenEdges,
               backdrop: const SizedBox.shrink(),
             ),
           ),

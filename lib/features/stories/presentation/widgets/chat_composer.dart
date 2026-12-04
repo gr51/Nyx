@@ -10,6 +10,7 @@ import 'package:nyx/features/appearance/presentation/widgets/background_image_sc
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
+import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 
 import '../view_models/chat_input_state.dart';
 import 'chat_send_key_scope.dart';
@@ -165,8 +166,8 @@ class _ChatComposerState extends State<ChatComposer> {
     final actionsButton = _ComposerButton(
       tooltip: '快捷动作',
       onPressed: widget.onOpenActions,
-      background: colors.surfaceContainerHigh,
-      foreground: colors.onSurface,
+      background: Colors.transparent,
+      foreground: colors.onSurfaceVariant,
       icon: Icons.add_rounded,
     );
     final expandButton = widget.onExpand == null
@@ -206,11 +207,11 @@ class _ChatComposerState extends State<ChatComposer> {
       ),
       child: SafeArea(
         top: false,
-        minimum: EdgeInsets.only(bottom: floating ? 4 : 0),
+        minimum: EdgeInsets.only(bottom: floating ? 4 : 2),
         child: Padding(
           padding: floating
-              ? const EdgeInsets.fromLTRB(12, 8, 12, 10)
-              : const EdgeInsets.fromLTRB(8, 4, 8, 4),
+              ? const EdgeInsets.fromLTRB(10, 4, 10, 0)
+              : const EdgeInsets.fromLTRB(8, 2, 8, 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -247,13 +248,9 @@ class _ChatComposerState extends State<ChatComposer> {
                   curve: NyxMotion.curve,
                   decoration: BoxDecoration(
                     color: floating ? editorColor : null,
-                    borderRadius: BorderRadius.circular(floating ? 24 : 12),
+                    borderRadius: BorderRadius.circular(floating ? 26 : 12),
                     border: Border.all(
-                      color: _focused
-                          ? borderColor
-                          : (floating
-                                ? borderColor.withValues(alpha: 0.45)
-                                : Colors.transparent),
+                      color: _focused ? borderColor : Colors.transparent,
                       width: _focused ? 1.4 : 0.7,
                     ),
                     boxShadow: floating
@@ -264,7 +261,7 @@ class _ChatComposerState extends State<ChatComposer> {
                                       alpha: isDark ? 0.16 : 0.10,
                                     )
                                   : Colors.black.withValues(
-                                      alpha: isDark ? 0.20 : 0.04,
+                                      alpha: isDark ? 0.20 : 0.06,
                                     ),
                               blurRadius: _focused ? 16 : 12,
                               spreadRadius: _focused ? 0.5 : 0,
@@ -275,7 +272,7 @@ class _ChatComposerState extends State<ChatComposer> {
                   ),
                   padding: EdgeInsets.symmetric(
                     horizontal: floating ? 8 : 3,
-                    vertical: floating ? 6 : 4,
+                    vertical: floating ? 3 : 2,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -293,28 +290,41 @@ class _ChatComposerState extends State<ChatComposer> {
                         expandButton,
                       ],
                       const PluginSlotHost(slot: PluginSlotId.composerTrailing),
-                      TextFieldTapRegion(
-                        child: SpeechInputButton(
-                          controller: widget.controller,
-                          enabled: inputEnabled,
-                        ),
-                      ),
                       const SizedBox(width: 4),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: widget.controller,
-                        builder: (context, draft, child) => _ComposerActionButton(
-                          canStop: canStop,
-                          tooltip: canStop
-                              ? '停止生成'
-                              : (canSend ? '发送' : '发送（暂不可用）'),
-                          onPressed:
-                              onStop ??
-                              (canSend && (draft.text.trim().isNotEmpty || ChatImageDraftScope.hasImages(context))
-                                  ? _submit
-                                  : null),
-                          background: colors.primary,
-                          foreground: colors.onPrimary,
-                        ),
+                        builder: (context, draft, child) {
+                          final hasPayload =
+                              draft.text.trim().isNotEmpty ||
+                              ChatImageDraftScope.hasImages(context);
+                          final speech = SpeechInputScope.maybeOf(context);
+                          final listening =
+                              speech?.isListeningTo(widget.controller) ?? false;
+                          final showSpeechOnly =
+                              speech != null &&
+                              !speech.unavailable &&
+                              !canStop &&
+                              (listening || !hasPayload);
+                          if (showSpeechOnly) {
+                            return TextFieldTapRegion(
+                              child: SpeechInputButton(
+                                controller: widget.controller,
+                                enabled: inputEnabled,
+                              ),
+                            );
+                          }
+                          return _ComposerActionButton(
+                            canStop: canStop,
+                            tooltip: canStop
+                                ? '停止生成'
+                                : (canSend ? '发送' : '发送（暂不可用）'),
+                            onPressed:
+                                onStop ??
+                                (canSend && hasPayload ? _submit : null),
+                            background: colors.primary,
+                            foreground: colors.onPrimary,
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -370,7 +380,6 @@ class _ChatComposerState extends State<ChatComposer> {
             hintText: '输入对话或 *动作*…',
             hintStyle: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant.withValues(alpha: 0.78),
-              fontSize: 14,
             ),
             filled: false,
             border: InputBorder.none,
@@ -379,13 +388,11 @@ class _ChatComposerState extends State<ChatComposer> {
             focusedBorder: InputBorder.none,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 8,
-              vertical: 8,
+              vertical: 6,
             ),
             isDense: true,
           ),
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: 14,
-            height: 1.45,
             color: colors.onSurface,
           ),
         ),
@@ -482,11 +489,7 @@ class _ComposerActionButtonState extends State<_ComposerActionButton>
   }
 
   void _syncPulse() {
-    final shouldAnimate =
-        widget.canStop &&
-        !NyxMotion.reduced(context) &&
-        TickerMode.valuesOf(context).enabled &&
-        WidgetsBinding.instance is WidgetsFlutterBinding;
+    final shouldAnimate = widget.canStop && NyxMotion.ambient(context);
     if (shouldAnimate && !_animating) {
       _animating = true;
       _pulse.repeat(reverse: true);
