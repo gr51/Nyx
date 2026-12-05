@@ -50,6 +50,24 @@ abstract class ResourceCatalogRepository {
   /// returned snapshot: the repository, not the editor, assigns revisions.
   Future<ResourceCatalogSnapshot> create(CatalogResource resource);
 
+  /// Creates only after catalog CAS and the application-owned publication gate.
+  Future<ResourceCatalogSnapshot> addGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
+  /// Deletes the exact opened resource under the same final publication gate.
+  Future<ResourceCatalogSnapshot> deleteGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
   /// Implementations must publish the entire batch once or leave it untouched.
   Future<ResourceCatalogSnapshot> append(
     List<CatalogResource> drafts, {

@@ -5,6 +5,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/widgets/tavern_helper_card_surface.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_markdown_body.dart';
@@ -18,6 +19,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late MemoryChatGenerationRepository generation;
   late ChatViewModel chat;
+  late ChatCardSessionAdapter cardSession;
 
   setUp(() async {
     CardViewAuthorizationStore.resetForTest();
@@ -41,6 +43,7 @@ void main() {
       ),
     );
     await chat.ready;
+    cardSession = ChatCardSessionAdapter(chat);
     await chat.flush();
   });
 
@@ -67,7 +70,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TavernHelperSurfaceView(chat: chat, fallback: transcript(chat)),
+          body: TavernHelperSurfaceView(chat: cardSession, fallback: transcript(chat)),
         ),
       ),
     );
@@ -91,7 +94,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TavernHelperSurfaceView(chat: chat, fallback: transcript(chat)),
+          body: TavernHelperSurfaceView(chat: cardSession, fallback: transcript(chat)),
         ),
       ),
     );
@@ -121,7 +124,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfacePool(
-            chat: chat,
+            chat: cardSession,
             inlineMessageFilter: (_) => false,
             builder: (_, _) => Column(
               children: [
@@ -187,7 +190,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfaceView(
-            chat: native,
+            chat: ChatCardSessionAdapter(native),
             fallback: transcript(native),
           ),
         ),
@@ -236,7 +239,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfaceView(
-            chat: plain,
+            chat: ChatCardSessionAdapter(plain),
             fallback: transcript(plain),
           ),
         ),
@@ -280,7 +283,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfaceView(
-            chat: plain,
+            chat: ChatCardSessionAdapter(plain),
             fallback: transcript(plain),
           ),
         ),
@@ -317,7 +320,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfaceView(
-            chat: oversized,
+            chat: ChatCardSessionAdapter(oversized),
             fallback: transcript(oversized),
           ),
         ),
@@ -361,7 +364,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: TavernHelperSurfaceView(
-            chat: legacy,
+            chat: ChatCardSessionAdapter(legacy),
             fallback: transcript(legacy),
           ),
         ),

@@ -231,8 +231,57 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   );
 
   @override
-  Future<ResourceCatalogSnapshot> delete(CatalogResource resource) => _edit(
-    ResourceCatalogEdit(ResourceCatalogEditKind.delete, resource: resource),
+  Future<ResourceCatalogSnapshot> addGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => _edit(
+    ResourceCatalogEdit(
+      ResourceCatalogEditKind.create,
+      resource: resource,
+      expectedRevision: expectedRevision,
+    ),
+    publicationGate: () {
+      try {
+        checkCurrent();
+      } catch (error, stackTrace) {
+        throw _CatalogPublicationRejected(error, stackTrace);
+      }
+    },
+  );
+
+  @override
+  Future<ResourceCatalogSnapshot> deleteGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => _delete(
+    resource,
+    expectedRevision: expectedRevision,
+    publicationGate: () {
+      try {
+        checkCurrent();
+      } catch (error, stackTrace) {
+        throw _CatalogPublicationRejected(error, stackTrace);
+      }
+    },
+  );
+
+  @override
+  Future<ResourceCatalogSnapshot> delete(CatalogResource resource) =>
+      _delete(resource);
+
+  Future<ResourceCatalogSnapshot> _delete(
+    CatalogResource resource, {
+    int? expectedRevision,
+    void Function()? publicationGate,
+  }) => _edit(
+    ResourceCatalogEdit(
+      ResourceCatalogEditKind.delete,
+      resource: resource,
+      expectedRevision: expectedRevision,
+    ),
+    publicationGate: publicationGate,
     beforePublish: (current) async {
       final trash = trashRepository;
       if (trash == null) return;

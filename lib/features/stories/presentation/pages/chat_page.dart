@@ -36,6 +36,7 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import '../services/chat_native_plugin_host.dart';
+import '../services/chat_card_session_adapter.dart';
 import '../services/chat_page_actions.dart';
 import '../services/nyx_card_native_plugin_adapter.dart';
 
@@ -291,6 +292,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ValueNotifier<ChatDisplayState>? _displayState;
   String? _sessionTitle;
   ChatViewModel? _model;
+  ChatCardSessionAdapter? _cardSessionHost;
   VoidCallback? _unregisterBackupWriter;
   ChatHistoryViewModel? _history;
   ChatBookmarksViewModel? _bookmarks;
@@ -521,6 +523,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _nativePluginHost?.activeVariables() ?? const {},
       );
       _model = _chatScope!.read(chatViewModelProvider(create));
+      _cardSessionHost = ChatCardSessionAdapter(_model!);
       _inputSubscription = _chatScope!.listen(chatInputStateProvider(create), (
         previous,
         next,
@@ -1067,6 +1070,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _chatScope?.dispose();
     _chatScope = null;
     _model = null;
+    _cardSessionHost = null;
     _modelChoices?.removeListener(_onChoicesChanged);
     _modelChoices?.dispose();
     _display?.removeListener(_onChoicesChanged);
@@ -1668,7 +1672,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final latest = messages.lastOrNull;
     return ChatCompatibilitySurfacePool(
       key: _cardSurfacesKey,
-      chat: model,
+      chat: _cardSessionHost!,
       characters: widget.characterRepository,
       display: _display,
       active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,

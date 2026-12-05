@@ -148,6 +148,8 @@ final class WorldbookEntryCompatibility {
   ];
 
   WorldbookEntryCompatibility copyWith({
+    String? Function()? document,
+    String? Function()? sourceKey,
     WorldbookExternalPosition? Function()? position,
     num? Function()? recursionDelayLevel,
     bool? useProbability,
@@ -158,8 +160,8 @@ final class WorldbookEntryCompatibility {
     WorldbookCharacterFilter? Function()? characterFilterRule,
     String? outletName,
   }) => WorldbookEntryCompatibility(
-    document: document,
-    sourceKey: sourceKey,
+    document: document == null ? this.document : document(),
+    sourceKey: sourceKey == null ? this.sourceKey : sourceKey(),
     position: position == null ? this.position : position(),
     recursionDelayLevel: recursionDelayLevel == null
         ? this.recursionDelayLevel : recursionDelayLevel(),

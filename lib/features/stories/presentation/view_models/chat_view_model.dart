@@ -330,6 +330,19 @@ final class ChatViewModel extends ChangeNotifier
     ChatWorldbookSettings value,
   ) => _settings.setWorldbookSettings(token, value);
 
+  /// 脚本只修改当前会话资源选择，受相同的持久化、租约与 CAS 保护。
+  Future<int> commitCardResourceSelection(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) => _settings.commitCardResourceSelection(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
+  );
+
   /// 脚本扫描设置采用租约与会话 CAS，保存完成后再发布。
   Future<int> commitCardWorldbookSettings(
     ChatSessionSettingsToken token,
@@ -1156,8 +1169,10 @@ final class ChatViewModel extends ChangeNotifier
     required int expectedRevision,
     required bool Function() isCurrent,
     ChatWorldbookSettings? worldbookSettings,
+    ChatResourceSelection? resources,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
+    if (resources != null) candidate.resources = resources;
     if (worldbookSettings != null) {
       candidate.worldbookSettings = worldbookSettings;
     }
@@ -1194,6 +1209,7 @@ final class ChatViewModel extends ChangeNotifier
       if (saved && ownsRevision()) {
         session.replaceMessageStream(next);
         session.restoredTurnId = restoredTurnId;
+        if (resources != null) session.resources = resources;
         if (worldbookSettings != null) {
           session.worldbookSettings = worldbookSettings;
         }

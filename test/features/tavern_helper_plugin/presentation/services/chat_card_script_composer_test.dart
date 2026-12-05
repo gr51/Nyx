@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/services/chat_card_script_host.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
@@ -113,7 +114,7 @@ final class _Fixture {
   _Fixture(this.model, this.generation) {
     leases.beginGeneration(1);
     host = ChatCardScriptHost(
-      chat: model,
+      chat: ChatCardSessionAdapter(model),
       isCurrent: () => active,
       isAuthorized: () => true,
     );

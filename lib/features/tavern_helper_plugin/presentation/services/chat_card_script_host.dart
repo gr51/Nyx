@@ -45,7 +45,7 @@ import 'package:nyx/features/stories/domain/services/session_variable_writer.dar
 import 'package:nyx/features/stories/domain/models/variable_address.dart';
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_session_settings_token.dart';
-import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_host.dart';
 import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
 import 'package:nyx/features/stories/data/services/chat_card_event_hub.dart'
     show ChatCardEventError, ChatCardEventException, ChatCardEventReport;
@@ -63,9 +63,10 @@ part 'chat_card_script_messages.dart';
 part 'chat_card_script_slash.dart';
 part 'chat_card_script_variables.dart';
 part 'chat_card_script_worldbook_settings.dart';
+part 'chat_card_script_worldbook_management.dart';
 
 /// Atomic stable-message variable CAS owner callback. The default host
-/// implementation uses the current ChatViewModel guarded stream owner.
+/// implementation uses the current ChatCardSessionHost guarded stream owner.
 typedef ChatCardMessageVariableWriter = Future<int?> Function(
   String sessionId,
   String messageId,
@@ -190,7 +191,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     required this.chat,
     this.characters,
     this.onSystemUiChanged,
-    required bool Function() isCurrent,
+    required this._isCurrent,
     required this._isAuthorized,
     this.onGenerationRequest,
     this._generationCoordinator,
@@ -205,12 +206,11 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     this.eventTransport,
     this.eventEpoch,
     this.prepareTimeout = const Duration(seconds: 5),
-  }) : _isCurrent = isCurrent,
-       _injectedWriteMessageVariables = writeMessageVariables,
+  }) : _injectedWriteMessageVariables = writeMessageVariables,
        _session = chat.currentSession,
        _token = chat.captureSettings();
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final CharacterRepository? characters;
   final void Function(bool)? onSystemUiChanged;
   final _documentTransfer = TavernDocumentTransfer();
@@ -500,7 +500,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   Future<void>? _worldbookPreparation;
   bool _worldbooksInvalidated = false;
   int _worldbookUpdatesInFlight = 0;
+  bool _worldbookBindingInFlight = false;
   int _worldbookChangeCount = 0;
+  final _approvedCatalogBookIds = <String>{};
   final _worldbookTransactions = <String, _CardWorldbookTransaction>{};
   bool _listeningForSelection = false;
 
@@ -565,7 +567,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   }
 
   void _checkWorldbookSelection() {
-    if (_worldbookScopeCurrent?.call() == false) {
+    if (!_worldbookBindingInFlight && _worldbookScopeCurrent?.call() == false) {
       _invalidateWorldbooks(force: true);
     }
   }
@@ -790,6 +792,21 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     required Future<void> revoked,
   }) async {
     if (params['v'] != 1) TavernProtocol.fail(TavernError.invalid);
+    final management = params['management'];
+    if (management != null && params['stage'] == null) {
+      if (management is! String ||
+          !const {'delete', 'rebind', 'getOrCreate'}.contains(management)) {
+        TavernProtocol.fail(TavernError.invalid);
+      }
+      return _manageWorldbook(
+        'worldbook.$management',
+        {...params}
+          ..remove('v')
+          ..remove('management'),
+        requestCurrent,
+        revoked,
+      );
+    }
     final stage = params['stage'];
     final document = nativeLease == null
         ? null
@@ -801,15 +818,21 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         'name',
         'revision',
         'total',
+        'management',
       });
       final name = params['name'];
       final revision = params['revision'];
       final total = params['total'];
+      if (management != null &&
+          management != 'create' &&
+          management != 'upsert') {
+        TavernProtocol.fail(TavernError.invalid);
+      }
       if (name is! String ||
           !ChatCardWorldbookReader.isValidName(name) ||
-          revision is! String ||
-          revision.isEmpty ||
-          revision.length > 128 ||
+          (management == null
+              ? revision is! String || revision.isEmpty || revision.length > 128
+              : revision != null) ||
           total is! int ||
           total < 0) {
         TavernProtocol.fail(TavernError.invalid);
@@ -818,9 +841,12 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         TavernProtocol.fail(TavernError.limit);
       }
       final reader = await _requireWorldbookReader(requestCurrent);
-      final baseline = reader.bookAtRevision(name, revision);
+      final baseline = management == null
+          ? reader.bookAtRevision(name, revision! as String)
+          : null;
       final catalogRevision = reader.catalogRevision;
-      if (baseline.entries.length > ChatCardWorldbookPatch.maxSparseEntries) {
+      if (baseline != null &&
+          baseline.entries.length > ChatCardWorldbookPatch.maxSparseEntries) {
         TavernProtocol.fail(TavernError.limit);
       }
       if (_worldbookTransactions.length >= 4 ||
@@ -829,18 +855,22 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           )) {
         throw StateError('busy');
       }
-      final transaction = _CardWorldbookTransaction(
+      late final _CardWorldbookTransaction transaction;
+      transaction = _CardWorldbookTransaction(
         id: newOpaqueId(),
         documentId: documentId,
         document: document,
         messageIndex: messageIndex,
         name: name,
-        revision: revision,
+        revision: revision as String? ?? '',
+        management: management as String?,
         total: total,
         scopeCurrent: () =>
-            _worldbookScopeCurrent?.call() == true &&
-            identical(_worldbookReader, reader) &&
-            reader.catalogRevision == catalogRevision &&
+            _current() &&
+            (transaction.published ||
+                _worldbookScopeCurrent?.call() == true &&
+                    identical(_worldbookReader, reader) &&
+                    reader.catalogRevision == catalogRevision) &&
             _sourceMatches(messageIndex, source),
       );
       _worldbookTransactions[transaction.id] = transaction;
@@ -905,6 +935,15 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       }
       transaction.committing = true;
       // Pass a snapshot: a timer or source revoke may clear the staging buffer.
+      if (transaction.management != null) {
+        return await _manageWorldbook(
+          'worldbook.${transaction.management}',
+          {'name': transaction.name, 'entries': List.of(transaction.patches)},
+          () => transaction.isCurrent() && requestCurrent(),
+          Future.any<void>([revoked, transaction.closed.future]),
+          didPublish: () => transaction.published = true,
+        );
+      }
       return await _replaceWorldbook(
         {'name': transaction.name, 'entries': List.of(transaction.patches)},
         () => transaction.isCurrent() && requestCurrent(),
@@ -976,6 +1015,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           reader.catalogRevision == catalogRevision;
       final patch = ChatCardWorldbookPatch(
         repository: repository,
+        approvedCatalogBookIds: _approvedCatalogBookIds,
         currentContextIdentity: () => _token,
         currentSelection: () => session.resources,
         isCurrent: () => _current(),
@@ -2175,6 +2215,7 @@ final class _CardWorldbookTransaction {
     required this.messageIndex,
     required this.name,
     required this.revision,
+    this.management,
     required this.total,
     required this.scopeCurrent,
   });
@@ -2186,6 +2227,7 @@ final class _CardWorldbookTransaction {
   final int messageIndex;
   final String name;
   final String revision;
+  final String? management;
   final int total;
   final bool Function() scopeCurrent;
   final patches = <Map<String, Object?>>[];
@@ -2195,6 +2237,7 @@ final class _CardWorldbookTransaction {
   Timer? timer;
   void Function()? stopWatching;
   bool committing = false;
+  bool published = false;
   int _bytes = 2;
   int _chunks = 0;
 

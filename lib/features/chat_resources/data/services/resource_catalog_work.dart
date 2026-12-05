@@ -178,6 +178,9 @@ final class ResourceCatalogEdit {
         expectedRevision: expectedRevision!,
       );
     }
+    if (expectedRevision != null && current.revision != expectedRevision) {
+      _conflict();
+    }
     final values = _all(current);
     var defaultId = current.defaultPresetId;
     switch (kind) {

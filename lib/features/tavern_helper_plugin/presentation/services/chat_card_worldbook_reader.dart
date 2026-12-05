@@ -113,6 +113,7 @@ final class ChatCardWorldbookReader {
     required ChatResourceSelection selection,
     required bool Function() isCurrent,
     required bool Function() requestCurrent,
+    Set<String> approvedCatalogBookIds = const {},
   }) async {
     void check() {
       if (!isCurrent() || !requestCurrent()) {
@@ -137,6 +138,7 @@ final class ChatCardWorldbookReader {
       if (primaryId != null && !selection.worldbookIds.contains(primaryId))
         primaryId,
       ...selection.worldbookIds,
+      ...approvedCatalogBookIds,
     };
     final byId = <String, Worldbook>{};
     for (final book in catalog.worldbooks) {

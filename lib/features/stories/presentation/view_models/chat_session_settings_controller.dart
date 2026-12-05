@@ -123,14 +123,43 @@ final class _ChatSessionSettingsController {
     ChatSessionSettingsToken token,
     ChatWorldbookSettings value,
   ) {
-    if (!model.isSettingsCurrent(token) || !model.canChangeResources)
+    if (!model.isSettingsCurrent(token) || !model.canChangeResources) {
       return false;
+    }
     final session = model.currentSession!;
     if (session.worldbookSettings == value) return true;
     session.worldbookSettings = value;
     model._changed(session, immediate: true);
     model._notify();
     return true;
+  }
+
+  Future<int> commitCardResourceSelection(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) {
+    final session = model.currentSession;
+    if (session == null ||
+        !model.isSettingsCurrent(token) ||
+        !model.canChangeResources ||
+        !isCurrent() ||
+        session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    if (model._catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    return model._publishCardScriptStream(
+      session,
+      token,
+      session.messageStream,
+      restoredTurnId: session.restoredTurnId,
+      expectedRevision: expectedRevision,
+      isCurrent: isCurrent,
+      resources: value,
+    );
   }
 
   Future<int> commitCardWorldbookSettings(
@@ -151,7 +180,9 @@ final class _ChatSessionSettingsController {
       throw StateError('unavailable');
     }
     return model._publishCardScriptStream(
-      session, token, session.messageStream,
+      session,
+      token,
+      session.messageStream,
       restoredTurnId: session.restoredTurnId,
       expectedRevision: expectedRevision,
       isCurrent: isCurrent,
@@ -160,8 +191,9 @@ final class _ChatSessionSettingsController {
   }
 
   bool selectOpening(ChatSessionSettingsToken token, int index) {
-    if (!model.isSettingsCurrent(token) || !model.canChangeOpening)
+    if (!model.isSettingsCurrent(token) || !model.canChangeOpening) {
       return false;
+    }
     final session = model.currentSession!;
     final previous = session.opening;
     final previousIndex = session.openingIndex;
@@ -178,8 +210,9 @@ final class _ChatSessionSettingsController {
     ChatSessionSettingsToken token,
     ChatResourceSelection value,
   ) {
-    if (!model.isSettingsCurrent(token) || !model.canChangeResources)
+    if (!model.isSettingsCurrent(token) || !model.canChangeResources) {
       return false;
+    }
     final session = model.currentSession!;
     if (session.resources == value) return true;
     session.resources = value;
@@ -253,8 +286,9 @@ final class _ChatSessionSettingsController {
     ChatSessionSettingsToken token, {
     bool background = false,
   }) {
-    if (model._memorySummary != null || !canGenerateMemorySummary(token))
+    if (model._memorySummary != null || !canGenerateMemorySummary(token)) {
       return null;
+    }
     final memory = model._memory!;
     final session = model.currentSession!;
     final revision = session.revision;
@@ -288,8 +322,9 @@ final class _ChatSessionSettingsController {
     return MemorySummaryOperation(
       result: result,
       cancel: () {
-        if (identical(model._memorySummary?.attempt, attempt))
+        if (identical(model._memorySummary?.attempt, attempt)) {
           _cancelMemorySummary();
+        }
       },
       saveEntries: (entries) async {
         if (!current()) return false;
@@ -413,8 +448,9 @@ final class _ChatSessionSettingsController {
                     .single ==
                 cardRuleGrants.single);
     if (!model.isSettingsCurrent(token) ||
-        (!model.canChangeResources && !cardRuleApproval))
+        (!model.canChangeResources && !cardRuleApproval)) {
       return false;
+    }
     final session = model.currentSession!;
     final previous = session.pluginGrants;
     if (listEquals(previous, next)) return !session.saveFailed;

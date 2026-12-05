@@ -21,7 +21,6 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_module_assets.dart';
-import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
@@ -29,6 +28,7 @@ import 'package:nyx/features/stories/data/services/card_view_authorization_store
 import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
 
 import '../services/chat_card_script_host.dart';
+import '../services/chat_card_worldbook_patch.dart';
 import 'card_interaction_gesture_recognizer.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
@@ -39,7 +39,7 @@ import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_card_assets.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_variable_view.dart';
-import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_host.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_card_action_dialog.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_compatibility_surface.dart';
 import 'package:nyx/features/tavern_helper_plugin/domain/tavern_helper_plugin_ids.dart';
@@ -68,7 +68,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
     this.onHandle,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   builder;
   final CharacterRepository? characters;
@@ -338,7 +338,7 @@ class TavernHelperSurfaceView extends StatefulWidget {
     this.storageRepository,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget fallback;
   final CharacterRepository? characters;
   final bool active;
@@ -428,7 +428,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.chat.addListener(_schedule);
-    widget.chat.draftChanges.addListener(_schedule);
+    widget.chat.addDraftListener(_schedule);
     widget.display?.addListener(_schedule);
     _capture();
     unawaited(
@@ -448,9 +448,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.chat, widget.chat)) {
       oldWidget.chat.removeListener(_schedule);
-      oldWidget.chat.draftChanges.removeListener(_schedule);
+      oldWidget.chat.removeDraftListener(_schedule);
       widget.chat.addListener(_schedule);
-      widget.chat.draftChanges.addListener(_schedule);
+      widget.chat.addDraftListener(_schedule);
       _dropSurface();
     } else if (!identical(oldWidget.characters, widget.characters) ||
         oldWidget.targetSessionId != widget.targetSessionId) {
@@ -1009,7 +1009,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   }
 
   ChatCardScriptHost _createScriptHost(
-    ChatViewModel chat,
+    ChatCardSessionHost chat,
     ChatSession session,
     int activation,
   ) {
@@ -1022,8 +1022,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         identical(chat, widget.chat) &&
         identical(session, chat.currentSession);
     bool scriptCurrent() => hostCurrent() && _scripts && _cards;
-    final generationHost = ChatCardGenerationHost(
-      chat: chat,
+    final generationHost = chat.createCardGenerationHost(
       isAuthorized: scriptCurrent,
       // 卡片脚本的授权发生在启用内置视图时；之后与酒馆一致静默执行，
       // 每次调用仍由生成 owner 校验会话、来源楼层与租约。
@@ -1051,10 +1050,62 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
             // 仍由结构性写入 owner 在提交边界重新校验。
             return mounted && isCurrent() && scriptCurrent();
           },
-      confirmWorldbookReplace:
-          (proposal, {required isCurrent, required revoked}) async {
-            return mounted && isCurrent() && scriptCurrent();
-          },
+      confirmWorldbookReplace: (proposal, {required isCurrent, required revoked}) async {
+        if (!mounted || !isCurrent() || !scriptCurrent()) return false;
+        // Existing selected-book deltas keep their established grant. A
+        // catalog/binding operation always needs a separate native choice.
+        if (!proposal.isManagement) return true;
+        final action = switch (proposal.action) {
+          ChatCardWorldbookAction.create => '创建世界书（不绑定）',
+          ChatCardWorldbookAction.createAndBind => '创建并绑定当前聊天',
+          ChatCardWorldbookAction.update => '替换共享世界书内容',
+          ChatCardWorldbookAction.delete => '删除共享世界书',
+          ChatCardWorldbookAction.rebind => '更改当前聊天的世界书绑定',
+        };
+        final book = proposal.resultBook ?? proposal.originalBook!;
+        final navigator = Navigator.of(context, rootNavigator: true);
+        final route = DialogRoute<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('允许卡片$action？'),
+            content: SingleChildScrollView(
+              child: Text(
+                '世界书：${book.name}\n'
+                '条目：${proposal.originalBook?.entries.length ?? 0} → '
+                '${proposal.resultBook?.entries.length ?? 0}\n\n'
+                '${proposal.nextSelection != null ? '将替换当前聊天的世界书绑定。不会改变角色或全局绑定。\n\n' : ''}'
+                '${proposal.action == ChatCardWorldbookAction.create ? '创建后不会自动绑定；仅本次卡片激活可继续读写此书。' : '共享目录变更可能影响使用此书的其他聊天。删除不会悄悄改写其他聊天绑定。'}',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('允许本次操作'),
+              ),
+            ],
+          ),
+        );
+        var finished = false;
+        final cancellation = revoked.asStream().listen((_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!finished && navigator.mounted && route.isActive) {
+              navigator.removeRoute(route);
+            }
+          });
+          WidgetsBinding.instance.ensureVisualUpdate();
+        });
+        try {
+          final accepted = await navigator.push(route);
+          return accepted == true && mounted && isCurrent() && scriptCurrent();
+        } finally {
+          finished = true;
+          await cancellation.cancel();
+        }
+      },
       readScopedVariables: (scope) async {
         if (!scriptCurrent()) throw StateError('unavailable');
         switch (scope) {
@@ -1153,7 +1204,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
 
   Future<void> _rebindScriptHost(
     CompatibilitySurface surface,
-    ChatViewModel chat,
+    ChatCardSessionHost chat,
     ChatSession session,
     int activation,
   ) async {
@@ -1246,7 +1297,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
 
   Future<void> _attachCurrent(
     WebHostPort viewHost,
-    ChatViewModel chat,
+    ChatCardSessionHost chat,
     ChatSession session,
     int activation,
     bool Function() current,
@@ -1916,7 +1967,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _refreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.chat.removeListener(_schedule);
-    widget.chat.draftChanges.removeListener(_schedule);
+    widget.chat.removeDraftListener(_schedule);
     widget.display?.removeListener(_schedule);
     _dropSurface();
     _cardHeight.dispose();

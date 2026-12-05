@@ -20,6 +20,7 @@ import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/services/chat_message_presenter.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/widgets/tavern_helper_card_surface.dart';
 
 import '../../../../support/compatibility_web_host_bridge.dart';
@@ -45,6 +46,7 @@ void main() {
   late MemoryChatGenerationRepository generation;
   late MemoryChatSessionRepository sessions;
   late ChatViewModel chat;
+  late ChatCardSessionAdapter cardSession;
 
   setUp(() async {
     CardViewAuthorizationStore.resetForTest();
@@ -148,6 +150,7 @@ void main() {
       initialCharacter: _card,
     );
     await chat.ready;
+    cardSession = ChatCardSessionAdapter(chat);
     chat.openSession('mount-session');
     chat.currentSession!.resources = ChatResourceSelection(
       characterWorldbookId: 'selected',
@@ -172,7 +175,7 @@ void main() {
           body: ListenableBuilder(
             listenable: chat,
             builder: (context, _) => TavernHelperSurfaceView(
-              chat: chat,
+              chat: cardSession,
               characters: characters,
               fallback: ListView(
                 children: [

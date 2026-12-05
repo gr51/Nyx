@@ -19,6 +19,7 @@ import 'package:nyx/features/stories/domain/repositories/chat_session_repository
 import 'package:nyx/features/tavern_helper_plugin/presentation/services/chat_card_script_host.dart';
 import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
@@ -28,12 +29,31 @@ import '../../../../support/memory_model_connection_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('session port delegates current state and listeners without a second owner', () async {
+    final f = await _fixture();
+    final port = ChatCardSessionAdapter(f.model);
+    expect(port.currentSession, same(f.model.currentSession));
+    expect(port.sessions, f.model.sessions);
+    var notifications = 0;
+    void draftChanged() => notifications++;
+    port.addDraftListener(draftChanged);
+    addTearDown(() => port.removeDraftListener(draftChanged));
+    port.setDraft('from-card-port');
+    expect(f.model.draft, 'from-card-port');
+    f.model.setDraft('from-session-owner');
+    expect(port.draft, 'from-session-owner');
+    expect(notifications, 2);
+    port.removeDraftListener(draftChanged);
+    f.model.setDraft('after-remove');
+    expect(notifications, 2);
+  });
+
   test('vars.get rejects a delayed owner read after its captured source index changes', () async {
     final f = await _fixture();
     final gate = Completer<void>();
     final entered = Completer<void>();
     final host = ChatCardScriptHost(
-      chat: f.model,
+      chat: ChatCardSessionAdapter(f.model),
       isCurrent: () => true,
       isAuthorized: () => true,
       readScopedVariables: (_) async {
@@ -98,10 +118,10 @@ void main() {
     final gate = Completer<void>();
     final entered = Completer<void>();
     final host = ChatCardScriptHost(
-      chat: f.model,
+      chat: ChatCardSessionAdapter(f.model),
       isCurrent: () => true,
       isAuthorized: () => true,
-      writeScopedVariables: (_, __, {required opId, required expectedRevision,
+      writeScopedVariables: (_, _, {required opId, required expectedRevision,
         required isCurrent, required revoked}) async {
         entered.complete();
         await gate.future;
@@ -388,7 +408,7 @@ void main() {
       },
     );
     final host = ChatCardScriptHost(
-      chat: f.model,
+      chat: ChatCardSessionAdapter(f.model),
       isCurrent: () => true,
       isAuthorized: () => true,
       generationCoordinator: coordinator,
@@ -425,7 +445,7 @@ void main() {
           },
         );
         final host = ChatCardScriptHost(
-          chat: f.model,
+          chat: ChatCardSessionAdapter(f.model),
           isCurrent: () => true,
           isAuthorized: () => true,
           generationCoordinator: coordinator,
@@ -515,7 +535,7 @@ void main() {
       await model.ready;
       model.openSession('session-card');
       final host = ChatCardScriptHost(
-        chat: model,
+        chat: ChatCardSessionAdapter(model),
         isCurrent: () => true,
         isAuthorized: () => true,
       );
@@ -608,8 +628,14 @@ void main() {
           'creator_notes': '',
           'description': '仅用于存储测试的描述。',
           'first_messages': ['你好，我是 {{char}}。'],
+          'name': '合成角色',
+          'avatar': 'synthetic-character.png',
+          'chat': 'session-card',
         },
+        'saving': false,
+        'chatMessageIndices': [0, 1, 2, 3],
         'generation': {
+          'busy': false,
           'completedSerial': 0,
           'completedMessageIndex': null,
           'generatingMessageIndex': null,
@@ -885,7 +911,7 @@ void main() {
       );
       final calls = <String>[];
       final host = ChatCardScriptHost(
-        chat: f.model,
+        chat: ChatCardSessionAdapter(f.model),
         isCurrent: () => true,
         isAuthorized: () => true,
         onGenerationRequest: (method, params) async {
@@ -1574,7 +1600,7 @@ Map<String, Object?> _vars(int revision, Map<String, Object?> values) => {
 
 ChatCardScriptHost _structuralHost(_Fixture fixture) {
   final host = ChatCardScriptHost(
-    chat: fixture.model,
+    chat: ChatCardSessionAdapter(fixture.model),
     isCurrent: () => true,
     isAuthorized: () => fixture.authorized,
     enableStructuralWrites: true,
@@ -1747,7 +1773,7 @@ Future<_Fixture> _fixture({
 final class _Fixture {
   _Fixture(this.model, this.repository, this.generation) {
     host = ChatCardScriptHost(
-      chat: model,
+      chat: ChatCardSessionAdapter(model),
       isCurrent: () => true,
       isAuthorized: () => authorized,
     );

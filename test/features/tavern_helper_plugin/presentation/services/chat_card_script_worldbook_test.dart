@@ -18,6 +18,7 @@ import 'package:nyx/features/stories/domain/repositories/card_storage_repository
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/services/chat_card_script_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
@@ -871,7 +872,7 @@ _readPages(_Fixture fixture, String name, int count) async {
     final result = await fixture.call('worldbook.get', {
       'name': name,
       'offset': offset,
-      if (revision != null) 'revision': revision,
+      'revision': ?revision,
     }) as Map;
     revision ??= result['revision'] as String;
     expect(result['revision'], revision);
@@ -1009,7 +1010,7 @@ final class _Fixture {
   }
   ChatCardScriptHost newHost(CardStorageRepository? storage) =>
       ChatCardScriptHost(
-        chat: model,
+        chat: ChatCardSessionAdapter(model),
         isCurrent: () => true,
         isAuthorized: () => authorized,
         onResourcesChanged: () => resourceChanges++,

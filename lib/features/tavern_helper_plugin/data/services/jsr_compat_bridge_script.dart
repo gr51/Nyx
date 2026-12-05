@@ -149,6 +149,9 @@ const publicCapabilityAliases = Object.freeze({
   updateLorebookEntriesWith: 'worldbook.replace', updatelorebookEntriesWith: 'worldbook.replace',
   replaceWorldbook: 'worldbook.replace', updateWorldbookWith: 'worldbook.replace',
   createWorldbookEntries: 'worldbook.replace', deleteWorldbookEntries: 'worldbook.replace',
+  createWorldbook: 'worldbook.replace', createOrReplaceWorldbook: 'worldbook.replace',
+  deleteWorldbook: 'worldbook.replace', rebindChatWorldbook: 'worldbook.replace',
+  getOrCreateChatWorldbook: 'worldbook.replace',
   getLastMessageId: 'chat.get', getCurrentMessageId: 'context.message_id', getIframeName: 'context.message_id',
   getMessageId: 'compat.frameName', getScriptId: 'context.script_id', errorCatched: 'compat.errors',
 });
@@ -267,7 +270,7 @@ const partialNotes = {
   'worldbook.settings': 'Session settings subset; no global selections or token-budget equivalence.',
   'worldbook.character': 'Current character and selected session books only.',
   'worldbook.get': 'Paged partial DTO for a uniquely named selected session book; complete results limited to 1000 entries/8 MiB; no global access.',
-  'worldbook.replace': 'Selected-session-book field deltas and tail-only UID additions; staged pages publish through one revision CAS; native metadata retained; no deletion/reordering.',
+  'worldbook.replace': 'Selected-book field/structure edits and native-confirmed catalog management/current-chat rebinding; staged bounded drafts publish through guarded catalog/session owners; unbound creation grants only that exact book for this activation; no global/character rebinding.',
   'worldbook.names': 'Prepared names of selected current-session books only, not a global catalog; no writes.',
   'worldbook.characterNames': 'Prepared current-character primary/additional selections only; no global access or writes.',
   'worldbook.chatName': 'Prepared current-chat selection only when explicitly available; no global access or writes.',
@@ -1442,15 +1445,17 @@ function worldbookCreateEntry(entry) {
 }
 function worldbookPatches(before, entries) {
   entries = copyWorldbookEntries(entries);
-  const length = before.entries.length;
-  if (entries.length < length || before.entries.some((entry,index) => entry.uid !== entries[index].uid)) fail('unsupported');
-  const patches = entries.slice(0,length).map((entry,index) => compactWorldbookEntry(entry,before.entries[index]))
-    .filter(patch => Object.keys(patch).length > 1);
-  let maxUid = before.entries.reduce((max,entry) => Math.max(max,entry.uid),-1);
-  // 旧序列必须完整保留；仅尾部附加严格递增且不冲突的新 UID。
-  for (const entry of entries.slice(length)) {
-    if (entry.uid <= maxUid) fail('unsupported');
-    patches.push(worldbookCreateEntry(entry)); maxUid = entry.uid;
+  const original = new Map(before.entries.map(entry => [entry.uid,entry]));
+  const retained = new Set(entries.map(entry => entry.uid));
+  const structural = entries.length < before.entries.length ||
+    before.entries.some((entry,index) => entry.uid !== entries[index]?.uid);
+  const patches = before.entries.filter(entry => !retained.has(entry.uid))
+    .map(entry => ({uid: entry.uid,remove: true}));
+  for (const [index,entry] of entries.entries()) {
+    const baseline = original.get(entry.uid);
+    const patch = baseline ? compactWorldbookEntry(entry,baseline) : worldbookCreateEntry(entry);
+    if (structural) patch.index = index;
+    if (Object.keys(patch).length > 1) patches.push(patch);
   }
   if (patches.length > 1000 || new TextEncoder().encode(JSON.stringify(patches)).length > 8 * 1024 * 1024) fail('limit');
   return patches;
@@ -1515,6 +1520,117 @@ async function commitWorldbook(before, entries) {
       } catch (_) { /* 原始失败优先；宿主还负责租约撤销后的暂存清理。 */ }
     }
   }
+}
+function managementWorldbookReply(input, key) {
+  const hasSnapshot = input && typeof input === 'object' && own(input,'snapshot');
+  const partialBinding = key === 'name' && input && typeof input === 'object' && own(input,'bindingApplied');
+  const reply = worldbookReply(input,[...(key ? [key] : []),...(hasSnapshot ? ['snapshot'] : []),
+    ...(partialBinding ? ['bindingApplied'] : [])]);
+  if (hasSnapshot) {
+    const snapshot = reply.snapshot;
+    if (!snapshot || snapshot.status !== 'ready' || !Array.isArray(snapshot.names) ||
+        snapshot.names.some(name => !validWorldbookName(name)) ||
+        new Set(snapshot.names).size !== snapshot.names.length) fail('invalid');
+    state.context.worldbooks = clone(snapshot);
+  }
+  if (partialBinding) {
+    if (reply.bindingApplied !== false || !validWorldbookName(reply.name) || !hasSnapshot) fail('invalid');
+    const error = Error('Worldbook was created, but current-chat binding failed: ' + reply.name);
+    error.code = 'unavailable';
+    error.committedWorldbookName = reply.name;
+    error.bindingApplied = false;
+    throw error;
+  }
+  return key ? reply[key] : undefined;
+}
+function createWorldbookDraft(entries) {
+  if (!Array.isArray(entries)) fail('invalid');
+  if (entries.length > 1000) fail('limit');
+  const drafts = entries.map(entry => worldbookJson(entry));
+  if (drafts.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) fail('invalid');
+  let uid = drafts.reduce((max,entry) => own(entry,'uid') && Number.isSafeInteger(entry.uid)
+    ? Math.max(max,entry.uid) : max,-1);
+  const complete = drafts.map(entry => ({name: '',content: '',...entry,
+    uid: own(entry,'uid') ? entry.uid : ++uid}));
+  return copyWorldbookEntries(complete).map(worldbookCreateEntry);
+}
+async function stageWorldbookManagement(management, name, entries) {
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name)) fail('invalid');
+  // Freeze before entering the mutation queue; a caller cannot change the
+  // reviewed catalog draft while another write or native dialog is pending.
+  const patches = createWorldbookDraft(entries), chunks = worldbookPatchChunks(patches);
+  if (chunks.length > 256) fail('limit');
+  return worldbookMutation(async () => {
+    let transaction, committed = false;
+    try {
+      const started = worldbookReply(await request('worldbook.replace',worldbookWire({
+        v: 1,stage: 'begin',management,name,total: patches.length,
+      })),['transaction']);
+      if (typeof started.transaction !== 'string' || !started.transaction.length ||
+          started.transaction.length > 256 || started.transaction.includes('\u0000')) fail('invalid');
+      transaction = started.transaction;
+      let offset = 0;
+      for (const chunk of chunks) {
+        requireLive();
+        const appended = worldbookReply(await request('worldbook.replace',worldbookWire({
+          v: 1,stage: 'append',transaction,offset,patches: chunk,
+        })),['nextOffset']);
+        if (appended.nextOffset !== offset + chunk.length) fail('invalid');
+        offset = appended.nextOffset;
+      }
+      const result = managementWorldbookReply(await request('worldbook.replace',worldbookWire({
+        v: 1,stage: 'commit',transaction,
+      })),'created');
+      if (typeof result !== 'boolean') fail('invalid');
+      committed = true;
+      return result;
+    } finally {
+      if (transaction && !committed) {
+        try { await request('worldbook.replace',worldbookWire({v: 1,stage: 'abort',transaction})); }
+        catch (_) { /* Preserve the original failure; the host also expires stages. */ }
+      }
+    }
+  });
+}
+function createWorldbook(name, entries = []) {
+  return stageWorldbookManagement('create',name,entries);
+}
+function createOrReplaceWorldbook(name, entries = []) {
+  return stageWorldbookManagement('upsert',name,entries);
+}
+function deleteWorldbook(name) {
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name)) fail('invalid');
+  return worldbookMutation(async () => {
+    const deleted = managementWorldbookReply(await request('worldbook.replace',{
+      v: 1,management: 'delete',name,
+    }),'deleted');
+    if (typeof deleted !== 'boolean') fail('invalid');
+    return deleted;
+  });
+}
+function rebindChatWorldbook(chat, name) {
+  requireCurrentWorldbookScope(chat);
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name)) fail('invalid');
+  return worldbookMutation(async () => {
+    managementWorldbookReply(await request('worldbook.replace',{
+      v: 1,management: 'rebind',chat,name,
+    }));
+  });
+}
+function getOrCreateChatWorldbook(chat, name) {
+  requireCurrentWorldbookScope(chat);
+  requireCapability('worldbook.replace');
+  if (name !== undefined && !validWorldbookName(name)) fail('invalid');
+  return worldbookMutation(async () => {
+    const result = managementWorldbookReply(await request('worldbook.replace',{
+      v: 1,management: 'getOrCreate',chat,...(name === undefined ? {} : {name}),
+    }),'name');
+    if (!validWorldbookName(result)) fail('invalid');
+    return result;
+  });
 }
 let worldbookTail = Promise.resolve();
 function worldbookMutation(work) {
@@ -1623,9 +1739,14 @@ async function deleteLorebookEntries(name, uids) {
   requireCapability('worldbook.replace');
   if (!validWorldbookName(name) || !Array.isArray(uids) ||
       uids.some(uid => !Number.isSafeInteger(uid) || uid < 0)) fail('invalid');
-  const targets = new Set(uids), current = await getLorebookEntries(name);
-  if (current.some(entry => targets.has(entry.uid))) fail('unsupported');
-  return {entries: current, delete_occurred: false};
+  const targets = new Set(uids);
+  let deleteOccurred = false;
+  const entries = await updateWorldbookEntries(name, current => {
+    const retained = current.filter(entry => !targets.has(entry.uid));
+    deleteOccurred = retained.length !== current.length;
+    return retained;
+  }, 'worldbook.entries');
+  return {entries, delete_occurred: deleteOccurred};
 }
 async function deleteLorebookEntry(name, uid) {
   const result = await deleteLorebookEntries(name, [uid]);
@@ -1643,10 +1764,13 @@ async function createWorldbookEntries(name, newEntries, options) {
 async function deleteWorldbookEntries(name, predicate) {
   requireCapability('worldbook.replace');
   if (typeof predicate !== 'function') fail('invalid');
-  const current = await getWorldbook(name), deleted = current.filter(entry => predicate(clone(entry)));
-  // 删除/重排必须有明确宿主 UID 结构写能力，不能被字段差量静默丢弃。
-  if (deleted.length) fail('unsupported');
-  return {worldbook: current, deleted_entries: []};
+  const deleted = [];
+  const worldbook = await updateWorldbookEntries(name, current => current.filter(entry => {
+    if (!predicate(clone(entry))) return true;
+    deleted.push(clone(entry));
+    return false;
+  }), 'worldbook.get');
+  return {worldbook, deleted_entries: deleted};
 }
 // 插件内的同会话共享对象只保留真实脚本发布的引用，不经 JSON/RPC 传递函数。
 // 每个发布者独立占位；关闭一个帧时回退到仍存活的发布者，不能把其他帧的库删掉。
@@ -1920,16 +2044,16 @@ function registerVariableSchema(schema, option = {}) {
 }
 // TH 公共函数中桥尚未实现的部分：同步抛出带 code 的错误并计数，不返回挂起的 Promise。
 const unimplementedNames = `appendAudioList audioEnable audioImport audioMode audioPlay audioSelect createCharacter createLorebook
-createOrReplaceCharacter createOrReplacePersona createOrReplacePreset createOrReplaceWorldbook createPersona createPreset
-createWorldbook deleteCharacter deleteLorebook deletePersona deletePreset deleteTavernFile deleteWorldbook
+createOrReplaceCharacter createOrReplacePersona createOrReplacePreset createPersona createPreset
+deleteCharacter deleteLorebook deletePersona deletePreset deleteTavernFile
 formatAsDisplayedMessage formatAsTavernRegexedString getAudioList getAudioSettings getCharAvatarPath getCharacter
 getCharacterIds getCharacterNames getChatHistoryBrief getChatHistoryDetail getCurrentAudio getCurrentPersonaId
 getCurrentPersonaName getExtensionStatus getExtensionType getLoadedPresetName getModelList getOrCreateChatLorebook
-getOrCreateChatWorldbook getPersona getPersonaAvatarPath getPersonaIds getPersonaNames getPreset getPresetNames
+getPersona getPersonaAvatarPath getPersonaIds getPersonaNames getPreset getPresetNames
 getProxyPresetNames getScriptInfo getScriptName getScriptTrees getTavernFile getTavernHelperExtensionId getTavernRegexes
 importRawCharacter importRawChat importRawPreset importRawTavernRegex importRawWorldbook installExtension isAdmin
 isCharacterTavernRegexesEnabled isInstalledExtension isPresetNormalPrompt isPresetPlaceholderPrompt isPresetSystemPrompt
-loadPreset pauseAudio playAudio rebindCharWorldbooks rebindChatWorldbook rebindGlobalWorldbooks refreshOneMessage
+loadPreset pauseAudio playAudio rebindCharWorldbooks rebindGlobalWorldbooks refreshOneMessage
 registerMacroLike reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
 replacePersona replacePreset replaceScriptInfo replaceScriptTrees replaceTavernRegexes retrieveDisplayedMessage
 setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setPreset uninstallExtension
@@ -1982,6 +2106,8 @@ const api = {
   getWorldbookNames, getCharWorldbookNames, getChatWorldbookName, getWorldbook,
   getGlobalWorldbookNames,
   replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
+  createWorldbook, createOrReplaceWorldbook, deleteWorldbook,
+  rebindChatWorldbook, getOrCreateChatWorldbook,
   getLastMessageId: () => Math.max(state.messages.length-1, 0),
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
   getIframeName: () => Number.isSafeInteger(state.context.message_id) ? 'TH-message--' + state.context.message_id + '--0' :

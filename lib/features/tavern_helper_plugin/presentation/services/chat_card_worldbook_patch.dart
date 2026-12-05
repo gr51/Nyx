@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -34,10 +35,11 @@ typedef ChatCardWorldbookGuardedPublisher =
       required Future<ResourceCatalogSnapshot> Function() update,
     });
 
-/// This is a field-update planner, not full replace/create/delete support.
-/// Payloads must retain the complete reader projection, UID set and entry order.
-/// Raw imported metadata never comes from scripts: copyWith retains the original
-/// book source, entry sourceKey/document, Nyx IDs and non-public settings.
+/// A prepared catalog or current-session binding change reviewed by native UI.
+enum ChatCardWorldbookAction { update, create, delete, rebind, createAndBind }
+
+/// Plans bounded entry edits, catalog management and real current-chat bindings.
+/// Raw imported metadata is never accepted as script input.
 /// Context identity must be the host's captured document/session activation
 /// token. The current/operation guards must include monotonic revocation and
 /// deadline checks, so leaving and returning to an equal selection cannot revive
@@ -49,13 +51,15 @@ final class ChatCardWorldbookPatch {
     required this.currentSelection,
     required this.isCurrent,
     this.publishGuarded,
-  });
+    Set<String> approvedCatalogBookIds = const {},
+  }) : approvedCatalogBookIds = Set.unmodifiable(approvedCatalogBookIds);
 
   final ResourceCatalogRepository repository;
   final Object? Function() currentContextIdentity;
   final ChatResourceSelection Function() currentSelection;
   final bool Function() isCurrent;
   final ChatCardWorldbookGuardedPublisher? publishGuarded;
+  final Set<String> approvedCatalogBookIds;
 
   /// Native host resolves reader aliases to a selected stable book ID, captures
   /// the read revision/context, and passes the same operation lease throughout.
@@ -77,7 +81,8 @@ final class ChatCardWorldbookPatch {
       TavernProtocol.fail(TavernError.invalid);
     }
     if (selection.characterWorldbookId != bookId &&
-        !selection.worldbookIds.contains(bookId)) {
+        !selection.worldbookIds.contains(bookId) &&
+        !approvedCatalogBookIds.contains(bookId)) {
       TavernProtocol.fail(TavernError.denied);
     }
     // Freeze untrusted input before the first asynchronous gap.
@@ -121,7 +126,8 @@ final class ChatCardWorldbookPatch {
       }
       final size = utf8.encode(jsonEncode(value)).length;
       bytes += size + (result.isEmpty ? 0 : 1);
-      if (size > maxSparseEntryBytes || bytes > maxSparseBytes ||
+      if (size > maxSparseEntryBytes ||
+          bytes > maxSparseBytes ||
           result.length >= maxSparseEntries) {
         TavernProtocol.fail(TavernError.limit);
       }
@@ -148,21 +154,128 @@ final class ChatCardWorldbookPatch {
       TavernProtocol.fail(TavernError.invalid);
     }
     if (selection.characterWorldbookId != baseline.id &&
-        !selection.worldbookIds.contains(baseline.id)) {
+        !selection.worldbookIds.contains(baseline.id) &&
+        !approvedCatalogBookIds.contains(baseline.id)) {
       TavernProtocol.fail(TavernError.denied);
     }
     final payload = freezeSparse(patches);
     final snapshot = await repository.read();
     check();
     final books = snapshot.worldbooks.where((book) => book.id == baseline.id);
-    if (snapshot.revision != expectedCatalogRevision || books.length != 1 ||
+    if (snapshot.revision != expectedCatalogRevision ||
+        books.length != 1 ||
         books.single != baseline) {
       _conflict();
     }
     final after = _mapSparse(baseline, payload, allowAppend: allowAppend);
     check();
-    return ChatCardWorldbookPreparedEdit._(this, contextIdentity, selection,
-        expectedCatalogRevision, baseline, after, requestCurrent);
+    return ChatCardWorldbookPreparedEdit._(
+      this,
+      contextIdentity,
+      selection,
+      expectedCatalogRevision,
+      baseline,
+      after,
+      requestCurrent,
+    );
+  }
+
+  /// Catalog names are resolved by the native host from this exact snapshot.
+  /// Unlike selected-book edits, management always requires a fresh UI decision.
+  Future<ChatCardWorldbookPreparedEdit> prepareManagement({
+    required Object contextIdentity,
+    required ChatResourceSelection selection,
+    required ResourceCatalogSnapshot baseline,
+    required ChatCardWorldbookAction action,
+    required String name,
+    required Worldbook? original,
+    required Iterable<Object?> entries,
+    required bool Function() requestCurrent,
+    ChatResourceSelection? nextSelection,
+  }) async {
+    void check() => _check(contextIdentity, selection, requestCurrent);
+    check();
+    if (name.trim().isEmpty || name.length > 4096 || name.contains('\u0000')) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
+    final payload = freezeSparse(entries);
+    final current = await repository.read();
+    check();
+    if (current.revision != baseline.revision ||
+        (original != null &&
+            current.worldbooks
+                    .where((book) => book.id == original.id)
+                    .singleOrNull !=
+                original)) {
+      _conflict();
+    }
+    Worldbook? result;
+    if (action == ChatCardWorldbookAction.rebind) {
+      if (original == null || nextSelection == null || payload.isNotEmpty) {
+        TavernProtocol.fail(TavernError.invalid);
+      }
+      result = original;
+    } else if (action == ChatCardWorldbookAction.delete) {
+      if (original == null || payload.isNotEmpty) {
+        TavernProtocol.fail(TavernError.invalid);
+      }
+    } else {
+      if (original == null &&
+          current.worldbooks.any((book) => book.name == name)) {
+        _conflict();
+      }
+      final base =
+          original ??
+          Worldbook(id: newOpaqueId(), name: name, entries: const []);
+      final originalUids = TavernResourceDtoMapper.worldbookEntries(base)
+          .map((entry) => entry['uid'])
+          .toSet();
+      final incomingUids = <int>{};
+      final changes = <Map<String, Object?>>[];
+      for (final (index, entry) in payload.indexed) {
+        TavernProtocol.keys(entry, const {'uid', 'create'});
+        final uid = entry['uid'];
+        final fields = entry['create'];
+        if (uid is! int ||
+            fields is! Map<String, Object?> ||
+            !incomingUids.add(uid)) {
+          TavernProtocol.fail(TavernError.invalid);
+        }
+        changes.add(
+          originalUids.contains(uid)
+              ? {'uid': uid, ...fields, 'index': index}
+              : {...entry, 'index': index},
+        );
+      }
+      for (final uid in originalUids) {
+        if (!incomingUids.contains(uid)) {
+          changes.add({'uid': uid, 'remove': true});
+        }
+      }
+      final draft = _mapSparse(base, changes, allowAppend: true);
+      result = Worldbook(
+        id: draft.id,
+        name: draft.name,
+        entries: draft.entries,
+        source: draft.source,
+        revision: original?.revision ?? 0,
+      );
+    }
+    if (action == ChatCardWorldbookAction.createAndBind) {
+      nextSelection = selection.withIds(ResourceKind.worldbook, [result!.id]);
+    }
+    check();
+    return ChatCardWorldbookPreparedEdit._management(
+      this,
+      contextIdentity,
+      selection,
+      baseline.revision,
+      original,
+      result,
+      requestCurrent,
+      action,
+      nextSelection,
+    );
   }
 
   /// Call ONLY from trusted UI after displaying this exact draft and explicitly
@@ -184,6 +297,12 @@ final class ChatCardWorldbookPatch {
   Future<ResourceCatalogSnapshot> commit(
     ChatCardWorldbookPreparedEdit edit, {
     required ChatCardWorldbookApproval approval,
+    Future<void> Function(
+      ChatResourceSelection selection,
+      void Function() checkCurrent,
+    )?
+    publishBinding,
+    void Function(ResourceCatalogSnapshot snapshot)? onCatalogPublished,
   }) async {
     _checkEdit(edit);
     if (!identical(approval._edit, edit) || approval._revoked) {
@@ -192,7 +311,6 @@ final class ChatCardWorldbookPatch {
     if (edit._attempted) TavernProtocol.fail(TavernError.denied);
     edit._attempted = true;
     final publish = publishGuarded;
-    if (publish == null) TavernProtocol.fail(TavernError.unavailable);
     void check() {
       _checkEdit(edit);
       if (approval._revoked) TavernProtocol.fail(TavernError.stale);
@@ -201,14 +319,22 @@ final class ChatCardWorldbookPatch {
     check();
     final current = await repository.read();
     check();
-    final books = current.worldbooks.where((book) => book.id == edit.before.id);
+    final original = edit.originalBook;
+    final books = current.worldbooks.where((book) => book.id == original?.id);
     if (current.revision != edit.catalogRevision ||
-        books.length != 1 ||
-        books.single != edit.before) {
+        (original != null && (books.length != 1 || books.single != original))) {
       _conflict();
+    }
+    if (edit.nextSelection != null && publishBinding == null) {
+      TavernProtocol.fail(TavernError.unavailable);
     }
     // An unchanged round trip needs no publication or revision churn.
     if (!edit.hasChanges) return current;
+    if (edit.action == ChatCardWorldbookAction.rebind) {
+      await publishBinding!(edit.nextSelection!, check);
+      return current;
+    }
+    if (publish == null) TavernProtocol.fail(TavernError.unavailable);
     var invoked = false;
     var finished = false;
     ResourceCatalogSnapshot? updated;
@@ -220,11 +346,25 @@ final class ChatCardWorldbookPatch {
           check();
           if (invoked || finished) TavernProtocol.fail(TavernError.denied);
           invoked = true;
-          updated = await repository.updateGuarded(
-            edit.after,
-            expectedRevision: edit.catalogRevision,
-            checkCurrent: check,
-          );
+          updated = await switch (edit.action) {
+            ChatCardWorldbookAction.create ||
+            ChatCardWorldbookAction.createAndBind => repository.addGuarded(
+              edit.after,
+              expectedRevision: edit.catalogRevision,
+              checkCurrent: check,
+            ),
+            ChatCardWorldbookAction.delete => repository.deleteGuarded(
+              edit.before,
+              expectedRevision: edit.catalogRevision,
+              checkCurrent: check,
+            ),
+            ChatCardWorldbookAction.update => repository.updateGuarded(
+              edit.after,
+              expectedRevision: edit.catalogRevision,
+              checkCurrent: check,
+            ),
+            ChatCardWorldbookAction.rebind => throw StateError('invalid'),
+          };
           // The repository checked the lease synchronously at publication.
           // A returned snapshot is committed, even if its transport now closes.
           return updated!;
@@ -234,12 +374,23 @@ final class ChatCardWorldbookPatch {
       if (!invoked || !identical(updated, result)) {
         TavernProtocol.fail(TavernError.unavailable);
       }
-      final saved = result.worldbooks.where((book) => book.id == edit.after.id);
-      if (saved.length != 1 ||
-          result.revision <= edit.catalogRevision ||
-          saved.single.revision <= edit.before.revision ||
-          saved.single != edit.after.withRevision(saved.single.revision)) {
+      final target = edit.resultBook ?? edit.before;
+      final saved = result.worldbooks.where((book) => book.id == target.id);
+      if (result.revision <= edit.catalogRevision ||
+          (edit.action == ChatCardWorldbookAction.delete
+              ? saved.isNotEmpty
+              : saved.length != 1 ||
+                    saved.single.revision <=
+                        (edit.originalBook?.revision ?? 0) ||
+                    saved.single !=
+                        edit.after.withRevision(saved.single.revision))) {
         TavernProtocol.fail(TavernError.unavailable);
+      }
+      // Catalog and session selection have different durable owners. Record
+      // this real publication before a subsequent binding can fail or revoke.
+      onCatalogPublished?.call(result);
+      if (edit.nextSelection != null) {
+        await publishBinding!(edit.nextSelection!, check);
       }
       return result;
     } finally {
@@ -284,20 +435,43 @@ final class ChatCardWorldbookPreparedEdit {
     this._contextIdentity,
     this.selection,
     this.catalogRevision,
-    this.before,
-    this.after,
+    Worldbook before,
+    Worldbook after,
     this._requestCurrent,
-  );
+  ) : originalBook = before,
+      resultBook = after,
+      action = ChatCardWorldbookAction.update,
+      isManagement = false,
+      nextSelection = null;
+
+  ChatCardWorldbookPreparedEdit._management(
+    this._owner,
+    this._contextIdentity,
+    this.selection,
+    this.catalogRevision,
+    this.originalBook,
+    this.resultBook,
+    this._requestCurrent,
+    this.action,
+    this.nextSelection,
+  ) : isManagement = true;
   final ChatCardWorldbookPatch _owner;
   final Object _contextIdentity;
   final ChatResourceSelection selection;
   final int catalogRevision;
-  final Worldbook before;
-  final Worldbook after;
+  final Worldbook? originalBook;
+  final Worldbook? resultBook;
+  final ChatCardWorldbookAction action;
+  final bool isManagement;
+  final ChatResourceSelection? nextSelection;
+  Worldbook get before => originalBook ?? (throw StateError('invalid'));
+  Worldbook get after => resultBook ?? (throw StateError('invalid'));
   final bool Function() _requestCurrent;
   bool _attempted = false;
   bool _revoked = false;
-  bool get hasChanges => before != after;
+  bool get hasChanges =>
+      originalBook != resultBook ||
+      (nextSelection != null && nextSelection != selection);
   void revoke() => _revoked = true;
 }
 
@@ -318,45 +492,97 @@ Worldbook _mapSparse(
   final original = TavernResourceDtoMapper.worldbookEntries(before);
   final byUid = <int, Map<String, Object?>>{};
   final additions = <(int, Map<String, Object?>)>[];
-  var maxUid = -1;
-  for (final dto in original) {
-    final uid = dto['uid']! as int;
-    if (uid > maxUid) maxUid = uid;
-  }
+  final removed = <int>{};
+  final positions = <int, int>{};
+  final originalUids = original.map((entry) => entry['uid']).toSet();
+  final addedUids = <int>{};
   for (final patch in payload) {
     final uid = patch['uid']! as int;
-    if (!patch.containsKey('create')) {
-      if (additions.isNotEmpty) TavernProtocol.fail(TavernError.invalid);
-      byUid[uid] = patch;
+    if (patch.containsKey('remove') || patch.containsKey('index')) {
+      if (!allowAppend) TavernProtocol.fail(TavernError.unavailable);
+      if (patch.containsKey('remove')) {
+        TavernProtocol.keys(patch, const {'uid', 'remove'});
+        if (patch['remove'] != true) TavernProtocol.fail(TavernError.invalid);
+        removed.add(uid);
+        continue;
+      }
+      final position = patch['index'];
+      if (position is! int || position < 0) {
+        TavernProtocol.fail(TavernError.invalid);
+      }
+      positions[uid] = position;
+    }
+    final fieldsPatch = {...patch}..remove('index');
+    if (!fieldsPatch.containsKey('create')) {
+      byUid[uid] = fieldsPatch;
       continue;
     }
     if (!allowAppend) TavernProtocol.fail(TavernError.unavailable);
-    TavernProtocol.keys(patch, const {'uid', 'create'});
-    final fields = patch['create'];
-    if (uid <= maxUid || fields is! Map<String, Object?>) {
+    TavernProtocol.keys(fieldsPatch, const {'uid', 'create'});
+    final fields = fieldsPatch['create'];
+    if (originalUids.contains(uid) ||
+        !addedUids.add(uid) ||
+        fields is! Map<String, Object?>) {
       TavernProtocol.fail(TavernError.invalid);
     }
-    maxUid = uid;
     additions.add((uid, fields));
   }
-  if (before.entries.length + additions.length > ResourceCatalogLimits.entries) {
+  if (!originalUids.containsAll(removed)) {
+    TavernProtocol.fail(TavernError.invalid);
+  }
+  if (before.entries.length - removed.length + additions.length >
+      ResourceCatalogLimits.entries) {
     TavernProtocol.fail(TavernError.limit);
   }
   final entries = <WorldbookEntry>[];
   final expected = <Map<String, Object?>>[];
   for (var index = 0; index < original.length; index++) {
     final dto = original[index];
+    if (removed.contains(dto['uid'])) continue;
     final patch = byUid.remove(dto['uid']);
     final next = patch == null ? dto : _mergeSparse(dto, patch);
-    entries.add(patch == null ? before.entries[index] :
-        _entry(before.entries[index], dto, next));
+    entries.add(
+      patch == null
+          ? before.entries[index]
+          : _entry(before.entries[index], dto, next),
+    );
     expected.add(next);
   }
   if (byUid.isNotEmpty) TavernProtocol.fail(TavernError.invalid);
-  final source = additions.isEmpty ? before.source :
-      _appendEntries(before, additions, entries, expected);
-  final after = Worldbook(id: before.id, name: before.name, entries: entries,
-      source: source, revision: before.revision);
+  final source = additions.isEmpty
+      ? before.source
+      : _appendEntries(before, additions, entries, expected);
+  if (positions.isNotEmpty) {
+    final ordered = <int, (WorldbookEntry, Map<String, Object?>)>{};
+    if (positions.length != entries.length) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
+    for (var index = 0; index < entries.length; index++) {
+      final position = positions[expected[index]['uid']];
+      if (position == null ||
+          position >= entries.length ||
+          ordered.containsKey(position)) {
+        TavernProtocol.fail(TavernError.invalid);
+      }
+      ordered[position] = (entries[index], expected[index]);
+    }
+    entries.clear();
+    expected.clear();
+    for (var index = 0; index < ordered.length; index++) {
+      entries.add(ordered[index]!.$1);
+      expected.add(ordered[index]!.$2);
+    }
+  }
+  var after = Worldbook(
+    id: before.id,
+    name: before.name,
+    entries: entries,
+    source: source,
+    revision: before.revision,
+  );
+  if (removed.isNotEmpty || positions.isNotEmpty) {
+    after = _freezeStructuralSource(after, expected);
+  }
   switch (checkWorldbook(after)) {
     case WorldbookProblem.invalid:
       TavernProtocol.fail(TavernError.invalid);
@@ -368,6 +594,58 @@ Worldbook _mapSparse(
       }
       return after;
   }
+}
+
+/// Freeze public UIDs before deleting or reordering native entries. Rebuild only
+/// source membership/order from the lossless exporter; keep every Nyx identity,
+/// compatibility strategy and unknown source field belonging to retained entries.
+Worldbook _freezeStructuralSource(
+  Worldbook after,
+  List<Map<String, Object?>> expected,
+) {
+  final root = exportStWorldbookDocument(after);
+  final book = stWorldbookIn(root)!;
+  final rawEntries = book['entries'];
+  final values = <(String, Map<String, dynamic>)>[
+    if (rawEntries is Map<String, dynamic>)
+      for (final item in rawEntries.entries)
+        if (item.value is Map<String, dynamic>)
+          (item.key, item.value as Map<String, dynamic>),
+    if (rawEntries is List<dynamic>)
+      for (final (index, value) in rawEntries.indexed)
+        if (value is Map<String, dynamic>) ('$index', value),
+  ];
+  if (values.length != after.entries.length) {
+    TavernProtocol.fail(TavernError.invalid);
+  }
+  for (var index = 0; index < values.length; index++) {
+    final raw = values[index].$2;
+    final uid = expected[index]['uid'];
+    raw[rawEntries is List ? 'id' : 'uid'] = uid;
+    if (raw.containsKey('uid')) raw['uid'] = uid;
+  }
+  final document = jsonEncode(root);
+  // Enforce the same byte/node limits used for persisted imported sources.
+  readWorldbookDocument(document);
+  return Worldbook(
+    id: after.id,
+    name: after.name,
+    revision: after.revision,
+    source: WorldbookSource(
+      document: document,
+      projectedName: after.name,
+      bookSettings: worldbookBookSettingsFromBook(book),
+    ),
+    entries: [
+      for (var index = 0; index < values.length; index++)
+        after.entries[index].copyWith(
+          compatibility: after.entries[index].compatibility.copyWith(
+            document: () => jsonEncode(values[index].$2),
+            sourceKey: () => values[index].$1,
+          ),
+        ),
+    ],
+  );
 }
 
 /// Persist newly assigned compatibility UIDs without taking raw ST JSON from
@@ -387,11 +665,16 @@ WorldbookSource _appendEntries(
   if (rawEntries is! Map<String, dynamic> && rawEntries is! List<dynamic>) {
     TavernProtocol.fail(TavernError.unavailable);
   }
-  final defaults = TavernResourceDtoMapper.worldbookEntries(Worldbook(
-    id: before.id, name: before.name, entries: [WorldbookEntry(id: 'default')],
-  )).single;
+  final defaults = TavernResourceDtoMapper.worldbookEntries(
+    Worldbook(
+      id: before.id,
+      name: before.name,
+      entries: [WorldbookEntry(id: 'default')],
+    ),
+  ).single;
   for (final (uid, fields) in additions) {
-    if (fields['name'] is! String || fields['content'] is! String ||
+    if (fields['name'] is! String ||
+        fields['content'] is! String ||
         fields.keys.any((key) => key == 'uid' || !defaults.containsKey(key))) {
       TavernProtocol.fail(TavernError.invalid);
     }
@@ -420,7 +703,8 @@ WorldbookSource _appendEntries(
     final blank = WorldbookEntry(
       id: newOpaqueId(),
       compatibility: WorldbookEntryCompatibility(
-        document: jsonEncode(raw), sourceKey: sourceKey,
+        document: jsonEncode(raw),
+        sourceKey: sourceKey,
       ),
     );
     final baseline = <String, Object?>{...defaults, 'uid': uid};
@@ -440,23 +724,45 @@ WorldbookSource _appendEntries(
 
 /// Only public fields are accepted. Native source/extra are never script input.
 Map<String, Object?> _mergeSparse(
-  Map<String, Object?> before, Map<String, Object?> patch,
+  Map<String, Object?> before,
+  Map<String, Object?> patch,
 ) {
   const aliases = {
-    'comment', 'keys', 'key', 'type', 'constant', 'depth', 'order',
-    'filters', 'filter', 'logic', 'scan_depth', 'exclude_recursion',
-    'prevent_recursion', 'delay_until_recursion', 'sticky', 'cooldown', 'delay',
+    'comment',
+    'keys',
+    'key',
+    'type',
+    'constant',
+    'depth',
+    'order',
+    'filters',
+    'filter',
+    'logic',
+    'scan_depth',
+    'exclude_recursion',
+    'prevent_recursion',
+    'delay_until_recursion',
+    'sticky',
+    'cooldown',
+    'delay',
   };
-  if (patch.keys.any((key) => !before.containsKey(key) && !aliases.contains(key))) {
+  if (patch.keys.any(
+    (key) => !before.containsKey(key) && !aliases.contains(key),
+  )) {
     TavernProtocol.fail(TavernError.unavailable);
   }
-  Map<String, Object?> merge(Map<String, Object?> base, Map<String, Object?> value) {
+  Map<String, Object?> merge(
+    Map<String, Object?> base,
+    Map<String, Object?> value,
+  ) {
     final result = <String, Object?>{...base};
     for (final item in value.entries) {
       if (!base.containsKey(item.key)) TavernProtocol.fail(TavernError.invalid);
       final old = base[item.key];
       if (old is Map<String, Object?>) {
-        if (item.value is! Map<String, Object?>) TavernProtocol.fail(TavernError.invalid);
+        if (item.value is! Map<String, Object?>) {
+          TavernProtocol.fail(TavernError.invalid);
+        }
         result[item.key] = merge(old, item.value! as Map<String, Object?>);
       } else {
         result[item.key] = item.value;
@@ -464,15 +770,20 @@ Map<String, Object?> _mergeSparse(
     }
     return result;
   }
+
   final modern = <String, Object?>{
     for (final item in patch.entries)
-      if (before.containsKey(item.key) && item.key != 'position') item.key: item.value,
+      if (before.containsKey(item.key) && item.key != 'position')
+        item.key: item.value,
   };
   final position = patch['position'];
   if (patch.containsKey('position')) {
     if (position is String) {
       if (position.startsWith('at_depth_as_')) {
-        modern['position'] = {'type': 'at_depth', 'role': position.substring(12)};
+        modern['position'] = {
+          'type': 'at_depth',
+          'role': position.substring(12),
+        };
       } else {
         modern['position'] = {'type': position};
       }
@@ -487,16 +798,21 @@ Map<String, Object?> _mergeSparse(
     }
     result[key] = value;
   }
+
   void nested(String parent, String key, Object? value) {
     final fields = result[parent]! as Map<String, Object?>;
     final supplied = modern[parent];
-    if (supplied is Map && supplied.containsKey(key) && !_same(supplied[key], value)) {
+    if (supplied is Map &&
+        supplied.containsKey(key) &&
+        !_same(supplied[key], value)) {
       TavernProtocol.fail(TavernError.invalid);
     }
     result[parent] = {...fields, key: value};
   }
+
   void alias(String first, String second, void Function(Object?) apply) {
-    if (patch.containsKey(first) && patch.containsKey(second) &&
+    if (patch.containsKey(first) &&
+        patch.containsKey(second) &&
         !_same(patch[first], patch[second])) {
       TavernProtocol.fail(TavernError.invalid);
     }
@@ -504,43 +820,63 @@ Map<String, Object?> _mergeSparse(
       apply(patch.containsKey(first) ? patch[first] : patch[second]);
     }
   }
+
   if (patch.containsKey('comment')) put('name', patch['comment']);
   alias('keys', 'key', (value) => nested('strategy', 'keys', value));
   if (patch.containsKey('type')) nested('strategy', 'type', patch['type']);
   if (patch.containsKey('constant')) {
     final type = _bool(patch['constant']) ? 'constant' : 'selective';
-    if (patch.containsKey('type') && patch['type'] != type) TavernProtocol.fail(TavernError.invalid);
+    if (patch.containsKey('type') && patch['type'] != type) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
     nested('strategy', 'type', type);
   }
   alias('filters', 'filter', (value) {
     final strategy = result['strategy']! as Map<String, Object?>;
     final secondary = strategy['keys_secondary']! as Map<String, Object?>;
     final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
-    if (supplied is Map && supplied.containsKey('keys') && !_same(supplied['keys'], value)) {
+    if (supplied is Map &&
+        supplied.containsKey('keys') &&
+        !_same(supplied['keys'], value)) {
       TavernProtocol.fail(TavernError.invalid);
     }
-    result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'keys': value}};
+    result['strategy'] = {
+      ...strategy,
+      'keys_secondary': {...secondary, 'keys': value},
+    };
   });
   if (patch.containsKey('logic')) {
     final strategy = result['strategy']! as Map<String, Object?>;
     final secondary = strategy['keys_secondary']! as Map<String, Object?>;
     final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
-    if (supplied is Map && supplied.containsKey('logic') && supplied['logic'] != patch['logic']) {
+    if (supplied is Map &&
+        supplied.containsKey('logic') &&
+        supplied['logic'] != patch['logic']) {
       TavernProtocol.fail(TavernError.invalid);
     }
-    result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'logic': patch['logic']}};
+    result['strategy'] = {
+      ...strategy,
+      'keys_secondary': {...secondary, 'logic': patch['logic']},
+    };
   }
-  if (patch.containsKey('scan_depth')) nested('strategy', 'scan_depth', patch['scan_depth']);
+  if (patch.containsKey('scan_depth')) {
+    nested('strategy', 'scan_depth', patch['scan_depth']);
+  }
   for (final key in ['depth', 'order']) {
     if (patch.containsKey(key)) nested('position', key, patch[key]);
   }
   for (final (alias, key) in [
-    ('exclude_recursion', 'prevent_incoming'), ('prevent_recursion', 'prevent_outgoing'),
+    ('exclude_recursion', 'prevent_incoming'),
+    ('prevent_recursion', 'prevent_outgoing'),
     ('delay_until_recursion', 'delay_until'),
   ]) {
     if (patch.containsKey(alias)) {
       final value = patch[alias];
-      nested('recursion', key, alias == 'delay_until_recursion' && value == false ? null : value);
+      nested(
+        'recursion',
+        key,
+        alias == 'delay_until_recursion' && value == false ? null : value,
+      );
     }
   }
   for (final key in ['sticky', 'cooldown', 'delay']) {

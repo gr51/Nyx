@@ -19,6 +19,7 @@ import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/services/chat_card_script_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
@@ -322,7 +323,7 @@ Matcher _platformError(String code) => throwsA(
 final class _Composition {
   _Composition(this.model, this.sessions, this.resources, this.generation) {
     host = ChatCardScriptHost(
-      chat: model,
+      chat: ChatCardSessionAdapter(model),
       isCurrent: () => true,
       isAuthorized: () => true,
       onResourcesChanged: () {

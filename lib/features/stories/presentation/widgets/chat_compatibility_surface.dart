@@ -10,7 +10,7 @@ import 'package:nyx/features/stories/domain/models/variable_address.dart';
 import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_variable_view.dart';
-import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_session_host.dart';
 
 /// 只把会话唯一的 WebView 挂到其所属楼层。
 class ChatInlineCompatibilityScope extends InheritedWidget {
@@ -64,7 +64,7 @@ final class ChatCardSurfaceRequest {
     this.storageRepository,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget fallback;
   final CharacterRepository? characters;
   final bool active;
@@ -95,7 +95,7 @@ final class ChatCardSurfacePoolRequest {
     this.maxRetainedSessions = 3,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   builder;
   final void Function(ChatCardSurfaceSessionHandle handle) onHandle;
@@ -159,7 +159,7 @@ ChatCardSurfaceRuntime? _runtimeFor(String? protocol) {
   return surface is ChatCardSurfaceRuntime ? surface : null;
 }
 
-String? _currentProtocol(ChatViewModel chat) =>
+String? _currentProtocol(ChatCardSessionHost chat) =>
     chat.currentSession?.character.runtimeProtocol.name;
 
 /// 单张卡片的 WebView 内置视图；插件未接管时保持原生正文。
@@ -180,7 +180,7 @@ class ChatCompatibilitySurface extends StatelessWidget {
     this.storageRepository,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget fallback;
   final CharacterRepository? characters;
   final bool active;
@@ -241,7 +241,7 @@ class ChatCompatibilitySurfacePool extends StatefulWidget {
     this.maxRetainedSessions = 3,
   });
 
-  final ChatViewModel chat;
+  final ChatCardSessionHost chat;
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   builder;
   final CharacterRepository? characters;
