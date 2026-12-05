@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'generate_web_host.dart' show normalizePigeonOutput;
+
 const _contracts = <String, List<String>>{
   'pigeons/web_host.dart': [
     'lib/core/platform/generated/web_host.g.dart',
@@ -280,7 +282,10 @@ final class _Gate {
             continue;
           }
           final expected = file(path).readAsBytesSync();
-          final actual = generated.readAsBytesSync();
+          // 与正式 WebHost 生成入口共用确定性后处理，工作区产物仍严格按字节比较。
+          final actual = entry.key == 'pigeons/web_host.dart'
+              ? utf8.encode(normalizePigeonOutput(generated.readAsStringSync()))
+              : generated.readAsBytesSync();
           if (expected.length != actual.length ||
               Iterable<int>.generate(expected.length).any((i) => expected[i] != actual[i])) {
             fail('pigeon-byte-drift', path);

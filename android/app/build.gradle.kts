@@ -9,6 +9,7 @@ plugins {
 dependencies {
     // WebHost 目标 API 需要 AndroidX WebKit ProfileStore / WebMessageListener 能力。
     implementation("androidx.webkit:webkit:1.15.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 android {
@@ -97,12 +98,13 @@ val kotlinJvmCheckClasspath = files(
     fileTree(kotlinJvmCheckAarDirectory) { include("*.jar") },
 ).builtBy(extractKotlinJvmCheckAars)
 val kotlinJvmCheckMains = listOf(
+    "app.nyx.nyx.plugins.PluginAssetPolicyTest",
     "app.nyx.nyx.compatibility.CompatibilityScriptRequestLeasesTest",
     "app.nyx.nyx.compatibility.CompatibilityLeaseAdversarialTest",
     "app.nyx.nyx.compatibility.CompatibilityWebViewLifecycleTest",
     "app.nyx.nyx.compatibility.CompatibilityScriptAssetsResourceTest",
 )
-// 13 个自有生产依赖源码 + 四个既有 main 检查。
+// 14 个自有生产依赖源码 + 五个独立 JVM 检查入口。
 val kotlinJvmCheckSources = files(
     listOf(
         "plugins/PluginAssetPolicy.kt",
@@ -156,6 +158,6 @@ val kotlinJvmCheckExecutions = kotlinJvmCheckMains.map { mainClassName ->
 }
 tasks.register("runKotlinJvmChecks") {
     group = "verification"
-    description = "Compile and run all five existing Kotlin JVM main checks."
+    description = "Compile and run the existing compatibility Kotlin JVM main checks."
     dependsOn(kotlinJvmCheckExecutions)
 }

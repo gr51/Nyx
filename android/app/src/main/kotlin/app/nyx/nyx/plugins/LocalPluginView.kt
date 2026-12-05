@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Message
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.*
 import android.widget.FrameLayout
 import androidx.webkit.WebMessageCompat
@@ -24,11 +25,15 @@ import app.nyx.nyx.webview.WebHostPluginStartMessage
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.platform.PlatformView
 import org.json.JSONObject
+import org.json.JSONTokener
 
 private const val maxGenerationText = 1024 * 1024
 private const val maxHostMessageBytes = 8 * 1024 * 1024
 private const val hostChunkUnits = 16 * 1024
 private const val storageDeadlineMillis = 29_000L
+private const val maxSdkResultUnits = 262144
+// 留出共享桥信封开销，保持其原有 256 KiB 完整回执预算不变。
+private const val maxSdkResultBytes = 240 * 1024
 private const val maxPluginJsonDepth = 64
 private const val maxPluginJsonNodes = 262144
 private val generationErrorCode = Regex("[a-z_]{1,64}")
@@ -43,7 +48,11 @@ private fun parsePluginJson(raw: String): JSONObject =
 
 private class PluginStartFailure(val code: String) : IllegalStateException(code)
 
-private class PluginStorageLease(val reply: NyxWebMessageBridge.Reply, val deadline: Runnable)
+private class PluginPendingLease(
+    val reply: NyxWebMessageBridge.Reply,
+    val deadline: Runnable,
+    val expiresAt: Long = Long.MAX_VALUE,
+)
 
 /** 由共享宿主视图工厂按创建参数 kind 创建；控制与回调共用视图绑定名作通道后缀。 */
 internal class LocalPluginView(
@@ -66,7 +75,7 @@ internal class LocalPluginView(
     private var bridge: NyxWebMessageBridge? = null
     private var disposed = false
     private var ready = false
-    private val pending = mutableMapOf<Int, PluginStorageLease>()
+    private val pending = mutableMapOf<Int, PluginPendingLease>()
     private var generationId: Int? = null
     private var lastRequestId = 0
     private var hostMessageId = 0L
@@ -90,6 +99,11 @@ internal class LocalPluginView(
         try {
             command {
                 stop()
+                val sdk = if (request.capabilities.contains("sdk.invoke")) {
+                    runCatching {
+                        frame.context.assets.open("flutter_assets/assets/plugins/nyx-sdk.js").use { it.readBytes() }
+                    }.getOrNull() ?: throw PluginStartFailure("sdk_unavailable")
+                } else null
                 start(PluginResources(mapOf(
                     "instanceId" to request.instanceId,
                     "sessionId" to request.sessionId,
@@ -101,7 +115,7 @@ internal class LocalPluginView(
                     "capabilities" to request.capabilities,
                     "contextJson" to request.contextJson,
                     "initialState" to request.initialState,
-                )))
+                ), sdk))
             }
         } catch (failure: WebHostPigeonError) {
             if (!disposed) stop()
@@ -112,11 +126,24 @@ internal class LocalPluginView(
     override fun event(messageJson: String) = command {
         val m = parsePluginJson(messageJson)
         val r = resources ?: error("inactive")
-        require(current(r) && ready && r.matches(m) && m.optString("capability") == "chat.read" && "chat.read" in r.capabilities)
-        require(m.getString("name") in setOf("draft.changed", "turn.saved", "reply.completed"))
+        val capability = m.getString("capability")
+        val name = m.getString("name")
+        require(current(r) && r.matches(m) && capability in r.capabilities)
         val payload = m.getJSONObject("payload")
-        require(payload.toString().length <= 262144)
-        if (m.getString("name") == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
+        when (capability) {
+            "chat.read" -> {
+                require(ready && name in setOf("draft.changed", "turn.saved", "reply.completed"))
+                require(payload.toString().length <= 262144)
+                if (name == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
+            }
+            "sdk.invoke" -> {
+                // activate 中的注册与读取可同步产生事件；仍须绑定当前文档全部身份字段。
+                require(r.isDocumentReady() && r.matchesDocument(m) && name == "sdk.event")
+                val json = payload.toString()
+                require(json.length <= maxSdkResultUnits && json.toByteArray(Charsets.UTF_8).size <= maxSdkResultBytes)
+            }
+            else -> error("invalid_plugin_event")
+        }
         if (!postPluginPayload(r, m.put("kind", "event"))) {
             fail("load_failed")
             throw PluginStartFailure("load_failed")
@@ -271,6 +298,7 @@ internal class LocalPluginView(
         val capability = when (method) {
             "ready", "failed" -> "ui.render"
             "get", "set" -> "storage.local"
+            "sdk" -> "sdk.invoke"
             "generate", "generateRaw", "stopGeneration" -> "chat.generate"
             else -> null
         }
@@ -278,7 +306,7 @@ internal class LocalPluginView(
             transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
             return
         }
-        if (method in setOf("get", "set", "generate", "generateRaw")) {
+        if (method in setOf("get", "set", "sdk", "generate", "generateRaw")) {
             val id = m.opt("id") as? Int
             if (id == null || id <= lastRequestId || id in pending || id == generationId) {
                 transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
@@ -299,6 +327,7 @@ internal class LocalPluginView(
                 transport.success(acknowledgement(r))
                 fail("plugin_failed")
             }
+            "sdk" -> sdk(r, m, transport)
             "generate", "generateRaw" -> generate(r, m, transport)
             "stopGeneration" -> {
                 val id = m.opt("id") as? Int
@@ -325,7 +354,7 @@ internal class LocalPluginView(
                     val lease = pending.remove(id) ?: return@Runnable
                     lease.reply.fail(NyxWebMessageBridge.ReplyError.TIMEOUT)
                 }
-                pending[id] = PluginStorageLease(transport, deadline)
+                pending[id] = PluginPendingLease(transport, deadline)
                 if (!main.postDelayed(deadline, storageDeadlineMillis)) {
                     pending.remove(id)
                     transport.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
@@ -350,6 +379,94 @@ internal class LocalPluginView(
             }
         }
     }
+
+    private fun sdk(r: PluginResources, request: JSONObject, transport: NyxWebMessageBridge.Reply) {
+        val id = request.opt("id") as? Int
+        val operation = request.opt("operation") as? String
+        if (id == null || operation == null || request.opt("arguments") !is JSONObject) {
+            transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
+            return
+        }
+        // 文档已取得租约即可进入通用传输；业务写入的活跃语义交由 Dart 裁决。
+        if (!current(r) || !r.isDocumentReady() || !r.matchesDocument(request)) {
+            transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
+            return
+        }
+        if (pending.size >= 16) {
+            transport.fail(NyxWebMessageBridge.ReplyError.BUSY)
+            return
+        }
+        lateinit var lease: PluginPendingLease
+        val timeout = Runnable {
+            if (!current(r) || pending[id] !== lease) return@Runnable
+            pending.remove(id)
+            lease.reply.fail(NyxWebMessageBridge.ReplyError.TIMEOUT)
+        }
+        lease = PluginPendingLease(transport, timeout, SystemClock.elapsedRealtime() + storageDeadlineMillis)
+        pending[id] = lease
+        if (!main.postDelayed(timeout, storageDeadlineMillis)) {
+            pending.remove(id)
+            transport.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
+            return
+        }
+        try {
+            callbacks.sdk(r.transportMessage(request).toString()) { outcome ->
+                if (Looper.myLooper() == Looper.getMainLooper()) completeSdk(r, id, lease, outcome)
+                else main.post { completeSdk(r, id, lease, outcome) }
+            }
+        } catch (_: Exception) {
+            if (current(r) && pending[id] === lease) {
+                pending.remove(id)
+                main.removeCallbacks(timeout)
+                transport.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
+            }
+        }
+    }
+
+    private fun completeSdk(r: PluginResources, id: Int, lease: PluginPendingLease, outcome: Result<String>) {
+        if (!current(r) || !r.isDocumentReady() || pending[id] !== lease) return
+        pending.remove(id)
+        main.removeCallbacks(lease.deadline)
+        if (SystemClock.elapsedRealtime() >= lease.expiresAt) {
+            lease.reply.fail(NyxWebMessageBridge.ReplyError.TIMEOUT)
+            return
+        }
+        val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", false)
+        val raw = outcome.getOrNull()
+        when {
+            outcome.isFailure -> wire.put("error", sdkFailureCode(outcome.exceptionOrNull()))
+            raw == null -> wire.put("error", "invalid_response")
+            raw.length > maxSdkResultUnits || raw.toByteArray(Charsets.UTF_8).size > maxSdkResultBytes ->
+                wire.put("error", "response_too_large")
+            else -> {
+                // 用固定单字段对象复用严格扫描器，使标量、数组与 JSON null 同样接受完整语法校验。
+                // 深度和节点预留外层传输信封，不扩大共享桥原有上限。
+                val parsed = NyxWebMessageBridge.parseObject(
+                    "{\"value\":$raw}",
+                    maxBytes = maxSdkResultBytes + 10,
+                    maxDepth = 23,
+                    maxNodes = 8160,
+                )
+                if (parsed == null || parsed.length() != 1 || !parsed.has("value")) wire.put("error", "invalid_response")
+                else {
+                    // 单字段包装仍须恰好包含一个根值，不能由原始文本闭合包装后追加成员。
+                    val tokener = JSONTokener(raw)
+                    val value = runCatching {
+                        val decoded = tokener.nextValue()
+                        if (tokener.nextClean() != '\u0000') null else decoded
+                    }.getOrNull()
+                    if (value == null) wire.put("error", "invalid_response")
+                    else wire.put("ok", true).put("value", value)
+                }
+            }
+        }
+        val json = wire.toString()
+        if (SystemClock.elapsedRealtime() >= lease.expiresAt) lease.reply.fail(NyxWebMessageBridge.ReplyError.TIMEOUT)
+        else if (current(r) && r.isDocumentReady()) lease.reply.success(json)
+    }
+
+    private fun sdkFailureCode(error: Throwable?): String =
+        (error as? WebHostPigeonError)?.code?.takeIf { it.matches(generationErrorCode) } ?: "sdk_unavailable"
 
     private fun acknowledgement(r: PluginResources) = "{\"accepted\":true,\"sessionId\":${JSONObject.quote(r.sessionId)},\"epoch\":${r.epoch},\"generation\":${r.generation},\"documentLeaseId\":${JSONObject.quote(r.documentLeaseId)}}"
 

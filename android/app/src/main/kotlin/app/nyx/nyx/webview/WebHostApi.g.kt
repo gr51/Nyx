@@ -1563,7 +1563,7 @@ class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
     sink.endOfStream()
   }
 }
-      
+
 /**
  * 每个绑定只使用一个订阅。先订阅再启动；无接收者时拒绝新脚本请求。
  * 退订或替换订阅时撤销其在途租约；旧挂载的事件不得投递给新挂载。
@@ -1613,7 +1613,7 @@ abstract class EventsStreamHandler : WebHostApiPigeonEventChannelWrapper<WebHost
 
   override fun onCancel(p0: Any?) {}
 }
-      
+
 /**
  * 除视图绑定内的能力探测外，每个命令都传入 scope；Android 仍须检查当前视图、
  * origin、主帧、租约、版本、事件种类、负载预算和外网策略。
@@ -2046,7 +2046,9 @@ interface NyxPluginHostApi {
   }
 }
 /**
- * 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+ * 原生向 Dart 转交插件文档的状态、存储、通用 SDK 与生成请求；Dart 逐项核对 scope 与能力。
+ * sdk 返回任意值的 JSON 编码（null 写为字符串 "null"），不附加业务信封；
+ * 原生校验结果的长度、UTF-8、深度及节点预算，再绑定原文档租约回执。
  * storage 的 get 返回值、generation 的文本均受原有长度上限约束。
  *
  * Generated class from Pigeon that represents Flutter messages that can be called from Kotlin.
@@ -2072,7 +2074,7 @@ class NyxPluginHostCallbackApi(private val binaryMessenger: BinaryMessenger, pri
         }
       } else {
         callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
-      } 
+      }
     }
   }
   fun storage(messageJsonArg: String, callback: (Result<String?>) -> Unit)
@@ -2090,7 +2092,27 @@ class NyxPluginHostCallbackApi(private val binaryMessenger: BinaryMessenger, pri
         }
       } else {
         callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
-      } 
+      }
+    }
+  }
+  fun sdk(messageJsonArg: String, callback: (Result<String>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.sdk$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(messageJsonArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(WebHostPigeonError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else if (it[0] == null) {
+          callback(Result.failure(WebHostPigeonError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as String
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
+      }
     }
   }
   fun generation(messageJsonArg: String, callback: (Result<String>) -> Unit)
@@ -2110,7 +2132,7 @@ class NyxPluginHostCallbackApi(private val binaryMessenger: BinaryMessenger, pri
         }
       } else {
         callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
-      } 
+      }
     }
   }
 }

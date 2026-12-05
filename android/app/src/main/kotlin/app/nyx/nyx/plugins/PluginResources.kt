@@ -9,7 +9,7 @@ import app.nyx.nyx.webview.NyxWebResourceCache
 import org.json.JSONObject
 import java.util.UUID
 
-internal class PluginResources(config: Map<*, *>) {
+internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     private val assets = PluginAssetPolicy("${UUID.randomUUID()}.invalid")
     val page = assets.page
     val origin = assets.origin
@@ -35,7 +35,7 @@ internal class PluginResources(config: Map<*, *>) {
     }
     val methods = setOf("plugin.request")
     @Volatile private var hostCurrent: (() -> Boolean)? = null
-    @Volatile private var payload: Payload? = buildPayload(config)
+    @Volatile private var payload: Payload? = buildPayload(config, sdk)
     private val documentOwner = cache.newOwner("plugin-document-$documentLeaseId")
     // 入口、相对导入和资产准入共用同一路径前缀，避免迁移后全部子资源被旧路径策略拒绝。
     private val router = NyxWebAssetRouter(
@@ -47,6 +47,9 @@ internal class PluginResources(config: Map<*, *>) {
             payload?.let { content ->
                 when (name) {
                     "boot.js" -> NyxWebResourceCache.Entry("text/javascript", content.boot)
+                    PluginAssetPolicy.HOST_SDK -> content.sdk?.let {
+                        NyxWebResourceCache.Entry("text/javascript", it)
+                    }
                     else -> {
                         val key = name.takeIf { it.startsWith("pkg/") }?.removePrefix("pkg/")
                         val type = key?.let { mime[it.substringAfterLast('.')] }
@@ -68,7 +71,7 @@ internal class PluginResources(config: Map<*, *>) {
 
     private fun authorized() = payload != null && runCatching { hostCurrent?.invoke() == true }.getOrDefault(false)
 
-    private fun buildPayload(config: Map<*, *>): Payload {
+    private fun buildPayload(config: Map<*, *>, sdk: ByteArray?): Payload {
         val input = config["files"] as Map<*, *>
         require(input.size in 1..256)
         var bytes = 0L
@@ -82,6 +85,11 @@ internal class PluginResources(config: Map<*, *>) {
         val entry = (config["entry"] as String).also {
             require(it in files && mime[it.substringAfterLast('.')] == "text/javascript")
         }
+        // ABI 2 的门面由可信宿主注入保留文件名，与作者入口沿用同源资源和路径策略。
+        val sdkEntry = if ("sdk.invoke" in capabilities) {
+            require(sdk != null)
+            "${PluginAssetPolicy.ASSET_PREFIX}${PluginAssetPolicy.HOST_SDK}"
+        } else null
         val styles = (config["css"] ?: emptyList<String>()) as List<*>
         require(styles.size <= files.size && styles.distinct().size == styles.size)
         val styleLinks = styles.joinToString("") { name ->
@@ -98,6 +106,8 @@ internal class PluginResources(config: Map<*, *>) {
                 put("chat", "chat.read" in capabilities)
                 put("storage", "storage.local" in capabilities)
                 put("generation", "chat.generate" in capabilities)
+                put("sdk", "sdk.invoke" in capabilities)
+                if (sdkEntry != null) put("sdkEntry", sdkEntry)
                 // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
                 if ("chat.read" in capabilities) {
                     val raw = config["contextJson"] as String
@@ -122,7 +132,7 @@ internal class PluginResources(config: Map<*, *>) {
         ).toByteArray(Charsets.UTF_8).also { require(it.size <= PluginAssetPolicy.MAX_FILE_BYTES) }
         val html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
             styleLinks + "</head><body><main id=panel></main><script src='${PluginAssetPolicy.ASSET_PREFIX}boot.js'></script></body></html>"
-        return Payload(files, html.toByteArray(Charsets.UTF_8), boot)
+        return Payload(files, sdk?.copyOf(), html.toByteArray(Charsets.UTF_8), boot)
     }
     private val policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
         "font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
@@ -195,6 +205,7 @@ internal class PluginResources(config: Map<*, *>) {
 
     private class Payload(
         val files: Map<String, ByteArray>,
+        val sdk: ByteArray?,
         val panel: ByteArray,
         val boot: ByteArray,
     )
@@ -204,7 +215,8 @@ internal class PluginResources(config: Map<*, *>) {
         // 与卡片共用进程级字节和在途预算，owner 对象仍按独立文档隔离缓存及已打开的流。
         private val cache = NyxWebResourceCache.shared
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")
-        private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read", "chat.generate")
+        // sdk.invoke 仅表示可信宿主已接通 ABI 2 传输，具体领域权限仍由 Dart 逐次裁决。
+        private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read", "chat.generate", "sdk.invoke")
         private val mime = mapOf("js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
             "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "webp" to "image/webp",
             "gif" to "image/gif", "woff" to "font/woff", "woff2" to "font/woff2")

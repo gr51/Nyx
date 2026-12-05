@@ -22,7 +22,21 @@ const localPluginCapabilities = {
   'storage.local',
   'chat.read',
   localPluginGenerationCapability,
+  'sdk.invoke',
 };
+
+/// 内部 SDK 接线标记不属于作者权限；业务读写仍由当前会话宿主处理。
+class PluginSdkRequest {
+  const PluginSdkRequest({
+    required this.operation,
+    required this.arguments,
+    required this.isDocumentCurrent,
+  });
+  final String operation;
+  final Map<String, Object?> arguments;
+  final bool Function() isDocumentCurrent;
+}
+
 final localPluginAssetPath = RegExp(
   r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
 );
@@ -117,6 +131,8 @@ class LocalPluginRuntime
     this.readContext,
     this.readState,
     this.onGeneration,
+    this.onSdk,
+    this.onDocumentRevoked,
   });
   final PluginRuntimeConfiguration configuration;
   final bool Function() isCurrent;
@@ -124,6 +140,10 @@ class LocalPluginRuntime
   final Map<String, Object?> Function()? readContext;
   final Future<Map<String, String>> Function()? readState;
   final Future<String> Function(PluginGenerationRequest)? onGeneration;
+  final Future<Object?> Function(PluginSdkRequest)? onSdk;
+  final VoidCallback? onDocumentRevoked;
+  int _sdkPending = 0;
+  String? _documentLeaseId;
   _PluginGenerationRun? _generation;
   final _state = ValueNotifier(PluginRuntimeState.detached);
   ValueListenable<PluginRuntimeState> get state => _state;
@@ -149,36 +169,51 @@ class LocalPluginRuntime
   );
 
   // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
-  AndroidWebHostAdapter _createAdapter(WebHostInstance instance, _PluginHostBinding channel) =>
-      AndroidWebHostAdapter(
-        instance: instance,
-        isCurrent: () => !_disposed && identical(_channel, channel) &&
-            _sharedInstance == instance && currentInstance == instance && isCurrent(),
-        stop: () => _stopSharedInstance(instance, channel),
-        invoke: (method, arguments) async =>
-            throw const WebHostException('unavailable'),
-      );
+  AndroidWebHostAdapter _createAdapter(
+    WebHostInstance instance,
+    _PluginHostBinding channel,
+  ) => AndroidWebHostAdapter(
+    instance: instance,
+    isCurrent: () =>
+        !_disposed &&
+        identical(_channel, channel) &&
+        _sharedInstance == instance &&
+        currentInstance == instance &&
+        isCurrent(),
+    stop: () => _stopSharedInstance(instance, channel),
+    invoke: (method, arguments) async =>
+        throw const WebHostException('unavailable'),
+  );
 
   AndroidWebHostAdapter? _adapter(WebHostInstance instance) =>
-      _sharedInstance == instance && currentInstance == instance ? _sharedAdapter : null;
+      _sharedInstance == instance && currentInstance == instance
+      ? _sharedAdapter
+      : null;
 
-  Future<void> _stopSharedInstance(WebHostInstance instance, _PluginHostBinding channel) async {
-    if (_sharedInstance != instance || !identical(_channel, channel) ||
+  Future<void> _stopSharedInstance(
+    WebHostInstance instance,
+    _PluginHostBinding channel,
+  ) async {
+    if (_sharedInstance != instance ||
+        !identical(_channel, channel) ||
         currentInstance != instance) {
       return;
     }
     await channel.host.stop(
       jsonEncode(configuration._scope(instance.scope.generation)),
     );
-    if (_sharedInstance == instance && identical(_channel, channel) &&
+    if (_sharedInstance == instance &&
+        identical(_channel, channel) &&
         currentInstance == instance) {
       _sharedAdapter?.publishLifecycle(WebHostLifecycleState.stopped);
     }
   }
 
   @override
-  void setLifecycleHandler(WebHostInstance instance, WebHostLifecycleHandler? handler) =>
-      _adapter(instance)?.setLifecycleHandler(instance, handler);
+  void setLifecycleHandler(
+    WebHostInstance instance,
+    WebHostLifecycleHandler? handler,
+  ) => _adapter(instance)?.setLifecycleHandler(instance, handler);
 
   @override
   Future<bool> suspend(WebHostInstance instance) =>
@@ -193,18 +228,27 @@ class LocalPluginRuntime
       _adapter(instance)?.disposeInstance(instance) ?? Future<void>.value();
 
   @override
-  Future<bool> updateViewport(WebHostInstance instance, WebHostViewport viewport) =>
-      _adapter(instance)?.updateViewport(instance, viewport) ?? Future.value(false);
+  Future<bool> updateViewport(
+    WebHostInstance instance,
+    WebHostViewport viewport,
+  ) =>
+      _adapter(instance)?.updateViewport(instance, viewport) ??
+      Future.value(false);
 
   @override
-  void setMessageHandler(WebHostInstance instance, WebHostMessageHandler? handler) =>
-      _adapter(instance)?.setMessageHandler(instance, handler);
+  void setMessageHandler(
+    WebHostInstance instance,
+    WebHostMessageHandler? handler,
+  ) => _adapter(instance)?.setMessageHandler(instance, handler);
 
   @override
   Future<bool> dispatchMessage(WebHostMessage message) async {
     final adapter = _sharedAdapter;
-    if (adapter == null || message.request != null || !adapter.admits(message) ||
-        message.capability != 'chat.read' || !configuration.capabilities.contains('chat.read')) {
+    if (adapter == null ||
+        message.request != null ||
+        !adapter.admits(message) ||
+        message.capability != 'chat.read' ||
+        !configuration.capabilities.contains('chat.read')) {
       return false;
     }
     final accepted = await publish(message.name, message.payload);
@@ -224,7 +268,8 @@ class LocalPluginRuntime
       instance: instance,
       revision: instance.scope.generation,
       frameId: 'plugin-main',
-      documentUrl: '$hostOrigin/${Uri.encodeComponent(instance.instanceId)}/$documentLeaseId',
+      documentUrl:
+          '$hostOrigin/${Uri.encodeComponent(instance.instanceId)}/$documentLeaseId',
       documentLeaseId: documentLeaseId,
       origin: hostOrigin,
       isMainFrame: true,
@@ -248,8 +293,15 @@ class LocalPluginRuntime
       (_state.value == PluginRuntimeState.loading ||
           _state.value == PluginRuntimeState.ready);
 
+  void _revokeDocument() {
+    _documentLeaseId = null;
+    _sdkPending = 0;
+    onDocumentRevoked?.call();
+  }
+
   void _failRun(int run, String reason) {
     if (!_live(run)) return;
+    _revokeDocument();
     final instance = _sharedInstance;
     _clearEvents();
     _cancelGeneration();
@@ -261,7 +313,9 @@ class LocalPluginRuntime
     );
     final channel = _channel;
     if (channel != null && instance != null) {
-      unawaited(_stopSharedInstance(instance, channel).catchError((Object _) {}));
+      unawaited(
+        _stopSharedInstance(instance, channel).catchError((Object _) {}),
+      );
     }
   }
 
@@ -288,6 +342,7 @@ class LocalPluginRuntime
   Future<void> reload() async {
     final channel = _channel;
     if (channel == null || _disposed || !isCurrent()) return;
+    _revokeDocument();
     _cancelGeneration();
     _sharedAdapter?.close();
     final run = ++_run;
@@ -314,6 +369,8 @@ class LocalPluginRuntime
           : null;
       // 此前的变更已包含在启动快照中，不再重复投递。
       _eventRun = run;
+      // 作者文件按原路径与字节传输；可信 SDK 由原生宿主在独立 host 路径提供。
+      final files = <String, Uint8List>{...configuration.files};
       await channel.host
           .start(
             web_host.WebHostPluginStartMessage(
@@ -323,7 +380,7 @@ class LocalPluginRuntime
               run: run,
               entry: configuration.entry,
               css: configuration.css,
-              files: configuration.files,
+              files: files,
               capabilities: configuration.capabilities.toList(),
               contextJson: snapshot == null
                   ? configuration._contextJson
@@ -360,6 +417,59 @@ class LocalPluginRuntime
         !configuration._scope(run).entries.every((e) => m[e.key] == e.value)) {
       throw PlatformException(code: 'stale_or_denied');
     }
+    if (method == 'sdk' || (method == 'state' && m['state'] == 'ready')) {
+      final lease = m['documentLeaseId'];
+      if (lease is! String ||
+          !_pluginDocumentLeasePattern.hasMatch(lease) ||
+          (_documentLeaseId != null && _documentLeaseId != lease)) {
+        throw PlatformException(code: 'stale_or_denied');
+      }
+      _documentLeaseId = lease;
+    }
+    if (method == 'sdk' && cap == 'sdk.invoke') {
+      final operation = m['operation'];
+      final arguments = m['arguments'];
+      final handle = onSdk;
+      if (operation is! String ||
+          operation.length > 128 ||
+          !RegExp(r'^[A-Za-z][A-Za-z0-9.]*$').hasMatch(operation) ||
+          arguments is! Map<String, dynamic>) {
+        throw PlatformException(code: 'invalid_parameters');
+      }
+      if (handle == null) throw PlatformException(code: 'sdk_unavailable');
+      if (_sdkPending >= 64) throw PlatformException(code: 'sdk_busy');
+      final lease = _documentLeaseId;
+      _sdkPending++;
+      bool current() => _live(run) && lease == _documentLeaseId;
+      try {
+        final result = await handle(
+          PluginSdkRequest(
+            operation: operation,
+            arguments: arguments,
+            isDocumentCurrent: current,
+          ),
+        ).timeout(const Duration(seconds: 29));
+        if (!current()) throw PlatformException(code: 'stale_or_denied');
+        final encoded = jsonEncode(result);
+        if (encoded.length > localPluginMaxContextUnits ||
+            utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
+          throw PlatformException(code: 'response_too_large');
+        }
+        return encoded;
+      } on PlatformException {
+        rethrow;
+      } on TimeoutException {
+        throw PlatformException(code: 'sdk_timeout');
+      } on Object {
+        throw PlatformException(
+          code: current() ? 'sdk_unavailable' : 'stale_or_denied',
+        );
+      } finally {
+        if (_run == run && _documentLeaseId == lease && _sdkPending > 0) {
+          _sdkPending--;
+        }
+      }
+    }
     if (method == 'state' && cap == 'ui.render') {
       final status = m['state'];
       if (status == 'ready') {
@@ -379,14 +489,17 @@ class LocalPluginRuntime
         _sharedAdapter?.publishLifecycle(WebHostLifecycleState.ready);
         unawaited(_drainEvents(run));
       } else {
-        _failRun(run, const {
-              'activation_timeout',
-              'renderer_gone',
-              'load_failed',
-              'navigation_denied',
-            }.contains(status)
-            ? status as String
-            : 'plugin_failed');
+        _failRun(
+          run,
+          const {
+                'activation_timeout',
+                'renderer_gone',
+                'load_failed',
+                'navigation_denied',
+              }.contains(status)
+              ? status as String
+              : 'plugin_failed',
+        );
         return null;
       }
       return null;
@@ -509,6 +622,34 @@ class LocalPluginRuntime
     job?.cancel();
   }
 
+  /// SDK 回调在 activate 阶段也可回传；原生仍验证完整文档租约与作用域。
+  Future<bool> publishSdk(Map<String, Object?> payload) async {
+    final run = _run;
+    final channel = _channel;
+    final lease = _documentLeaseId;
+    if (channel == null ||
+        lease == null ||
+        !_live(run) ||
+        !configuration.capabilities.contains('sdk.invoke')) {
+      return false;
+    }
+    final encoded = jsonEncode({
+      ...configuration._scope(run),
+      'documentLeaseId': lease,
+      'epoch': configuration.epoch,
+      'generation': run,
+      'capability': 'sdk.invoke',
+      'name': 'sdk.event',
+      'payload': payload,
+    });
+    if (encoded.length > localPluginMaxContextUnits ||
+        utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
+      return false;
+    }
+    await channel.host.event(encoded).timeout(const Duration(seconds: 10));
+    return _live(run) && _documentLeaseId == lease;
+  }
+
   /// 仅在同一已启动 run 内缓冲，ready 后与实时事件共用有界串行队列。
   Future<bool> publish(String name, Map<String, Object?> payload) async {
     final run = _run;
@@ -595,6 +736,7 @@ class LocalPluginRuntime
   void detach() {
     final channel = _channel;
     if (channel == null) return;
+    _revokeDocument();
     final scope = configuration._scope(_run++);
     _eventRun = null;
     _clearEvents();
@@ -628,14 +770,22 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
   final web_host.NyxPluginHostApi host;
   Future<Object?> Function(String method, String arguments)? _receive;
 
-  void listen(Future<Object?> Function(String method, String arguments) receive) {
+  void listen(
+    Future<Object?> Function(String method, String arguments) receive,
+  ) {
     _receive = receive;
-    web_host.NyxPluginHostCallbackApi.setUp(this, messageChannelSuffix: _suffix);
+    web_host.NyxPluginHostCallbackApi.setUp(
+      this,
+      messageChannelSuffix: _suffix,
+    );
   }
 
   void close() {
     _receive = null;
-    web_host.NyxPluginHostCallbackApi.setUp(null, messageChannelSuffix: _suffix);
+    web_host.NyxPluginHostCallbackApi.setUp(
+      null,
+      messageChannelSuffix: _suffix,
+    );
   }
 
   Future<Object?> _dispatch(String method, String arguments) {
@@ -654,6 +804,10 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
   @override
   Future<String?> storage(String messageJson) async =>
       await _dispatch('storage', messageJson) as String?;
+
+  @override
+  Future<String> sdk(String messageJson) async =>
+      (await _dispatch('sdk', messageJson) as String?) ?? 'null';
 
   @override
   Future<String> generation(String messageJson) async =>

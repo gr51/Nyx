@@ -1496,7 +1496,7 @@ Stream<WebHostEventMessage> events( {String instanceName = ''}) {
     return event as WebHostEventMessage;
   });
 }
-    
+
 
 /// 除视图绑定内的能力探测外，每个命令都传入 scope；Android 仍须检查当前视图、
 /// origin、主帧、租约、版本、事件种类、负载预算和外网策略。
@@ -1509,8 +1509,8 @@ class NyxWebHostControlApi {
   /// available for dependency injection. If it is left null, the default
   /// BinaryMessenger will be used which routes to the host platform.
   NyxWebHostControlApi({
-      BinaryMessenger? binaryMessenger, 
-      String messageChannelSuffix = '', 
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
       })
       : pigeonVar_binaryMessenger = binaryMessenger,
         pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
@@ -1786,8 +1786,8 @@ class NyxPluginHostApi {
   /// available for dependency injection. If it is left null, the default
   /// BinaryMessenger will be used which routes to the host platform.
   NyxPluginHostApi({
-      BinaryMessenger? binaryMessenger, 
-      String messageChannelSuffix = '', 
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
       })
       : pigeonVar_binaryMessenger = binaryMessenger,
         pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
@@ -1867,7 +1867,9 @@ class NyxPluginHostApi {
   }
 }
 
-/// 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+/// 原生向 Dart 转交插件文档的状态、存储、通用 SDK 与生成请求；Dart 逐项核对 scope 与能力。
+/// sdk 返回任意值的 JSON 编码（null 写为字符串 "null"），不附加业务信封；
+/// 原生校验结果的长度、UTF-8、深度及节点预算，再绑定原文档租约回执。
 /// storage 的 get 返回值、generation 的文本均受原有长度上限约束。
 abstract class NyxPluginHostCallbackApi {
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
@@ -1876,12 +1878,14 @@ abstract class NyxPluginHostCallbackApi {
 
   Future<String?> storage(String messageJson);
 
+  Future<String> sdk(String messageJson);
+
   Future<String> generation(String messageJson);
 
   static void setUp(NyxPluginHostCallbackApi? api, {
     BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
-  }) 
+  })
 {
     messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
     {
@@ -1917,6 +1921,27 @@ abstract class NyxPluginHostCallbackApi {
           final String arg_messageJson = args[0]! as String;
           try {
             final String? output = await api.storage(arg_messageJson);
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.sdk$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_messageJson = args[0]! as String;
+          try {
+            final String output = await api.sdk(arg_messageJson);
             return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

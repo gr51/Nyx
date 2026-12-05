@@ -1,4 +1,4 @@
-// 创建局部 DOM 与异步存储 API，在 ESM 依赖及顶层 await 完成后激活插件。
+// 创建局部 DOM、存储与通用 SDK 传输，在宿主门面及作者 ESM 加载完成后激活插件。
 package app.nyx.nyx.plugins
 
 import org.json.JSONObject
@@ -52,6 +52,9 @@ internal fun pluginBootstrap(config: JSONObject) = """
   let sequence = 0;
   let generation = null;
   const transfers = new Map();
+  const failureCode = (value, fallback) =>
+    typeof value === 'string' && /^[a-z_]{1,64}$/.test(value) ? value : fallback;
+  ${pluginSdkBootstrap()}
   const generate = (method, config = {}) => new Promise((resolve, reject) => {
     if (closed) { reject(new Error('plugin_closed')); return; }
     if (generation) { reject(new Error('generation_busy')); return; }
@@ -96,7 +99,11 @@ internal fun pluginBootstrap(config: JSONObject) = """
     }
     const task = pending.get(msg.id); if (!task) return;
     pending.delete(msg.id);
-    if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
+    if (task.failure) {
+      if (msg.ok === true) task.resolve(msg.value);
+      else task.reject(new Error(failureCode(msg.error, task.failure)));
+    } else if (msg.ok) task.resolve(msg.value);
+    else task.reject(new Error('storage unavailable'));
   };
   Object.defineProperty(window, '__nyxReceive', {value: msg => {
     if (closed || !msg || typeof msg !== 'object' || Array.isArray(msg)) return;
@@ -125,6 +132,17 @@ internal fun pluginBootstrap(config: JSONObject) = """
     } else if (msg.kind === 'reply') {
       completeHostReply(msg);
     } else if (msg.kind === 'event') {
+      if (msg.capability === 'sdk.invoke') {
+        if (!cfg.sdk || msg.name !== 'sdk.event' || !msg.payload ||
+            typeof msg.payload !== 'object' || Array.isArray(msg.payload)) return;
+        const payloadJson = JSON.stringify(msg.payload);
+        if (payloadJson.length > 262144 || new TextEncoder().encode(payloadJson).length > 245760) return;
+        for (const fn of [...sdkListeners]) {
+          Promise.resolve().then(() => { if (!closed && sdkListeners.has(fn)) return fn(msg.payload); })
+            .catch(() => { if (!closed) send('failed','ui.render'); });
+        }
+        return;
+      }
       for (const fn of [...(listeners.get(msg.name) || [])]) {
         Promise.resolve().then(() => { if (!closed) return fn(msg.payload); })
           .catch(() => { if (!closed) send('failed','ui.render'); });
@@ -139,7 +157,15 @@ internal fun pluginBootstrap(config: JSONObject) = """
       const pushed = typeof event.data === 'string' ? JSON.parse(event.data) : null;
       if (pushed && pushed.sessionId === cfg.sessionId && pushed.epoch === cfg.epoch &&
           pushed.generation === cfg.generationId && pushed.documentLeaseId === cfg.documentLeaseId &&
-          typeof pushed.requestId === 'string' && pushed.payload) window.__nyxReceive(pushed.payload);
+          typeof pushed.requestId === 'string' && pushed.payload) {
+        const msg = pushed.payload;
+        if (msg.kind === 'event' && msg.capability === 'sdk.invoke' &&
+            (msg.sessionId !== cfg.sessionId || msg.instanceId !== cfg.instanceId ||
+             msg.sessionEpoch !== cfg.sessionEpoch || msg.run !== cfg.run ||
+             msg.epoch !== cfg.epoch || msg.generation !== cfg.generationId ||
+             msg.documentLeaseId !== cfg.documentLeaseId)) return;
+        window.__nyxReceive(msg);
+      }
     } catch (_) {}
   };
   addEventListener('message', receiveHostPush);
@@ -174,12 +200,13 @@ internal fun pluginBootstrap(config: JSONObject) = """
     wireRequests.clear(); transfers.clear();
     removeEventListener('message', receiveHostPush);
     removeEventListener('pagehide', dispose);
-    pending.clear(); listeners.clear(); deltaListeners.clear();
+    pending.clear(); listeners.clear(); deltaListeners.clear(); sdkListeners.clear();
     if (window.NyxBridge) window.NyxBridge.onmessage = null;
   };
   Object.defineProperty(window, '__nyxDispose', {value: dispose});
   addEventListener('pagehide', dispose);
   const ctx = {root: document.getElementById('panel')};
+  if (cfg.sdk) ctx.sdk = sdk;
   if (cfg.chat) {
     ctx.context = cfg.context;
     ctx.events = Object.freeze({on(name, fn) {
@@ -207,9 +234,18 @@ internal fun pluginBootstrap(config: JSONObject) = """
         return () => deltaListeners.delete(fn);
       }
     });
-    Object.defineProperty(window, 'TavernHelper', {value: ctx.generation});
   }
   (async () => {
+    if (cfg.sdk) {
+      const facade = await import(cfg.sdkEntry);
+      if (closed) return;
+      if (typeof facade.createNyxSdk !== 'function') throw new Error('sdk_unavailable');
+      const publicSdk = facade.createNyxSdk(ctx.sdk, ctx.generation);
+      if (!publicSdk || typeof publicSdk !== 'object' || Array.isArray(publicSdk))
+        throw new Error('sdk_unavailable');
+      ctx.sdk = Object.freeze(publicSdk);
+      Object.defineProperty(window, 'Nyx', {value: ctx.sdk});
+    }
     const module = await import(cfg.entry);
     if (closed) return;
     await module.activate(Object.freeze(ctx));

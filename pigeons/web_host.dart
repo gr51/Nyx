@@ -1,8 +1,8 @@
 // 声明会话隔离的 WebHost 控制、事件、脚本回执及本地插件宿主的 Pigeon 标准通道契约。
 import 'package:pigeon/pigeon.dart';
 
-// 使用已锁定的 Pigeon 30.0.4，在允许生成后从仓库根目录执行：
-// dart run pigeon --input pigeons/web_host.dart
+// 使用已锁定的 Pigeon 30.0.4，在允许生成后从仓库根目录执行（含行尾空白归一）：
+// dart run tool/generate_web_host.dart
 // 每个可信平台视图分配独立绑定名。将同一原始值传给 HostApi 的
 // messageChannelSuffix 和事件流的 instanceName，由生成器添加分隔符。
 // 双端产物与适配器同时接通前继续使用现有通道，不导入不存在的产物。
@@ -458,7 +458,9 @@ abstract class NyxPluginHostApi {
   void stop(String scopeJson);
 }
 
-/// 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+/// 原生向 Dart 转交插件文档的状态、存储、通用 SDK 与生成请求；Dart 逐项核对 scope 与能力。
+/// sdk 返回任意值的 JSON 编码（null 写为字符串 "null"），不附加业务信封；
+/// 原生校验结果的长度、UTF-8、深度及节点预算，再绑定原文档租约回执。
 /// storage 的 get 返回值、generation 的文本均受原有长度上限约束。
 @FlutterApi()
 abstract class NyxPluginHostCallbackApi {
@@ -467,6 +469,9 @@ abstract class NyxPluginHostCallbackApi {
 
   @asyncCallback
   String? storage(String messageJson);
+
+  @asyncCallback
+  String sdk(String messageJson);
 
   @asyncCallback
   String generation(String messageJson);
