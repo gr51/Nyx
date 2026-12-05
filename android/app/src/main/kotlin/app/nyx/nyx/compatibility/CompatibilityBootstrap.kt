@@ -644,9 +644,11 @@ ${compatibilityCardActions}
         slot.loaded = true; prepare(slot); dirty = true; schedule();
       } catch (_) { issue(slot, 'load_failed'); }
     });
+    // 脚本帧的 DOMContentLoaded 会等待作者样式和模块；与脚本请求共用有界加载预算，
+    // 不把正常的慢资源提前判作失败。静态文档仍保留原有的十秒截止时间。
     slot.deadline = setTimeout(() => {
       if (slot.frame === frame && !slot.loaded) issue(slot, 'load_failed');
-    }, 10000);
+    }, scriptsEnabled ? scriptTimeoutMs : 10000);
     frame.src = entry.url; slot.anchor.appendChild(frame);
     return true;
   };

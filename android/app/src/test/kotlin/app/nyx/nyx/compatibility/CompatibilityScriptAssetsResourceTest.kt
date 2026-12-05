@@ -104,8 +104,11 @@ internal object CompatibilityScriptAssetsResourceTest {
         check("script-src 'unsafe-inline' $URL $ALIAS;" in policy)
         check("script-src-elem 'unsafe-inline' $URL $ALIAS;" in policy)
         check("connect-src 'none'" in policy && "frame-src 'none'" in policy)
-        // 脚本帧与兼容父页同源；沙箱仍不授予顶层导航、弹窗、表单或下载。
-        check("navigate-to 'none'" in policy && policy.endsWith("sandbox allow-scripts allow-same-origin"))
+        // 脚本帧仅增加 alert/confirm/prompt 所需的 modals，仍不授予导航、弹窗、表单或下载。
+        val sandbox = policy.split(';').single { it.trim().startsWith("sandbox ") }
+            .trim().split(' ').drop(1).toSet()
+        check("navigate-to 'none'" in policy)
+        check(sandbox == setOf("allow-scripts", "allow-same-origin", "allow-modals"))
         check("allow-top-navigation" !in policy && "allow-popups" !in policy && "allow-forms" !in policy)
         check("camera=()" in document.responseHeaders.getValue("Permissions-Policy"))
         for (address in listOf(URL, ALIAS)) {

@@ -2,24 +2,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
 const {TextEncoder} = require('node:util');
-
-const sourceDir = path.resolve(__dirname, '../../../../../../main/kotlin/app/nyx/nyx/compatibility');
-function source(name) {
-  const text = readFileSync(path.join(sourceDir, `${name}.kt`), 'utf8');
-  const start = text.indexOf('"""');
-  const end = text.indexOf('"""', start + 3);
-  assert.ok(start >= 0 && end > start, `${name}: Kotlin JS literal missing`);
-  return text.slice(start + 3, end);
-}
-const hostSource = source('CompatibilityScriptHost');
-const documentSource = source('CompatibilityScriptDocument');
-const bootstrapSource = source('CompatibilityBootstrap');
-const actionsSource = source('CompatibilityCardActions');
+const {bootstrap: buildBootstrap, prelude: buildPrelude, scope, origin} = require('./compatibility_runtime_test_support.cjs');
 
 // 时钟和消息队列可分别推进：事件循环拥塞时，过期的 timer 不一定先于 reply 执行。
 function clock() {
@@ -50,7 +36,14 @@ function events(target = {}) {
     listeners.get(name).add(fn);
   };
   target.removeEventListener = (name, fn) => listeners.get(name)?.delete(fn);
-  target.fire = (name, event = {}) => { for (const fn of [...(listeners.get(name) || [])]) fn(event); };
+  target.fire = (name, event = {}) => {
+    let stopped = false;
+    const message = {origin, ...event, stopImmediatePropagation() { stopped = true; }};
+    for (const fn of [...(listeners.get(name) || [])]) {
+      fn(message);
+      if (stopped) break;
+    }
+  };
   return target;
 }
 
@@ -61,6 +54,16 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods, ini
   function element(tag) {
     const node = events({tag, style: {setProperty() {}}, children: [], isConnected: true});
     node.appendChild = child => { node.children.push(child); child.parentNode = node; };
+    node.insertBefore = (child, successor) => {
+      const at = successor ? node.children.indexOf(successor) : node.children.length;
+      assert.ok(at >= 0, 'insertion successor must belong to this parent');
+      node.children.splice(at, 0, child); child.parentNode = node;
+    };
+    node.compareDocumentPosition = other => {
+      assert.equal(node.parentNode, other.parentNode);
+      return node.parentNode.children.indexOf(node) < node.parentNode.children.indexOf(other) ? 4 : 2;
+    };
+    node.contains = other => node === other || node.children.some(child => child.contains(other));
     node.replaceChildren = () => { node.children = []; };
     node.remove = () => {
       node.isConnected = false;
@@ -78,7 +81,9 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods, ini
     }
     return node;
   }
-  const hostWindow = events({scrollY: 0, innerHeight: 600, scrollTo() {}, prompt(value) {
+  const hostWindow = events({scrollY: 0, innerHeight: 600, scrollTo() {},
+    getComputedStyle: () => ({display: 'block', visibility: 'visible', position: 'static', overflowY: 'visible'}),
+    prompt(value) {
     if (value === 'test-host-ready') {
       readySignals.push({frames: frames.length, bridge: typeof hostWindow.__nyxCompatibility?.dispatch});
       return 'accepted';
@@ -89,15 +94,14 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods, ini
     return promptResult;
   }});
   hostWindow.top = hostWindow;
-  const config = {scriptsEnabled: enabled, promptPrefix: 'test-prefix:', hostReadyPrompt: 'test-host-ready',
+  const config = {...scope, nativeTransport: 'prompt', scriptsEnabled: enabled,
+    promptPrefix: 'test-prefix:', hostReadyPrompt: 'test-host-ready',
     frames: initialFrames, assets: [], revision: 1, enabledMethods};
-  const script = bootstrapSource
-    .replace('${compatibilityQuote(configuration.toString())}', JSON.stringify(JSON.stringify(config)))
-    .replace('${compatibilityScriptHost}', () => hostSource)
-    .replace('${compatibilityCardActions}', () => actionsSource)
-    .replace('${CompatibilityResources.ASSET_ORIGIN}', 'https://offline.invalid');
+  const script = buildBootstrap(config);
   const hostContext = vm.createContext({window: hostWindow, innerHeight: 600, TextEncoder,
-    document: {getElementById: () => root, createElement: element, documentElement: {scrollHeight: 100}},
+    location: {origin}, Node: {DOCUMENT_POSITION_FOLLOWING: 4},
+    document: {getElementById: () => root, createElement: element, querySelectorAll: () => [],
+      documentElement: Object.assign(element('html'), {scrollHeight: 100}), body: element('body')},
     requestAnimationFrame: () => 1, cancelAnimationFrame() {}, ...hostClock.bindings()});
   vm.runInContext(script, hostContext, {filename: 'actual-compatibility-bootstrap.js'});
   const dispatch = (method, args) => hostWindow.__nyxCompatibility.dispatch(method, args);
@@ -109,6 +113,7 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods, ini
     }
   }
   function attach(id, ticket = `ticket-${id}-${children.length}`) {
+    ticket = new URL(ticket, origin).href;
     dispatch('rebuildFrame', {id, url: ticket, variables: {}});
     const frame = frames.at(-1), childClock = clock(), outbound = [];
     const parent = {postMessage(value) {
@@ -119,20 +124,19 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods, ini
     const childDocument = events({documentElement: {style: {setProperty() {}}},
       body: {style: {setProperty() {}}, scrollHeight: 100, offsetHeight: 100,
         getBoundingClientRect: () => ({top: 0, height: 100})}});
-    const prelude = documentSource
-      .replace('${compatibilityQuote(ticket)}', JSON.stringify(ticket))
-      .replace('${document.messageIndex ?: "null"}', '7');
-    vm.runInContext(prelude, vm.createContext({window: childWindow, document: childDocument, TextEncoder,
+    const prelude = buildPrelude({url: ticket, messageIndex: 7});
+    vm.runInContext(prelude, vm.createContext({window: childWindow, document: childDocument, TextEncoder, URL,
       requestAnimationFrame: () => 1, cancelAnimationFrame() {}, ...childClock.bindings()}),
     {filename: 'actual-compatibility-document.js'});
     const child = {id, ticket, frame, clock: childClock, outbound, window: childWindow, parent,
+      get mount() { return frame.posts.find(value => value.kind === 'mount')?.mount; },
       bridge: childWindow.__nyxCompatBridge,
       receive(value, sender = parent) {
         childWindow.fire('message', {source: sender, data: structuredClone(value)});
       },
       send(value, sender = frame.contentWindow) {
         hostWindow.fire('message', {source: sender,
-          data: {marker: 'nyx-card-v1', ticket, ...value}});
+          data: {marker: 'nyx-card-v1', ...scope, mount: child.mount, ...value}});
       },
     };
     frame.child = child;
@@ -159,6 +163,32 @@ test('host accepts projection changes while the first author frame is still load
   assert.equal(host.dispatch('syncProjection', {revision: 2,
     frames: [{...initial, url: 'new-greeting'}]}), true);
   assert.equal(host.dispatch('readStatus', {}).frames[0].url, 'new-greeting');
+});
+
+test('script frame loading tolerates slow author resources but remains bounded', () => {
+  const host = harness({initialFrames: [{id: 'slow', url: 'slow-card', variables: {}}]});
+  host.hostClock.advance(11000);
+  host.hostClock.fireDue();
+  assert.deepEqual(Array.from(host.dispatch('readStatus', {}).frames[0].issues), []);
+  host.hostClock.advance(19000);
+  host.hostClock.fireDue();
+  assert.deepEqual(Array.from(host.dispatch('readStatus', {}).frames[0].issues), ['load_failed']);
+});
+
+test('static frame loading keeps its original ten-second deadline', () => {
+  const host = harness({enabled: false,
+    initialFrames: [{id: 'static', url: 'static-card', variables: {}}]});
+  host.hostClock.advance(10000);
+  host.hostClock.fireDue();
+  assert.deepEqual(Array.from(host.dispatch('readStatus', {}).frames[0].issues), ['load_failed']);
+});
+
+test('a ready script frame is not failed by its old loading deadline', () => {
+  const host = harness({initialFrames: [{id: 'ready', url: 'pending-ready', variables: {}}]});
+  host.attach('ready');
+  host.hostClock.advance(30000);
+  host.hostClock.fireDue();
+  assert.deepEqual(Array.from(host.dispatch('readStatus', {}).frames[0].issues), []);
 });
 
 // 立即注册拒绝观察器，测试不会把预期的撤销误报为 unhandledRejection。
@@ -211,15 +241,15 @@ test('same private request numbers in two documents route and settle independent
   assert.equal(h.reply(ra), false);
 });
 
-test('unknown senders and another document ticket cannot submit or cancel work', async () => {
+test('unknown senders and another document mount cannot submit or cancel work', async () => {
   const h = harness(), a = h.attach('a'), b = h.attach('b');
   const pending = request(a);
   h.drain();
   const ra = h.requests()[0];
-  b.send({kind: 'cancel', requestId: 1, ticket: a.ticket, reason: 'cancelled', id: 'a'});
+  b.send({kind: 'cancel', requestId: 1, mount: a.mount, reason: 'cancelled', id: 'a'});
   a.send({kind: 'cancel', requestId: 1, reason: 'cancelled'}, {});
   a.send({kind: 'request', requestId: 88, method: 'state.flush', params: {}}, {});
-  b.send({kind: 'request', requestId: 88, method: 'state.flush', params: {}, ticket: a.ticket});
+  b.send({kind: 'request', requestId: 88, method: 'state.flush', params: {}, mount: a.mount});
   assert.equal(h.cancellations().length, 0);
   assert.equal(h.requests().length, 1);
   assert.equal(h.reply(ra), true);
@@ -239,12 +269,12 @@ test('reply tuple mismatches leave the legitimate request pending', async () => 
   assert.equal((await pending.done).ok, true);
 });
 
-test('child ignores forged parent, wrong ticket, and wrong request number', async () => {
+test('child ignores forged parent, wrong mount, and wrong request number', async () => {
   const h = harness(), a = h.attach('a'), pending = request(a);
   h.drain();
-  const result = {marker: 'nyx-card-v1', ticket: a.ticket, kind: 'result', requestId: 1, ok: true};
+  const result = {marker: 'nyx-card-v1', ...scope, mount: a.mount, kind: 'result', requestId: 1, ok: true};
   a.receive(result, {});
-  a.receive({...result, ticket: 'another-document'});
+  a.receive({...result, mount: a.mount + 1});
   a.receive({...result, requestId: 2});
   await Promise.resolve();
   assert.equal(pending.settled, false);
@@ -318,8 +348,8 @@ test('actual rebuild retires old document, preserves old cancellation identity, 
   const retired = h.requests()[0];
   const replacement = h.attach('a', 'new-ticket');
   await failed(old, 'unavailable');
-  assert.deepEqual(h.cancellations()[0], {kind: 'cancel', id: 'a', documentUrl: 'old-ticket',
-    revision: 1, requestId: retired.requestId, reason: 'unavailable'});
+  assert.deepEqual(h.cancellations()[0], {kind: 'cancel', ...scope, id: 'a', documentUrl: retired.documentUrl,
+    revision: 1, mount: retired.mount, requestId: retired.requestId, reason: 'unavailable'});
   const fresh = request(replacement); h.drain();
   const current = h.requests().at(-1);
   assert.equal(replacement.outbound.at(-1).requestId, 1);
@@ -431,7 +461,7 @@ test('trusted per-surface method set only forwards known requested methods', asy
 });
 
 test('malformed or oversized trusted method declarations fail closed', async () => {
-  for (const enabledMethods of [{ 'state.flush': true }, Array(32).fill('state.flush'), []]) {
+  for (const enabledMethods of [{ 'state.flush': true }, Array(1024).fill('state.flush'), []]) {
     const h = harness({enabledMethods}), a = h.attach('a'), rejected = request(a);
     h.drain();
     await failed(rejected, 'unavailable');
@@ -467,7 +497,7 @@ test('negotiated generation retains document isolation, capacity, and deadline',
   const overflow = request(a, 'generate.raw');
   h.drain();
   await failed(overflow, 'busy');
-  b.send({kind: 'cancel', requestId: 1, ticket: a.ticket, reason: 'cancelled'});
+  b.send({kind: 'cancel', requestId: 1, mount: a.mount, reason: 'cancelled'});
   assert.equal(h.cancellations().length, 0);
   assert.equal(h.reply(admitted[1], {value: 'b-only'}), true);
   assert.deepEqual(await pending[1].done, {ok: true, value: 'b-only'});

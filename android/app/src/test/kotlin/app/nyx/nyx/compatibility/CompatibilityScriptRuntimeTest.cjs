@@ -5,19 +5,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {TextEncoder} = require('node:util');
+const {bootstrap: buildBootstrap, prelude: buildPrelude, scope, origin} = require('./compatibility_runtime_test_support.cjs');
 const sourceDir = path.resolve(__dirname, '../../../../../../main/kotlin/app/nyx/nyx/compatibility');
 const read = name => fs.readFileSync(path.join(sourceDir, name + '.kt'), 'utf8');
 const raw = value => value.split('"""')[1];
 const hostSource = raw(read('CompatibilityScriptHost'));
-const bootstrap = raw(read('CompatibilityBootstrap'))
-  .replace('${compatibilityQuote(configuration.toString())}', JSON.stringify(JSON.stringify({frames: [], assets: [], revision: 1})))
-  .replace('${compatibilityScriptHost}', hostSource)
-  .replace('${compatibilityCardActions}', raw(read('CompatibilityCardActions')))
-  .replace('${CompatibilityResources.ASSET_ORIGIN}', 'https://nyx-compat-assets.invalid');
+const bootstrap = buildBootstrap({frames: [], assets: [], revision: 1});
 new vm.Script(bootstrap); // 检查实际拼接宿主语法，而不只测试单一 helper。
 const projectionSync = bootstrap.slice(bootstrap.indexOf('const sync ='), bootstrap.indexOf('const resize ='));
 assert.doesNotMatch(projectionSync, /appendChild|insertBefore/, 'projection sync must not reattach one-use frames');
-assert.match(projectionSync, /anchor\.style\.order/);
+assert.match(projectionSync, /previous\.compareDocumentPosition\(slot\.anchor\)/);
+assert.match(projectionSync, /create\(entry, successors\[order\]\)/);
 assert.match(bootstrap, /following = false/, 'opening must start at top, not follow bottom');
 const visualFirst = {isConnected: true, getBoundingClientRect: () => ({top: -20, bottom: 100})};
 const insertedFirst = {isConnected: true, getBoundingClientRect: () => ({top: 150, bottom: 250})};
@@ -25,15 +23,16 @@ const scrollContext = vm.createContext({window: {scrollY: 20}, following: false,
   slots: new Map([['later', {anchor: insertedFirst}], ['earlier', {anchor: visualFirst}]])});
 vm.runInContext(bootstrap.slice(bootstrap.indexOf('const scrollState ='), bootstrap.indexOf('const restoreScroll =')) +
   '\nglobalThis.saved = scrollState();', scrollContext);
-assert.equal(scrollContext.saved.anchor, visualFirst, 'scroll anchor follows CSS visual order, not insertion order');
+assert.equal(scrollContext.saved.anchor, visualFirst, 'scroll anchor follows rendered visual order, not map insertion order');
 
 let timerId = 0, restored = 0;
 const timers = new Map(), events = {}, prompts = [], postsA = [], postsB = [];
-const frame = posts => ({contentWindow: {postMessage: value => posts.push(value)}, style: {}});
-const a = {id: 'a', url: 'ticket-a', frame: frame(postsA), issues: new Set(), height: 1};
-const b = {id: 'b', url: 'ticket-b', frame: frame(postsB), issues: new Set(), height: 1};
+const frame = posts => ({isConnected: true, contentWindow: {postMessage: value => posts.push(value)}, style: {}});
+const a = {id: 'a', url: `${origin}/ticket-a`, mount: 1, frame: frame(postsA), issues: new Set(), height: 1};
+const b = {id: 'b', url: `${origin}/ticket-b`, mount: 2, frame: frame(postsB), issues: new Set(), height: 1};
 const context = vm.createContext({TextEncoder, Date, Map, Set, Number, Object, JSON, Array,
-  initial: {scriptsEnabled: true, promptPrefix: 'nonce:'}, slots: new Map([['a', a], ['b', b]]),
+  initial: {...scope, nativeTransport: 'prompt', scriptsEnabled: true, promptPrefix: 'nonce:'},
+  slots: new Map([['a', a], ['b', b]]), backgroundSlots: new Map(), surfaceOrigin: origin, nativeForget() {},
   revision: 1, viewport: 600, dirty: false, stopped: false,
   scrollState: () => ({}), restoreScroll: () => { restored++; }, issue: (slot, code) => slot.issues.add(code),
   setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id),
@@ -41,10 +40,10 @@ const context = vm.createContext({TextEncoder, Date, Map, Set, Number, Object, J
     prompt: value => {prompts.push(JSON.parse(value.slice('nonce:'.length))); return 'accepted';}},
 });
 vm.runInContext(hostSource + '\nglobalThis.api = {scriptMessage, scriptResult, scriptReject, scriptPending, syncScriptState};', context);
-const send = (slot, data, source = slot.frame.contentWindow) => context.api.scriptMessage({source,
-  data: {marker: 'nyx-card-v1', ticket: slot.url, kind: 'request', requestId: 1, method: 'state.flush', params: {}, ...data}});
+const send = (slot, data, source = slot.frame.contentWindow) => context.api.scriptMessage({source, origin,
+  data: {marker: 'nyx-card-v1', ...scope, mount: slot.mount, kind: 'request', requestId: 1, method: 'state.flush', params: {}, ...data}});
 send(a, {}, {}); assert.equal(prompts.length, 0, 'unregistered sender is rejected');
-send(a, {ticket: 'ticket-b', id: 'b'}); assert.equal(prompts.length, 0, 'spoofed ticket is rejected');
+send(a, {mount: b.mount, id: 'b'}); assert.equal(prompts.length, 0, 'spoofed mount is rejected');
 send(a, {id: 'b'}); assert.equal(prompts.length, 1); assert.equal(prompts[0].id, 'a', 'native id comes from real WindowProxy');
 const request = prompts[0];
 assert.equal(context.api.scriptResult({...request, id: 'b', ok: true}), false);
@@ -64,12 +63,13 @@ send(a, {requestId: 6}); context.api.scriptReject(a, 'unavailable');
 assert.equal(postsA.at(-1).error, 'unavailable'); assert.equal(context.api.scriptPending.size, 0);
 
 a.loaded = true;
+a.transportReady = true;
 b.loaded = false;
 const projectionRevisionBeforeSnapshot = context.revision;
 const initialStatePostsA = postsA.length, initialStatePostsB = postsB.length;
 assert.equal(context.api.syncScriptState({state: {revision: 4, messages: [], variables: {}, context: {message_id: 99}}}), true);
 assert.equal(postsA.length, initialStatePostsA + 1);
-assert.equal(postsA.at(-1).kind, 'state'); assert.equal(postsA.at(-1).ticket, 'ticket-a');
+assert.equal(postsA.at(-1).kind, 'state'); assert.equal(postsA.at(-1).mount, a.mount);
 assert.equal(postsB.length, initialStatePostsB, 'state only goes to frames that completed ready handshake');
 assert.equal(context.revision, projectionRevisionBeforeSnapshot, 'snapshot sync does not change projection revision');
 assert.equal(context.api.syncScriptState({state: {revision: 3}}), false, 'backwards snapshot revision rejected');
@@ -105,12 +105,12 @@ const pairA = prompts[beforePair], pairB = prompts[beforePair + 1];
 assert.notEqual(pairA.requestId, pairB.requestId);
 assert.equal(context.api.scriptPending.size, 2);
 const beforeWrongCancel = prompts.length;
-send(b, {kind: 'cancel', requestId: 500, ticket: a.url, reason: 'cancelled'});
+send(b, {kind: 'cancel', requestId: 500, mount: a.mount, reason: 'cancelled'});
 assert.equal(prompts.length, beforeWrongCancel);
 send(a, {kind: 'cancel', requestId: 500, reason: 'cancelled'});
 assert.equal(context.api.scriptPending.size, 1);
-assert.deepEqual(prompts.at(-1), {kind: 'cancel', id: 'a', documentUrl: pairA.documentUrl,
-  revision: pairA.revision, requestId: pairA.requestId, reason: 'cancelled'});
+assert.deepEqual(prompts.at(-1), {kind: 'cancel', ...scope, id: 'a', documentUrl: pairA.documentUrl,
+  revision: pairA.revision, mount: pairA.mount, requestId: pairA.requestId, reason: 'cancelled'});
 const cancelledPosts = postsA.length, cancelledControls = prompts.length;
 send(a, {kind: 'cancel', requestId: 500, reason: 'cancelled'});
 assert.equal(prompts.length, cancelledControls, 'duplicate cancellation is a no-op');
@@ -162,31 +162,39 @@ assert.equal(context.api.scriptResult({...worldbookWriteRequest, ok: true, value
 
 const documentSource = read('CompatibilityScriptDocument');
 assert.match(documentSource, /source\.replace\(Regex\("<\/script", RegexOption\.IGNORE_CASE\)\) \{/, 'script escaping must use a literal lambda, not regex replacement expansion');
-const prelude = raw(documentSource).replace('${compatibilityQuote(ticket)}', JSON.stringify('ticket-a'))
-  .replace('${document.messageIndex ?: "null"}', '7');
+const prelude = buildPrelude({url: `${origin}/ticket-a`, messageIndex: 7});
 new vm.Script(prelude);
 const childEvents = {}, childPosts = [], childTimers = new Map(), childRaf = new Map();
 let childTimer = 0, rafId = 0, bodyHeight = 1000, styleWrites = 0;
 const parentWindow = {postMessage: value => childPosts.push(value)};
-const childWindow = {parent: parentWindow, scrollY: 0, getComputedStyle: () => ({marginBottom: '8px'}),
+const childWindow = {parent: parentWindow, scrollY: 0,
+  getComputedStyle: element => ({marginBottom: element === childBody ? '8px' : '0px',
+    display: 'block', visibility: 'visible', position: 'static'}),
   addEventListener: (type, listener) => childEvents[type] = listener};
-const childBody = {get scrollHeight() {return bodyHeight;}, get offsetHeight() {return bodyHeight;},
+const childContent = {tagName: 'DIV', children: [], get offsetHeight() {return bodyHeight;},
+  getBoundingClientRect: () => ({top: 8, bottom: 8 + bodyHeight, height: bodyHeight})};
+const childBody = {style: {setProperty() {}}, children: [childContent],
+  get scrollHeight() {return bodyHeight;}, get offsetHeight() {return bodyHeight;},
   getBoundingClientRect: () => ({top: 8, height: bodyHeight})};
 const child = vm.createContext({window: childWindow,
-  document: {addEventListener: () => {}, body: childBody,
+  document: {addEventListener: () => {}, querySelectorAll: () => [], body: childBody,
     documentElement: {scrollHeight: 20000, style: {setProperty: () => {styleWrites++;}}}},
-  TextEncoder, Promise, Error, Object, Number, JSON, Map, Math, parseFloat,
+  TextEncoder, URL, Promise, Error, Object, Number, JSON, Map, Math, parseFloat,
   setTimeout: fn => {childTimers.set(++childTimer, fn); return childTimer;}, clearTimeout: id => childTimers.delete(id),
   requestAnimationFrame: fn => {childRaf.set(++rafId, fn); return rafId;}, cancelAnimationFrame: id => childRaf.delete(id)});
 vm.runInContext(prelude, child);
+const childMount = 3;
+const parentMessage = data => ({source: parentWindow, origin,
+  data: {marker: 'nyx-card-v1', ...scope, mount: childMount, ...data}});
+childEvents.message(parentMessage({kind: 'mount'}));
 const childSnapshots = [];
 childWindow.__nyxCompatBridge.syncSnapshot = state => { childSnapshots.push(state); return Promise.resolve(); };
-const stateMessage = (revision, ticket = 'ticket-a') => ({source: parentWindow, data: {marker: 'nyx-card-v1', ticket,
-  kind: 'state', state: {revision, messages: [], variables: {}, context: {message_id: 999}}}});
+const stateMessage = (revision, mount = childMount) => parentMessage({mount,
+  kind: 'state', state: {revision, messages: [], variables: {}, context: {message_id: 999}}});
 childEvents.message({...stateMessage(4), source: {}});
 assert.equal(childSnapshots.length, 0, 'only true parent can deliver snapshots');
-childEvents.message(stateMessage(4, 'revoked-ticket'));
-assert.equal(childSnapshots.length, 0, 'revoked ticket cannot deliver snapshots');
+childEvents.message(stateMessage(4, childMount + 1));
+assert.equal(childSnapshots.length, 0, 'revoked mount cannot deliver snapshots');
 childEvents.message(stateMessage(4));
 assert.equal(childSnapshots.length, 1); assert.equal(childSnapshots[0].context.message_id, 7);
 childEvents.message(stateMessage(3)); assert.equal(childSnapshots.length, 1, 'older snapshot is dropped');
@@ -197,7 +205,7 @@ const heightReports = childPosts.length;
 childEvents.resize(); flushChildLayout(); assert.equal(childPosts.length, heightReports, 'unchanged child height is deduplicated');
 bodyHeight = 400; childEvents.resize(); flushChildLayout();
 assert.equal(childPosts.at(-1).height, 416, 'expanded then collapsed panel can shrink despite root.scrollHeight=20000');
-const viewportMessage = {source: parentWindow, data: {marker: 'nyx-card-v1', ticket: 'ticket-a', kind: 'viewport', height: 600}};
+const viewportMessage = parentMessage({kind: 'viewport', height: 600});
 childEvents.message(viewportMessage); flushChildLayout();
 assert.equal(styleWrites, 2);
 childEvents.message(viewportMessage); assert.equal(childRaf.size, 0); assert.equal(styleWrites, 2, 'duplicate viewport does not relayout');
@@ -207,13 +215,14 @@ const result = childWindow.__nyxCompatBridge.request('state.flush', {});
 const sent = childPosts.at(-1);
 childEvents.message({source: {}, data: {...sent, kind: 'result', ok: true, value: 'spoof'}});
 assert.equal(childTimers.size, 1, 'child only accepts true parent replies');
-childEvents.message({source: parentWindow, data: {...sent, kind: 'result', ok: true, value: null}});
+childEvents.message({source: parentWindow, origin, data: {...sent, kind: 'result', ok: true, value: null}});
 assert.equal(childTimers.size, 0);
 const cancelled = childWindow.__nyxCompatBridge.request('state.flush', {});
 const cancelResult = cancelled.catch(error => error.code);
 const cancelledId = childPosts.at(-1).requestId;
 assert.equal(cancelled.cancel(), true);
-assert.deepEqual(JSON.parse(JSON.stringify(childPosts.at(-1))), {marker: 'nyx-card-v1', ticket: 'ticket-a', kind: 'cancel', requestId: cancelledId, reason: 'cancelled'});
+assert.deepEqual(JSON.parse(JSON.stringify(childPosts.at(-1))), {marker: 'nyx-card-v1', ...scope, mount: childMount,
+  kind: 'cancel', requestId: cancelledId, reason: 'cancelled'});
 assert.equal(cancelled.cancel(), false);
 const timedOut = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
 const timeoutRequest = childPosts.at(-1);
@@ -225,7 +234,7 @@ const storageAndClose = async () => {
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const hydrate = (entries, epoch, revision) =>
     childWindow.__nyxHydrateStorage(entries, {epoch, revision, ready: true, needsReset: false});
-  const reply = (request, result) => childEvents.message({source: parentWindow,
+  const reply = (request, result) => childEvents.message({source: parentWindow, origin,
     data: {...request, kind: 'result', ...result}});
   hydrate([['keep', 'saved'], ['__proto__', 'literal']], 1, 0);
   assert.equal(local.getItem('__proto__'), 'literal');
@@ -285,10 +294,10 @@ const storageAndClose = async () => {
   assert.equal(api.status.needsReset, false);
 
   const revoked = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
-  childEvents.pagehide();
+  childEvents.pagehide({isTrusted: true});
   assert.equal(childPosts.at(-1).kind, 'cancel'); assert.equal(childPosts.at(-1).reason, 'closed');
   const closedPosts = childPosts.length;
-  childEvents.pagehide();
+  childEvents.pagehide({isTrusted: true});
   assert.equal(childPosts.length, closedPosts, 'duplicate pagehide cannot emit a second revocation');
   reply(timeoutRequest, {ok: true, value: 'late'});
   assert.equal(childTimers.size, 0, 'late reply cannot resurrect timed-out child work');
@@ -298,31 +307,40 @@ const storageAndClose = async () => {
 // 原生资源与 WebView 仍保留独立安全边界；这里是源码契约检查，不冒充设备 CSP 测试。
 const resources = read('CompatibilityResources'), native = read('CompatibilitySurfaceFactory'), relay = read('CompatibilityScriptRelay');
 assert.match(resources, /scriptsEnabled = input\["scriptsEnabled"\] == true/);
-assert.match(resources, /if \(scriptsEnabled\) "allow-scripts allow-same-origin" else "allow-same-origin"/);
+assert.match(resources, /if \(scriptsEnabled\) "allow-scripts allow-same-origin allow-modals" else "allow-same-origin"/);
 assert.doesNotMatch(resources, /allow-top-navigation|allow-popups|allow-forms/);
 assert.match(resources, /connect-src 'none'/); assert.match(resources, /frame-src 'none'; child-src 'none'/);
 assert.match(resources, /if \(scriptsEnabled\) "'unsafe-inline'" else "'none'"/);
-assert.match(native, /blockNetworkLoads = true/); assert.match(native, /allowFileAccess = false/);
-assert.match(native, /allowContentAccess = false/); assert.match(native, /request\.isForMainFrame \|\| request\.method != "GET"/);
-assert.match(relay, /url != current\.page \|\| view\.url != current\.page/);
+const webViewCore = fs.readFileSync(path.join(sourceDir, '../webview/NyxWebViewCore.kt'), 'utf8');
+assert.match(webViewCore, /allowFileAccess = false/);
+assert.match(webViewCore, /allowContentAccess = false/);
+assert.match(webViewCore, /blockNetworkLoads = true/);
+assert.match(native, /blockNetworkLoads = !current\.externalResourcesEnabled/);
+assert.match(native, /allowContentAccess = current\.scriptsEnabled/);
+assert.match(resources, /if \(request\.method != "GET"\) return denied\(\)/);
+assert.match(resources, /if \(request\.isForMainFrame\)/);
+assert.match(relay, /url != current\.page/);
+assert.match(relay, /view\.url == current\.page/);
 assert.match(relay, /message\.startsWith\(current\.promptPrefix\)/);
-assert.match(relay, /current\.frameToken\(request\.id\) === request\.token/);
-assert.match(relay, /current\.revision == request\.revision/);
+assert.match(relay, /current\.scriptToken\(id, url, revision\)/);
+assert.match(relay, /current\.scriptDocumentCurrent\(request\.id, request\.url, request\.revision, request\.token\)/);
 assert.match(relay, /"requestId" to lease\.requestId/);
 assert.match(relay, /"requestLeaseId" to lease\.requestLeaseId/);
 assert.match(relay, /"documentLeaseId" to lease\.documentLeaseId/);
 assert.match(relay, /val request = pending\.remove\(requestId\) \?: return/);
-assert.match(relay, /channel\.invokeMethod\(CompatibilityScriptProtocol\.REVOKED_EVENT, payload\)/);
-assert.ok(relay.indexOf('CompatibilityScriptProtocol.REVOKED_EVENT, payload') < relay.indexOf('if (!active) return'),
-  'native revocation reaches Dart even after the document is gone');
+assert.match(relay, /publishEvent\(CompatibilityScriptProtocol\.REVOKED_EVENT, payload\)/);
+const inactiveRequest = relay.indexOf('if (!active) {');
+assert.ok(inactiveRequest >= 0 && relay.indexOf('CompatibilityScriptProtocol.REVOKED_EVENT, payload') < inactiveRequest,
+  'native revocation reaches Dart before an inactive request returns');
 assert.doesNotMatch(relay, /lastRequestId/);
 const protocol = read('CompatibilityScriptProtocol'), leases = read('CompatibilityScriptRequestLeases');
 assert.match(protocol, /REVOKED_EVENT = "scriptRequestRevoked"/);
 assert.match(protocol, /revocationReasons = setOf\("cancelled", "timeout", "stale", "unavailable", "closed"\)/);
-const nativeMethods = protocol.match(/val methods = setOf\([\s\S]*?\)/)[0];
-assert.match(nativeMethods, /"worldbook\.get"/);
-assert.match(nativeMethods, /"storage\.reset"/);
-assert.match(nativeMethods, /"generate\.start", "generate\.raw", "generate\.cancel"/);
+assert.match(protocol, /val methods: Set<String> = CompatibilityMethodCatalog\.methods/);
+const nativeMethods = read('CompatibilityMethodCatalog');
+for (const method of ['worldbook.get', 'storage.reset', 'generate.start', 'generate.raw', 'generate.cancel']) {
+  assert.ok(nativeMethods.includes(JSON.stringify(method)), `native catalog must include ${method}`);
+}
 assert.doesNotMatch(nativeMethods, /worldbook\.(update|delete|create)/);
 assert.match(protocol, /methods\.intersect\(trusted\)/);
 assert.match(relay, /method in enabledMethods/);
