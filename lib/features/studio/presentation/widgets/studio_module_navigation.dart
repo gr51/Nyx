@@ -28,9 +28,14 @@ class StudioModuleNavigation extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 10.0;
-        final columns = constraints.maxWidth >= 560
+        final minimumTileWidth =
+            28 + 4 * MediaQuery.textScalerOf(context).scale(14);
+        final columns =
+            constraints.maxWidth >= 560 &&
+                constraints.maxWidth >= minimumTileWidth * 3 + gap * 2
             ? 3
-            : constraints.maxWidth >= 280
+            : constraints.maxWidth >= 280 &&
+                  constraints.maxWidth >= minimumTileWidth * 2 + gap
             ? 2
             : 1;
         final tileWidth =
@@ -131,7 +136,7 @@ class _StudioBentoCard extends StatelessWidget {
                 ],
               ),
               Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 spacing: 2,
                 children: [

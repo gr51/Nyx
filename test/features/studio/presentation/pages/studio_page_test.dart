@@ -180,29 +180,35 @@ void main() {
     ]);
   });
 
-  testWidgets('模型入口未配置时行尾引导去配置，已配置时显示当前模型', (tester) async {
-    Future<void> pump(bool? configured, String? label) => tester.pumpWidget(
-      MaterialApp(
-        theme: buildNyxTheme(NyxTheme.paperInk),
-        home: Scaffold(
-          body: StudioModelSummary(
+  testWidgets('320dp 两倍字体下模型入口能显示未配置、当前模型和待读取状态', (tester) async {
+    Future<void> pump(bool? configured, String? label) => _pumpPage(
+      tester,
+      Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: StudioModelSummary(
             onOpenModelSettings: () {},
             configured: configured,
             modelLabel: label,
           ),
         ),
       ),
+      textScale: 2,
     );
 
     await pump(false, null);
-    expect(find.text('去配置模型'), findsOneWidget);
+    expect(find.text('未配置模型连接'), findsOneWidget);
+    expect(find.text('去配置'), findsOneWidget);
 
     await pump(true, 'gpt-4o');
     expect(find.text('gpt-4o'), findsOneWidget);
-    expect(find.text('去配置模型'), findsNothing);
+    expect(find.text('未配置模型连接'), findsNothing);
+    expect(find.text('去配置'), findsNothing);
+    expect(find.text('管理'), findsOneWidget);
 
     await pump(null, null);
-    expect(find.text('去配置模型'), findsNothing);
+    expect(find.text('去配置'), findsNothing);
+    expect(find.text('点击管理模型与路由'), findsOneWidget);
   });
 }
 

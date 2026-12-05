@@ -1,4 +1,4 @@
-// 提供模型、路由与供应商管理入口，以工坊主卡展示当前模型连接状态；未配置时以强调色引导配置。
+// 提供模型、路由与供应商管理入口，以工坊主卡展示当前模型连接状态；窄屏大字号时将管理动作移到状态下方。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -28,6 +28,34 @@ class StudioModelSummary extends StatelessWidget {
         : isReady
         ? modelLabel!
         : '点击管理模型与路由';
+    final action = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: needsSetup ? nyx.accent : nyx.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: needsSetup
+            ? null
+            : Border.all(color: nyx.border.withValues(alpha: 0.55), width: 0.6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: [
+          Text(
+            needsSetup ? '去配置' : '管理',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: needsSetup ? nyx.accentText : nyx.text,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 16,
+            color: needsSetup ? nyx.accentText : nyx.muted,
+          ),
+        ],
+      ),
+    );
 
     return Material(
       color: needsSetup ? nyx.accent.withValues(alpha: 0.08) : nyx.surfaceAlt,
@@ -47,105 +75,98 @@ class StudioModelSummary extends StatelessWidget {
               width: 0.8,
             ),
           ),
-          child: Row(
-            spacing: 14,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: needsSetup
-                      ? nyx.accent.withValues(alpha: 0.14)
-                      : nyx.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: needsSetup
-                        ? nyx.accent.withValues(alpha: 0.28)
-                        : nyx.border.withValues(alpha: 0.5),
-                    width: 0.6,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scaler = MediaQuery.textScalerOf(context);
+              final titleWidth =
+                  4 * scaler.scale(theme.textTheme.titleSmall?.fontSize ?? 15) +
+                  15;
+              final actionWidth =
+                  3 * scaler.scale(theme.textTheme.labelSmall?.fontSize ?? 11) +
+                  38;
+              final compact =
+                  constraints.maxWidth < 44 + 28 + titleWidth + actionWidth;
+              return Row(
+                crossAxisAlignment: compact
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                spacing: 14,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: needsSetup
+                          ? nyx.accent.withValues(alpha: 0.14)
+                          : nyx.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: needsSetup
+                            ? nyx.accent.withValues(alpha: 0.28)
+                            : nyx.border.withValues(alpha: 0.5),
+                        width: 0.6,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.memory_rounded,
+                      size: 22,
+                      color: needsSetup ? nyx.accent : nyx.text,
+                    ),
                   ),
-                ),
-                child: Icon(
-                  Icons.memory_rounded,
-                  size: 22,
-                  color: needsSetup ? nyx.accent : nyx.text,
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 3,
-                  children: [
-                    Row(
-                      spacing: 8,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 3,
                       children: [
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '模型配置',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (configured != null)
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: needsSetup
+                                      ? nyx.accent
+                                      : const Color(0xFF10B981),
+                                ),
+                              ),
+                          ],
+                        ),
                         Text(
-                          '模型配置',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+                          statusText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: needsSetup ? nyx.accent : nyx.muted,
+                            fontWeight: needsSetup ? FontWeight.w600 : null,
                           ),
                         ),
-                        if (configured != null)
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: needsSetup
-                                  ? nyx.accent
-                                  : const Color(0xFF10B981),
+                        if (compact)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: action,
                             ),
                           ),
                       ],
                     ),
-                    Text(
-                      statusText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: needsSetup ? nyx.accent : nyx.muted,
-                        fontWeight: needsSetup ? FontWeight.w600 : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: needsSetup ? nyx.accent : nyx.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: needsSetup
-                      ? null
-                      : Border.all(
-                          color: nyx.border.withValues(alpha: 0.55),
-                          width: 0.6,
-                        ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      needsSetup ? '去配置' : '管理',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: needsSetup ? nyx.accentText : nyx.text,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: needsSetup ? nyx.accentText : nyx.muted,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                  if (!compact) action,
+                ],
+              );
+            },
           ),
         ),
       ),
