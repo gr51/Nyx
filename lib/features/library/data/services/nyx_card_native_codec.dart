@@ -1,8 +1,9 @@
-// 解码有总节点预算的只读 HUD，记录有界结构化诊断，并独立校验原生卡规则动作。
+// 解码有界只读 HUD 与规则诊断，严格校验原生脚本声明并保留未知原生扩展。
 import '../../domain/models/nyx_card_native_blueprint.dart';
 import '../../../rules/data/mappers/rule_pack_codec.dart';
 import '../../../rules/domain/models/rule_definition.dart';
 import 'nyxcard_document_codec.dart';
+import 'nyx_card_script_codec.dart';
 
 Map<String, Object?> encodeNyxCardNativeBlueprint(
   NyxCardNativeBlueprint blueprint,
@@ -12,6 +13,8 @@ Map<String, Object?> encodeNyxCardNativeBlueprint(
     'statusHud': blueprint.statusHud.map((item) => item.toJson()).toList(growable: false),
   if (blueprint.rulePack != null)
     'rulePack': RulePackCodec.toJson(blueprint.rulePack!),
+  if (blueprint.script != null)
+    'script': NyxCardScriptCodec.encode(blueprint.script!),
 };
 
 NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
@@ -57,8 +60,11 @@ NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
     hud,
     rulePack: rulePack,
     rulePackDiagnostic: rulePackDiagnostic,
+    script: native.containsKey('script')
+        ? NyxCardScriptCodec.decode(native['script'])
+        : null,
     statusHudDiagnostics: diagnostics.items,
-    nativeExtras: _unknownFields(native, const {'statusHud', 'rulePack'}),
+    nativeExtras: _unknownFields(native, const {'statusHud', 'rulePack', 'script'}),
   );
 }
 

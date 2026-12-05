@@ -5,6 +5,8 @@ import 'package:nyx/core/storage/safe_zip_index.dart';
 
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
+import 'character_offline_assets.dart';
+import 'nyx_card_script_codec.dart';
 
 void checkCharacterArchivePath(String path) {
   try {
@@ -19,11 +21,12 @@ final class CharacterArchiveReader {
     try {
       _index = SafeZipIndex(
         MemoryZipSource(bytes),
-        limits: const SafeZipLimits(
+        limits: SafeZipLimits(
           archiveBytes: maxCardFileBytes,
           totalBytes: 32 * 1024 * 1024,
           fileBytes: maxCardFileBytes,
-          entries: 256,
+          // 原生执行域与被动素材各用自己的配额，正文和封面另计。
+          entries: maxEntries,
         ),
         checkPath: checkCharacterArchivePath,
         checkEntry: (entry) {
@@ -41,7 +44,15 @@ final class CharacterArchiveReader {
     }
   }
 
+  static int get maxEntries =>
+      NyxCardScriptCodec.limits.fileCount +
+      CharacterOfflineAssetSelection.maxEntries +
+      2;
+
   late final SafeZipIndex _index;
+
+  /// 包括目录的中央目录条目数，供不同导入类型在解压前应用自己的预算。
+  int get entryCount => _index.entries.length;
 
   /// 只检查预检后的中央目录，不解压条目内容。
   bool containsFile(String path) => fileSize(path) != null;

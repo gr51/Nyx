@@ -1,4 +1,4 @@
-// 定义角色导入草稿的原始文档、头像、离线素材及导入错误类型。
+// 定义角色导入草稿的原文、头像、被动素材、独立原生脚本文件及错误类型。
 import 'dart:typed_data';
 
 import 'character_card.dart';
@@ -12,11 +12,16 @@ final class CharacterImportDraft {
     this.portraitNeedsNormalization = false,
     this.portraitIsOptional = false,
     Map<String, Uint8List> offlineAssets = const {},
+    Map<String, List<int>> nativeScriptFiles = const {},
   }) : sourceDocument = sourceDocument.asUnmodifiableView(),
        portraitBytes = portraitBytes?.asUnmodifiableView(),
        offlineAssets = Map.unmodifiable({
          for (final asset in offlineAssets.entries)
            asset.key: asset.value.asUnmodifiableView(),
+       }),
+       nativeScriptFiles = Map.unmodifiable({
+         for (final file in nativeScriptFiles.entries)
+           file.key: List<int>.unmodifiable(file.value),
        });
 
   final CharacterCard card;
@@ -26,6 +31,7 @@ final class CharacterImportDraft {
   final bool portraitNeedsNormalization;
   final bool portraitIsOptional;
   final Map<String, Uint8List> offlineAssets;
+  final Map<String, List<int>> nativeScriptFiles;
 
   CharacterImportDraft withPortrait(Uint8List bytes) =>
       _withPreparedPortrait(bytes);
@@ -38,6 +44,7 @@ final class CharacterImportDraft {
         sourceDocument: sourceDocument,
         portraitBytes: bytes,
         offlineAssets: offlineAssets,
+        nativeScriptFiles: nativeScriptFiles,
       );
 }
 

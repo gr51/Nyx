@@ -1,4 +1,4 @@
-// 定义角色存取、可选离线图片及整理信息的数据契约。
+// 定义角色文档、托管素材、原生脚本、恢复与整理信息的数据契约。
 import 'dart:typed_data';
 
 import '../models/character_card.dart';
@@ -42,7 +42,15 @@ abstract interface class RestorableCharacterRepository {
     Uint8List sourceDocument, {
     Uint8List? portraitBytes,
     Map<String, Uint8List> offlineAssets = const {},
+    Map<String, List<int>> nativeScriptFiles = const {},
   });
+}
+
+/// 可选能力：读取完整的原生执行域文件，与被动离线素材分开提供。
+/// 路径保留 native/ 前缀；返回不可变字节快照，不返回磁盘路径或执行脚本。
+/// 角色不可用、没有脚本或文件集不完整时返回空映射。
+abstract interface class CharacterNativeScriptRepository {
+  Future<Map<String, Uint8List>> loadNativeScriptFiles(String characterId);
 }
 
 /// 可选能力：在同一次角色写入中保存编辑内容并替换托管头像。

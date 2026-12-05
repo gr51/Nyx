@@ -17,6 +17,7 @@ final class MemoryRestorableCharacterRepository
     Uint8List sourceDocument, {
     Uint8List? portraitBytes,
     Map<String, Uint8List> offlineAssets = const {},
+    Map<String, List<int>> nativeScriptFiles = const {},
   }) async {
     final bytes = Uint8List.fromList(sourceDocument);
     final root = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;

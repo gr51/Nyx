@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:nyx/core/storage/strict_json.dart';
+import 'package:nyx/features/library/data/services/character_native_script_document.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 
 final class TrashIndexEntry {
@@ -30,6 +31,13 @@ abstract final class TrashCodec {
   static const maxItems = 500;
   static const maxBytes = 32 * 1024 * 1024;
   static const maxPayloadBytes = 4 * 1024 * 1024;
+  // 卡片快照除既有正文预算外，完整容纳原生脚本侧车的 Base64 信封。
+  static const maxCharacterPayloadBytes =
+      maxPayloadBytes + CharacterNativeScriptDocument.maxDocumentBytes;
+  static int _payloadLimit(TrashItemCategory category) =>
+      category == TrashItemCategory.character
+      ? maxCharacterPayloadBytes
+      : maxPayloadBytes;
   static const chunkBytes = 640 * 1024;
   static const _envelope = '{"version":1,"items":[]}';
   static const _payloadField = ',"payload":';
@@ -46,18 +54,27 @@ abstract final class TrashCodec {
 
   static int _itemSize(TrashItem item, int payloadBytes) =>
       utf8.encode(jsonEncode(_metadata(item))).length +
-      _payloadField.length + payloadBytes;
+      _payloadField.length +
+      payloadBytes;
 
   static TrashItem decodeItem(Object? value) {
     final raw = strictObject(value, const {
-      'id', 'category', 'originalId', 'title', 'deletedAt', 'payload',
+      'id',
+      'category',
+      'originalId',
+      'title',
+      'deletedAt',
+      'payload',
     });
     final categories = TrashItemCategory.values.where(
       (entry) => entry.name == raw['category'],
     );
-    if (raw['id'] is! String || raw['originalId'] is! String ||
-        raw['title'] is! String || raw['deletedAt'] is! String ||
-        raw['payload'] is! Map<String, dynamic> || categories.length != 1) {
+    if (raw['id'] is! String ||
+        raw['originalId'] is! String ||
+        raw['title'] is! String ||
+        raw['deletedAt'] is! String ||
+        raw['payload'] is! Map<String, dynamic> ||
+        categories.length != 1) {
       throw const FormatException('Invalid trash item');
     }
     final deletedAt = DateTime.parse(raw['deletedAt'] as String);
@@ -77,9 +94,11 @@ abstract final class TrashCodec {
   static List<TrashItem> decodeLegacy(Uint8List? bytes) {
     if (bytes == null) return const [];
     final raw = strictObject(
-      decodeStrictJson(bytes, maxBytes: maxBytes), const {'version', 'items'},
+      decodeStrictJson(bytes, maxBytes: maxBytes),
+      const {'version', 'items'},
     );
-    if (raw['version'] != 1 || raw['items'] is! List ||
+    if (raw['version'] != 1 ||
+        raw['items'] is! List ||
         (raw['items'] as List).length > maxItems) {
       throw const FormatException('Invalid trash document');
     }
@@ -91,14 +110,16 @@ abstract final class TrashCodec {
   }
 
   static ({TrashIndexEntry entry, Uint8List payload}) prepare(
-    TrashItem item, String token,
+    TrashItem item,
+    String token,
   ) {
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(item.payload)));
-    if (payload.length > maxPayloadBytes) {
+    final limit = _payloadLimit(item.category);
+    if (payload.length > limit) {
       throw const DocumentTooLargeException();
     }
     // 旧文档在 payload 外还有文档对象、条目数组和条目对象三层。
-    decodeStrictJson(payload, maxBytes: maxPayloadBytes, maxDepth: 13);
+    decodeStrictJson(payload, maxBytes: limit, maxDepth: 13);
     return (
       entry: TrashIndexEntry(
         item: item,
@@ -124,34 +145,61 @@ abstract final class TrashCodec {
 
   static TrashIndexEntry decodeIndex(Map<String, Object?> document) {
     final raw = strictObject(document, const {
-      'version', 'id', 'category', 'originalId', 'title', 'deletedAt',
-      'token', 'digest', 'payloadBytes', 'itemBytes', 'chunkCount',
+      'version',
+      'id',
+      'category',
+      'originalId',
+      'title',
+      'deletedAt',
+      'token',
+      'digest',
+      'payloadBytes',
+      'itemBytes',
+      'chunkCount',
     });
     final token = raw['token'];
     final digest = raw['digest'];
     final payloadBytes = raw['payloadBytes'];
     final itemBytes = raw['itemBytes'];
     final chunkCount = raw['chunkCount'];
-    if (raw['version'] is! int || raw['version'] != 1 ||
-        token is! String || digest is! String ||
-        _token.stringMatch(token) != token || _hex.stringMatch(digest) != digest ||
-        payloadBytes is! int || payloadBytes < 2 || payloadBytes > maxPayloadBytes ||
-        itemBytes is! int || itemBytes < payloadBytes || itemBytes > maxBytes ||
+    if (raw['version'] is! int ||
+        raw['version'] != 1 ||
+        token is! String ||
+        digest is! String ||
+        _token.stringMatch(token) != token ||
+        _hex.stringMatch(digest) != digest ||
+        payloadBytes is! int ||
+        payloadBytes < 2 ||
+        payloadBytes > maxCharacterPayloadBytes ||
+        itemBytes is! int ||
+        itemBytes < payloadBytes ||
+        itemBytes > maxBytes ||
         chunkCount is! int ||
         chunkCount != (payloadBytes + chunkBytes - 1) ~/ chunkBytes) {
       throw const FormatException('Invalid trash SQLite index');
     }
     final item = decodeItem({
-      for (final key in const ['id', 'category', 'originalId', 'title', 'deletedAt'])
+      for (final key in const [
+        'id',
+        'category',
+        'originalId',
+        'title',
+        'deletedAt',
+      ])
         key: raw[key],
       'payload': <String, Object?>{},
     });
-    if (itemBytes != _itemSize(item, payloadBytes)) {
+    if (payloadBytes > _payloadLimit(item.category) ||
+        itemBytes != _itemSize(item, payloadBytes)) {
       throw const FormatException('Invalid trash index byte count');
     }
     return TrashIndexEntry(
-      item: item, token: token, digest: digest,
-      payloadBytes: payloadBytes, itemBytes: itemBytes, chunkCount: chunkCount,
+      item: item,
+      token: token,
+      digest: digest,
+      payloadBytes: payloadBytes,
+      itemBytes: itemBytes,
+      chunkCount: chunkCount,
     );
   }
 
@@ -169,31 +217,47 @@ abstract final class TrashCodec {
   }
 
   static Map<String, Object?> encodeChunk(
-    TrashIndexEntry entry, Uint8List payload, int index,
+    TrashIndexEntry entry,
+    Uint8List payload,
+    int index,
   ) {
     final start = index * chunkBytes;
     final end = start + chunkBytes < payload.length
-        ? start + chunkBytes : payload.length;
+        ? start + chunkBytes
+        : payload.length;
     return {
-      'version': 1, 'token': entry.token, 'index': index,
+      'version': 1,
+      'token': entry.token,
+      'index': index,
       'data': base64Encode(payload.sublist(start, end)),
     };
   }
 
   static Uint8List decodeChunk(
-    Map<String, Object?> document, TrashIndexEntry entry, int index,
+    Map<String, Object?> document,
+    TrashIndexEntry entry,
+    int index,
   ) {
-    final raw = strictObject(document, const {'version', 'token', 'index', 'data'});
+    final raw = strictObject(document, const {
+      'version',
+      'token',
+      'index',
+      'data',
+    });
     final data = raw['data'];
-    if (raw['version'] is! int || raw['version'] != 1 ||
-        raw['token'] != entry.token || raw['index'] is! int ||
-        raw['index'] != index || data is! String ||
+    if (raw['version'] is! int ||
+        raw['version'] != 1 ||
+        raw['token'] != entry.token ||
+        raw['index'] is! int ||
+        raw['index'] != index ||
+        data is! String ||
         data.length > ((chunkBytes + 2) ~/ 3) * 4) {
       throw const FormatException('Invalid trash payload chunk');
     }
     final bytes = base64Decode(data);
     final expected = index == entry.chunkCount - 1
-        ? entry.payloadBytes - index * chunkBytes : chunkBytes;
+        ? entry.payloadBytes - index * chunkBytes
+        : chunkBytes;
     if (bytes.length != expected) {
       throw const FormatException('Invalid trash payload chunk size');
     }
@@ -206,7 +270,9 @@ abstract final class TrashCodec {
       throw const FormatException('Trash payload integrity mismatch');
     }
     final payload = decodeStrictJson(
-      bytes, maxBytes: maxPayloadBytes, maxDepth: 13,
+      bytes,
+      maxBytes: _payloadLimit(entry.item.category),
+      maxDepth: 13,
     );
     return decodeItem({..._metadata(entry.item), 'payload': payload});
   }

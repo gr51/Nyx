@@ -1,4 +1,4 @@
-// 校验并备份导入角色卡、头像、离线素材和整理侧车，排除已删除和内置角色。
+// 校验并备份角色卡、头像、被动素材和原生脚本快照，排除已删除和内置角色。
 import 'dart:io';
 
 import 'package:nyx/core/storage/file_backup_participant.dart';
@@ -8,6 +8,7 @@ import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../repositories/local_character_repository.dart';
 import 'character_card_decoder.dart';
+import 'character_native_script_document.dart';
 import 'character_offline_assets.dart';
 import 'character_organization_mapper.dart';
 import 'png_character_metadata.dart';
@@ -20,6 +21,8 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
   static const _characters = LocalCharacterRepository.directoryName;
   @override
   BackupSection get section => BackupSection.characters;
+  @override
+  int get maxFileBytes => CharacterNativeScriptDocument.maxDocumentBytes;
   @override
   List<BackupStorageArea> get areas => [
     BackupStorageArea(archivePath: _characters, target: Directory('${documents.path}/$_characters'), isDirectory: true),
@@ -34,8 +37,8 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
             _id.stringMatch(parts[1]) == parts[1] &&
             (parts[2] == 'card.json' ||
                 parts[2] == characterOfflinePortraitName ||
-                (parts[1].startsWith('import-') &&
-                    parts[2] == CharacterOfflineAssetDocument.fileName)));
+                parts[2] == CharacterOfflineAssetDocument.fileName ||
+                parts[2] == CharacterNativeScriptDocument.fileName));
   }
   @override
   String recordKey(String path) => path == _organization ? path : path.substring(0, path.lastIndexOf('/'));
@@ -64,6 +67,8 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
         throw const BackupFailure(BackupFailureKind.limitExceeded);
       }
       rethrow;
+    } on NyxCardScriptLimitException {
+      throw const BackupFailure(BackupFailureKind.limitExceeded);
     }
   }
   Future<void> _validateRecord(Map<String, File> files) async {
@@ -89,6 +94,16 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
         await readBackupFile(assets, CharacterOfflineAssetDocument.maxDocumentBytes),
         source,
       );
+    }
+    final script = CharacterNativeScriptDocument.blueprintOf(source);
+    final scriptFile = files['$prefix/${CharacterNativeScriptDocument.fileName}'];
+    if (scriptFile != null) {
+      CharacterNativeScriptDocument.decode(
+        await readBackupFile(scriptFile, CharacterNativeScriptDocument.maxDocumentBytes),
+        source,
+      );
+    } else if (script != null) {
+      throw const FormatException('Missing native script files');
     }
   }
 }

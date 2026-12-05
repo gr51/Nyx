@@ -32,6 +32,7 @@ import '../services/character_card_package_encoder.dart';
 import '../services/nyxcard_package_codec.dart';
 import '../services/nyxcard_document_codec.dart';
 import '../services/nyx_card_native_codec.dart';
+import '../services/character_native_script_document.dart';
 import '../../domain/models/nyx_card_native_blueprint.dart';
 import '../services/character_expression_assets.dart';
 import '../services/character_offline_assets.dart';
@@ -48,6 +49,7 @@ final class LocalCharacterRepository
         CharacterPublicDataRepository,
         CharacterDocumentRepository,
         CharacterNativeBlueprintRepository,
+        CharacterNativeScriptRepository,
         CharacterPortraitEditRepository,
         CharacterExpressionEditRepository,
         CharacterExpressionSpriteRepository,
@@ -170,13 +172,13 @@ final class LocalCharacterRepository
     }
     final native = card.format == CharacterCardFormat.nyxCard;
     final nativePackage = native && format == CharacterExportFormat.json;
-    final (source, portrait, offlineAssets) = imported
+    final (source, portrait, offlineAssets, nativeScriptFiles) = imported
         ? await _readExportSource(
             card.id,
             format: format,
             nativePackage: nativePackage,
           )
-        : (null, null, const <String, Uint8List>{});
+        : (null, null, const <String, Uint8List>{}, const <String, Uint8List>{});
     final document = format == CharacterExportFormat.json
         ? native
               ? await encodeNyxCardPackageExport(
@@ -184,6 +186,7 @@ final class LocalCharacterRepository
                   sourceDocument: source,
                   portraitBytes: portrait,
                   offlineAssets: offlineAssets,
+                  nativeScriptFiles: nativeScriptFiles,
                 )
               : encodeCharacterCardExport(card, sourceDocument: source)
         : await encodeCharacterCardPackageExport(
@@ -220,7 +223,7 @@ final class LocalCharacterRepository
     }
   }
 
-  Future<(Uint8List, Uint8List?, Map<String, Uint8List>)> _readExportSource(
+  Future<(Uint8List, Uint8List?, Map<String, Uint8List>, Map<String, Uint8List>)> _readExportSource(
     String id, {
     required CharacterExportFormat format,
     bool nativePackage = false,
@@ -249,7 +252,10 @@ final class LocalCharacterRepository
             format == CharacterExportFormat.charx || nativePackage
             ? await _readExportOfflineAssets(directory, bytes)
             : const <String, Uint8List>{};
-        return (bytes, portrait, offlineAssets);
+        final nativeScriptFiles = nativePackage
+            ? await _readExportNativeScriptFiles(directory, bytes)
+            : const <String, Uint8List>{};
+        return (bytes, portrait, offlineAssets, nativeScriptFiles);
       });
     } on CharacterExportException {
       rethrow;
@@ -599,6 +605,59 @@ final class LocalCharacterRepository
     }
   }
 
+  Future<Map<String, Uint8List>> _readExportNativeScriptFiles(
+    Directory directory,
+    Uint8List source,
+  ) async {
+    try {
+      final stored = await _nativeScriptStorage(directory).read();
+      if (stored == null) {
+        final script = CharacterNativeScriptDocument.blueprintOf(source);
+        if (script != null) {
+          throw const CharacterExportException(
+            CharacterExportIssue.unsupportedResources,
+          );
+        }
+        return const {};
+      }
+      return CharacterNativeScriptDocument.decode(stored, source);
+    } on CharacterExportException {
+      rethrow;
+    } on FileSystemException {
+      throw const CharacterExportException(
+        CharacterExportIssue.unsupportedResources,
+      );
+    } on FormatException {
+      throw const CharacterExportException(
+        CharacterExportIssue.unsupportedResources,
+      );
+    }
+  }
+
+  @override
+  Future<Map<String, Uint8List>> loadNativeScriptFiles(String characterId) async {
+    if (!_validId(characterId)) return const {};
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return const {};
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return const {};
+        final stored = await _nativeScriptStorage(directory).read();
+        if (stored == null) return const {};
+        return CharacterNativeScriptDocument.decode(stored, source);
+      });
+    } on DocumentTooLargeException {
+      return const {};
+    } on FileSystemException {
+      return const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+
   Future<Uint8List?> _readOptionalAssetDocument(
     AtomicDocumentFile storage,
   ) async {
@@ -610,6 +669,12 @@ final class LocalCharacterRepository
       return null;
     }
   }
+
+  AtomicDocumentFile _nativeScriptStorage(Directory directory) => _storage(
+    directory,
+    fileName: CharacterNativeScriptDocument.fileName,
+    maxBytes: CharacterNativeScriptDocument.maxDocumentBytes,
+  );
 
   AtomicDocumentFile _offlineAssetStorage(Directory directory) => _storage(
     directory,
@@ -958,6 +1023,7 @@ final class LocalCharacterRepository
     Uint8List sourceDocument, {
     Uint8List? portraitBytes,
     Map<String, Uint8List> offlineAssets = const {},
+    Map<String, List<int>> nativeScriptFiles = const {},
   }) async {
     if (!_validId(id)) {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
@@ -968,6 +1034,10 @@ final class LocalCharacterRepository
         : Uint8List.fromList(portraitBytes);
     final assets = {
       for (final entry in offlineAssets.entries)
+        entry.key: Uint8List.fromList(entry.value),
+    };
+    final scripts = {
+      for (final entry in nativeScriptFiles.entries)
         entry.key: Uint8List.fromList(entry.value),
     };
     if (portrait != null &&
@@ -981,6 +1051,13 @@ final class LocalCharacterRepository
       } on FormatException {
         throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
       }
+    }
+    try {
+      CharacterNativeScriptDocument.encode(scripts, snapshot);
+    } on NyxCardScriptLimitException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    } on FormatException {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
     }
     final card = decodeCharacterDocument(snapshot, id: id);
     // 本地身份由仓储参数绑定；根 id 是作者文档的一部分，参与完整比较。
@@ -997,6 +1074,7 @@ final class LocalCharacterRepository
             snapshot,
             portrait,
             assets,
+            scripts,
           );
         }
         final state = await _removalState(directory);
@@ -1012,6 +1090,12 @@ final class LocalCharacterRepository
             directory,
             source,
             assets,
+            backfill: true,
+          );
+          await _persistNativeScriptFiles(
+            directory,
+            source,
+            scripts,
             backfill: true,
           );
           if (portrait != null &&
@@ -1088,6 +1172,7 @@ final class LocalCharacterRepository
     Uint8List snapshot,
     Uint8List? portrait,
     Map<String, Uint8List> assets,
+    Map<String, Uint8List> scripts,
   ) async {
     final restoredPortrait =
         portrait ??
@@ -1110,6 +1195,9 @@ final class LocalCharacterRepository
       }
       if (assets.isNotEmpty) {
         await _persistOfflineAssets(staging, snapshot, assets);
+      }
+      if (scripts.isNotEmpty) {
+        await _persistNativeScriptFiles(staging, snapshot, scripts);
       }
       await _checkDirectory(root);
       await _checkDirectory(staging);
@@ -1295,6 +1383,12 @@ final class LocalCharacterRepository
                 for (final entry in assets.entries)
                   entry.key: base64Encode(entry.value),
               },
+            if (await _readExportNativeScriptFiles(directory, source)
+                case final scripts when scripts.isNotEmpty)
+              'nativeScriptFiles': {
+                for (final entry in scripts.entries)
+                  entry.key: base64Encode(entry.value),
+              },
           },
         ),
       );
@@ -1370,6 +1464,15 @@ final class LocalCharacterRepository
         draft.offlineAssets,
         backfill: true,
       );
+      await _persistNativeScriptFiles(
+        destination,
+        source,
+        {
+          for (final entry in draft.nativeScriptFiles.entries)
+            entry.key: Uint8List.fromList(entry.value),
+        },
+        backfill: true,
+      );
       final removed = state?.single == 49;
       if (removed) {
         await _removalFile(destination)
@@ -1391,6 +1494,10 @@ final class LocalCharacterRepository
         await _portrait(staging).writeAsBytes(portrait, flush: true);
       }
       await _persistOfflineAssets(staging, source, draft.offlineAssets);
+      await _persistNativeScriptFiles(staging, source, {
+        for (final entry in draft.nativeScriptFiles.entries)
+          entry.key: Uint8List.fromList(entry.value),
+      });
       try {
         await staging.rename(destination.path);
       } on FileSystemException {
@@ -1406,6 +1513,49 @@ final class LocalCharacterRepository
     } finally {
       if (await staging.exists()) await staging.delete(recursive: true);
     }
+  }
+
+  Future<void> _persistNativeScriptFiles(
+    Directory directory,
+    Uint8List source,
+    Map<String, Uint8List> files, {
+    bool backfill = false,
+  }) async {
+    final storage = _nativeScriptStorage(directory);
+    final expected = backfill ? await storage.read() : null;
+    if (files.isEmpty) {
+      if (!backfill && CharacterNativeScriptDocument.blueprintOf(source) == null) {
+        return;
+      }
+      if (!backfill) {
+        final bytes = CharacterNativeScriptDocument.encode(files, source);
+        await storage.replace(expected: expected, next: bytes);
+      }
+      return;
+    }
+    final Uint8List bytes;
+    try {
+      var next = files;
+      if (backfill) {
+        final existing = expected == null
+            ? const <String, Uint8List>{}
+            : CharacterNativeScriptDocument.decode(expected, source);
+        final script = CharacterNativeScriptDocument.blueprintOf(source);
+        final selection = <String, Uint8List>{...existing};
+        for (final entry in files.entries) {
+          if (script?.files.contains(entry.key) ?? false) {
+            selection.putIfAbsent(entry.key, () => entry.value);
+          }
+        }
+        next = selection;
+        if (next.length == existing.length) return;
+      }
+      bytes = CharacterNativeScriptDocument.encode(next, source);
+    } on FormatException {
+      if (backfill) return;
+      rethrow;
+    }
+    await storage.replace(expected: expected, next: bytes);
   }
 
   Future<void> _persistOfflineAssets(

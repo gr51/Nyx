@@ -1,8 +1,11 @@
-// 定义只读 NyxCard 原生 HUD、分组与有界模板投影，不执行卡内脚本或规则动作。
+// 定义 NyxCard 原生 HUD、规则及脚本蓝图，提供有界只读状态投影。
 import 'dart:convert';
 
 import '../../../../domain/services/template_evaluator.dart';
 import '../../../rules/domain/models/rule_definition.dart';
+import 'nyx_card_script_blueprint.dart';
+
+export 'nyx_card_script_blueprint.dart' show NyxCardScriptBlueprint;
 
 /// 数值格式仅控制显示；不改变变量原值或进度计算。
 final class NyxCardStatusHudFormat {
@@ -207,11 +210,12 @@ enum NyxCardStatusHudDiagnosticCode {
   nodeLimitReached,
 }
 
-/// 原生卡只读视图与规则包分别携带；读取 HUD 不执行 rulePack。
+/// 原生卡的只读视图、规则包和脚本描述分别携带；读取蓝图不执行脚本。
 final class NyxCardNativeBlueprint {
   NyxCardNativeBlueprint(
     Iterable<NyxCardStatusHudItem> statusHud, {
     RulePack? rulePack,
+    this.script,
     this.rulePackDiagnostic,
     Map<String, Object?> nativeExtras = const {},
     Iterable<NyxCardStatusHudDiagnostic> statusHudDiagnostics = const [],
@@ -246,6 +250,7 @@ final class NyxCardNativeBlueprint {
   /// 最多 32 条解码诊断；独立于可渲染内容，不改变 isEmpty 的既有语义。
   final List<NyxCardStatusHudDiagnostic> statusHudDiagnostics;
   final RulePack? rulePack;
+  final NyxCardScriptBlueprint? script;
   final NyxCardRulePackDiagnostic? rulePackDiagnostic;
   final Map<String, Object?> nativeExtras;
 
@@ -254,7 +259,7 @@ final class NyxCardNativeBlueprint {
     yield* statusHudDiagnostics;
   }
 
-  bool get isEmpty => statusHud.isEmpty && rulePack == null;
+  bool get isEmpty => statusHud.isEmpty && rulePack == null && script == null;
 
   /// 保留旧叶项投影语义；条件与模板使用独立的未钳制标量快照。
   Map<String, Object?> stateFrom(Map<String, Object?> variables) => {
@@ -320,7 +325,7 @@ final class NyxCardNativeBlueprint {
     }
     return {
       for (final item in statusHud)
-        if (_project(item, scalars) case final projected?) item.key: projected,
+        item.key: ?_project(item, scalars),
     };
   }
 

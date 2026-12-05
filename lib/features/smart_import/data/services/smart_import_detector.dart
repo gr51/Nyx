@@ -30,34 +30,46 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   }
   if (isPng(bytes)) {
     return inspectCharacterPng(bytes) == null
-        ? const SmartImportDetection(SmartImportKind.unknown,
-            unknownReason: SmartImportUnknownReason.pngWithoutCard)
+        ? const SmartImportDetection(
+            SmartImportKind.unknown,
+            unknownReason: SmartImportUnknownReason.pngWithoutCard,
+          )
         : const SmartImportDetection(SmartImportKind.character);
   }
   if (_zip(bytes)) {
     if (_emptyZip(bytes)) {
-      return const SmartImportDetection(SmartImportKind.unknown,
-          unknownReason: SmartImportUnknownReason.unrelatedZip);
+      return const SmartImportDetection(
+        SmartImportKind.unknown,
+        unknownReason: SmartImportUnknownReason.unrelatedZip,
+      );
     }
     try {
       final archive = CharacterArchiveReader(bytes);
       if (archive.containsFile('card.json')) {
         return const SmartImportDetection(SmartImportKind.character);
       }
-      if (archive.containsFile('manifest.json') && archive.filePaths.any(
-          (path) => path.endsWith('.js') || path.endsWith('.mjs'))) {
+      if (archive.containsFile('manifest.json') &&
+          archive.filePaths.any(
+            (path) => path.endsWith('.js') || path.endsWith('.mjs'),
+          )) {
         const limits = PluginPackageLimits();
-        if (archive.uncompressedBytes > limits.totalBytes ||
+        if (archive.entryCount > limits.fileCount ||
+            archive.uncompressedBytes > limits.totalBytes ||
             archive.largestFileBytes > limits.fileBytes) {
           throw const SmartImportException(SmartImportIssue.tooLarge);
         }
         return const SmartImportDetection(SmartImportKind.plugin);
       }
-      return const SmartImportDetection(SmartImportKind.unknown,
-          unknownReason: SmartImportUnknownReason.unrelatedZip);
+      return const SmartImportDetection(
+        SmartImportKind.unknown,
+        unknownReason: SmartImportUnknownReason.unrelatedZip,
+      );
     } on CharacterImportException catch (failure) {
-      throw SmartImportException(failure.issue == CharacterImportIssue.fileTooLarge
-          ? SmartImportIssue.tooLarge : SmartImportIssue.unreadable);
+      throw SmartImportException(
+        failure.issue == CharacterImportIssue.fileTooLarge
+            ? SmartImportIssue.tooLarge
+            : SmartImportIssue.unreadable,
+      );
     } on FormatException {
       throw const SmartImportException(SmartImportIssue.unreadable);
     }
@@ -65,11 +77,18 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   final clean = withoutSmartImportBom(bytes);
   final first = clean.indexWhere((byte) => ![9, 10, 13, 32].contains(byte));
   if (first < 0 || (clean[first] != 0x7b && clean[first] != 0x5b)) {
-    return const SmartImportDetection(SmartImportKind.unknown,
-        unknownReason: SmartImportUnknownReason.unrecognized);
+    return const SmartImportDetection(
+      SmartImportKind.unknown,
+      unknownReason: SmartImportUnknownReason.unrecognized,
+    );
   }
-  final markers = probeSmartJson(Uint8List.sublistView(clean, 0,
-      clean.length > maxCardDocumentBytes ? maxCardDocumentBytes : clean.length));
+  final markers = probeSmartJson(
+    Uint8List.sublistView(
+      clean,
+      0,
+      clean.length > maxCardDocumentBytes ? maxCardDocumentBytes : clean.length,
+    ),
+  );
   if (markers.hasFormat) {
     final kind = switch (markers.format) {
       nyxCardDocumentFormat => SmartImportKind.character,
@@ -78,25 +97,32 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       'nyx-model-configuration' => SmartImportKind.modelConfiguration,
       _ => SmartImportKind.unknown,
     };
-    if (kind == SmartImportKind.character && bytes.length > maxCardDocumentBytes) {
+    if (kind == SmartImportKind.character &&
+        bytes.length > maxCardDocumentBytes) {
       throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
     }
     if (kind == SmartImportKind.modelConfiguration &&
         bytes.length > ModelConfigurationExchange.maxBytes) {
       throw const SmartImportException(SmartImportIssue.tooLarge);
     }
-    if (kind == SmartImportKind.quickPhrase && bytes.length > QuickPhraseCodec.maxBytes) {
-      throw const QuickPhraseExchangeException(QuickPhraseExchangeIssue.tooLarge);
+    if (kind == SmartImportKind.quickPhrase &&
+        bytes.length > QuickPhraseCodec.maxBytes) {
+      throw const QuickPhraseExchangeException(
+        QuickPhraseExchangeIssue.tooLarge,
+      );
     }
-    if (kind == SmartImportKind.resourceBundle && bytes.length > ResourceBundleMapper.maxBytes) {
+    if (kind == SmartImportKind.resourceBundle &&
+        bytes.length > ResourceBundleMapper.maxBytes) {
       throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
     }
     if (kind != SmartImportKind.unknown) return SmartImportDetection(kind);
   }
   // 未知 format 是另一种交换信封，不按同时出现的 spec 猜测为角色卡。
   if (markers.hasFormat) {
-    return const SmartImportDetection(SmartImportKind.unknown,
-        unknownReason: SmartImportUnknownReason.unrecognized);
+    return const SmartImportDetection(
+      SmartImportKind.unknown,
+      unknownReason: SmartImportUnknownReason.unrecognized,
+    );
   }
   if (markers.hasSpec) {
     final cardFormat = characterCardFormatForEnvelope(
@@ -120,8 +146,10 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       return const SmartImportDetection(SmartImportKind.character);
     }
     if (spec != 'lorebook_v3') {
-      return const SmartImportDetection(SmartImportKind.unknown,
-          unknownReason: SmartImportUnknownReason.unrecognized);
+      return const SmartImportDetection(
+        SmartImportKind.unknown,
+        unknownReason: SmartImportUnknownReason.unrecognized,
+      );
     }
   }
   // Only decode the first line to recognize a chat; its body may be opaque or
@@ -134,8 +162,10 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   if (!markers.hasSpec && headerEnd <= ChatJsonlCodec.maxLineBytes) {
     try {
       final header = jsonDecode(utf8.decode(clean.sublist(0, headerEnd)));
-      if (header is Map && header['user_name'] is String &&
-          header['character_name'] is String && header['chat_metadata'] is Map) {
+      if (header is Map &&
+          header['user_name'] is String &&
+          header['character_name'] is String &&
+          header['chat_metadata'] is Map) {
         if (bytes.length > ChatJsonlCodec.maxBytes) {
           throw const SmartImportException(SmartImportIssue.tooLarge);
         }
@@ -159,11 +189,15 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   if (root is Map) {
     final data = root['data'];
     final legacy = !root.containsKey('format') && !root.containsKey('spec');
-    if (legacy && root['type'] == 'script' &&
-        root['name'] is String && root['content'] is String) {
+    if (legacy &&
+        root['type'] == 'script' &&
+        root['name'] is String &&
+        root['content'] is String) {
       kind = SmartImportKind.tavernHelperScript;
-    } else if (legacy && root['name'] is String &&
-        root['description'] is String && root['first_mes'] is String) {
+    } else if (legacy &&
+        root['name'] is String &&
+        root['description'] is String &&
+        root['first_mes'] is String) {
       kind = SmartImportKind.character;
     } else if (root['prompts'] is List) {
       kind = SmartImportKind.preset;
@@ -175,28 +209,39 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     } else {
       kind = SmartImportKind.unknown;
     }
-  } else if (root is List && root.isNotEmpty &&
+  } else if (root is List &&
+      root.isNotEmpty &&
       root.any((item) => item is Map && item['findRegex'] is String)) {
     kind = SmartImportKind.regex;
   } else {
     kind = SmartImportKind.unknown;
   }
-  if ((kind == SmartImportKind.preset || kind == SmartImportKind.worldbook ||
-      kind == SmartImportKind.regex) && bytes.length > ResourceImportFiles.maxFileBytes) {
+  if ((kind == SmartImportKind.preset ||
+          kind == SmartImportKind.worldbook ||
+          kind == SmartImportKind.regex) &&
+      bytes.length > ResourceImportFiles.maxFileBytes) {
     throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
   return SmartImportDetection(kind);
 }
 
 Uint8List withoutSmartImportBom(Uint8List bytes) =>
-    bytes.length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf
-        ? Uint8List.sublistView(bytes, 3) : bytes;
+    bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf
+    ? Uint8List.sublistView(bytes, 3)
+    : bytes;
 
 bool _entries(Object? value) => value is List || value is Map;
 
-bool _zip(Uint8List bytes) => bytes.length >= 4 && bytes[0] == 0x50 &&
-    bytes[1] == 0x4b && ((bytes[2] == 3 && bytes[3] == 4) ||
-    (bytes[2] == 5 && bytes[3] == 6) || (bytes[2] == 7 && bytes[3] == 8));
+bool _zip(Uint8List bytes) =>
+    bytes.length >= 4 &&
+    bytes[0] == 0x50 &&
+    bytes[1] == 0x4b &&
+    ((bytes[2] == 3 && bytes[3] == 4) ||
+        (bytes[2] == 5 && bytes[3] == 6) ||
+        (bytes[2] == 7 && bytes[3] == 8));
 
 bool _emptyZip(Uint8List bytes) {
   if (bytes.length < 22 || bytes[2] != 5 || bytes[3] != 6) {

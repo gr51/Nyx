@@ -1,4 +1,4 @@
-// 编解码 NyxCard v1 ZIP，复用安全索引与被动素材预算，仅处理根层显式声明。
+// 编解码 NyxCard v1 ZIP，独立校验被动素材与原生执行域的完整文件快照。
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
@@ -13,6 +13,8 @@ import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_archive_reader.dart';
 import 'character_card_encoder.dart';
+import 'character_native_script_document.dart';
+import 'nyx_card_script_codec.dart';
 import 'character_offline_assets.dart';
 import 'character_offline_image.dart';
 import 'nyxcard_document_codec.dart';
@@ -42,16 +44,31 @@ CharacterImportDraft decodeNyxCardPackage({
   try {
     final declarations = _assetDeclarations(result.document);
     final paths = declarations.keys.toSet();
+    final script = CharacterNativeScriptDocument.blueprintOf(sourceDocument);
+    final scriptPaths = script?.files.toSet() ?? const <String>{};
     final hasCover = archive.fileSize(_coverEntry) != null;
-    // 原生包只接受正文、固定封面和已声明的被动素材。
+    // 两个文件域分别声明、分别限额，不把脚本或执行域素材送进兼容离线目录。
     if (archive.filePaths.any(
-      (path) => path != _cardEntry && path != _coverEntry && !paths.contains(path),
+      (path) => path != _cardEntry && path != _coverEntry &&
+          !paths.contains(path) && !scriptPaths.contains(path),
     )) {
       _invalidImport();
     }
-    if (archive.filePaths.length > CharacterOfflineAssetSelection.maxEntries + 2) {
+    if (archive.filePaths.length >
+        CharacterOfflineAssetSelection.maxEntries +
+            NyxCardScriptCodec.limits.fileCount + 2) {
       throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
     }
+    final scriptSizes = <String, int>{};
+    for (final path in scriptPaths) {
+      final size = archive.fileSize(path);
+      if (size == null) _invalidImport();
+      scriptSizes[path] = size;
+    }
+    CharacterNativeScriptDocument.checkFileSizes(script, scriptSizes);
+    final nativeScriptFiles = CharacterNativeScriptDocument.validateFiles(script, {
+      for (final path in scriptPaths) path: archive.readFile(path) ?? _invalidImport(),
+    });
     final selection = CharacterOfflineAssetSelection();
     for (final path in paths) {
       final size = archive.fileSize(path);
@@ -82,7 +99,10 @@ CharacterImportDraft decodeNyxCardPackage({
           characterOfflineImageExtension(portraitPath) != 'png',
       portraitIsOptional: hasCover || portraitPath != null,
       offlineAssets: assets,
+      nativeScriptFiles: nativeScriptFiles,
     );
+  } on NyxCardScriptLimitException {
+    throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
   } on FormatException {
     _invalidImport();
   }
@@ -94,11 +114,13 @@ Future<CharacterExportDocument> encodeNyxCardPackageExport(
   required Uint8List? sourceDocument,
   required Uint8List? portraitBytes,
   Map<String, Uint8List> offlineAssets = const {},
+  Map<String, List<int>> nativeScriptFiles = const {},
 }) => Isolate.run(() => _encodePackage(
   card,
   sourceDocument: sourceDocument,
   portraitBytes: portraitBytes,
   offlineAssets: offlineAssets,
+  nativeScriptFiles: nativeScriptFiles,
 ));
 
 CharacterExportDocument _encodePackage(
@@ -106,6 +128,7 @@ CharacterExportDocument _encodePackage(
   required Uint8List? sourceDocument,
   required Uint8List? portraitBytes,
   required Map<String, Uint8List> offlineAssets,
+  required Map<String, List<int>> nativeScriptFiles,
 }) {
   final metadata = encodeNyxCharacterCardExport(
     card,
@@ -117,7 +140,14 @@ CharacterExportDocument _encodePackage(
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
     }
     final declarations = _assetDeclarations(result.document);
-    final entries = <String, Uint8List>{_cardEntry: metadata.bytes};
+    final scriptFiles = CharacterNativeScriptDocument.validateFiles(
+      CharacterNativeScriptDocument.blueprintOf(metadata.bytes),
+      nativeScriptFiles,
+    );
+    final entries = <String, Uint8List>{
+      _cardEntry: metadata.bytes,
+      ...scriptFiles,
+    };
     final selection = CharacterOfflineAssetSelection();
     for (final path in declarations.keys) {
       final bytes = offlineAssets[path];
@@ -172,6 +202,8 @@ CharacterExportDocument _encodePackage(
           ? CharacterExportIssue.tooLarge
           : CharacterExportIssue.unsupportedResources,
     );
+  } on NyxCardScriptLimitException {
+    throw const CharacterExportException(CharacterExportIssue.tooLarge);
   } on FormatException {
     throw const CharacterExportException(CharacterExportIssue.unsupportedResources);
   }
@@ -195,6 +227,7 @@ Map<String, Map<String, Object?>> _assetDeclarations(Map<String, Object?> root) 
     }
     final foldedPath = path.toLowerCase();
     if (foldedPath.startsWith('_nyx/') ||
+        foldedPath.startsWith('native/') ||
         foldedPath.startsWith('$_cardEntry/') ||
         !folded.add(foldedPath)) {
       throw const FormatException('Conflicting native asset path');

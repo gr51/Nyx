@@ -10,6 +10,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/character_card_document_editor.dart';
+import 'package:nyx/features/library/data/services/character_native_script_document.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
@@ -82,8 +83,10 @@ final class TrashRestorerService {
           document = source;
         }
         final envelope = item.payload;
+        final bytes = Uint8List.fromList(utf8.encode(jsonEncode(document)));
         final Uint8List? portrait;
         final Map<String, Uint8List> offlineAssets;
+        final Map<String, Uint8List> nativeScriptFiles;
         if (envelope['format'] == 'nyx-character-trash') {
           final portraitValue = envelope['portrait'];
           try {
@@ -103,14 +106,24 @@ final class TrashRestorerService {
               }
             }
             offlineAssets = decodedAssets;
+            nativeScriptFiles = CharacterNativeScriptDocument.decodeFiles(
+              envelope['nativeScriptFiles'] ?? const <String, Object?>{},
+              bytes,
+            );
+          } on NyxCardScriptLimitException {
+            return false;
           } on FormatException {
             return false;
           }
         } else {
           portrait = null;
           offlineAssets = const {};
+          nativeScriptFiles = const {};
+          // 旧快照不含执行文件；不能把不完整原生脚本恢复为可用角色。
+          if (CharacterNativeScriptDocument.blueprintOf(bytes) != null) {
+            return false;
+          }
         }
-        final bytes = utf8.encode(jsonEncode(document));
         final repository = characters;
         if (repository is RestorableCharacterRepository) {
           // 仓储在同一角色锁内核对完整源文档，成功返回即确认恢复。
@@ -120,6 +133,7 @@ final class TrashRestorerService {
               bytes,
               portraitBytes: portrait,
               offlineAssets: offlineAssets,
+              nativeScriptFiles: nativeScriptFiles,
             );
             return true;
           } on CharacterSaveException catch (error) {
