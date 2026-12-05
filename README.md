@@ -40,6 +40,6 @@ pigeons/           # 平台通道定义
 test/              # 镜像 lib/ 的路径
 ```
 
-分层规则、命名和注释约定见 [CLAUDE.md](CLAUDE.md)。角色卡导出细节见 [docs/character-card-export.md](docs/character-card-export.md)。
+分层规则、命名和注释约定见 [CLAUDE.md](CLAUDE.md)。本体与插件的职责、装配入口及调用迁移见 [docs/architecture.md](docs/architecture.md)。角色卡导出细节见 [docs/character-card-export.md](docs/character-card-export.md)。
 
 Dart 包名 `nyx`，Android 应用 ID `app.nyx.nyx`。
