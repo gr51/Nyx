@@ -1622,8 +1622,12 @@ final class ChatViewModel extends ChangeNotifier
       throw ArgumentError('tools 需要详细生成接口');
     }
     await for (final event in streamNativeRawDetailed(
-      sessionId, request, authorization: authorization, token: token,
-      isCurrent: isCurrent, revoked: revoked,
+      sessionId,
+      request,
+      authorization: authorization,
+      token: token,
+      isCurrent: isCurrent,
+      revoked: revoked,
     )) {
       if (event is ChatTextDelta) yield event.text;
     }
@@ -1694,19 +1698,31 @@ final class ChatViewModel extends ChangeNotifier
       final repository = _pluginGenerationRepository(authorization);
       final messages = [
         if (request.systemPrompt != null)
-          ChatMessage(role: ChatMessageRole.system, content: request.systemPrompt!),
+          ChatMessage(
+            role: ChatMessageRole.system,
+            content: request.systemPrompt!,
+          ),
         for (final message in request.messages)
-          ChatMessage(role: ChatMessageRole.values.byName(message.role), content: message.text),
+          ChatMessage(
+            role: ChatMessageRole.values.byName(message.role),
+            content: message.text,
+          ),
       ];
       final sampling = SamplingParameters(maxTokens: request.maxTokens);
       final generation = runWithUsagePurpose(
         UsagePurpose.plugin,
         () => request.options.isEmpty
-          ? repository.generate(connection: connection, messages: messages, sampling: sampling)
-          : repository.generateDetailed(
-              connection: connection, messages: messages, sampling: sampling,
-              options: request.options,
-            ),
+            ? repository.generate(
+                connection: connection,
+                messages: messages,
+                sampling: sampling,
+              )
+            : repository.generateDetailed(
+                connection: connection,
+                messages: messages,
+                sampling: sampling,
+                options: request.options,
+              ),
       );
       cancelGeneration = generation.cancel;
       iterator = StreamIterator(generation.events);
@@ -1772,8 +1788,31 @@ final class ChatViewModel extends ChangeNotifier
     onDelta: onDelta,
   );
 
-  /// 为应用内受信任的表格提取入口复用同一保存屏障和可取消生成管线。
-  /// 此入口不写入或伪造会话插件授权；调用者仍须提供当前渲染租约。
+  /// 受信任的原生插件入口与脚本生成共用保存屏障、配额及可取消生成管线。
+  /// 调用方提供真实发布身份，授权和当前渲染租约必须同时有效。
+  ChatPluginGenerationOperation? startNativePluginGeneration({
+    required NyxPluginRelease release,
+    required PluginGenerationAuthorization authorization,
+    required ChatSessionSettingsToken token,
+    required int expectedRevision,
+    required String input,
+    required bool Function() isRendererCurrent,
+  }) {
+    if (authorization.scope.pluginId != release.manifest.id ||
+        authorization.scope.digest != release.digest) {
+      return null;
+    }
+    return _startPluginGeneration(
+      authorization: authorization,
+      token: token,
+      expectedRevision: expectedRevision,
+      input: input,
+      rawMessages: [ChatMessage(role: ChatMessageRole.user, content: input)],
+      isRendererCurrent: isRendererCurrent,
+    );
+  }
+
+  /// 保留旧表格调用入口；新原生插件使用带发布身份的通用入口。
   ChatPluginGenerationOperation? startBuiltinTableGeneration({
     required PluginGenerationAuthorization authorization,
     required ChatSessionSettingsToken token,

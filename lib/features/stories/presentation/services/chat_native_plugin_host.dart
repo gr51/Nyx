@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
@@ -21,7 +20,6 @@ import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_prompt_injection_ledger.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
-import 'package:nyx/features/plugins/domain/services/sample_table_tracker_plugin.dart';
 import 'package:nyx/features/tables/domain/models/table_approval.dart';
 import 'package:nyx/features/tables/domain/models/table_batch.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
@@ -68,8 +66,7 @@ final class ChatNativePluginScriptBinding {
   final Object owner;
 }
 
-/// 默认仅自动注册表格跟踪；includeBuiltinCatalog 为当前会话接入全部内置插件。
-/// includeTableTracker 仍控制是否自动注册表格，显式 plugins 不受此开关影响。
+/// 按应用注入的目录或入口启动插件，业务端口不构造或识别具体插件。
 final class ChatNativePluginHost
     implements
         NyxPluginHostPorts,
@@ -95,8 +92,8 @@ final class ChatNativePluginHost
     this.packages,
     this.characters,
     List<ChatNativePluginRegistration> plugins = const [],
-    bool includeTableTracker = true,
     bool includeBuiltinCatalog = false,
+    BuiltinNativePluginCatalog? builtinCatalog,
   }) : plugins = List.unmodifiable(plugins),
        _session = model.currentSession {
     if (_session == null || model.sessionId != sessionId) {
@@ -104,24 +101,13 @@ final class ChatNativePluginHost
     }
     final registrations = [
       if (includeBuiltinCatalog)
-        ...builtinRegistrations().where(
-          (item) =>
-              includeTableTracker ||
-              item.release.manifest.id != SampleTableTrackerPlugin.id,
-        )
-      else if (includeTableTracker)
-        ChatNativePluginRegistration(
-          release: tableTrackerRelease,
-          start: SampleTableTrackerPlugin.start,
-        ),
+        ...builtinRegistrations(catalog: builtinCatalog),
       ...plugins,
     ];
     for (final registration in registrations) {
       final id = registration.release.manifest.id;
-      if (_registrations.containsKey(id) ||
-          (id == SampleTableTrackerPlugin.id &&
-              !identical(registration.release, tableTrackerRelease))) {
-        throw ArgumentError('原生插件 ID 重复或占用内置插件标识：$id');
+      if (_registrations.containsKey(id)) {
+        throw ArgumentError('原生插件 ID 重复：$id');
       }
       _registrations[id] = registration;
     }
@@ -142,18 +128,9 @@ final class ChatNativePluginHost
     model.addListener(_onChatChanged);
   }
 
-  static final tableTrackerRelease = NyxPluginRelease(
-    manifest: SampleTableTrackerPlugin.manifest(),
-    digest: sha256
-        .convert(utf8.encode('nyx:sample-table-tracker:1.0.0'))
-        .toString(),
-  );
-
-  /// 一键接入可信目录；显式传给 plugins 时设置 includeTableTracker: false，
-  /// 并保留 includeBuiltinCatalog: false，以避免重复 ID。
-  /// 保留表格插件原有 release 身份，目录入口仍校验完整发布标识。
-  /// [enabledIds] 为 null 时登记全部内置插件（插件中心将这些条目作为常驻
-  /// 内置能力展示）；传入集合时只登记其中已启用的插件，停用项不进入宿主。
+  /// 从应用注入的目录构造入口；没有目录时返回空集合，不隐式加载具体插件。
+  /// 显式传给 plugins 时关闭自动登记，保留稳定 release 与目录校验入口。
+  /// [enabledIds] 为空值时取注入目录的全部条目。
   static List<ChatNativePluginRegistration> builtinRegistrations({
     BuiltinNativePluginCatalog? catalog,
     Set<String>? enabledIds,
@@ -163,9 +140,7 @@ final class ChatNativePluginHost
       for (final entry in builtins.entries)
         if (enabledIds == null || enabledIds.contains(entry.id))
           ChatNativePluginRegistration(
-            release: entry.id == SampleTableTrackerPlugin.id
-                ? tableTrackerRelease
-                : entry.release,
+            release: entry.release,
             start: builtins.startPlugin,
           ),
     ]);
@@ -182,7 +157,7 @@ final class ChatNativePluginHost
   final CharacterRepository? characters;
   Object? _cardPluginConfigs;
   final List<ChatNativePluginRegistration> plugins;
-  final TableRepository Function() _tables;
+  final TableRepository? Function() _tables;
   final BuildContext Function() _context;
   final bool Function() _isCurrent;
   final Object? _session;
@@ -422,6 +397,7 @@ final class ChatNativePluginHost
     _check(access);
     if (_repository case final repository?) return repository;
     final repository = _tables();
+    if (repository == null) throw UnsupportedError('宿主未提供表格仓库');
     _repository = repository;
     _tableChanges = repository
         .watchChanges(sessionId)
@@ -961,10 +937,7 @@ final class ChatNativePluginHost
       );
       lease.authorization = authorization;
       lease.requireCurrent();
-      final builtin = identical(
-        _registrations[access.pluginId]?.release,
-        tableTrackerRelease,
-      );
+      final native = _registrations[access.pluginId];
       final grant = model.currentSession!.pluginGrants
           .where(
             (grant) =>
@@ -972,8 +945,9 @@ final class ChatNativePluginHost
           )
           .firstOrNull;
       lease.started = true;
-      final operation = builtin
-          ? model.startBuiltinTableGeneration(
+      final operation = native != null
+          ? model.startNativePluginGeneration(
+              release: native.release,
               authorization: authorization,
               token: lease.token,
               expectedRevision: lease.revision,

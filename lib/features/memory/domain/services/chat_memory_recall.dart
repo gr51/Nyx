@@ -99,10 +99,18 @@ String? _queryText(ChatSession session, String currentInput) {
   final recent = <String>[];
   for (final message in session.messageStream.messages) {
     if (message.hidden || message.mes.trim().isEmpty) continue;
-    recent.add(ReplyVariableProjection.stripDirectives(message.mes));
+    recent.add(
+      ReplyVariableProjection.stripDirectives(
+        message.mes,
+        sessionId: session.id,
+      ),
+    );
     if (recent.length > 4) recent.removeAt(0);
   }
-  final input = ReplyVariableProjection.stripDirectives(currentInput).trim();
+  final input = ReplyVariableProjection.stripDirectives(
+    currentInput,
+    sessionId: session.id,
+  ).trim();
   final parts = [...recent, if (input.isNotEmpty) input];
   final text = parts.join('\n').trim();
   if (text.isEmpty) return null;

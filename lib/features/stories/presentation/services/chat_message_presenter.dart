@@ -45,7 +45,7 @@ List<Widget> presentChatMessages({
   String shown(String Function(String sessionId) key, String text) =>
       display == null || sessionId == null
       ? text
-      : display.of(key(sessionId), text);
+      : display.of(key(sessionId), text, sessionId: sessionId);
   ChatGroupMember? memberOf(ChatMessageRecord record) =>
       group?.member(ChatGroupSpeaker.of(record));
   ChatDialogueMessage message({

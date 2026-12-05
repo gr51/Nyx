@@ -37,11 +37,13 @@ import 'chat_usage_purpose.dart';
 
 final class ChatMemorySummary {
   ChatMemorySummary(ChatSession session)
-    : _turns = List<ChatTurn>.of(session.turns, growable: false),
+    : _sessionId = session.id,
+      _turns = List<ChatTurn>.of(session.turns, growable: false),
       _target = session.modelTarget,
       _cursors = session.routingCursors,
       _selection = session.resources;
 
+  final String _sessionId;
   final List<ChatTurn> _turns;
   final ModelTarget? _target;
   final List<ChatRoutingCursor> _cursors;
@@ -94,7 +96,9 @@ final class ChatMemorySummary {
     try {
       final settings = await _readSettings(memory);
       if (!current()) return null;
-      if (settings.shortTermLimit == 0) throw MemorySummaryIssue.disabledByLimit;
+      if (settings.shortTermLimit == 0) {
+        throw MemorySummaryIssue.disabledByLimit;
+      }
       if (!_turns.any(_hasContent)) throw MemorySummaryIssue.noTurns;
 
       final configuration = await connections.loadConfiguration();
@@ -178,7 +182,9 @@ final class ChatMemorySummary {
     throw MemorySummaryIssue.settingsUnavailable;
   }
 
-  Future<int?> _presetContextTokens(ResourceCatalogRepository? resources) async {
+  Future<int?> _presetContextTokens(
+    ResourceCatalogRepository? resources,
+  ) async {
     final mode = _selection.presetMode;
     if (mode == ChatPresetMode.none) return null;
     try {
@@ -234,7 +240,11 @@ final class ChatMemorySummary {
     ).total.value;
     var bytes = estimateChatRequestBytes(base);
     final kept = <_SummaryTurn>[];
-    for (var i = _turns.length - 1; i >= 0 && kept.length < settings.shortTermLimit; i--) {
+    for (
+      var i = _turns.length - 1;
+      i >= 0 && kept.length < settings.shortTermLimit;
+      i--
+    ) {
       final turn = _turns[i];
       if (turn.status != ChatTurnStatus.complete) continue;
       final hasUser = _hasUser(turn);
@@ -246,7 +256,8 @@ final class ChatMemorySummary {
         if (assistant.isNotEmpty) '角色：\n$assistant',
       ].join('\n\n');
       // 换行隔开模板、每轮及各占位位置，故可逐轮累加估算，不截断正文。
-      final addedBytes = copies *
+      final addedBytes =
+          copies *
           (utf8.encode(jsonEncode(text)).length - 2 + (kept.isEmpty ? 0 : 4));
       if (bytes + addedBytes > byteLimit) break;
       final addedTokens = tokenLimit == null
@@ -265,17 +276,20 @@ final class ChatMemorySummary {
     );
   }
 
-  static bool _hasContent(ChatTurn turn) =>
+  bool _hasContent(ChatTurn turn) =>
       turn.status == ChatTurnStatus.complete &&
       (_hasUser(turn) || _visibleAssistant(turn).isNotEmpty);
 
   static bool _hasUser(ChatTurn turn) =>
       turn.userVisibility.includedInHistory && turn.userText.trim().isNotEmpty;
 
-  static String _visibleAssistant(ChatTurn turn) =>
+  String _visibleAssistant(ChatTurn turn) =>
       turn.assistantVisibility.includedInHistory
-          ? ReplyVariableProjection.stripDirectives(turn.assistantText).trim()
-          : '';
+      ? ReplyVariableProjection.stripDirectives(
+          turn.assistantText,
+          sessionId: _sessionId,
+        ).trim()
+      : '';
 
   static String _completedText(ChatGenerationResult result) {
     if (result.kind != ChatGenerationResultKind.completed) {

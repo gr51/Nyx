@@ -163,6 +163,7 @@ class ChatPage extends StatefulWidget {
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.nativePlugins,
+    this.cardSurfaceRuntimes = const [],
     this.registerBackupWriter,
     this.tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
   }) : assert((connectionRepository == null) == (generationRepository == null)),
@@ -233,6 +234,9 @@ class ChatPage extends StatefulWidget {
   /// 由应用所有者按会话提供已授权的原生入口；返回稳定的注册对象。
   final List<ChatNativePluginRegistration> Function(String sessionId)?
   nativePlugins;
+
+  /// 应用装配层筛选后的卡片展示插件，空集合保留完整原生聊天。
+  final List<ChatCardSurfaceRuntime> cardSurfaceRuntimes;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)?
   registerBackupWriter;
   final ChatWorldbookTokenizerProvider tokenizerProvider;
@@ -632,7 +636,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     final repositoriesChanged =
         oldWidget.pluginStateRepository != widget.pluginStateRepository ||
-        oldWidget.pluginPackageRepository != widget.pluginPackageRepository;
+        oldWidget.pluginPackageRepository != widget.pluginPackageRepository ||
+        oldWidget.tableRepository != widget.tableRepository;
     if (repositoriesChanged) {
       _clearNativeRuntimeChanges();
       _nativePluginHost?.dispose();
@@ -1423,7 +1428,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (model == null ||
         sessionId == null ||
         states == null ||
-        tables == null ||
         !_ready ||
         model.captureSettings() == null) {
       _clearNativeRuntimeChanges();
@@ -1459,7 +1463,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       packages: widget.pluginPackageRepository,
       characters: widget.characterRepository,
       plugins: plugins,
-      includeTableTracker: false,
       isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,
     );
     _nativePluginHost = host;
@@ -1760,6 +1763,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final latest = messages.lastOrNull;
     return ChatCompatibilitySurfacePool(
       key: _cardSurfacesKey,
+      runtimes: widget.cardSurfaceRuntimes,
       chat: _cardSessionHost!,
       characters: widget.characterRepository,
       display: _display,

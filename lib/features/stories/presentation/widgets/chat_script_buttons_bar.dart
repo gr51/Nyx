@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../view_models/chat_view_model.dart';
-import 'chat_compatibility_surface.dart';
+import '../services/chat_card_surface_runtime.dart';
 
 /// 只在当前会话确实有可见按钮时占位；没有按钮、未授权或插件撤销后不渲染任何内容。
 class ChatScriptButtonsBar extends StatelessWidget {

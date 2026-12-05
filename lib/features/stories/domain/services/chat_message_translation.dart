@@ -55,7 +55,10 @@ final class ChatMessageTranslation {
       final text = record.id == stream.openingMessageId
           ? session.openingText
           : record.role == ChatMessageRole.assistant
-          ? ReplyVariableProjection.stripDirectives(record.mes)
+          ? ReplyVariableProjection.stripDirectives(
+              record.mes,
+              sessionId: session.id,
+            )
           : record.mes;
       if (text.trim().isEmpty) continue;
       ids.add(record.id);

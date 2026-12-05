@@ -11,8 +11,6 @@ class PluginCenterOverview extends StatelessWidget {
 
   final BuiltinPluginPreferencesController? builtinPlugins;
 
-  static final _catalog = BuiltinNativePluginCatalog();
-
   void _preview(BuildContext context, BuiltinNativePluginEntry entry) {
     showDialog<void>(
       context: context,
@@ -51,6 +49,9 @@ class PluginCenterOverview extends StatelessWidget {
   ) {
     final colors = Theme.of(context).colorScheme;
     final nyx = context.nyx;
+    final entries =
+        controller?.catalog.entries ?? const <BuiltinNativePluginEntry>[];
+    if (entries.isEmpty) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -63,7 +64,7 @@ class PluginCenterOverview extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              for (final (index, entry) in _catalog.entries.indexed) ...[
+              for (final (index, entry) in entries.indexed) ...[
                 if (index > 0) const Divider(height: 1, indent: 64),
                 ListTile(
                   key: ValueKey('builtin-native-${entry.id}'),
@@ -91,18 +92,15 @@ class PluginCenterOverview extends StatelessWidget {
                   ),
                   title: Text(
                     entry.manifest.name,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
                     entry.summary,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: nyx.muted,
-                      height: 1.4,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: nyx.muted, height: 1.4),
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -141,10 +139,7 @@ class PluginCenterOverview extends StatelessWidget {
 }
 
 class _PluginCenterSectionHeading extends StatelessWidget {
-  const _PluginCenterSectionHeading({
-    required this.title,
-    this.trailingLabel,
-  });
+  const _PluginCenterSectionHeading({required this.title, this.trailingLabel});
 
   final String title;
   final String? trailingLabel;

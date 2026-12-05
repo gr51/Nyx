@@ -14,10 +14,15 @@ const _maxTurns = 20;
 String pluginUserText(ChatTurn turn) =>
     turn.userVisibility.includedInHistory ? _clip(turn.userText) : '';
 
-String pluginAssistantText(ChatTurn turn) =>
+String pluginAssistantText(ChatTurn turn, {String? sessionId}) =>
     turn.assistantVisibility.includedInHistory
-        ? _clip(ReplyVariableProjection.stripDirectives(turn.assistantText))
-        : '';
+    ? _clip(
+        ReplyVariableProjection.stripDirectives(
+          turn.assistantText,
+          sessionId: sessionId,
+        ),
+      )
+    : '';
 
 Map<String, Object?> buildPluginChatContext(
   ChatSessionSnapshot session, {
@@ -32,7 +37,7 @@ Map<String, Object?> buildPluginChatContext(
   var size = jsonEncode(context).length;
   for (final turn in session.turns.reversed) {
     final user = pluginUserText(turn);
-    final assistant = pluginAssistantText(turn);
+    final assistant = pluginAssistantText(turn, sessionId: session.id);
     if (user.isEmpty && assistant.isEmpty) continue;
     final row = <String, Object?>{
       'id': turn.id,
@@ -52,5 +57,8 @@ Map<String, Object?> buildPluginChatContext(
 String _clip(String text) {
   if (text.length <= _maxText) return text;
   final last = text.codeUnitAt(_maxText - 1);
-  return text.substring(0, last >= 0xd800 && last <= 0xdbff ? _maxText - 1 : _maxText);
+  return text.substring(
+    0,
+    last >= 0xd800 && last <= 0xdbff ? _maxText - 1 : _maxText,
+  );
 }

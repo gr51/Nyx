@@ -194,7 +194,10 @@ final class MemoryVectorIndexer {
         MemorySource(
           id: message.id,
           kind: MemorySourceKind.message,
-          text: ReplyVariableProjection.stripDirectives(message.mes),
+          text: ReplyVariableProjection.stripDirectives(
+            message.mes,
+            sessionId: session.id,
+          ),
           order: index,
           speaker: message.role == ChatMessageRole.user ? '用户' : '角色',
         ),

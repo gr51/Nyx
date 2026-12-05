@@ -28,6 +28,7 @@ typedef ReplyDirectiveStripper = String Function(String text);
 
 typedef _ProjectionOwner = ({
   String sessionId,
+  Object registration,
   ReplyVariableProjectorFactory create,
   ReplyDirectiveStripper strip,
 });
@@ -41,17 +42,31 @@ final class ReplyVariableProjection {
   static var _generation = 0;
 
   /// 安装或替换 [owner] 在 [sessionId] 会话内声明的投影与指令剥离实现。
-  static void install({
+  /// 替换视为最新登记；返回的撤销句柄只移除本次登记，不影响后续替换。
+  static void Function() install({
     required String owner,
     required String sessionId,
     required ReplyVariableProjectorFactory create,
     required ReplyDirectiveStripper strip,
   }) {
-    _owners[owner] = (sessionId: sessionId, create: create, strip: strip);
+    final registration = Object();
+    // Map 覆盖旧值不会移动顺序，先移除才能让替换后的提供者取得最后优先级。
+    _owners.remove(owner);
+    _owners[owner] = (
+      sessionId: sessionId,
+      registration: registration,
+      create: create,
+      strip: strip,
+    );
     _generation++;
+    return () {
+      if (!identical(_owners[owner]?.registration, registration)) return;
+      uninstall(owner);
+    };
   }
 
-  /// 撤销 [owner]；未登记时无操作，其余提供者按登记顺序最后一个生效。
+  /// 撤销 [owner] 当前登记；租约回收使用 [install] 返回的句柄，避免误撤销新登记。
+  /// 同一会话的其余提供者按登记顺序最后一个生效，其他会话保持不变。
   static void uninstall(String owner) {
     if (_owners.remove(owner) == null) return;
     _generation++;
@@ -70,11 +85,12 @@ final class ReplyVariableProjection {
   static ReplyVariableProjector? createProjector({required String sessionId}) =>
       _ownerFor(sessionId)?.create();
 
-  /// 供展示、摘要、翻译与提示词组装剥离插件指令块；无提供者时原样返回。
-  static String stripDirectives(String text) =>
-      _owners.isEmpty ? text : _owners.values.last.strip(text);
+  /// 按正文所属会话剥离插件指令；缺少身份或该会话无提供者时原样返回。
+  static String stripDirectives(String text, {String? sessionId}) =>
+      sessionId == null ? text : _ownerFor(sessionId)?.strip(text) ?? text;
 
   static _ProjectionOwner? _ownerFor(String sessionId) {
+    if (sessionId.isEmpty) return null;
     _ProjectionOwner? active;
     for (final owner in _owners.values) {
       if (owner.sessionId == sessionId) active = owner;

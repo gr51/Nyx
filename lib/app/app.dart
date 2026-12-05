@@ -73,7 +73,6 @@ import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_pr
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/repositories/global_variable_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
-import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
@@ -86,21 +85,6 @@ import 'routes.dart';
 import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
-
-/// 内置第一方插件随应用发布，没有安装记录；按当前启用集合缓存注册列表，
-/// 保证启用集合未变化时会话宿主比较注册对象身份稳定。
-final _builtinNativePluginsCache = <String, List<ChatNativePluginRegistration>>{};
-
-List<ChatNativePluginRegistration> _resolveBuiltinNativePlugins(
-  Set<String> enabledIds,
-) {
-  final sorted = enabledIds.toList()..sort();
-  final key = sorted.join('|');
-  return _builtinNativePluginsCache.putIfAbsent(
-    key,
-    () => ChatNativePluginHost.builtinRegistrations(enabledIds: enabledIds),
-  );
-}
 
 class NyxApp extends StatefulWidget {
   const NyxApp({
@@ -773,7 +757,7 @@ class _NyxHome extends ConsumerWidget {
     child: ListenableBuilder(
       listenable: shell.builtinPlugins,
       builder: (context, _) {
-        final registrations = _resolveBuiltinNativePlugins(
+        final plugins = shell.pluginComposition.forEnabled(
           shell.builtinPlugins.enabledIds,
         );
         return ChatPage(
@@ -797,7 +781,8 @@ class _NyxHome extends ConsumerWidget {
           memoryVectors: shell.memoryVectors.indexer,
           pluginPackageRepository: dependencies.plugins,
           pluginStateRepository: dependencies.pluginStates,
-          nativePlugins: (_) => registrations,
+          nativePlugins: (_) => plugins.registrations,
+          cardSurfaceRuntimes: plugins.cardSurfaces,
           registerBackupWriter: dependencies.backupLifecycle.register,
           tokenizerProvider: dependencies.tokenizerProvider,
           onOpenCharacters: () => Navigator.of(

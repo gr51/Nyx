@@ -85,11 +85,12 @@ Iterable<({int start, int end})> _cardFences(
 }
 
 /// 折叠完整 HTML 与明确的卡片片段，不改变围栏外正文及原始消息。
-String readableInlineCardText(String source) => _readableCharacterCardText(source, '')
-    .replaceAll(_comment, '')
-    .replaceAll(_control, '')
-    .replaceAll(_markers, '')
-    .trim();
+String readableInlineCardText(String source) =>
+    _readableCharacterCardText(source, '')
+        .replaceAll(_comment, '')
+        .replaceAll(_control, '')
+        .replaceAll(_markers, '')
+        .trim();
 
 String readableCharacterCardText(String source) =>
     _readableCharacterCardText(source, embeddedCardText);
@@ -131,12 +132,13 @@ final _emphasis = RegExp(r'(\*{1,3})([^*\r\n]+)\1');
 final _space = RegExp(r'\s+');
 
 /// 仅扫列表摘要的前缀；不会为整个长会话解析 Markdown 或构建 DOM。
-String readableChatHistoryPreview(String source) {
+String readableChatHistoryPreview(String source, {String? sessionId}) {
   if (source.isEmpty) return '';
   final truncated = source.length > 4096;
   final prefix = truncated ? source.substring(0, 4096) : source;
   final cleaned = ReplyVariableProjection.stripDirectives(
     prefix.replaceAll(_comment, ' ').replaceAll(_control, ' '),
+    sessionId: sessionId,
   );
   if (_documentStart.hasMatch(cleaned)) return '内嵌卡片';
   final block = _cardFences(cleaned, truncated: truncated).firstOrNull;

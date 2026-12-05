@@ -826,6 +826,7 @@ final class ChatSession {
     Map<String, Object?>? templateVariables,
   }) {
     final history = buildChatHistory(
+      sessionId: id,
       opening: !openingVisibility.includedInHistory
           ? ''
           : variables == null && templateVariables == null

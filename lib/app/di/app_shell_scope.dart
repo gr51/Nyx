@@ -16,6 +16,7 @@ import 'package:nyx/features/stories/domain/repositories/card_storage_repository
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 
 import 'app_memory_services.dart';
+import 'app_plugin_composition.dart';
 
 import '../data/chat_persistence_owner.dart';
 import '../theme/nyx_appearance_controller.dart';
@@ -57,8 +58,9 @@ final class AppShellScope {
   final CustomStyleViewModel customStyle;
   final ChatPersistenceOwner chatPersistence;
   final OnboardingViewModel onboarding;
-  final BuiltinPluginPreferencesController builtinPlugins =
-      BuiltinPluginPreferencesController();
+  final AppPluginComposition pluginComposition = AppPluginComposition();
+  late final BuiltinPluginPreferencesController builtinPlugins =
+      BuiltinPluginPreferencesController(catalog: pluginComposition.catalog);
   final _unregisterWriters = <void Function()>[];
 
   void registerWriters(

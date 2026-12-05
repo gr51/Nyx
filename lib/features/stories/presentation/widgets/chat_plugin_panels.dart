@@ -628,7 +628,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
             turn.assistantVisibility.includedInHistory) {
           _publish('reply.completed', {
             'turnId': turn.id,
-            'text': pluginAssistantText(turn),
+            'text': pluginAssistantText(turn, sessionId: model.sessionId),
           });
           break;
         }

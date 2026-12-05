@@ -15,6 +15,7 @@ import 'domain/mvu_rule_import_interpreter.dart';
 /// 内置目录的组合点与插件运行时共用同一实现；每个租约按会话登记，撤销时只移除自己。
 abstract final class MvuNativePlugin {
   static const id = MvuPluginIds.manifestId;
+  static int _leaseSerial = 0;
 
   static PluginManifestV2 manifest() => PluginManifestV2(
     id: id,
@@ -31,19 +32,19 @@ abstract final class MvuNativePlugin {
     NyxPluginRelease release,
     NyxPluginHostContext nyx,
   ) async {
-    final owner = '$id@${nyx.sessionId}';
-    _install(owner, nyx.sessionId);
+    final owner = '$id@${nyx.sessionId}#${++_leaseSerial}';
+    final revokeProjection = _install(owner, nyx.sessionId);
     unawaited(
       nyx.revoked.then((_) {
-        ReplyVariableProjection.uninstall(owner);
+        revokeProjection();
         RuleImportInterpreters.instance.unregister(owner);
         NativeStatusHudSources.instance.unregister(owner);
       }),
     );
   }
 
-  static void _install(String owner, String sessionId) {
-    ReplyVariableProjection.install(
+  static void Function() _install(String owner, String sessionId) {
+    final revokeProjection = ReplyVariableProjection.install(
       owner: owner,
       sessionId: sessionId,
       create: MvuReplyProjector.new,
@@ -54,5 +55,6 @@ abstract final class MvuNativePlugin {
       const MvuUpdateVariableInterpreter(),
     );
     NativeStatusHudSources.instance.register(owner, const MvuStatusHudSource());
+    return revokeProjection;
   }
 }

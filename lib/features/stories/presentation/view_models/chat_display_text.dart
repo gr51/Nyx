@@ -69,8 +69,7 @@ List<ChatDisplayLine> chatDisplayLines({
   final byId = {for (final turn in turns) turn.id: turn};
   return [
     ...head,
-    for (final entry in entries)
-      ?_displayEntry(sessionId, entry, byId),
+    for (final entry in entries) ?_displayEntry(sessionId, entry, byId),
   ];
 }
 
@@ -174,7 +173,8 @@ final class ChatDisplayText extends ChangeNotifier {
     final previousReasoning = _reasoning;
     if (reasoningKey != _reasoningKey ||
         reasoning == null ||
-        (previousReasoning != null && !reasoning.startsWith(previousReasoning))) {
+        (previousReasoning != null &&
+            !reasoning.startsWith(previousReasoning))) {
       _reasoningRun++;
       _shownReasoning = null;
     }
@@ -213,7 +213,8 @@ final class ChatDisplayText extends ChangeNotifier {
   /// The text to show for the message under [key], which is kept as [raw].
   /// Until a changed message has been worked out, what it showed before
   /// stays, so that a reply does not flicker while it is written.
-  String of(String key, String raw) {
+  /// [sessionId] 是正文所属会话，缺省时保留插件指令，不从显示键推断身份。
+  String of(String key, String raw, {String? sessionId}) {
     final shown = _shown[key];
     final candidate =
         shown != null &&
@@ -221,13 +222,10 @@ final class ChatDisplayText extends ChangeNotifier {
             (shown.raw == raw || (!shown.settled && raw.startsWith(shown.raw)))
         ? shown.text
         : raw;
-    return _stripDirectives(candidate);
-  }
-
-  /// 指令块的识别与剥离由插件提供；没有安装实现时原样返回。
-  static String _stripDirectives(String text) {
-    if (!text.contains('<')) return text;
-    return ReplyVariableProjection.stripDirectives(text);
+    return ReplyVariableProjection.stripDirectives(
+      candidate,
+      sessionId: sessionId,
+    );
   }
 
   /// The separate, transient reasoning projection; it never joins reply text.

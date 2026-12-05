@@ -8,7 +8,7 @@ import 'package:nyx/features/stories/domain/repositories/chat_image_repository.d
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../services/chat_native_plugin_host.dart';
-import 'chat_compatibility_surface.dart';
+import '../services/chat_card_surface_runtime.dart';
 import 'chat_group_speaker_bar.dart';
 import 'chat_image_strip.dart';
 import 'chat_plugin_panels.dart';

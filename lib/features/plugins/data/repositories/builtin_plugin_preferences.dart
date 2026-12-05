@@ -89,6 +89,8 @@ final class BuiltinPluginPreferencesController extends ChangeNotifier {
   late Set<String> _enabledIds;
   bool _disposed = false;
 
+  BuiltinNativePluginCatalog get catalog => _catalog;
+
   Set<String> get enabledIds => Set.unmodifiable(_enabledIds);
 
   bool isEnabled(String pluginId) => _enabledIds.contains(pluginId);

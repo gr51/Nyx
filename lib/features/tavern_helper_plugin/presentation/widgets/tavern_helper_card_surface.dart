@@ -41,7 +41,8 @@ import 'package:nyx/features/stories/presentation/view_models/chat_display_text.
 import 'package:nyx/features/stories/presentation/view_models/chat_variable_view.dart';
 import 'package:nyx/features/stories/presentation/services/chat_card_session_host.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_card_action_dialog.dart';
-import 'package:nyx/features/stories/presentation/widgets/chat_compatibility_surface.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_surface_runtime.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_inline_card_scope.dart';
 import 'package:nyx/features/tavern_helper_plugin/domain/tavern_helper_plugin_ids.dart';
 
 typedef _InlineCardProjection = ({
@@ -832,7 +833,8 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     String? turnId,
     int selection = 0,
   }) {
-    final text = widget.display?.of(key, rawText) ?? rawText;
+    final text =
+        widget.display?.of(key, rawText, sessionId: session.id) ?? rawText;
     if (!text.contains('<')) return null;
     try {
       final blocks = detectFrontendDocuments(text, extractFromMessage: true);
@@ -2203,8 +2205,12 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
   @override
   String get pluginId => TavernHelperPluginIds.manifestId;
 
+  /// 保留旧原生协议卡的 HTML 展示；脚本准入仍由视图内的协议与租约判定。
   @override
-  Set<String> get protocols => TavernHelperPluginIds.protocols;
+  Set<String> get protocols => const {
+    'nyxNative',
+    ...TavernHelperPluginIds.protocols,
+  };
 
   @override
   Widget buildSurface(ChatCardSurfaceRequest request) =>

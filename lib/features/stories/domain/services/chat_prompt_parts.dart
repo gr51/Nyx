@@ -34,6 +34,7 @@ List<ChatMessage> buildChatHistory({
   required List<ChatTurn> turns,
   required ChatTurn pending,
   ChatMessageStream? messageStream,
+  String? sessionId,
 }) {
   if (messageStream != null) {
     final target = messageStream.turnLinks
@@ -55,7 +56,10 @@ List<ChatMessage> buildChatHistory({
       final content = record.id == messageStream.openingMessageId
           ? opening
           : record.role == ChatMessageRole.assistant
-          ? ReplyVariableProjection.stripDirectives(record.mes)
+          ? ReplyVariableProjection.stripDirectives(
+              record.mes,
+              sessionId: sessionId,
+            )
           : record.mes;
       final images = ChatImageAttachment.fromExtra(record.extra);
       if (content.isNotEmpty || images.isNotEmpty) {
@@ -93,7 +97,10 @@ List<ChatMessage> buildChatHistory({
       );
     }
     if (turn.assistantVisibility.includedInHistory) {
-      final text = ReplyVariableProjection.stripDirectives(turn.assistantText);
+      final text = ReplyVariableProjection.stripDirectives(
+        turn.assistantText,
+        sessionId: sessionId,
+      );
       if (text.isNotEmpty) {
         history.add(
           ChatMessage(role: ChatMessageRole.assistant, content: text),

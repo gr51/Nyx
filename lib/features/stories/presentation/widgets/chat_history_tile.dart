@@ -32,13 +32,17 @@ class ChatHistoryTile extends StatelessWidget {
     final nyx = context.nyx;
     final accent = nyx.accent;
     final title = session.displayTitle;
-    final preview = readableChatHistoryPreview(session.preview);
+    final preview = readableChatHistoryPreview(
+      session.preview,
+      sessionId: session.id,
+    );
     final groupLabel = session.group == null
         ? null
         : '群聊 · ${session.group!.members.length} 人';
-    final subtitle = [groupLabel, if (preview.isNotEmpty) preview]
-        .whereType<String>()
-        .join(' · ');
+    final subtitle = [
+      groupLabel,
+      if (preview.isNotEmpty) preview,
+    ].whereType<String>().join(' · ');
     final fullText = [
       session.character.name,
       ?groupLabel,
