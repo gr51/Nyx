@@ -150,9 +150,9 @@ class LocalPluginRuntime
   String? failure;
   _PluginHostBinding? _channel;
   int? _viewId;
-  AndroidWebHostAdapter? _sharedAdapter;
-  WebHostInstance? _sharedInstance;
+  _PluginHostRun? _hostRun;
   int _run = 0;
+  bool _documentRevoked = false;
   bool _disposed = false;
   final _events = <_PluginPendingEvent>[];
   int _eventUnits = 0;
@@ -168,46 +168,39 @@ class LocalPluginRuntime
     instanceId: 'plugin-$_viewId-${configuration.instanceId}',
   );
 
+  bool _ownsRun(_PluginHostRun hostRun) =>
+      identical(_hostRun, hostRun) &&
+      identical(_channel, hostRun.channel) &&
+      currentInstance == hostRun.instance;
+
   // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
-  AndroidWebHostAdapter _createAdapter(
-    WebHostInstance instance,
-    _PluginHostBinding channel,
-  ) => AndroidWebHostAdapter(
-    instance: instance,
-    isCurrent: () =>
-        !_disposed &&
-        identical(_channel, channel) &&
-        _sharedInstance == instance &&
-        currentInstance == instance &&
-        isCurrent(),
-    stop: () => _stopSharedInstance(instance, channel),
-    invoke: (method, arguments) async =>
-        throw const WebHostException('unavailable'),
-  );
+  AndroidWebHostAdapter _createAdapter(_PluginHostRun hostRun) =>
+      AndroidWebHostAdapter(
+        instance: hostRun.instance,
+        isCurrent: () => !_disposed && _ownsRun(hostRun) && isCurrent(),
+        stop: () => _stopSharedInstance(hostRun),
+        invoke: (method, arguments) async =>
+            throw const WebHostException('unavailable'),
+      );
 
-  AndroidWebHostAdapter? _adapter(WebHostInstance instance) =>
-      _sharedInstance == instance && currentInstance == instance
-      ? _sharedAdapter
-      : null;
-
-  Future<void> _stopSharedInstance(
-    WebHostInstance instance,
-    _PluginHostBinding channel,
-  ) async {
-    if (_sharedInstance != instance ||
-        !identical(_channel, channel) ||
-        currentInstance != instance) {
-      return;
-    }
-    await channel.host.stop(
-      jsonEncode(configuration._scope(instance.scope.generation)),
-    );
-    if (_sharedInstance == instance &&
-        identical(_channel, channel) &&
-        currentInstance == instance) {
-      _sharedAdapter?.publishLifecycle(WebHostLifecycleState.stopped);
-    }
+  AndroidWebHostAdapter? _adapter(WebHostInstance instance) {
+    final hostRun = _hostRun;
+    return hostRun != null && hostRun.instance == instance && _ownsRun(hostRun)
+        ? hostRun.adapter
+        : null;
   }
+
+  Future<void> _stopSharedInstance(_PluginHostRun hostRun) {
+    if (!_ownsRun(hostRun)) return Future<void>.value();
+    _terminateRun(hostRun);
+    return _stopNative(hostRun);
+  }
+
+  // 原生按完整 scope 停止；异步完成只归属捕获的旧 run，不再写运行时状态。
+  Future<void> _stopNative(_PluginHostRun hostRun) =>
+      hostRun.stopping ??= hostRun.channel.host.stop(
+        jsonEncode(configuration._scope(hostRun.instance.scope.generation)),
+      );
 
   @override
   void setLifecycleHandler(
@@ -224,8 +217,15 @@ class LocalPluginRuntime
       _adapter(instance)?.resume(instance) ?? Future.value(false);
 
   @override
-  Future<void> disposeInstance(WebHostInstance instance) =>
-      _adapter(instance)?.disposeInstance(instance) ?? Future<void>.value();
+  Future<void> disposeInstance(WebHostInstance instance) {
+    final hostRun = _hostRun;
+    if (hostRun == null || hostRun.instance != instance || !_ownsRun(hostRun)) {
+      return Future<void>.value();
+    }
+    _terminateRun(hostRun, lifecycle: WebHostLifecycleState.disposed);
+    hostRun.adapter.close();
+    return _stopNative(hostRun);
+  }
 
   @override
   Future<bool> updateViewport(
@@ -243,8 +243,9 @@ class LocalPluginRuntime
 
   @override
   Future<bool> dispatchMessage(WebHostMessage message) async {
-    final adapter = _sharedAdapter;
-    if (adapter == null ||
+    final adapter = _hostRun?.adapter;
+    if (!_live(_run) ||
+        adapter == null ||
         message.request != null ||
         !adapter.admits(message) ||
         message.capability != 'chat.read' ||
@@ -285,42 +286,85 @@ class LocalPluginRuntime
     }
   }
 
-  bool _live(int run) =>
-      !_disposed &&
-      _channel != null &&
-      _run == run &&
-      isCurrent() &&
-      (_state.value == PluginRuntimeState.loading ||
-          _state.value == PluginRuntimeState.ready);
-
-  void _revokeDocument() {
-    _documentLeaseId = null;
-    _sdkPending = 0;
-    onDocumentRevoked?.call();
+  bool _live(int run) {
+    final hostRun = _hostRun;
+    return !_disposed &&
+        hostRun != null &&
+        hostRun.terminal == null &&
+        _ownsRun(hostRun) &&
+        _run == run &&
+        isCurrent() &&
+        (_state.value == PluginRuntimeState.loading ||
+            _state.value == PluginRuntimeState.ready);
   }
 
-  void _failRun(int run, String reason) {
-    if (!_live(run)) return;
-    _revokeDocument();
-    final instance = _sharedInstance;
-    _clearEvents();
-    _cancelGeneration();
-    failure = reason;
-    _state.value = PluginRuntimeState.failed;
-    _sharedAdapter?.publishLifecycle(
-      WebHostLifecycleState.failed,
-      failure: WebHostFailure(reason),
-    );
-    final channel = _channel;
-    if (channel != null && instance != null) {
-      unawaited(
-        _stopSharedInstance(instance, channel).catchError((Object _) {}),
+  void _revokeDocument() {
+    if (_documentRevoked) return;
+    _documentRevoked = true;
+    _documentLeaseId = null;
+    _sdkPending = 0;
+    try {
+      onDocumentRevoked?.call();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: '插件运行时',
+          context: ErrorDescription('撤销插件文档时'),
+        ),
       );
     }
   }
 
+  // 先封闭业务准入并撤租约，再通知观察者；原生 stop 的等待不延长写入权限。
+  void _terminateRun(
+    _PluginHostRun hostRun, {
+    WebHostLifecycleState lifecycle = WebHostLifecycleState.stopped,
+    String? reason,
+  }) {
+    if (!_ownsRun(hostRun) || hostRun.terminal != null) return;
+    hostRun.terminal = lifecycle;
+    _eventRun = null;
+    _clearEvents();
+    _cancelGeneration();
+    failure = reason;
+    hostRun.adapter.invalidateDocuments();
+    _revokeDocument();
+    unawaited(_stopNative(hostRun).catchError((Object _) {}));
+    if (!_ownsRun(hostRun)) return;
+    try {
+      if (lifecycle == WebHostLifecycleState.disposed) {
+        hostRun.adapter.close();
+      } else {
+        hostRun.adapter.publishLifecycle(
+          lifecycle,
+          failure: reason == null ? null : WebHostFailure(reason),
+        );
+      }
+    } finally {
+      if (_ownsRun(hostRun) && !_disposed) {
+        _state.value = reason == null
+            ? PluginRuntimeState.detached
+            : PluginRuntimeState.failed;
+      }
+    }
+  }
+
+  void _failRun(int run, String reason) {
+    if (!_live(run)) return;
+    final hostRun = _hostRun!;
+    _terminateRun(
+      hostRun,
+      lifecycle: WebHostLifecycleState.failed,
+      reason: reason,
+    );
+  }
+
   /// 平台视图创建本身失败；原生 start 失败则由 reload 处理。
   void reportViewFailure() {
+    if (_disposed || _channel != null) return;
+    _revokeDocument();
     if (_disposed || _channel != null) return;
     failure = 'view_unavailable';
     _state.value = PluginRuntimeState.failed;
@@ -342,19 +386,38 @@ class LocalPluginRuntime
   Future<void> reload() async {
     final channel = _channel;
     if (channel == null || _disposed || !isCurrent()) return;
-    _revokeDocument();
-    _cancelGeneration();
-    _sharedAdapter?.close();
+    final previous = _hostRun;
+    if (previous != null) {
+      _terminateRun(previous, lifecycle: WebHostLifecycleState.disposed);
+      previous.adapter.close();
+      if (!identical(_hostRun, previous) ||
+          !identical(_channel, channel) ||
+          _disposed ||
+          !isCurrent()) {
+        return;
+      }
+    } else {
+      final run = _run;
+      _revokeDocument();
+      if (_run != run ||
+          _hostRun != null ||
+          !identical(_channel, channel) ||
+          _disposed ||
+          !isCurrent()) {
+        return;
+      }
+    }
     final run = ++_run;
-    final instance = _instanceFor(run);
-    _sharedInstance = instance;
-    final adapter = _createAdapter(instance, channel);
-    _sharedAdapter = adapter;
-    adapter.publishLifecycle(WebHostLifecycleState.loading);
+    final hostRun = _PluginHostRun(_instanceFor(run), channel);
+    _hostRun = hostRun;
+    _documentRevoked = false;
+    final adapter = hostRun.adapter = _createAdapter(hostRun);
     _eventRun = null;
     _clearEvents();
     failure = null;
     _state.value = PluginRuntimeState.loading;
+    if (!_live(run)) return;
+    adapter.publishLifecycle(WebHostLifecycleState.loading);
     try {
       // 重试和重新挂载都读取已发布状态，不复用创建实例时的旧快照。
       final stateReader = readState;
@@ -367,6 +430,7 @@ class LocalPluginRuntime
       final snapshot = configuration.capabilities.contains('chat.read')
           ? readContext?.call()
           : null;
+      if (!_live(run)) return;
       // 此前的变更已包含在启动快照中，不再重复投递。
       _eventRun = run;
       // 作者文件按原路径与字节传输；可信 SDK 由原生宿主在独立 host 路径提供。
@@ -473,20 +537,20 @@ class LocalPluginRuntime
     if (method == 'state' && cap == 'ui.render') {
       final status = m['state'];
       if (status == 'ready') {
-        final instance = _sharedInstance;
+        final hostRun = _hostRun;
         final documentLeaseId = m['documentLeaseId'];
         if (!_live(run) ||
-            instance == null ||
+            hostRun == null ||
             documentLeaseId is! String ||
             !_pluginDocumentLeasePattern.hasMatch(documentLeaseId) ||
-            !(_sharedAdapter?.observeDocument(
-                  _pluginDocumentIdentity(instance, documentLeaseId),
-                ) ??
-                false)) {
+            !hostRun.adapter.observeDocument(
+              _pluginDocumentIdentity(hostRun.instance, documentLeaseId),
+            )) {
           throw PlatformException(code: 'stale_or_denied');
         }
         _state.value = PluginRuntimeState.ready;
-        _sharedAdapter?.publishLifecycle(WebHostLifecycleState.ready);
+        if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
+        hostRun.adapter.publishLifecycle(WebHostLifecycleState.ready);
         unawaited(_drainEvents(run));
       } else {
         _failRun(
@@ -646,7 +710,15 @@ class LocalPluginRuntime
         utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
       return false;
     }
-    await channel.host.event(encoded).timeout(const Duration(seconds: 10));
+    // SDK 单向事件与队列事件共用失败收口，撤销后不会继续持有业务文档。
+    try {
+      await channel.host.event(encoded).timeout(const Duration(seconds: 10));
+    } on Exception {
+      if (_live(run) && _documentLeaseId == lease) {
+        _failRun(run, 'event_failed');
+      }
+      rethrow;
+    }
     return _live(run) && _documentLeaseId == lease;
   }
 
@@ -687,10 +759,7 @@ class LocalPluginRuntime
     if (_events.length >= 64 ||
         _eventUnits + encoded.length > localPluginMaxContextUnits) {
       if (isDraft) return false;
-      _clearEvents();
-      _cancelGeneration();
-      failure = 'event_overflow';
-      _state.value = PluginRuntimeState.failed;
+      _failRun(run, 'event_overflow');
       return false;
     }
     final event = _PluginPendingEvent(encoded, isDraft: isDraft);
@@ -721,12 +790,7 @@ class LocalPluginRuntime
         if (!event.result.isCompleted) event.result.complete(true);
       }
     } on Exception {
-      if (_live(run)) {
-        _cancelGeneration();
-        _clearEvents();
-        failure = 'event_failed';
-        _state.value = PluginRuntimeState.failed;
-      }
+      _failRun(run, 'event_failed');
     } finally {
       if (_drainingRun == run) _drainingRun = null;
       if (_run == run && !_live(run)) _clearEvents();
@@ -735,21 +799,28 @@ class LocalPluginRuntime
 
   void detach() {
     final channel = _channel;
-    if (channel == null) return;
-    _revokeDocument();
-    final scope = configuration._scope(_run++);
-    _eventRun = null;
-    _clearEvents();
-    _cancelGeneration();
+    final hostRun = _hostRun;
+    if (channel == null && hostRun == null) {
+      _revokeDocument();
+      return;
+    }
+    if (hostRun != null) {
+      _terminateRun(hostRun);
+    } else {
+      _revokeDocument();
+    }
+    if (!identical(_channel, channel) || !identical(_hostRun, hostRun)) {
+      return;
+    }
+    _run++;
     _channel = null;
-    final adapter = _sharedAdapter;
-    _sharedAdapter = null;
-    adapter?.publishLifecycle(WebHostLifecycleState.stopped);
-    adapter?.close();
-    channel.close();
-    // 平台视图若已先销毁，原生 dispose 已撤桥。
-    unawaited(channel.host.stop(jsonEncode(scope)).catchError((Object _) {}));
-    if (!_disposed) _state.value = PluginRuntimeState.detached;
+    _viewId = null;
+    _hostRun = null;
+    channel?.close();
+    hostRun?.adapter.close();
+    if (!_disposed && _channel == null && _hostRun == null) {
+      _state.value = PluginRuntimeState.detached;
+    }
   }
 
   void dispose() {
@@ -759,6 +830,17 @@ class LocalPluginRuntime
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
   }
+}
+
+// 每次挂载独占终态和原生停止 Future，换代后的回执只引用旧资源。
+final class _PluginHostRun {
+  _PluginHostRun(this.instance, this.channel);
+
+  final WebHostInstance instance;
+  final _PluginHostBinding channel;
+  late final AndroidWebHostAdapter adapter;
+  WebHostLifecycleState? terminal;
+  Future<void>? stopping;
 }
 
 /// 同一宿主视图绑定名上的插件 Pigeon 控制端与原生回调接收端。

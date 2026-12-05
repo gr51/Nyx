@@ -53,20 +53,34 @@ final class AndroidWebHostAdapter
   final AndroidWebHostWorkBudget _workBudget;
   bool _disposed = false;
   bool _suspending = false;
+  bool get _terminal =>
+      _state == WebHostLifecycleState.stopped ||
+      _state == WebHostLifecycleState.failed ||
+      _state == WebHostLifecycleState.disposed;
 
   bool owns(WebHostInstance candidate) =>
       !_disposed && candidate == instance && isCurrent();
   bool get hasMessageHandler => !_disposed && _messageHandler != null;
   bool get _accepting =>
-      owns(instance) && !_suspending &&
+      owns(instance) &&
+      !_suspending &&
       (_state == WebHostLifecycleState.loading ||
           _state == WebHostLifecycleState.ready);
 
   @override
-  void setLifecycleHandler(WebHostInstance candidate, WebHostLifecycleHandler? handler) {
+  void setLifecycleHandler(
+    WebHostInstance candidate,
+    WebHostLifecycleHandler? handler,
+  ) {
     if (!owns(candidate)) return;
     _lifecycleHandler = handler;
-    handler?.call(WebHostLifecycleEvent(instance: instance, state: _state, failure: _failure));
+    handler?.call(
+      WebHostLifecycleEvent(
+        instance: instance,
+        state: _state,
+        failure: _failure,
+      ),
+    );
   }
 
   @override
@@ -86,7 +100,8 @@ final class AndroidWebHostAdapter
 
   @override
   Future<bool> resume(WebHostInstance candidate) async {
-    if (!owns(candidate) || resumeMethod == null ||
+    if (!owns(candidate) ||
+        resumeMethod == null ||
         _state != WebHostLifecycleState.suspended) {
       return false;
     }
@@ -105,33 +120,50 @@ final class AndroidWebHostAdapter
   }
 
   /// 外层原通道已经停用时只释放本地状态，不向可能已换代的通道发送 stop。
+  /// failed/stopped 已表达该实例的结局，释放处理器不再追加另一终态。
   void close() {
     if (_disposed) return;
-    revokeRequests(const WebHostFailure('closed'));
+    final notifyDisposed = !_terminal;
     _disposed = true;
+    if (notifyDisposed) {
+      _state = WebHostLifecycleState.disposed;
+      _failure = null;
+    }
+    revokeRequests(const WebHostFailure('closed'));
     _documents.clear();
     _seenRequests.clear();
-    _state = WebHostLifecycleState.disposed;
     final handler = _lifecycleHandler;
     _lifecycleHandler = null;
     _messageHandler = null;
-    handler?.call(WebHostLifecycleEvent(instance: instance, state: _state));
+    if (notifyDisposed) {
+      handler?.call(WebHostLifecycleEvent(instance: instance, state: _state));
+    }
   }
 
   @override
-  Future<bool> updateViewport(WebHostInstance candidate, WebHostViewport viewport) async {
+  Future<bool> updateViewport(
+    WebHostInstance candidate,
+    WebHostViewport viewport,
+  ) async {
     if (!owns(candidate) || viewportMethod == null) return false;
-    final accepted = await _command(viewportMethod!, viewportArguments?.call(viewport) ?? {
-      'width': viewport.width,
-      'height': viewport.height,
-      'devicePixelRatio': viewport.devicePixelRatio,
-      'visible': viewport.visible,
-    });
+    final accepted = await _command(
+      viewportMethod!,
+      viewportArguments?.call(viewport) ??
+          {
+            'width': viewport.width,
+            'height': viewport.height,
+            'devicePixelRatio': viewport.devicePixelRatio,
+            'visible': viewport.visible,
+          },
+    );
     return accepted && owns(candidate);
   }
 
   @override
-  void setMessageHandler(WebHostInstance candidate, WebHostMessageHandler? handler) {
+  void setMessageHandler(
+    WebHostInstance candidate,
+    WebHostMessageHandler? handler,
+  ) {
     if (!owns(candidate)) return;
     if (!identical(handler, _messageHandler)) {
       revokeRequests(const WebHostFailure('cancelled'));
@@ -140,47 +172,73 @@ final class AndroidWebHostAdapter
   }
 
   bool admits(WebHostMessage message) =>
-      _accepting && message.document.instance == instance &&
+      _accepting &&
+      message.document.instance == instance &&
       (!message.document.isMainFrame || message.document.origin.isNotEmpty) &&
       _documents[message.document.frameId] == message.document &&
       (message.request == null ||
-          (_requests[message.request!.requestLeaseId]?.request == message.request &&
-              _requests[message.request!.requestLeaseId]?.document == message.document &&
+          (_requests[message.request!.requestLeaseId]?.request ==
+                  message.request &&
+              _requests[message.request!.requestLeaseId]?.document ==
+                  message.document &&
               _requests[message.request!.requestLeaseId]?.isCurrent() == true));
 
   @override
   Future<bool> dispatchMessage(WebHostMessage message) async {
     if (messageMethod == null || !admits(message)) return false;
-    final result = await _invoke(messageMethod!, messageArguments?.call(message) ?? {
-      'eventId': message.eventId,
-      'name': message.name,
-      'capability': message.capability,
-      'payload': message.payload,
-    });
-    return admits(message) && (messageResultAccepted?.call(result) ?? result == true);
+    final result = await _invoke(
+      messageMethod!,
+      messageArguments?.call(message) ??
+          {
+            'eventId': message.eventId,
+            'name': message.name,
+            'capability': message.capability,
+            'payload': message.payload,
+          },
+    );
+    return admits(message) &&
+        (messageResultAccepted?.call(result) ?? result == true);
   }
 
-  void publishLifecycle(WebHostLifecycleState state, {WebHostFailure? failure}) {
-    if (_disposed || !isCurrent()) return;
+  /// 同一实例的终态只发布一次；恢复须创建新 generation 的适配器。
+  void publishLifecycle(
+    WebHostLifecycleState state, {
+    WebHostFailure? failure,
+  }) {
+    if (_disposed || !isCurrent() || _terminal) return;
+    if (_state == WebHostLifecycleState.stopping &&
+        state != WebHostLifecycleState.stopped &&
+        state != WebHostLifecycleState.failed &&
+        state != WebHostLifecycleState.disposed) {
+      return;
+    }
     _state = state;
     _failure = failure;
-    if (state != WebHostLifecycleState.loading && state != WebHostLifecycleState.ready) {
+    if (state != WebHostLifecycleState.loading &&
+        state != WebHostLifecycleState.ready) {
       revokeRequests(failure ?? const WebHostFailure('stale'));
       _documents.clear();
     }
-    _lifecycleHandler?.call(WebHostLifecycleEvent(instance: instance, state: state, failure: failure));
+    _lifecycleHandler?.call(
+      WebHostLifecycleEvent(instance: instance, state: state, failure: failure),
+    );
   }
 
   /// Register only an identity supplied by the native host's verified document state.
   bool observeDocument(WebHostDocumentIdentity document) {
-    if (!_accepting || document.instance != instance || document.revision < 1 ||
-        document.frameId.isEmpty || document.documentLeaseId.isEmpty ||
+    if (!_accepting ||
+        document.instance != instance ||
+        document.revision < 1 ||
+        document.frameId.isEmpty ||
+        document.documentLeaseId.isEmpty ||
         document.origin.isEmpty) {
       return false;
     }
     final previous = _documents[document.frameId];
     if (previous != null && previous != document) {
-      final active = _requests.values.any((lease) => lease.document == previous && lease.isCurrent());
+      final active = _requests.values.any(
+        (lease) => lease.document == previous && lease.isCurrent(),
+      );
       if (active) return false;
     }
     _documents[document.frameId] = document;
@@ -197,8 +255,10 @@ final class AndroidWebHostAdapter
         lease.complete(const WebHostFailure('stale'));
       }
     }
-    _documents.removeWhere((id, document) =>
-        (frameId == null || id == frameId) && (where?.call(document) ?? true));
+    _documents.removeWhere(
+      (id, document) =>
+          (frameId == null || id == frameId) && (where?.call(document) ?? true),
+    );
   }
 
   void revokeRequests(WebHostFailure failure) {
@@ -207,9 +267,15 @@ final class AndroidWebHostAdapter
     }
   }
 
-  void revokeRequest(WebHostDocumentIdentity document, WebHostRequestIdentity request, WebHostFailure failure) {
+  void revokeRequest(
+    WebHostDocumentIdentity document,
+    WebHostRequestIdentity request,
+    WebHostFailure failure,
+  ) {
     final lease = _requests[request.requestLeaseId];
-    if (lease?.document == document && lease?.request == request) lease!.complete(failure);
+    if (lease?.document == document && lease?.request == request) {
+      lease!.complete(failure);
+    }
   }
 
   /// 原生租约事件的完整业务信封由宿主解码，params 不替代其余身份及投影字段。
@@ -229,19 +295,25 @@ final class AndroidWebHostAdapter
     if (message.document.instance != instance || request == null) {
       throw const WebHostException('stale');
     }
-    if (!_accepting || !identical(_messageHandler, handler) ||
+    if (!_accepting ||
+        !identical(_messageHandler, handler) ||
         _documents[message.document.frameId] != message.document) {
       throw const WebHostException('stale');
     }
     if (_workBudget._working >= 16) throw const WebHostException('busy');
-    if (_seenRequests.length >= 8192) throw const WebHostException('resource_limit');
-    if (!_seenRequests.add(request.requestLeaseId)) throw const WebHostException('stale');
+    if (_seenRequests.length >= 8192) {
+      throw const WebHostException('resource_limit');
+    }
+    if (!_seenRequests.add(request.requestLeaseId)) {
+      throw const WebHostException('stale');
+    }
     final previous = _documents[message.document.frameId];
     if (previous != null && previous != message.document) {
       throw const WebHostException('stale');
     }
     final remaining = raw['remainingTimeoutMs'];
-    if (remaining != null && (remaining is! int || remaining <= 0 || remaining > 30000)) {
+    if (remaining != null &&
+        (remaining is! int || remaining <= 0 || remaining > 30000)) {
       throw const WebHostException('timeout');
     }
     _documents[message.document.frameId] = message.document;
@@ -249,7 +321,8 @@ final class AndroidWebHostAdapter
       document: message.document,
       request: request,
       timeout: Duration(milliseconds: remaining is int ? remaining : 29000),
-      isCurrent: () => _accepting &&
+      isCurrent: () =>
+          _accepting &&
           identical(_messageHandler, handler) &&
           _documents[message.document.frameId] == message.document,
     );
@@ -257,17 +330,19 @@ final class AndroidWebHostAdapter
     _workBudget._working++;
     // 撤销及时结束传输等待；底层工作真正退出才归还工作配额。
     final work = Future<Object?>.sync(() => handler(message, lease));
-    final guarded = work.then<Object?>((result) {
-      if (!lease.isCurrent()) throw const WebHostException('stale');
-      lease.complete();
-      return result;
-    }).whenComplete(() {
-      _workBudget._working--;
-      lease.complete();
-      if (identical(_requests[request.requestLeaseId], lease)) {
-        _requests.remove(request.requestLeaseId);
-      }
-    });
+    final guarded = work
+        .then<Object?>((result) {
+          if (!lease.isCurrent()) throw const WebHostException('stale');
+          lease.complete();
+          return result;
+        })
+        .whenComplete(() {
+          _workBudget._working--;
+          lease.complete();
+          if (identical(_requests[request.requestLeaseId], lease)) {
+            _requests.remove(request.requestLeaseId);
+          }
+        });
     return Future.any<Object?>([
       guarded,
       lease.ended.then<Object?>((failure) {
@@ -333,7 +408,8 @@ final class AndroidWebHostMessageLease implements WebHostMessageLease {
   }
 
   @override
-  Duration get remainingTime => isCurrent() ? _timeout - _clock.elapsed : Duration.zero;
+  Duration get remainingTime =>
+      isCurrent() ? _timeout - _clock.elapsed : Duration.zero;
   @override
   Future<WebHostFailure?> get ended => _ended.future;
 
