@@ -115,6 +115,169 @@ void main() {
     );
   });
 
+  testWidgets('异步变量事务可重入读取，回调拿到可变副本并原子提交', (tester) async {
+    final fixture = await _mount(tester);
+    await fixture.host.start();
+    final plugin = fixture.plugin();
+    await plugin.variables.replaceScope(NyxVariableScope.chat, {
+      'nested': {'count': 1},
+    });
+    await plugin.variables.updateVariablesAsync(NyxVariableScope.chat, (
+      current,
+    ) async {
+      (current['nested'] as Map<String, Object?>)['count'] = 2;
+      expect(await plugin.variables.readScope(NyxVariableScope.chat), {
+        'nested': {'count': 1},
+      });
+      return current;
+    });
+    expect(await plugin.variables.readScope(NyxVariableScope.chat), {
+      'nested': {'count': 2},
+    });
+    expect(
+      fixture.sessions.records['session-jsr']!.messageStream.chatVariables,
+      {
+        'nested': {'count': 2},
+      },
+    );
+  });
+
+  for (final scope in NyxVariableScope.values.where(
+    (scope) => scope != NyxVariableScope.chat,
+  )) {
+    testWidgets('异步 ${scope.name} 变量事务成功提交后不误报租约失效', (tester) async {
+      final fixture = await _mount(tester, global: _GlobalVariables());
+      await fixture.host.start();
+      final plugin = fixture.plugin();
+      await plugin.variables.replaceScope(scope, {
+        'nested': {'count': 1},
+      });
+      await plugin.variables.updateVariablesAsync(scope, (current) async {
+        (current['nested'] as Map<String, Object?>)['count'] = 2;
+        expect(await plugin.variables.readScope(scope), {
+          'nested': {'count': 1},
+        });
+        return current;
+      });
+      expect(await plugin.variables.readScope(scope), {
+        'nested': {'count': 2},
+      });
+      expect(fixture.host.isCurrent, isTrue);
+      expect(plugin.isCurrent, isTrue);
+    });
+  }
+
+  testWidgets('异步变量事务不覆盖回调等待期间的新版本', (tester) async {
+    final fixture = await _mount(tester);
+    await fixture.host.start();
+    final plugin = fixture.plugin();
+    await plugin.variables.replaceScope(NyxVariableScope.chat, {'count': 1});
+    final entered = Completer<void>();
+    final gate = Completer<void>();
+    final pending = plugin.variables.updateVariablesAsync(
+      NyxVariableScope.chat,
+      (current) async {
+        entered.complete();
+        await gate.future;
+        return {'count': 99};
+      },
+    );
+    final assertion = expectLater(pending, throwsStateError);
+    await entered.future;
+    await plugin.variables.patchScope(NyxVariableScope.chat, {'count': 2});
+    gate.complete();
+    await assertion;
+    expect(await plugin.variables.readScope(NyxVariableScope.chat), {
+      'count': 2,
+    });
+    expect(
+      fixture.sessions.records['session-jsr']!.messageStream.chatVariables,
+      {'count': 2},
+    );
+  });
+
+  testWidgets('异步变量事务在取消或插件暂停后不再写入', (tester) async {
+    final fixture = await _mount(tester);
+    await fixture.host.start();
+    final plugin = fixture.plugin();
+    await plugin.variables.replaceScope(NyxVariableScope.chat, {'count': 1});
+    for (final pause in [false, true]) {
+      final entered = Completer<void>();
+      final gate = Completer<void>();
+      var current = true;
+      final pending = plugin.variables.updateVariablesAsync(
+        NyxVariableScope.chat,
+        (values) async {
+          entered.complete();
+          await gate.future;
+          return {'count': 99};
+        },
+        checkCurrent: () {
+          if (!current) throw StateError('task cancelled');
+        },
+      );
+      final assertion = expectLater(
+        pending,
+        pause
+            ? throwsA(
+                isA<PluginStateException>().having(
+                  (error) => error.issue,
+                  'issue',
+                  PluginStateIssue.stale,
+                ),
+              )
+            : throwsStateError,
+      );
+      await entered.future;
+      if (pause) {
+        await fixture.host.registry.pause('jsr-host-test');
+      } else {
+        current = false;
+      }
+      gate.complete();
+      await assertion;
+      expect(
+        fixture.sessions.records['session-jsr']!.messageStream.chatVariables,
+        {'count': 1},
+      );
+    }
+  });
+
+  testWidgets('异步变量事务固定 swipe owner，不把旧快照写到新候选', (tester) async {
+    final fixture = await _mount(tester);
+    await fixture.host.start();
+    final plugin = fixture.plugin();
+    final message = await plugin.chat.insertMessage(
+      const NyxPluginMessage(
+        id: 'draft',
+        role: 'assistant',
+        text: '候选 A',
+        swipes: ['候选 A', '候选 B'],
+      ),
+    );
+    await plugin.variables.replaceScope(NyxVariableScope.swipe, {'owner': 'A'});
+    final entered = Completer<void>();
+    final gate = Completer<void>();
+    final pending = plugin.variables.updateVariablesAsync(
+      NyxVariableScope.swipe,
+      (current) async {
+        entered.complete();
+        await gate.future;
+        return {'owner': 'stale'};
+      },
+    );
+    final assertion = expectLater(pending, throwsStateError);
+    await entered.future;
+    await plugin.chat.selectSwipe(message.id, 1);
+    gate.complete();
+    await assertion;
+    expect(await plugin.variables.readScope(NyxVariableScope.swipe), isEmpty);
+    await plugin.chat.selectSwipe(message.id, 0);
+    expect(await plugin.variables.readScope(NyxVariableScope.swipe), {
+      'owner': 'A',
+    });
+  });
+
   testWidgets('结构化提示预览不消费，一次成功发送后消费 ephemeral', (tester) async {
     final fixture = await _mount(tester);
     await fixture.host.start();
@@ -400,10 +563,7 @@ void main() {
       fixture.generation.calls.single
         ..text('已授予')
         ..finish();
-      expect(
-        await pending.timeout(const Duration(seconds: 3)),
-        '已授予',
-      );
+      expect(await pending.timeout(const Duration(seconds: 3)), '已授予');
     });
   });
 

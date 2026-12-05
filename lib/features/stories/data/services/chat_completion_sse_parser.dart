@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import 'chat_response_usage.dart';
+import 'chat_tool_call_accumulator.dart';
 
 /// Incremental, bounded parsing of a single OpenAI-compatible text choice.
 ///
@@ -17,6 +18,7 @@ final class ChatCompletionSseParser {
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
     this.usage,
+    this.allowToolCalls = false,
   }) : assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0),
@@ -27,6 +29,9 @@ final class ChatCompletionSseParser {
   final int maxContentBytes;
   final int maxReasoningBytes;
   final ChatResponseUsage? usage;
+  final bool allowToolCalls;
+  late final _toolCalls = ChatToolCallAccumulator(maxBytes: maxContentBytes);
+  String? _providerFinishReason;
 
   final _line = <int>[];
   final _data = StringBuffer();
@@ -174,9 +179,11 @@ final class ChatCompletionSseParser {
       'stop' => ChatFinishReason.stop,
       'length' => ChatFinishReason.length,
       'content_filter' => ChatFinishReason.contentFilter,
+      'tool_calls' when allowToolCalls => ChatFinishReason.stop,
       String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
       _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
     };
+    if (finish is String) _providerFinishReason = finish;
     final delta = choice['delta'];
     if (delta == null && reason != null) {
       yield* _finishChoice(reason);
@@ -185,8 +192,12 @@ final class ChatCompletionSseParser {
     if (delta is! Map<String, dynamic>) {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
-    if (delta['tool_calls'] != null || delta['function_call'] != null) {
+    if (delta['function_call'] != null ||
+        !allowToolCalls && delta['tool_calls'] != null) {
       throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+    }
+    if (delta['tool_calls'] != null) {
+      _toolCalls.add(delta['tool_calls'], streaming: true);
     }
     if (delta['role'] != null && delta['role'] != 'assistant') {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
@@ -255,7 +266,11 @@ final class ChatCompletionSseParser {
     if (_hasRefusal && reason == ChatFinishReason.stop) {
       reason = ChatFinishReason.contentFilter;
     }
-    if (_contentBytes == 0) {
+    final toolCalls = _toolCalls.finish();
+    if (_providerFinishReason == 'tool_calls' && toolCalls.isEmpty) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    if (_contentBytes == 0 && toolCalls.isEmpty) {
       throw ChatFailure(switch (reason) {
         ChatFinishReason.stop => ChatFailureKind.emptyResponse,
         ChatFinishReason.length => ChatFailureKind.length,
@@ -263,6 +278,10 @@ final class ChatCompletionSseParser {
       });
     }
     _complete = true;
-    return ChatCompleted(reason);
+    return ChatCompleted(
+      reason,
+      toolCalls: toolCalls,
+      providerFinishReason: _providerFinishReason,
+    );
   }
 }

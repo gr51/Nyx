@@ -331,7 +331,7 @@ void main() {
       }
       await rejected.timeout(const Duration(seconds: 3));
       await _drain();
-      _expectClean(fixture.host);
+      await _expectClean(fixture.host);
       expect(raw.cancellations, greaterThan(0));
       for (final item in settingsItems) {
         expect(fixture.host.registry.settingsFor(item), isNull);
@@ -344,7 +344,7 @@ void main() {
         ..text(_event)
         ..finish();
       await _drain();
-      _expectClean(fixture.host);
+      await _expectClean(fixture.host);
       expect(
         fixture.sessions.records[_other]!.messageStream.chatVariables,
         isEmpty,
@@ -367,18 +367,18 @@ void main() {
       } else if (cleanup == '切换会话') {
         fixture.model.openSession(_session);
         await fixture.host.start();
-        _expectClean(fixture.host);
+        await _expectClean(fixture.host);
       }
     });
   }
 }
 
-void _expectClean(ChatNativePluginHost host) {
+Future<void> _expectClean(ChatNativePluginHost host) async {
   expect(host.registry.activePluginIds, isEmpty);
   expect(host.registry.commands, isEmpty);
   expect(host.registry.promptInjections, isEmpty);
   expect(host.registry.overlay, isNull);
-  expect(host.activePromptContributions(), isEmpty);
+  expect(await host.activePromptContributions(), isEmpty);
   expect(host.activePromptInjections(), isEmpty);
   expect(host.activeVariables(), isEmpty);
   for (final slot in PluginSlotId.values) {

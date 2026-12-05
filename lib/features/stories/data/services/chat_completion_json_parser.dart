@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import 'chat_response_usage.dart';
+import 'chat_tool_call_accumulator.dart';
 
 /// Parses one complete OpenAI-compatible text choice returned as JSON.
 ///
@@ -14,16 +15,15 @@ final class ChatCompletionJsonParser {
   const ChatCompletionJsonParser({
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
+    this.allowToolCalls = false,
   }) : assert(maxContentBytes > 0),
        assert(maxReasoningBytes > 0);
 
   final int maxContentBytes;
   final int maxReasoningBytes;
+  final bool allowToolCalls;
 
-  List<ChatGenerationEvent> parse(
-    List<int> bytes, {
-    ChatResponseUsage? usage,
-  }) {
+  List<ChatGenerationEvent> parse(List<int> bytes, {ChatResponseUsage? usage}) {
     final Object? decoded;
     try {
       decoded = jsonDecode(utf8.decode(bytes));
@@ -58,9 +58,15 @@ final class ChatCompletionJsonParser {
     if (role != null && role != 'assistant') {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
-    if (message['tool_calls'] != null || message['function_call'] != null) {
+    if (message['function_call'] != null ||
+        !allowToolCalls && message['tool_calls'] != null) {
       throw const ChatFailure(ChatFailureKind.unsupportedResponse);
     }
+    final calls = ChatToolCallAccumulator(maxBytes: maxContentBytes);
+    if (message['tool_calls'] != null) {
+      calls.add(message['tool_calls'], streaming: false);
+    }
+    final toolCalls = calls.finish();
 
     final content = _optionalString(message['content']);
     final refusal = _optionalString(message['refusal']);
@@ -92,9 +98,9 @@ final class ChatCompletionJsonParser {
       'stop' => ChatFinishReason.stop,
       'length' => ChatFinishReason.length,
       'content_filter' => ChatFinishReason.contentFilter,
-      String() => throw const ChatFailure(
-        ChatFailureKind.unsupportedResponse,
-      ),
+      'tool_calls' when allowToolCalls && toolCalls.isNotEmpty =>
+        ChatFinishReason.stop,
+      String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
       _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
     };
     if (refusal != null &&
@@ -107,7 +113,11 @@ final class ChatCompletionJsonParser {
       if (reasoning != null) ChatReasoningDelta(reasoning),
       for (final text in [?content, ?refusal])
         if (text.isNotEmpty) ChatTextDelta(text),
-      ChatCompleted(reason),
+      ChatCompleted(
+        reason,
+        toolCalls: toolCalls,
+        providerFinishReason: finish as String?,
+      ),
     ];
   }
 

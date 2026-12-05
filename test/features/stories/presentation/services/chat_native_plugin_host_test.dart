@@ -76,13 +76,13 @@ void main() {
       contains('更新插件提示'),
     );
     await plugin.prompt.set('instruction', null);
-    expect(fixture.host.activePromptContributions(), isEmpty);
+    expect(await fixture.host.activePromptContributions(), isEmpty);
     await plugin.prompt.set('instruction', '待撤销片段');
     final beforeDispose = fixture.model.capturePromptPreview()!;
     fixture.host.dispose();
     await plugin.revoked;
     expect(fixture.model.isPromptPreviewCurrent(beforeDispose), isFalse);
-    expect(fixture.host.activePromptContributions(), isEmpty);
+    expect(await fixture.host.activePromptContributions(), isEmpty);
     expect(fixture.host.activeVariables(), isEmpty);
     await expectLater(plugin.prompt.set('late', '迟到'), throwsA(_stale));
     expect(fixture.model.completedReplySerial, 0);

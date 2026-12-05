@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 
-/// 主线应在折叠、路由被覆盖、切会话或停用时移除此组件，不要用 Offstage 保活。
+/// 文档由会话宿主拥有；停用或离开会话时移除，tab 选择不决定 SDK 租约。
 class PluginRuntimePanel extends StatelessWidget {
   const PluginRuntimePanel({
     super.key,

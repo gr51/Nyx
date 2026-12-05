@@ -79,9 +79,16 @@ final class NyxCardRuntimeRequest {
 
 /// 卡运行时判定结果；[runtime] 为 null 表示所需插件未启用。
 final class NyxCardRuntimeResolution {
-  const NyxCardRuntimeResolution(this.pluginId, this.runtime);
+  const NyxCardRuntimeResolution(
+    this.pluginId,
+    this.runtime, {
+    this.registrationToken,
+  });
   final String pluginId;
   final NyxCardRuntime? runtime;
+
+  /// 当前注册的不透明身份；即使重新登记同一运行时对象也会变化。
+  final Object? registrationToken;
   bool get enabled => runtime != null;
 }
 
@@ -89,7 +96,7 @@ final class NyxCardRuntimeResolution {
 abstract interface class NyxPromptProcessor {
   String get id;
   int get priority;
-  List<String> process(List<String> fragments);
+  FutureOr<List<String>> process(List<String> fragments);
 }
 
 /// 回复保存后的上下文。
@@ -133,7 +140,7 @@ final class NyxMessageRenderContext {
 abstract interface class NyxMessageRenderer {
   String get id;
   int get priority;
-  NyxRenderedContent? render(NyxMessageRenderContext context);
+  FutureOr<NyxRenderedContent?> render(NyxMessageRenderContext context);
 }
 
 enum NyxSessionLayerKind { floating, fullscreen }
@@ -144,7 +151,7 @@ abstract interface class NyxSessionLayer {
   String get label;
   String get iconName;
   NyxSessionLayerKind get kind;
-  NyxRenderedContent build();
+  FutureOr<NyxRenderedContent> build();
 }
 
 /// 注册表中的扩展条目，带来源插件 ID 以便宿主隔离异常。
@@ -252,8 +259,15 @@ final class NyxImporterRegistry {
 
   /// 同一插件与导入器 ID 再登记会替换旧导入器。
   void register(String pluginId, NyxImporter importer) =>
-      _items['$pluginId/${importer.id}'] =
-          NyxRegisteredExtension(pluginId, importer, importer.priority);
+      _items['$pluginId/${importer.id}'] = NyxRegisteredExtension(
+        pluginId,
+        importer,
+        importer.priority,
+      );
+
+  /// 只注销指定来源插件的一个导入器。
+  bool unregister(String pluginId, String importerId) =>
+      _items.remove('$pluginId/$importerId') != null;
 
   void unregisterPlugin(String pluginId) =>
       _items.removeWhere((_, item) => item.pluginId == pluginId);

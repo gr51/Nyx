@@ -9,6 +9,7 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
+import 'package:nyx/features/plugins/domain/models/nyx_generation_options.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_generation_quota.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
@@ -34,7 +35,8 @@ final class HttpChatGenerationRepository
         ChatGenerationRepository,
         ChatGenerationDefaults,
         ChatGenerationByteLimit,
-        PluginModelGenerationPort {
+        PluginModelGenerationPort,
+        PluginDetailedModelGenerationPort {
   /// Provide either [clientFactory] for the default package:http adapter or
   /// [transportFactory] to create a fresh transport for each generation.
   const HttpChatGenerationRepository({
@@ -108,6 +110,22 @@ final class HttpChatGenerationRepository
     sampling,
     pluginScope: scope,
   );
+
+  @override
+  ChatGeneration generateDetailedForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    required NyxGenerationOptions options,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _HttpChatGeneration(
+    this,
+    connection,
+    messages,
+    sampling,
+    pluginScope: scope,
+    options: options,
+  );
 }
 
 final class _HttpChatGeneration implements ChatGeneration {
@@ -116,14 +134,14 @@ final class _HttpChatGeneration implements ChatGeneration {
     this._connection,
     List<ChatMessage> messages,
     this._sampling, {
-    PluginModelGenerationScope? pluginScope,
+    this._pluginScope,
+    this._options,
   })
     // Even empty messages need more than 29 JSON bytes each. Check before
     // copying a caller's potentially huge list; strings themselves stay shared.
-    : _pluginScope = pluginScope,
-      _messages = messages.length > _settings.maxRequestBytes ~/ 29
-          ? null
-          : List<ChatMessage>.unmodifiable(messages) {
+    : _messages = messages.length > _settings.maxRequestBytes ~/ 29
+           ? null
+           : List<ChatMessage>.unmodifiable(messages) {
     _controller = StreamController<ChatGenerationEvent>(
       sync: true,
       onListen: () => scheduleMicrotask(_start),
@@ -149,6 +167,8 @@ final class _HttpChatGeneration implements ChatGeneration {
   final List<ChatMessage>? _messages;
   final SamplingParameters _sampling;
   final PluginModelGenerationScope? _pluginScope;
+  final NyxGenerationOptions? _options;
+  bool get _allowToolCalls => _options?.tools.isNotEmpty == true;
   PluginGenerationQuotaLease? _pluginLease;
   late final _usage =
       _settings.usageStatsRepository != null || _pluginScope != null
@@ -210,15 +230,19 @@ final class _HttpChatGeneration implements ChatGeneration {
       }
       var prepared = messages;
       if (messages.any((m) => m.images.isNotEmpty)) {
-        prepared = await _settings.images.fitRequest(messages, fits: (candidate) {
-          if (_stopped) throw const ChatFailure(ChatFailureKind.interrupted);
-          try {
-            return _encodeRequest(connection, candidate).length <= _settings.maxRequestBytes;
-          } on ChatFailure catch (e) {
-            if (e.kind != ChatFailureKind.requestTooLarge) rethrow;
-            return false;
-          }
-        });
+        prepared = await _settings.images.fitRequest(
+          messages,
+          fits: (candidate) {
+            if (_stopped) throw const ChatFailure(ChatFailureKind.interrupted);
+            try {
+              return _encodeRequest(connection, candidate).length <=
+                  _settings.maxRequestBytes;
+            } on ChatFailure catch (e) {
+              if (e.kind != ChatFailureKind.requestTooLarge) rethrow;
+              return false;
+            }
+          },
+        );
         if (_stopped) return;
       }
       final bytes = _encodeRequest(connection, prepared);
@@ -303,6 +327,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       } else {
         if (connection.protocol == ModelProtocol.openAiChat) {
           _parser = ChatCompletionSseParser(
+            allowToolCalls: _allowToolCalls,
             usage: _usage,
             maxResponseBytes: _settings.maxResponseBytes,
             maxEventBytes: _settings.maxEventBytes,
@@ -358,6 +383,9 @@ final class _HttpChatGeneration implements ChatGeneration {
     List<ChatMessage> messages,
   ) {
     if (connection.protocol != ModelProtocol.openAiChat) {
+      if (_options?.isEmpty == false) {
+        throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+      }
       final encoded = NativeChatProtocolCodec.encode(
         connection: connection,
         messages: messages,
@@ -425,7 +453,19 @@ final class _HttpChatGeneration implements ChatGeneration {
       sink.add(utf8.encode(',"stop":'));
       json(stop);
     }
-    for (final entry in connection.extraBody.entries) {
+    final extras = {
+      for (final entry in connection.extraBody.entries)
+        if (_options?.isEmpty != false ||
+            !const {
+              'response_format',
+              'tools',
+              'tool_choice',
+              'parallel_tool_calls',
+            }.contains(entry.key))
+          entry.key: entry.value,
+      ...?_options?.toRequestBody(),
+    };
+    for (final entry in extras.entries) {
       sink.add(const [44]);
       json(entry.key);
       sink.add(const [58]);
@@ -455,6 +495,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       final responseBytes = body.takeBytes();
       final events = _connection.protocol == ModelProtocol.openAiChat
           ? ChatCompletionJsonParser(
+              allowToolCalls: _allowToolCalls,
               maxContentBytes: _settings.maxContentBytes,
               maxReasoningBytes: _settings.maxReasoningBytes,
             ).parse(responseBytes, usage: _usage)
@@ -511,11 +552,11 @@ final class _HttpChatGeneration implements ChatGeneration {
           yield* _splitter.add(text);
         case ChatReasoningDelta():
           yield event;
-        case ChatCompleted(:final reason):
+        case ChatCompleted(:final reason, :final toolCalls):
           yield* _splitter.close();
           // Both parsers count raw content. An inline thought is not a reply,
           // so apply the same empty-result rules after separating it.
-          if (!_splitter.hasContent) {
+          if (!_splitter.hasContent && toolCalls.isEmpty) {
             throw ChatFailure(switch (reason) {
               ChatFinishReason.stop => ChatFailureKind.emptyResponse,
               ChatFinishReason.length => ChatFailureKind.length,

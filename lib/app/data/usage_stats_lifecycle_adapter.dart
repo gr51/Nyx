@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
+import 'package:nyx/features/plugins/domain/models/nyx_generation_options.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
@@ -145,6 +146,7 @@ final class UsageStatsGenerationProducer
         ChatGenerationDefaults,
         ChatGenerationByteLimit,
         PluginModelGenerationPort,
+        PluginDetailedModelGenerationPort,
         BackupWriterLifecycleOwner {
   UsageStatsGenerationProducer(this.delegate);
 
@@ -206,6 +208,28 @@ final class UsageStatsGenerationProducer
       messages: messages,
       sampling: sampling,
     );
+  });
+
+  @override
+  ChatGeneration generateDetailedForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    required NyxGenerationOptions options,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _accept(() {
+    final port = delegate;
+    if (port is! PluginDetailedModelGenerationPort) {
+      throw StateError('Detailed plugin generation is unavailable');
+    }
+    return (port as PluginDetailedModelGenerationPort)
+        .generateDetailedForPlugin(
+          scope: scope,
+          connection: connection,
+          messages: messages,
+          options: options,
+          sampling: sampling,
+        );
   });
 
   @override

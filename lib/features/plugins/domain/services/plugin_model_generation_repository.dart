@@ -5,6 +5,7 @@ import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 
+import '../models/nyx_generation_options.dart';
 import 'plugin_generation_quota.dart';
 import 'plugin_session_policy_evaluator.dart';
 
@@ -71,12 +72,43 @@ abstract interface class PluginModelGenerationPort {
 }
 
 /// 在插件入口绑定 scope，复用现有路由及其取消语义。
+abstract interface class PluginDetailedModelGenerationPort {
+  ChatGeneration generateDetailedForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    required NyxGenerationOptions options,
+    SamplingParameters sampling = const SamplingParameters(),
+  });
+}
+
 final class PluginScopedGenerationRepository
     implements ChatGenerationRepository {
   const PluginScopedGenerationRepository({
     required this._delegate,
     required this._scope,
   });
+
+  ChatGeneration generateDetailed({
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    required NyxGenerationOptions options,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) {
+    _scope._requireCurrent();
+    final port = _delegate;
+    if (port is! PluginDetailedModelGenerationPort) {
+      throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+    }
+    return (port as PluginDetailedModelGenerationPort)
+        .generateDetailedForPlugin(
+          scope: _scope,
+          connection: connection,
+          messages: messages,
+          options: options,
+          sampling: sampling,
+        );
+  }
 
   final ChatGenerationRepository _delegate;
   final PluginModelGenerationScope _scope;

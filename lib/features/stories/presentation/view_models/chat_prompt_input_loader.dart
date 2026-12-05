@@ -111,9 +111,6 @@ final class _ChatPromptInputLoader {
   }) async {
     // 在任何异步读取前冻结本轮使用的原生插件输入。
     final native = includeNativePlugins && session.id == model.sessionId;
-    final nativePrompts = List<String>.unmodifiable(
-      native ? model._nativePluginPrompts?.call() ?? const [] : const [],
-    );
     final nativeInjections = List<NyxPromptInjection>.unmodifiable(
       native ? model._nativePluginInjections?.call() ?? const [] : const [],
     );
@@ -123,6 +120,12 @@ final class _ChatPromptInputLoader {
     final nativeVariables = VariableValues(
       native ? model._nativePluginVariables?.call() ?? const {} : const {},
     );
+    final nativePrompts = List<String>.unmodifiable(
+      native ? await model._nativePluginPrompts?.call() ?? const [] : const [],
+    );
+    if (!isCurrent()) {
+      throw const ChatFailure(ChatFailureKind.interrupted);
+    }
     final memory = loadChatMemoryNote(model._memory, session.id);
     final recall = loadChatMemoryRecall(
       repository: model._memory,
@@ -198,8 +201,7 @@ final class _ChatPromptInputLoader {
                 cardRuleToken != null &&
                 await (model._authorizeNativeCardRules?.call(session, pack) ??
                     Future<bool>.value(false));
-            if (cardRulesAuthorized &&
-                model.isSettingsCurrent(cardRuleToken!)) {
+            if (cardRulesAuthorized && model.isSettingsCurrent(cardRuleToken)) {
               final digest = sha256
                   .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
                   .toString();
@@ -455,8 +457,9 @@ final class _ChatPromptInputLoader {
       model.draft == request.session.draft;
 
   void cancelPromptPreview(ChatPromptPreviewRequest request) {
-    if (!model._disposed && request.epoch == model._previewEpoch)
+    if (!model._disposed && request.epoch == model._previewEpoch) {
       model._previewEpoch++;
+    }
   }
 
   /// 立即废弃旧预览；宿主也会在页面构建时替换，因此延后通知监听者。
@@ -467,6 +470,20 @@ final class _ChatPromptInputLoader {
   }
 
   Future<ChatPromptPreview?> previewCurrentRequest(
+    ChatPromptPreviewRequest request,
+  ) async {
+    try {
+      return await _previewCurrentRequest(request);
+    } on ChatFailure catch (failure) {
+      if (failure.kind == ChatFailureKind.interrupted &&
+          !isPromptPreviewCurrent(request)) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<ChatPromptPreview?> _previewCurrentRequest(
     ChatPromptPreviewRequest request,
   ) async {
     if (!isPromptPreviewCurrent(request)) return null;

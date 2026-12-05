@@ -177,7 +177,7 @@ final class ChatViewModel extends ChangeNotifier
     this._tables,
     this._rules,
     this._nativeCardRules,
-    Future<bool> Function(ChatSession, RulePack)? authorizeNativeCardRules,
+    this._authorizeNativeCardRules,
     GlobalVariableRepository? globalVariables,
     this._nativePluginPrompts,
     this._nativePluginInjections,
@@ -193,7 +193,6 @@ final class ChatViewModel extends ChangeNotifier
            : null,
        _runner = ChatGenerationRunner(generation),
        _regexMatcher = regexMatcher,
-       _authorizeNativeCardRules = authorizeNativeCardRules,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
     final Object? characters = _characters;
@@ -270,7 +269,7 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   final MemoryVectorIndexer? _memoryVectors;
-  final List<String> Function()? _nativePluginPrompts;
+  final FutureOr<List<String>> Function()? _nativePluginPrompts;
   final List<NyxPromptInjection> Function()? _nativePluginInjections;
   final void Function(List<NyxPromptInjection> used)?
   _consumeNativePluginEphemeral;
@@ -1604,7 +1603,7 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
-  ChatGenerationRepository _pluginGenerationRepository(
+  PluginScopedGenerationRepository _pluginGenerationRepository(
     PluginGenerationAuthorization authorization,
   ) => PluginScopedGenerationRepository(
     delegate: _runner.repository,
@@ -1612,6 +1611,25 @@ final class ChatViewModel extends ChangeNotifier
   );
 
   Stream<String> streamNativeRaw(
+    String sessionId,
+    NyxRawGenerationRequest request, {
+    required PluginGenerationAuthorization authorization,
+    required ChatSessionSettingsToken token,
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  }) async* {
+    if (request.options.tools.isNotEmpty) {
+      throw ArgumentError('tools 需要详细生成接口');
+    }
+    await for (final event in streamNativeRawDetailed(
+      sessionId, request, authorization: authorization, token: token,
+      isCurrent: isCurrent, revoked: revoked,
+    )) {
+      if (event is ChatTextDelta) yield event.text;
+    }
+  }
+
+  Stream<ChatGenerationEvent> streamNativeRawDetailed(
     String sessionId,
     NyxRawGenerationRequest request, {
     required PluginGenerationAuthorization authorization,
@@ -1673,24 +1691,22 @@ final class ChatViewModel extends ChangeNotifier
       final connection = allocation?.plan.candidates.firstOrNull?.connection;
       if (connection == null) throw StateError('当前会话未配置可用模型');
       // 生成对象在构造时读取调用链用途，同步包裹即可计入插件用量。
+      final repository = _pluginGenerationRepository(authorization);
+      final messages = [
+        if (request.systemPrompt != null)
+          ChatMessage(role: ChatMessageRole.system, content: request.systemPrompt!),
+        for (final message in request.messages)
+          ChatMessage(role: ChatMessageRole.values.byName(message.role), content: message.text),
+      ];
+      final sampling = SamplingParameters(maxTokens: request.maxTokens);
       final generation = runWithUsagePurpose(
         UsagePurpose.plugin,
-        () => _pluginGenerationRepository(authorization).generate(
-          connection: connection,
-          messages: [
-            if (request.systemPrompt != null)
-              ChatMessage(
-                role: ChatMessageRole.system,
-                content: request.systemPrompt!,
-              ),
-            for (final message in request.messages)
-              ChatMessage(
-                role: ChatMessageRole.values.byName(message.role),
-                content: message.text,
-              ),
-          ],
-          sampling: SamplingParameters(maxTokens: request.maxTokens),
-        ),
+        () => request.options.isEmpty
+          ? repository.generate(connection: connection, messages: messages, sampling: sampling)
+          : repository.generateDetailed(
+              connection: connection, messages: messages, sampling: sampling,
+              options: request.options,
+            ),
       );
       cancelGeneration = generation.cancel;
       iterator = StreamIterator(generation.events);
@@ -1699,14 +1715,8 @@ final class ChatViewModel extends ChangeNotifier
         final moved = await Future.any([iterator.moveNext(), aborted.future]);
         if (!valid() || aborted.isCompleted) return;
         if (!moved) return;
-        switch (iterator.current) {
-          case ChatTextDelta(:final text):
-            yield text;
-          case ChatCompleted():
-            return;
-          default:
-            continue;
-        }
+        yield iterator.current;
+        if (iterator.current is ChatCompleted) return;
       }
     } on ChatFailure {
       rethrow;
@@ -2173,8 +2183,9 @@ final class ChatViewModel extends ChangeNotifier
     _settingsEpoch++;
     final pluginStopped = _cancelPluginGeneration();
     final cardStopped = _cancelCardGeneration();
-    if (_settings._cancelMemorySummary() || pluginStopped || cardStopped)
+    if (_settings._cancelMemorySummary() || pluginStopped || cardStopped) {
       _notify();
+    }
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);

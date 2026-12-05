@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/core/platform/plugin_generation_request.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_session_routes.dart';
 
 import '../../domain/use_cases/chat_plugin_generation_operation.dart';
 import '../../domain/models/chat_failure.dart';
@@ -18,6 +20,9 @@ import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/services/chat_session_read_source.dart';
+import '../services/chat_native_plugin_host.dart';
+import '../services/chat_plugin_script_lease.dart';
+import '../services/chat_script_release.dart';
 import '../view_models/chat_plugin_read_context.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
@@ -29,6 +34,7 @@ class ChatPluginPanels extends StatefulWidget {
     required this.model,
     required this.packages,
     required this.states,
+    this.nativeHost,
     required this.draft,
     required this.onOpenSettings,
   });
@@ -36,6 +42,7 @@ class ChatPluginPanels extends StatefulWidget {
   final ChatViewModel model;
   final PluginPackageRepository packages;
   final PluginSessionStateRepository states;
+  final ChatNativePluginHost? nativeHost;
   final TextEditingController draft;
   final VoidCallback onOpenSettings;
 
@@ -81,6 +88,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   bool Function()? _activeGenerationCurrent;
   VoidCallback? _cancelActiveGeneration;
   ModalRoute<dynamic>? _route;
+  PluginSessionRoutes? _sessionRoutes;
   int _generation = 0;
   int _selected = 0;
   int _acceptedSerial = 0;
@@ -121,9 +129,11 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       oldWidget.draft.removeListener(_onDraft);
       widget.draft.addListener(_onDraft);
     }
+    if (!identical(oldWidget.nativeHost, widget.nativeHost)) _bindRoutes();
     if (modelChanged ||
         !identical(oldWidget.packages, widget.packages) ||
-        !identical(oldWidget.states, widget.states)) {
+        !identical(oldWidget.states, widget.states) ||
+        !identical(oldWidget.nativeHost, widget.nativeHost)) {
       _sync(force: true, notify: false);
     } else if (draftChanged) {
       _onDraft();
@@ -139,16 +149,34 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       _route = nextRoute;
       _route?.animation?.addStatusListener(_onRouteAnimation);
     }
-    _routeCurrent = nextRoute?.isCurrent ?? true;
+    _bindRoutes();
+    _routeCurrent = _routeAllowed;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final themeChanged = dark != _dark;
     _dark = dark;
     _sync(force: themeChanged, notify: false);
   }
 
-  void _onRouteAnimation(AnimationStatus _) {
+  bool get _routeAllowed =>
+      _sessionRoutes?.isCurrent(_route) ?? (_route?.isCurrent ?? true);
+
+  void _bindRoutes() {
+    final host = widget.nativeHost;
+    final routes = host == null
+        ? null
+        : PluginSessionRoutes.forRegistry(host.registry);
+    if (identical(routes, _sessionRoutes)) return;
+    _sessionRoutes?.removeListener(_routeStateChanged);
+    _sessionRoutes = routes;
+    routes?.addListener(_routeStateChanged);
+    _routeCurrent = _routeAllowed;
+  }
+
+  void _onRouteAnimation(AnimationStatus _) => _routeStateChanged();
+
+  void _routeStateChanged() {
     if (!mounted) return;
-    final current = _route?.isCurrent ?? true;
+    final current = _routeAllowed;
     if (_routeCurrent == current) return;
     _routeCurrent = current;
     if (!current) {
@@ -172,6 +200,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _route?.animation?.removeStatusListener(_onRouteAnimation);
+    _sessionRoutes?.removeListener(_routeStateChanged);
     widget.model.removeListener(_onModel);
     widget.draft.removeListener(_onDraft);
     _consent?.cancel();
@@ -183,7 +212,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     super.dispose();
   }
 
-  bool _valid(int generation) => mounted && generation == _generation;
+  bool _valid(int generation) =>
+      mounted && generation == _generation && _foreground && _routeAllowed;
 
   void _release(Iterable<_PluginEntry> entries) {
     for (final entry in entries) {
@@ -277,7 +307,30 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
             ? await states.read(scope)
             : const <String, String>{};
         if (!_valid(generation) || !readLease.isCurrent) break;
-        final created = LocalPluginRuntime(
+        final sdk = manifest.abiVersion == PluginApi.abiVersionV2;
+        final host = widget.nativeHost;
+        if (sdk && (host == null || !host.isCurrent)) continue;
+        bool current() =>
+            _valid(generation) &&
+            readLease.isCurrent &&
+            widget.model.isPluginGrantActive(token, grant);
+        late final LocalPluginRuntime created;
+        final script = sdk
+            ? ChatPluginScriptLease(
+                host: host!,
+                release: chatScriptRelease(manifest, grant.digest),
+                isCurrent: () =>
+                    current() && identical(widget.nativeHost, host),
+                readAsset: (path) async {
+                  if (!current() || !files.containsKey(path)) {
+                    throw StateError('插件资源不可用');
+                  }
+                  return files[path]!;
+                },
+                publishEvent: (event) => created.publishSdk(event),
+              )
+            : null;
+        created = LocalPluginRuntime(
           configuration: PluginRuntimeConfiguration(
             sessionId: token.sessionId,
             instanceId: '${grant.id}:$generation',
@@ -289,13 +342,18 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                 if (file.key != 'manifest.json')
                   file.key: Uint8List.fromList(file.value),
             },
-            capabilities: grant.capabilities,
+            capabilities: {
+              for (final capability in grant.capabilities)
+                if (localPluginCapabilities.contains(capability) &&
+                    (!sdk || capability != 'chat.generate'))
+                  capability,
+              if (sdk) 'sdk.invoke',
+            },
             initialState: state,
           ),
-          isCurrent: () =>
-              _valid(generation) &&
-              readLease.isCurrent &&
-              widget.model.isPluginGrantActive(token, grant),
+          isCurrent: current,
+          onSdk: script?.invoke,
+          onDocumentRevoked: script?.revoke,
           onStorage: (request) => _storage(scope, request),
           readState: () => states.read(scope),
           readContext: () {
@@ -304,13 +362,15 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
             if (session == null) return const {};
             return buildPluginChatContext(session, dark: _dark);
           },
-          onGeneration: (request) => _generate(
-            request,
-            generation: generation,
-            token: token,
-            grant: grant,
-            name: manifest.name,
-          ),
+          onGeneration: sdk
+              ? null
+              : (request) => _generate(
+                  request,
+                  generation: generation,
+                  token: token,
+                  grant: grant,
+                  name: manifest.name,
+                ),
         );
         created.state.addListener(() {
           if (created.state.value == PluginRuntimeState.ready) {
@@ -582,8 +642,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     if (entries.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final index = _selected.clamp(0, entries.length - 1).toInt();
-    final entry = entries[index];
-    final runtime = entry.runtime;
     final consent = _consent;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -616,7 +674,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                       if (i == index) return;
                       _consent?.cancel();
                       _cancelActiveGeneration?.call();
-                      runtime?.detach();
                       setState(() => _selected = i);
                     },
                   ),
@@ -630,26 +687,33 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               onApprove: () => consent.resolve(true),
               onDecline: () => consent.resolve(false),
             ),
-          if (runtime == null)
-            SizedBox(
-              height: 48,
-              child: Center(
-                child: TextButton(
-                  onPressed: widget.onOpenSettings,
-                  child: Text(
-                    '${entry.name}未能载入，检查授权',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          // 已启用的文档属于会话而非可见 tab；切换只改变展示，不撤销其 SDK 贡献。
+          IndexedStack(
+            index: index,
+            children: [
+              for (final entry in entries)
+                if (entry.runtime case final runtime?)
+                  PluginRuntimePanel(
+                    key: ValueKey(entry.grant.id),
+                    runtime: runtime,
+                    height: 96,
+                  )
+                else
+                  SizedBox(
+                    height: 48,
+                    child: Center(
+                      child: TextButton(
+                        onPressed: widget.onOpenSettings,
+                        child: Text(
+                          '${entry.name}未能载入，检查授权',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            )
-          else
-            PluginRuntimePanel(
-              key: ValueKey(entry.grant.id),
-              runtime: runtime,
-              height: 96,
-            ),
+            ],
+          ),
         ],
       ),
     );

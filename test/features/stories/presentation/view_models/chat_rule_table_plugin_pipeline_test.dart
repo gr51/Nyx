@@ -254,7 +254,7 @@ void main() {
         f.host.dispose();
       }
       expect(f.host.isCurrent, isFalse);
-      expect(f.host.activePromptContributions(), isEmpty);
+      expect(await f.host.activePromptContributions(), isEmpty);
       expect(f.host.activeVariables(), isEmpty);
       await expectLater(
         f.plugin.prompt.set('late', '迟到提示'),

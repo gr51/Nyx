@@ -1,12 +1,18 @@
 // 在聊天界面展示插件扩展点内容：消息渲染器替换正文，会话层提供浮动入口、全屏层，并按插件请求每会话自动展开一次。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/extensions/nyx_plugin_extensions.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
+import 'plugin_session_routes.dart';
 import 'plugin_slot_host.dart';
 
 /// 由聊天页提供的正文渲染器，Markdown 与 HTML 片段都交给它展示。
-typedef PluginMarkdownBuilder = Widget Function(BuildContext context, String text);
+typedef PluginMarkdownBuilder = Widget Function(
+  BuildContext context,
+  String text,
+);
 
 Widget buildPluginContent(
   BuildContext context,
@@ -22,7 +28,7 @@ Widget buildPluginContent(
 };
 
 /// 按优先级询问消息渲染器，首个返回内容的渲染器替换正文；无渲染器时走 [fallback]。
-class PluginMessageBody extends StatelessWidget {
+class PluginMessageBody extends StatefulWidget {
   const PluginMessageBody({
     super.key,
     required this.message,
@@ -35,30 +41,124 @@ class PluginMessageBody extends StatelessWidget {
   final WidgetBuilder fallback;
 
   @override
-  Widget build(BuildContext context) {
+  State<PluginMessageBody> createState() => _PluginMessageBodyState();
+}
+
+class _PluginMessageBodyState extends State<PluginMessageBody> {
+  NyxPluginRuntimeRegistry? _registry;
+  StreamSubscription<int>? _changes;
+  NyxRenderedContent? _content;
+  int _generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     final registry = PluginSlotScope.maybeOf(context)?.registry;
-    if (registry == null) return fallback(context);
-    return StreamBuilder<int>(
-      stream: registry.changes,
-      builder: (context, _) {
-        final content = _render(registry);
-        return content == null
-            ? fallback(context)
-            : buildPluginContent(context, content, markdown);
-      },
-    );
+    if (identical(registry, _registry)) return;
+    final previous = _changes;
+    if (previous != null) unawaited(previous.cancel());
+    _registry = registry;
+    _changes = registry?.changes.listen((_) => _refresh(notify: true));
+    _refresh();
   }
 
-  NyxRenderedContent? _render(NyxPluginRuntimeRegistry registry) {
-    for (final item in registry.messageRenderers) {
-      try {
-        final content = item.value.render(message);
-        if (content != null) return content;
-      } on Object {
-        continue;
-      }
+  @override
+  void didUpdateWidget(covariant PluginMessageBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.message, after = widget.message;
+    if (before.messageId != after.messageId ||
+        before.role != after.role ||
+        before.text != after.text ||
+        before.isStreaming != after.isStreaming) {
+      _refresh();
     }
-    return null;
+  }
+
+  void _refresh({bool notify = false}) {
+    final generation = ++_generation;
+    _content = null;
+    final registry = _registry;
+    final result = registry == null
+        ? null
+        : _render(
+            registry,
+            registry.messageRenderers,
+            0,
+            generation,
+            widget.message,
+          );
+    if (result is Future<NyxRenderedContent?>) {
+      if (notify && mounted) setState(() {});
+      unawaited(
+        result.then(
+          (content) {
+            if (!mounted || generation != _generation) return;
+            setState(() => _content = content);
+          },
+          onError: (Object _, StackTrace _) {
+            if (!mounted || generation != _generation) return;
+            setState(() => _content = null);
+          },
+        ),
+      );
+    } else {
+      _content = result;
+      if (notify && mounted) setState(() {});
+    }
+  }
+
+  FutureOr<NyxRenderedContent?> _render(
+    NyxPluginRuntimeRegistry registry,
+    List<NyxRegisteredExtension<NyxMessageRenderer>> renderers,
+    int index,
+    int generation,
+    NyxMessageRenderContext message,
+  ) {
+    if (!mounted || generation != _generation || index >= renderers.length) {
+      return null;
+    }
+    final item = renderers[index];
+    bool registered() => registry.messageRenderers.any(
+      (current) => identical(current.value, item.value),
+    );
+    try {
+      if (!registered()) {
+        return _render(registry, renderers, index + 1, generation, message);
+      }
+      final result = item.value.render(message);
+      if (result is Future<NyxRenderedContent?>) {
+        return result.then(
+          (content) {
+            if (!registered()) return null;
+            return content ??
+                _render(registry, renderers, index + 1, generation, message);
+          },
+          onError: (Object _, StackTrace _) =>
+              _render(registry, renderers, index + 1, generation, message),
+        );
+      }
+      return registered() && result != null
+          ? result
+          : _render(registry, renderers, index + 1, generation, message);
+    } on Object {
+      return _render(registry, renderers, index + 1, generation, message);
+    }
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    final changes = _changes;
+    if (changes != null) unawaited(changes.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = _content;
+    return content == null
+        ? widget.fallback(context)
+        : buildPluginContent(context, content, widget.markdown);
   }
 }
 
@@ -89,9 +189,7 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
         _schedulePresent(registry);
         final layers = registry.sessionLayers;
         if (layers.isEmpty) return const SizedBox.shrink();
-        final open = layers
-            .where((item) => _key(item) == _open)
-            .firstOrNull;
+        final open = layers.where((item) => _key(item) == _open).firstOrNull;
         // 页头右上角已有会话侧栏入口；浮动会话层从页头下方开始，避免遮挡。
         // 宿主栈从屏幕顶部起算，需要叠加状态栏高度。
         return PositionedDirectional(
@@ -171,22 +269,24 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
       return;
     }
     final scope = PluginSlotScope.maybeOf(context);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (route) => Scaffold(
-          appBar: AppBar(title: Text(layer.label)),
-          body: SafeArea(
-            child: scope == null
-                ? _content(route, layer)
-                : PluginSlotScope(
-                    registry: scope.registry,
-                    onSuggestionSelected: scope.onSuggestionSelected,
-                    child: Builder(builder: (inner) => _content(inner, layer)),
-                  ),
-          ),
-        ),
+    final registry = scope?.registry;
+    Widget page(BuildContext route) => Scaffold(
+      appBar: AppBar(title: Text(layer.label)),
+      body: SafeArea(
+        child: registry == null
+            ? _content(route, layer)
+            : PluginSlotScope(
+                registry: registry,
+                onSuggestionSelected: scope?.onSuggestionSelected,
+                child: Builder(builder: (inner) => _content(inner, layer)),
+              ),
       ),
+    );
+    Navigator.of(context).push(
+      registry == null
+          ? MaterialPageRoute<void>(fullscreenDialog: true, builder: page)
+          : PluginSessionRoutes.forRegistry(registry)
+                .fullscreen(source: ModalRoute.of(context), builder: page),
     );
   }
 
@@ -209,11 +309,101 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
     );
   }
 
-  Widget _content(BuildContext context, NyxSessionLayer layer) {
+  Widget _content(BuildContext context, NyxSessionLayer layer) =>
+      _PluginLayerContent(layer: layer, markdown: widget.markdown);
+}
+
+/// 同步原生层立即展示，脚本层等待回调；切换或撤销后丢弃旧回调。
+class _PluginLayerContent extends StatefulWidget {
+  const _PluginLayerContent({required this.layer, required this.markdown});
+
+  final NyxSessionLayer layer;
+  final PluginMarkdownBuilder markdown;
+
+  @override
+  State<_PluginLayerContent> createState() => _PluginLayerContentState();
+}
+
+class _PluginLayerContentState extends State<_PluginLayerContent> {
+  NyxPluginRuntimeRegistry? _registry;
+  StreamSubscription<int>? _changes;
+  NyxRenderedContent? _content;
+  bool _failed = false;
+  int _generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final registry = PluginSlotScope.maybeOf(context)?.registry;
+    if (identical(_registry, registry) && _generation != 0) return;
+    final old = _changes;
+    if (old != null) unawaited(old.cancel());
+    _registry = registry;
+    _changes = registry?.changes.listen((_) => _refresh(notify: true));
+    _refresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginLayerContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.layer, widget.layer)) _refresh();
+  }
+
+  bool _registered(NyxSessionLayer layer) =>
+      _registry == null ||
+      _registry!.sessionLayers.any((entry) => identical(entry.value, layer));
+
+  void _refresh({bool notify = false}) {
+    final generation = ++_generation;
+    final layer = widget.layer;
+    _content = null;
+    _failed = false;
     try {
-      return buildPluginContent(context, layer.build(), widget.markdown);
+      if (!_registered(layer)) {
+        if (notify && mounted) setState(() {});
+        return;
+      }
+      final result = layer.build();
+      if (result is Future<NyxRenderedContent>) {
+        unawaited(
+          result.then(
+            (content) {
+              if (!mounted ||
+                  generation != _generation ||
+                  !_registered(layer)) {
+                return;
+              }
+              setState(() => _content = content);
+            },
+            onError: (Object _, StackTrace _) {
+              if (!mounted || generation != _generation) return;
+              setState(() => _failed = true);
+            },
+          ),
+        );
+      } else {
+        _content = result;
+      }
     } on Object {
-      return const Text('插件内容加载失败');
+      _failed = true;
     }
+    if (notify && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    final changes = _changes;
+    if (changes != null) unawaited(changes.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = _content;
+    if (content != null) {
+      return buildPluginContent(context, content, widget.markdown);
+    }
+    return _failed ? const Text('插件内容加载失败') : const SizedBox.shrink();
   }
 }

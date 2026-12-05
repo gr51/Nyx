@@ -12,7 +12,9 @@ final class PluginStateScope {
       throw const FormatException('Invalid plugin state scope');
     }
   }
-  static final _session = RegExp(r'^session-[a-z0-9-]{1,96}$');
+  // 会话 ID 可能来自真实会话或宿主内的短期协调会话；状态文件名随后
+  // 使用摘要生成，因此这里只允许安全的不透明标识，不要求固定业务前缀。
+  static final _session = RegExp(r'^[a-z][a-z0-9-]{0,96}$');
   static final _plugin = RegExp(r'^[a-z][a-z0-9_-]{0,63}$');
   static final _digest = RegExp(r'^[a-f0-9]{64}$');
   static final _reserved = RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$');

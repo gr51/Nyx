@@ -8,6 +8,8 @@ import 'package:nyx/features/tables/domain/models/table_row.dart';
 
 import '../extensions/nyx_plugin_extensions.dart';
 import '../models/plugin_abi_v2.dart';
+import '../models/nyx_generation_options.dart';
+export '../models/nyx_generation_options.dart';
 import '../models/plugin_package.dart';
 import '../repositories/plugin_session_state_repository.dart';
 import 'nyx_event_bus.dart';
@@ -178,6 +180,34 @@ abstract interface class NyxPluginScopedVariableMutationPort {
   );
 }
 
+/// 异步脚本计算使用的固定 owner 快照；提交由宿主原有写入队列与 CAS 执行。
+final class NyxPluginVariableTransaction {
+  NyxPluginVariableTransaction({
+    required Map<String, Object?> values,
+    required this._commit,
+  }) : values = VariableValues(values).entries;
+
+  final Map<String, Object?> values;
+  final Future<void> Function(
+    Map<String, Object?> values,
+    void Function() checkCurrent,
+  )
+  _commit;
+
+  Future<void> commit(
+    Map<String, Object?> values, {
+    required void Function() checkCurrent,
+  }) => _commit(VariableValues(values).entries, checkCurrent);
+}
+
+/// 异步回调不能占用变量队列；宿主在读取时固定作用域 owner 与提交版本。
+abstract interface class NyxPluginVariableTransactionPorts {
+  Future<NyxPluginVariableTransaction> captureVariableTransaction(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+  );
+}
+
 /// 可选的稳定消息 ID 写端口。
 abstract interface class NyxPluginExtendedChatPorts {
   /// 宿主应按租约限定会话，并在持久化前检查租约、实际楼层和 swipe 范围。
@@ -252,7 +282,15 @@ final class NyxRawGenerationRequest {
     this.stream = false,
     this.cancellationToken,
     this.maxTokens,
-  }) : messages = List.unmodifiable([
+    Map<String, Object?>? jsonSchema,
+    Iterable<Map<String, Object?>> tools = const [],
+    Object? toolChoice,
+  }) : options = NyxGenerationOptions(
+         jsonSchema: jsonSchema,
+         tools: tools,
+         toolChoice: toolChoice,
+       ),
+       messages = List.unmodifiable([
          for (final message in messages)
            NyxPluginMessage(
              id: message.id,
@@ -284,6 +322,63 @@ final class NyxRawGenerationRequest {
   final bool stream;
   final NyxPluginCancellationToken? cancellationToken;
   final int? maxTokens;
+  final NyxGenerationOptions options;
+}
+
+/// 详情接口保留正文、推理、工具调用及结束原因；工具参数保持服务商返回的 JSON 字符串。
+final class NyxGenerationResult {
+  NyxGenerationResult({
+    required this.text,
+    this.reasoning = '',
+    Iterable<Map<String, Object?>> toolCalls = const [],
+    this.finishReason,
+    Object? json,
+  }) : toolCalls = List.unmodifiable([
+         for (final call in toolCalls)
+           _freezeGenerationValue(call) as Map<String, Object?>,
+       ]),
+       json = _freezeGenerationValue(json);
+  final String text;
+  final String reasoning;
+  final List<Map<String, Object?>> toolCalls;
+  final String? finishReason;
+  final Object? json;
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'reasoning': reasoning,
+    'tool_calls': toolCalls,
+    'finish_reason': finishReason,
+    'json': json,
+  };
+}
+
+Object? _freezeGenerationValue(Object? value, [int depth = 0]) {
+  if (depth > 64) throw ArgumentError('生成结果嵌套过深');
+  if (value is Map<String, Object?>) {
+    return Map<String, Object?>.unmodifiable({
+      for (final entry in value.entries)
+        entry.key: _freezeGenerationValue(entry.value, depth + 1),
+    });
+  }
+  if (value is List) {
+    return List<Object?>.unmodifiable([
+      for (final item in value) _freezeGenerationValue(item, depth + 1),
+    ]);
+  }
+  if (value == null ||
+      value is String ||
+      value is bool ||
+      value is num && value.isFinite) {
+    return value;
+  }
+  throw ArgumentError('生成结果必须是 JSON');
+}
+
+abstract interface class NyxPluginDetailedGenerationPorts {
+  Future<NyxGenerationResult?> requestRawDetailed(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  );
 }
 
 final class NyxPluginCancellationToken {
@@ -715,10 +810,7 @@ final class _SdkVariableQueue {
     return _queue.run(() async {
       final turn = _VariableQueueTurn();
       try {
-        return await runZoned<Future<T>>(
-          operation,
-          zoneValues: {this: turn},
-        );
+        return await runZoned<Future<T>>(operation, zoneValues: {this: turn});
       } finally {
         turn.active = false;
       }
@@ -783,23 +875,21 @@ final class NyxPluginVariables {
   });
 
   /// 顶层 null 表示删除该键；其余值按 JSON 数据深拷贝后写入。
-  Future<void> patchScope(
-    NyxVariableScope scope,
-    Map<String, Object?> patch,
-  ) => _guarded(() {
-    _requirePermission('variables.write');
-    final snapshot = _copyMap(patch);
-    return _mutateScope(scope, (current) {
-      for (final entry in snapshot.entries) {
-        if (entry.value == null) {
-          current.remove(entry.key);
-        } else {
-          current[entry.key] = entry.value;
-        }
-      }
-      return current;
-    });
-  });
+  Future<void> patchScope(NyxVariableScope scope, Map<String, Object?> patch) =>
+      _guarded(() {
+        _requirePermission('variables.write');
+        final snapshot = _copyMap(patch);
+        return _mutateScope(scope, (current) {
+          for (final entry in snapshot.entries) {
+            if (entry.value == null) {
+              current.remove(entry.key);
+            } else {
+              current[entry.key] = entry.value;
+            }
+          }
+          return current;
+        });
+      });
 
   /// 回调仅同步变换传入的可变副本，不得重入同一宿主的变量 API。
   /// 同宿主 SDK 调用按顺序完成；chat 的同步提交由可选原子端口提供。
@@ -812,6 +902,46 @@ final class NyxPluginVariables {
       (current) => _copyMap(update(_mutableMap(current))),
     ),
   );
+
+  /// 回调在队列外执行；读取时固定 owner，提交时校验取消、租约与版本。
+  Future<void> updateVariablesAsync(
+    NyxVariableScope scope,
+    Future<Map<String, Object?>> Function(Map<String, Object?> current)
+    update, {
+    void Function()? checkCurrent,
+  }) => _guarded(() async {
+    void check() {
+      _requirePermission('variables.write');
+      _requirePermission('variables.read');
+      _requireActiveAccess(_access);
+      checkCurrent?.call();
+    }
+
+    check();
+    final ports = _ports;
+    if (ports is! NyxPluginVariableTransactionPorts) {
+      throw UnsupportedError('宿主尚未提供固定作用域的异步变量事务');
+    }
+    final transaction = await _queue.run(
+      () => _access._call(() async {
+        check();
+        final snapshot = await (ports as NyxPluginVariableTransactionPorts)
+            .captureVariableTransaction(_access, scope);
+        check();
+        return snapshot;
+      }),
+    );
+    // 脚本可以在回调中重入 readScope；不能持有它等待的变量队列。
+    final next = _copyMap(await update(_mutableMap(transaction.values)));
+    check();
+    await _queue.run(
+      () => _access._call(() async {
+        check();
+        await transaction.commit(next, checkCurrent: check);
+      }),
+    );
+  });
+
   Future<void> _mutateScope(
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?>) mutate, {
@@ -840,18 +970,13 @@ final class NyxPluginVariables {
         if (readCurrent &&
             scope == NyxVariableScope.chat &&
             ports is NyxPluginChatVariableMutationPort) {
-          await (ports as NyxPluginChatVariableMutationPort).mutateChatVariables(
-            _access,
-            transform,
-          );
+          await (ports as NyxPluginChatVariableMutationPort)
+              .mutateChatVariables(_access, transform);
           return;
         }
         if (readCurrent && ports is NyxPluginScopedVariableMutationPort) {
-          await (ports as NyxPluginScopedVariableMutationPort).mutateScopeVariables(
-            _access,
-            scope,
-            transform,
-          );
+          await (ports as NyxPluginScopedVariableMutationPort)
+              .mutateScopeVariables(_access, scope, transform);
           return;
         }
         final scoped = _scoped;
@@ -861,6 +986,7 @@ final class NyxPluginVariables {
         await scoped.replaceScope(_access, scope, transform(current));
       });
     }
+
     // Queue whole RMW transactions, but keep the callback itself synchronous and
     // reject re-entry before enqueueing; persistence holds no transformation lock.
     return queue.run(operation);
@@ -897,6 +1023,7 @@ final class NyxPluginVariables {
       requireAccess();
       return _access._call(operation);
     }
+
     if (write) return queue.run(call);
     return _ports is NyxPluginChatVariableMutationPort ||
             _ports is NyxPluginScopedVariableMutationPort
@@ -910,12 +1037,7 @@ final class NyxPluginVariables {
 }
 
 final class NyxPluginChat {
-  NyxPluginChat._(
-    this._access,
-    this._ports,
-    this._read,
-    this.setDraft,
-  );
+  NyxPluginChat._(this._access, this._ports, this._read, this.setDraft);
   final NyxPluginAccess _access;
   final NyxPluginHostPorts _ports;
   final Future<List<NyxPluginMessage>> Function(int limit) _read;
@@ -1085,12 +1207,13 @@ final class NyxPluginPrompt {
   });
 
   List<NyxPromptInjection> get _snapshot =>
-      _ledger?.listInjections(_access) ?? List.unmodifiable(
-    _fallbackInjections.values.toList()..sort((a, b) {
-      final order = a.order.compareTo(b.order);
-      return order == 0 ? a.key.compareTo(b.key) : order;
-    }),
-  );
+      _ledger?.listInjections(_access) ??
+      List.unmodifiable(
+        _fallbackInjections.values.toList()..sort((a, b) {
+          final order = a.order.compareTo(b.order);
+          return order == 0 ? a.key.compareTo(b.key) : order;
+        }),
+      );
 
   void _require(String permission, {bool write = false}) {
     _access._check();
@@ -1151,8 +1274,39 @@ final class NyxPluginGeneration {
   NyxPluginRawGenerationPorts get _raw => _ports is NyxPluginRawGenerationPorts
       ? _ports as NyxPluginRawGenerationPorts
       : throw UnsupportedError('宿主尚未提供 raw generation 能力');
+  Future<NyxGenerationResult?> requestRawDetailed(
+    NyxRawGenerationRequest request,
+  ) async {
+    _require();
+    final ports = _ports;
+    if (ports is! NyxPluginDetailedGenerationPorts) {
+      throw UnsupportedError('宿主尚未提供 detailed generation 能力');
+    }
+    final operation = _RawGenerationOperation(_access, request, stream: false);
+    try {
+      operation.check();
+      final result = await operation.race(
+        (ports as NyxPluginDetailedGenerationPorts).requestRawDetailed(
+          _access,
+          operation.request,
+        ),
+      );
+      operation.check();
+      return result;
+    } finally {
+      operation.dispose();
+    }
+  }
+
+  static void _requireTextResult(NyxRawGenerationRequest request) {
+    if (request.options.tools.isNotEmpty) {
+      throw ArgumentError('tools 需要 requestRawDetailed，以保留工具调用结果');
+    }
+  }
+
   Future<String?> requestRaw(NyxRawGenerationRequest request) async {
     _require();
+    _requireTextResult(request);
     final operation = _RawGenerationOperation(_access, request, stream: false);
     try {
       operation.check();
@@ -1167,6 +1321,7 @@ final class NyxPluginGeneration {
   }
 
   Stream<String> streamRaw(NyxRawGenerationRequest request) {
+    _requireTextResult(request);
     late final StreamController<String> controller;
     StreamSubscription<String>? subscription;
     _RawGenerationOperation? operation;
@@ -1248,6 +1403,9 @@ final class _RawGenerationOperation {
       stream: stream,
       cancellationToken: token,
       maxTokens: source.maxTokens,
+      jsonSchema: source.options.jsonSchema,
+      tools: source.options.tools,
+      toolChoice: source.options.toolChoice,
     );
     access._revokeListeners.add(_revoke);
     sourceToken?._listeners.add(_cancel);
@@ -1348,11 +1506,7 @@ final class NyxPluginResources {
 }
 
 final class NyxPluginCommands {
-  NyxPluginCommands._(
-    this._access,
-    this._entry,
-    this._isStarting,
-  );
+  NyxPluginCommands._(this._access, this._entry, this._isStarting);
   final NyxPluginAccess _access;
   final _RuntimePlugin _entry;
   final bool Function() _isStarting;
@@ -1685,15 +1839,58 @@ final class NyxPluginExtensionPoints {
     }
     final request = NyxSessionLayerPresentRequest._(_entry, layerId);
     _runtime._requestPresent(request);
-    unawaited(_host.revoked.then((_) => _runtime.completePresent(request, false)));
+    unawaited(
+      _host.revoked.then((_) => _runtime.completePresent(request, false)),
+    );
     return request._done.future;
   }
 
   void registerExporter(NyxExporter value) =>
       _put(_entry.exporters, value.id, value);
 
-  void registerCardRuntime(NyxCardRuntime value) =>
-      _put(_entry.cardRuntimes, value.pluginId, value);
+  void registerCardRuntime(NyxCardRuntime value) {
+    _host._access._check();
+    final id = value.pluginId;
+    _entry.cardRuntimes[id] = value;
+    _entry.cardRuntimeRegistrations[id] = Object();
+    _runtime._slotsChanged(_entry);
+  }
+
+  /// 只移除本插件登记的扩展，不影响其他插件；同类同 ID 可再次注册。
+  bool unregister(String kind, String id) {
+    _host._access._check();
+    final bool removed;
+    switch (kind) {
+      case 'promptProcessor':
+        removed = _entry.promptProcessors.remove(id) != null;
+      case 'replyProcessor':
+        removed = _entry.replyProcessors.remove(id) != null;
+      case 'messageRenderer':
+        removed = _entry.messageRenderers.remove(id) != null;
+      case 'sessionLayer':
+        removed = _entry.sessionLayers.remove(id) != null;
+        final pending = _runtime._presentRequest;
+        if (pending != null &&
+            identical(pending._entry, _entry) &&
+            pending.layerId == id) {
+          _runtime.completePresent(pending, false);
+        }
+      case 'exporter':
+        removed = _entry.exporters.remove(id) != null;
+      case 'cardRuntime':
+        removed = _entry.cardRuntimes.remove(id) != null;
+        _entry.cardRuntimeRegistrations.remove(id);
+      case 'importer':
+        removed = _entry.importers.remove(id);
+        if (removed) {
+          NyxImporterRegistry.instance.unregister(_host.pluginId, id);
+        }
+      default:
+        throw ArgumentError.value(kind, 'kind', '未知扩展类型');
+    }
+    if (removed) _runtime._slotsChanged(_entry);
+    return removed;
+  }
 
   /// 导入发生在会话外，登记到全局导入器目录，租约撤销时移除。
   void registerImporter(NyxImporter value) {
@@ -1729,6 +1926,7 @@ final class _RuntimePlugin {
   final sessionLayers = <String, NyxSessionLayer>{};
   final exporters = <String, NyxExporter>{};
   final cardRuntimes = <String, NyxCardRuntime>{};
+  final cardRuntimeRegistrations = <String, Object>{};
   final importers = <String>{};
 
   void revoke() {
@@ -1743,6 +1941,7 @@ final class _RuntimePlugin {
     sessionLayers.clear();
     exporters.clear();
     cardRuntimes.clear();
+    cardRuntimeRegistrations.clear();
     if (importers.isNotEmpty) {
       NyxImporterRegistry.instance.unregisterPlugin(release.manifest.id);
       importers.clear();
@@ -1771,6 +1970,7 @@ final class NyxPluginRuntimeRegistry {
   final _starting = <_RuntimePlugin>{};
   Map<String, _RuntimePlugin> _active = {};
   bool _changing = false;
+  int _coordinationGeneration = 0;
   bool _disposed = false;
   int _revision = 0;
   NyxPluginOverlay? _overlay;
@@ -1826,7 +2026,11 @@ final class NyxPluginRuntimeRegistry {
   ) => sortExtensions([
     for (final entry in _active.values)
       for (final value in select(entry).values)
-        NyxRegisteredExtension(entry.release.manifest.id, value, priority(value)),
+        NyxRegisteredExtension(
+          entry.release.manifest.id,
+          value,
+          priority(value),
+        ),
   ]);
 
   List<NyxRegisteredExtension<NyxPromptProcessor>> get promptProcessors =>
@@ -1855,7 +2059,12 @@ final class NyxPluginRuntimeRegistry {
       if (required != null && required.isNotEmpty
           ? item.pluginId == required
           : item.value.protocols.contains(request.protocol)) {
-        return NyxCardRuntimeResolution(item.pluginId, item.value);
+        return NyxCardRuntimeResolution(
+          item.pluginId,
+          item.value,
+          registrationToken: _active[item.pluginId]
+              ?.cardRuntimeRegistrations[item.value.pluginId],
+        );
       }
     }
     return required == null || required.isEmpty
@@ -1886,17 +2095,47 @@ final class NyxPluginRuntimeRegistry {
 
   Future<void> resume(NyxPluginRelease release) => activate(release);
 
+  /// 文档销毁时同步撤销上下文与依赖方，异步协调未完成也不能继续读写。
+  void revoke(String pluginId) {
+    if (_disposed) return;
+    // 同步撤销会使正在等待启动的协调失效，不能重新发布旧 next 快照。
+    _coordinationGeneration++;
+    final removed = {
+      pluginId,
+      ...dependentPlugins(pluginId, {
+        for (final entry in {..._active.values, ..._starting})
+          entry.release.manifest.id: entry.release.dependencies,
+      }),
+    };
+    for (final id in removed) {
+      _active.remove(id)?.revoke();
+    }
+    for (final entry in _starting.toList()) {
+      if (removed.contains(entry.release.manifest.id)) entry.revoke();
+    }
+    _clearStaleOverlay();
+    _notify();
+  }
+
   /// 更新依赖时一并重建受影响的运行实例。
   Future<void> reconcile(Iterable<NyxPluginRelease> releases) async {
     if (_disposed || _changing) {
       throw StateError('插件运行时已关闭或正在变更');
     }
     _changing = true;
+    final generation = _coordinationGeneration;
+    void checkGeneration() {
+      if (_disposed || generation != _coordinationGeneration) {
+        throw const PluginStateException(PluginStateIssue.stale);
+      }
+    }
+
     final next = <String, _RuntimePlugin>{};
     try {
       final ordered = _dependencyOrder(releases);
-      if (_disposed) throw StateError('插件运行时已关闭');
+      checkGeneration();
       for (final release in ordered) {
+        checkGeneration();
         final id = release.manifest.id;
         final existing = _active[id];
         final changedDependency = release
@@ -1928,8 +2167,12 @@ final class NyxPluginRuntimeRegistry {
         _starting.add(entry);
         await _startPlugin(release, entry.host);
         access._check();
-        if (_disposed) throw StateError('插件运行时已关闭');
+        checkGeneration();
         next[id] = entry;
+      }
+      checkGeneration();
+      for (final entry in next.values) {
+        entry.access._check();
       }
       if (next.length != _active.length ||
           next.entries.any(
@@ -2036,13 +2279,9 @@ final class NyxPluginRuntimeRegistry {
               input,
             )
           : input;
-      final snapshot = VariableValues({
-        ...captured,
-        'sessionId': sessionId,
-      }).entries;
-      await entry.access._call(
-        () async => item.onAction?.call(snapshot),
-      );
+      final snapshot = VariableValues({...captured, 'sessionId': sessionId})
+          .entries;
+      await entry.access._call(() async => item.onAction?.call(snapshot));
     } finally {
       _runningActions.remove(item);
     }
@@ -2076,6 +2315,12 @@ final class NyxPluginRuntimeRegistry {
   void _clearStaleOverlay() {
     final open = _overlay;
     if (open != null && !isCurrent(open.contribution)) _overlay = null;
+    final request = _presentRequest;
+    if (request != null &&
+        (!_isActive(request._entry) ||
+            !request._entry.sessionLayers.containsKey(request.layerId))) {
+      completePresent(request, false);
+    }
   }
 
   void _notify() {

@@ -7,6 +7,7 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_re
 import 'package:nyx/features/stories/domain/repositories/chat_image_repository.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
+import '../services/chat_native_plugin_host.dart';
 import 'chat_compatibility_surface.dart';
 import 'chat_group_speaker_bar.dart';
 import 'chat_image_strip.dart';
@@ -22,6 +23,8 @@ class ChatPageComposerPanels extends StatelessWidget {
     required this.canChangeModel,
     required this.pluginPackageRepository,
     required this.pluginStateRepository,
+    this.nativePluginHost,
+    this.nativeCardScript,
     required this.draft,
     required this.cardSessionPort,
     required this.onOpenGroupSettings,
@@ -33,6 +36,8 @@ class ChatPageComposerPanels extends StatelessWidget {
   final bool canChangeModel;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
+  final ChatNativePluginHost? nativePluginHost;
+  final Widget? nativeCardScript;
   final TextEditingController draft;
   final ChatCardSessionPort? Function() cardSessionPort;
   final VoidCallback onOpenGroupSettings;
@@ -60,6 +65,7 @@ class ChatPageComposerPanels extends StatelessWidget {
             model: model,
             packages: pluginPackageRepository!,
             states: pluginStateRepository!,
+            nativeHost: nativePluginHost,
             draft: draft,
             onOpenSettings: onOpenPluginSettings,
           )
@@ -72,11 +78,11 @@ class ChatPageComposerPanels extends StatelessWidget {
             children: [speakerBar, ?panels],
           );
     final bar = ChatScriptButtonsBar(chat: model, port: cardSessionPort);
-    if (panel == null) return bar;
+    if (panel == null && nativeCardScript == null) return bar;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [bar, panel],
+      children: [bar, ?nativeCardScript, ?panel],
     );
   }
 }

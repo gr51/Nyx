@@ -30,7 +30,9 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
+import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_message_record.dart';
@@ -52,6 +54,20 @@ final class ChatNativePluginRegistration {
   final NyxPluginEntrypoint start;
 }
 
+final class ChatNativePluginScriptBinding {
+  const ChatNativePluginScriptBinding({
+    required this.release,
+    required this.isDocumentCurrent,
+    required this.readAsset,
+    required this.owner,
+  });
+
+  final NyxPluginRelease release;
+  final bool Function() isDocumentCurrent;
+  final Future<List<int>> Function(String path) readAsset;
+  final Object owner;
+}
+
 /// 默认仅自动注册表格跟踪；includeBuiltinCatalog 为当前会话接入全部内置插件。
 /// includeTableTracker 仍控制是否自动注册表格，显式 plugins 不受此开关影响。
 final class ChatNativePluginHost
@@ -62,10 +78,12 @@ final class ChatNativePluginHost
         NyxPluginScopedVariablePorts,
         NyxPluginChatVariableMutationPort,
         NyxPluginScopedVariableMutationPort,
+        NyxPluginVariableTransactionPorts,
         NyxPluginExtendedChatPorts,
         NyxPluginPromptPorts,
         NyxPluginPromptLedgerPorts,
         NyxPluginRawGenerationPorts,
+        NyxPluginDetailedGenerationPorts,
         NyxPluginResourcePorts {
   ChatNativePluginHost({
     required this.model,
@@ -112,8 +130,11 @@ final class ChatNativePluginHost
       eventBus: eventBus,
       stateRepository: states,
       ports: this,
-      startPlugin: (release, host) =>
-          _registrations[release.manifest.id]!.start(release, host),
+      startPlugin: (release, host) {
+        final registration = _registrationFor(release.manifest.id);
+        if (registration == null) throw StateError('插件入口已撤销');
+        return registration.start(release, host);
+      },
     );
     _accepted = model.acceptedTurnSerial;
     _completed = model.completedReplySerial;
@@ -168,6 +189,12 @@ final class ChatNativePluginHost
   final eventBus = NyxEventBus();
   late final NyxPluginRuntimeRegistry registry;
   final _registrations = <String, ChatNativePluginRegistration>{};
+  final _scriptRegistrations = <String, ChatNativePluginRegistration>{};
+  final _scriptCurrents = <String, bool Function()>{};
+  final _scriptOwners = <String, Object>{};
+  final _scriptAssets = <String, Future<List<int>> Function(String)>{};
+  final _scriptContexts = <String, NyxPluginHostContext>{};
+  Future<void> _registrationTail = Future<void>.value();
   final _closeRoutes = <void Function()>{};
   final _sessionVariableWriter = const SessionVariableWriter();
   @override
@@ -197,10 +224,96 @@ final class ChatNativePluginHost
     if (!isCurrent) return;
     await _bindCardPluginConfigs();
     if (!isCurrent) return;
-    await registry.reconcile(
-      runnableReleases(_registrations.values.map((item) => item.release)),
-    );
+    await _reconcileRegistrations();
   });
+
+  ChatNativePluginRegistration? _registrationFor(String id) =>
+      _scriptRegistrations[id] ?? _registrations[id];
+
+  Future<void> _reconcileRegistrations() {
+    final operation = _registrationTail.then((_) async {
+      if (!isCurrent) return;
+      await registry.reconcile(
+        runnableReleases([
+          ..._registrations.values.map((item) => item.release),
+          ..._scriptRegistrations.values.map((item) => item.release),
+        ]),
+      );
+    });
+    _registrationTail = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
+
+  /// 在文档开始运行前登记全部已启用脚本，依赖不受首个 SDK 调用顺序影响。
+  void registerScript(ChatNativePluginScriptBinding binding) {
+    final id = binding.release.manifest.id;
+    if (!isCurrent ||
+        !binding.isDocumentCurrent() ||
+        _registrations.containsKey(id)) {
+      throw StateError('脚本宿主不可用或插件 ID 已被占用');
+    }
+    if (identical(_scriptOwners[id], binding.owner) &&
+        identical(_scriptRegistrations[id]?.release, binding.release)) {
+      return;
+    }
+    detachScript(id);
+    late final ChatNativePluginRegistration registration;
+    registration = ChatNativePluginRegistration(
+      release: binding.release,
+      start: (_, context) {
+        if (!binding.isDocumentCurrent() ||
+            !identical(_scriptRegistrations[id], registration)) {
+          throw StateError('脚本文档已撤销');
+        }
+        _scriptContexts[id] = context;
+      },
+    );
+    _scriptRegistrations[id] = registration;
+    _scriptCurrents[id] = binding.isDocumentCurrent;
+    _scriptOwners[id] = binding.owner;
+    _scriptAssets[id] = binding.readAsset;
+  }
+
+  /// 可安装脚本与原生卡共用当前聊天注册表；文档撤销时立即释放其 SDK 租约。
+  Future<NyxPluginHostContext> attachScript({
+    required NyxPluginRelease release,
+    required bool Function() isDocumentCurrent,
+    required Future<List<int>> Function(String path) readAsset,
+    required Object owner,
+  }) async {
+    await start();
+    final id = release.manifest.id;
+    registerScript(
+      ChatNativePluginScriptBinding(
+        release: release,
+        isDocumentCurrent: isDocumentCurrent,
+        readAsset: readAsset,
+        owner: owner,
+      ),
+    );
+    await _reconcileRegistrations();
+    final context = _scriptContexts[id];
+    if (!isCurrent ||
+        !isDocumentCurrent() ||
+        !identical(_scriptOwners[id], owner) ||
+        context == null ||
+        !context.isCurrent) {
+      // 不缓存失败结果，也不丢弃仍有效的依赖声明；依赖恢复后可再次协调。
+      throw StateError('脚本文档已撤销或依赖未启用');
+    }
+    return context;
+  }
+
+  /// 同步撤销能力，不等待注册表队列或 WebView 的异步销毁回执。
+  void detachScript(String id, {Object? owner}) {
+    if (owner != null && !identical(_scriptOwners[id], owner)) return;
+    if (_scriptRegistrations.remove(id) == null) return;
+    _scriptCurrents.remove(id);
+    _scriptOwners.remove(id);
+    _scriptAssets.remove(id);
+    _scriptContexts.remove(id);
+    registry.revoke(id);
+  }
 
   /// 插件启动前绑定当前卡片的 `card.native.plugins`，[dispose] 时解绑。
   Future<void> _bindCardPluginConfigs() async {
@@ -236,11 +349,12 @@ final class ChatNativePluginHost
   );
 
   void _check(NyxPluginAccess access) {
-    final registration = _registrations[access.pluginId];
+    final registration = _registrationFor(access.pluginId);
     if (!isCurrent ||
         !access.isCurrent ||
         access.sessionId != sessionId ||
-        registration?.release.digest != access.digest) {
+        registration?.release.digest != access.digest ||
+        (_scriptCurrents[access.pluginId]?.call() == false)) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
   }
@@ -904,6 +1018,12 @@ final class ChatNativePluginHost
     String relativePath,
   ) async {
     _check(access);
+    final scriptAsset = _scriptAssets[access.pluginId];
+    if (scriptAsset != null) {
+      final bytes = await scriptAsset(relativePath);
+      _check(access);
+      return List<int>.unmodifiable(bytes);
+    }
     final repository = packages;
     if (repository == null) throw UnsupportedError('宿主未提供插件资产仓库');
     final bytes = await repository.readFile(
@@ -949,15 +1069,90 @@ final class ChatNativePluginHost
     );
   }
 
-  /// 同步读取并变换基础值；原会话 revision 和租约在保存发布时再次校验。
+  /// 固定读取时的会话、角色、消息与候选；异步脚本只在队列外计算。
   @override
-  Future<void> mutateChatVariables(
+  Future<NyxPluginVariableTransaction> captureVariableTransaction(
     NyxPluginAccess access,
-    Map<String, Object?> Function(Map<String, Object?> current) mutate,
+    NyxVariableScope scope,
   ) async {
     _require(access, 'variables.read');
     _require(access, 'variables.write');
     final session = model.currentSession!;
+    final revision = session.revision;
+    final characterId = session.promptCharacter.id;
+    final target =
+        scope == NyxVariableScope.message || scope == NyxVariableScope.swipe
+        ? _boundPluginMessage(session.messageStream)
+        : null;
+    final messageId = target?.id;
+    final candidateId = target == null
+        ? null
+        : target.candidateIds[target.swipeId];
+    void checkOwner({bool checkRevision = true}) {
+      _check(access);
+      if (!identical(model.currentSession, session) ||
+          (checkRevision && session.revision != revision) ||
+          (scope == NyxVariableScope.character &&
+              session.promptCharacter.id != characterId)) {
+        throw StateError('变量所属会话或角色已变化，请重新读取后重试');
+      }
+      if (scope == NyxVariableScope.message ||
+          scope == NyxVariableScope.swipe) {
+        final current = _boundPluginMessage(session.messageStream);
+        if (current == null ||
+            current.id != messageId ||
+            current.candidateIds[current.swipeId] != candidateId) {
+          throw StateError('变量所属消息或候选已变化，请重新读取后重试');
+        }
+      }
+    }
+
+    final before = VariableValues(await readScope(access, scope)).entries;
+    checkOwner();
+    return NyxPluginVariableTransaction(
+      values: before,
+      commit: (next, checkCurrent) async {
+        void check() {
+          checkCurrent();
+          checkOwner();
+        }
+
+        bool current() {
+          try {
+            checkCurrent();
+            // 旧版本在变换前校验，保存仍走 CAS；提交后只校验租约与 owner，
+            // 不能把本次成功写入引起的 revision 递增误判为事务失效。
+            checkOwner(checkRevision: false);
+            return true;
+          } on Object {
+            return false;
+          }
+        }
+
+        check();
+        await mutateScopeVariables(access, scope, (values) {
+          check();
+          if (jsonEncode(values) != jsonEncode(before)) {
+            throw StateError('变量已变化，请重新读取后重试');
+          }
+          return next;
+        }, isTransactionCurrent: current);
+      },
+    );
+  }
+
+  /// 同步读取并变换基础值；原会话 revision 和租约在保存发布时再次校验。
+  @override
+  Future<void> mutateChatVariables(
+    NyxPluginAccess access,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    bool Function()? isTransactionCurrent,
+  }) async {
+    _require(access, 'variables.read');
+    _require(access, 'variables.write');
+    final session = model.currentSession!;
+    bool current() =>
+        isCurrent && access.isCurrent && (isTransactionCurrent?.call() ?? true);
     await _sessionVariableWriter.serialize(
       session,
       () async {
@@ -965,11 +1160,15 @@ final class ChatNativePluginHost
         final result = _sessionVariableWriter.prepareChat(
           session,
           mutate,
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: current,
         );
-        await _saveVariableCandidate(access, result);
+        await _saveVariableCandidate(
+          access,
+          result,
+          isTransactionCurrent: isTransactionCurrent,
+        );
       },
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: current,
       revoked: access.revoked,
     );
   }
@@ -1106,12 +1305,20 @@ final class ChatNativePluginHost
   Future<void> mutateScopeVariables(
     NyxPluginAccess access,
     NyxVariableScope scope,
-    Map<String, Object?> Function(Map<String, Object?> current) mutate,
-  ) async {
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    bool Function()? isTransactionCurrent,
+  }) async {
     _require(access, 'variables.read');
     _require(access, 'variables.write');
+    bool current() =>
+        isCurrent && access.isCurrent && (isTransactionCurrent?.call() ?? true);
+    if (!current()) throw StateError('变量事务已失效');
     if (scope == NyxVariableScope.chat) {
-      await mutateChatVariables(access, mutate);
+      await mutateChatVariables(
+        access,
+        mutate,
+        isTransactionCurrent: isTransactionCurrent,
+      );
       return;
     }
     final session = model.currentSession!;
@@ -1123,16 +1330,16 @@ final class ChatNativePluginHost
         () => model.mutateSharedPluginVariableScope(
           sessionId,
           scope,
-          (current) => _sessionVariableWriter.transformShared(
+          (values) => _sessionVariableWriter.transformShared(
             session,
-            current,
+            values,
             mutate,
-            isCurrent: () => isCurrent && access.isCurrent,
+            isCurrent: current,
           ),
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: current,
           revoked: access.revoked,
         ),
-        isCurrent: () => isCurrent && access.isCurrent,
+        isCurrent: current,
         revoked: access.revoked,
       );
       _check(access);
@@ -1158,7 +1365,7 @@ final class ChatNativePluginHost
             result = _sessionVariableWriter.prepareCharacter(
               session,
               mutate,
-              isCurrent: () => isCurrent && access.isCurrent,
+              isCurrent: current,
             );
           case NyxVariableScope.message:
           case NyxVariableScope.swipe:
@@ -1170,15 +1377,19 @@ final class ChatNativePluginHost
               target.id,
               candidateId,
               mutate,
-              isCurrent: () => isCurrent && access.isCurrent,
+              isCurrent: current,
             );
           case NyxVariableScope.chat:
           case NyxVariableScope.global:
             throw StateError('该作用域由独立写入端口处理');
         }
-        await _saveVariableCandidate(access, result);
+        await _saveVariableCandidate(
+          access,
+          result,
+          isTransactionCurrent: isTransactionCurrent,
+        );
       },
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: current,
       revoked: access.revoked,
     );
   }
@@ -1195,14 +1406,18 @@ final class ChatNativePluginHost
 
   Future<void> _saveVariableCandidate(
     NyxPluginAccess access,
-    SessionVariableWriteResult result,
-  ) async {
+    SessionVariableWriteResult result, {
+    bool Function()? isTransactionCurrent,
+  }) async {
     _require(access, 'variables.write');
     if (!await model.saveSessionVariables(
       result.session,
       stream: result.stream,
       expectedRevision: result.expectedRevision,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () =>
+          isCurrent &&
+          access.isCurrent &&
+          (isTransactionCurrent?.call() ?? true),
     )) {
       throw StateError('无法保存会话变量，请重试保存');
     }
@@ -1358,6 +1573,79 @@ final class ChatNativePluginHost
     return result;
   }
 
+  @override
+  Future<NyxGenerationResult?> requestRawDetailed(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) async {
+    _require(access, 'chat.generate');
+    final lease = _openGeneration(access, raw: request);
+    lease.cancelOperation = request.cancellationToken?.cancel;
+    try {
+      final authorization = await _authorizeGeneration(
+        access,
+        token: lease.token,
+        revision: lease.revision,
+        requestCurrent: () => lease.isCurrent,
+        confirm: () => _confirmRawGeneration(access, request, lease),
+      );
+      lease.authorization = authorization;
+      lease.requireCurrent();
+      lease.started = true;
+      final text = StringBuffer();
+      final reasoning = StringBuffer();
+      ChatCompleted? completed;
+      await for (final event in model.streamNativeRawDetailed(
+        sessionId,
+        request,
+        authorization: authorization,
+        token: lease.token,
+        isCurrent: () => lease.isCurrent,
+        revoked: access.revoked,
+      )) {
+        lease.requireCurrent();
+        switch (event) {
+          case ChatTextDelta(text: final chunk):
+            text.write(chunk);
+          case ChatReasoningDelta(text: final thought):
+            reasoning.write(thought);
+          case ChatCompleted():
+            completed = event;
+        }
+      }
+      lease.requireCurrent();
+      final finish = completed;
+      if (finish == null) throw StateError('原始生成未完成');
+      final content = text.toString();
+      Object? decoded;
+      if (request.options.jsonSchema != null &&
+          finish.reason == ChatFinishReason.stop &&
+          finish.toolCalls.isEmpty) {
+        try {
+          decoded = jsonDecode(content);
+        } on FormatException {
+          throw const ChatFailure(ChatFailureKind.invalidResponse);
+        }
+      }
+      return NyxGenerationResult(
+        text: content,
+        reasoning: reasoning.toString(),
+        toolCalls: finish.toolCalls,
+        finishReason: switch (finish.reason) {
+          ChatFinishReason.stop => finish.providerFinishReason ?? 'stop',
+          ChatFinishReason.length => 'length',
+          ChatFinishReason.contentFilter => 'content_filter',
+        },
+        json: decoded,
+      );
+    } on PluginGenerationPolicyException catch (error) {
+      if (error.issue == PluginGenerationPolicyIssue.declined) return null;
+      rethrow;
+    } finally {
+      lease.dispose();
+    }
+  }
+
   Future<bool> _confirmRawGeneration(
     NyxPluginAccess access,
     NyxRawGenerationRequest request,
@@ -1369,6 +1657,8 @@ final class ChatNativePluginHost
         '系统：\n${request.systemPrompt!.trim()}',
       for (final message in request.messages)
         '${message.role}：\n${message.text}',
+      if (!request.options.isEmpty)
+        '生成格式与工具：\n${jsonEncode(request.options.toRequestBody())}',
     ].join('\n\n');
     final approved = await _present<bool>(
       access,
@@ -1661,29 +1951,83 @@ final class ChatNativePluginHost
     return result == LocalDocumentSaveResult.saved;
   }
 
+  /// 同一注册、运行时与请求只挂载一次；迟到注册、替换或失败后允许重新挂载。
+  _ChatNativeCardRuntimeAttachment? _cardRuntimeAttachment;
+
   /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
-  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) async {
-    if (!isCurrent) return null;
+  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) {
+    if (!isCurrent) {
+      _cardRuntimeAttachment = null;
+      return Future.value();
+    }
     final resolution = registry.cardRuntimeFor(request);
     final runtime = resolution?.runtime;
-    if (resolution == null) return null;
-    if (runtime == null) return resolution.pluginId;
-    await runtime.attach(request);
-    return null;
+    if (runtime == null) {
+      _cardRuntimeAttachment = null;
+      return Future.value(resolution?.pluginId);
+    }
+    final registrationToken = resolution?.registrationToken;
+    final key = (
+      cardId: request.cardId,
+      protocol: request.protocol,
+      requires: request.requires,
+    );
+    final existing = _cardRuntimeAttachment;
+    if (existing != null &&
+        identical(existing.runtime, runtime) &&
+        identical(existing.registrationToken, registrationToken) &&
+        existing.request == key) {
+      return existing.result.future;
+    }
+    final attachment = _ChatNativeCardRuntimeAttachment(
+      runtime,
+      registrationToken,
+      key,
+    );
+    _cardRuntimeAttachment = attachment;
+    unawaited(() async {
+      try {
+        await runtime.attach(request);
+        final current = isCurrent ? registry.cardRuntimeFor(request) : null;
+        if (identical(_cardRuntimeAttachment, attachment) &&
+            (!identical(current?.runtime, runtime) ||
+                !identical(current?.registrationToken, registrationToken))) {
+          _cardRuntimeAttachment = null;
+        }
+        attachment.result.complete(
+          current?.runtime == null ? current?.pluginId : null,
+        );
+      } catch (error, stack) {
+        if (identical(_cardRuntimeAttachment, attachment)) {
+          _cardRuntimeAttachment = null;
+        }
+        attachment.result.completeError(error, stack);
+      }
+    }());
+    return attachment.result.future;
   }
 
   /// 片段依次经过提示词处理器；处理器抛错时沿用上一步结果。
-  List<String> activePromptContributions() {
+  Future<List<String>> activePromptContributions() async {
     if (!isCurrent) return const [];
     var fragments = promptInjectionLedger.activeLegacy();
-    for (final item in registry.promptProcessors) {
+    for (final item in registry.promptProcessors.toList(growable: false)) {
+      bool registered() => registry.promptProcessors.any(
+        (current) =>
+            current.pluginId == item.pluginId &&
+            identical(current.value, item.value),
+      );
       try {
-        fragments = List.unmodifiable(item.value.process(List.of(fragments)));
+        if (!registered()) continue;
+        final processed = await item.value.process(List.of(fragments));
+        if (!isCurrent) return const [];
+        if (registered()) fragments = List.unmodifiable(processed);
       } on Object {
+        if (!isCurrent) return const [];
         continue;
       }
     }
-    return fragments;
+    return isCurrent ? fragments : const [];
   }
 
   void consumeEphemeralPrompts(List<NyxPromptInjection> used) {
@@ -1756,6 +2100,12 @@ final class ChatNativePluginHost
     _promptLeases.clear();
     if (hadInputs) model.invalidateNativePluginInputs();
     registry.dispose();
+    _scriptRegistrations.clear();
+    _scriptCurrents.clear();
+    _scriptOwners.clear();
+    _scriptAssets.clear();
+    _scriptContexts.clear();
+    _cardRuntimeAttachment = null;
     if (_cardPluginConfigs case final binding?) {
       NativeCardPluginConfigs.instance.unbind(sessionId, binding);
       _cardPluginConfigs = null;
@@ -1768,6 +2118,19 @@ final class ChatNativePluginHost
     unawaited(_tableChanges?.cancel());
     eventBus.dispose();
   }
+}
+
+final class _ChatNativeCardRuntimeAttachment {
+  _ChatNativeCardRuntimeAttachment(
+    this.runtime,
+    this.registrationToken,
+    this.request,
+  );
+
+  final NyxCardRuntime runtime;
+  final Object? registrationToken;
+  final ({String cardId, String protocol, String? requires}) request;
+  final result = Completer<String?>();
 }
 
 final class _ChatNativeGenerationLease {

@@ -24,7 +24,13 @@ final class ChatReasoningDelta extends ChatGenerationEvent {
 enum ChatFinishReason { stop, length, contentFilter }
 
 final class ChatCompleted extends ChatGenerationEvent {
-  const ChatCompleted(this.reason);
+  const ChatCompleted(
+    this.reason, {
+    this.toolCalls = const [],
+    this.providerFinishReason,
+  });
 
   final ChatFinishReason reason;
+  final List<Map<String, Object?>> toolCalls;
+  final String? providerFinishReason;
 }
