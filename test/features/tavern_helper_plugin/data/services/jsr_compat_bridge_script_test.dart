@@ -172,32 +172,41 @@ void main() {
         "case 'chat.create': return ['chat.messages.create', { drafts: params.messages,",
         "case 'chat.delete': return ['chat.messages.delete', { message_ids: params.message_ids,",
         "case 'chat.rotate': return ['chat.messages.rotate', { begin: params.begin, middle: params.middle,",
-        "case 'vars.set': return ['vars.replace', params]",
-        "case 'state.flush': return ['state.persist', params]",
-        "case 'worldbook.get': return ['resource.worldbook.get', params]",
-        "case 'worldbook.replace': return ['resource.worldbook.replace', params]",
-        "case 'worldbook.entries': return ['resource.worldbook.entries', params]",
-        "case 'worldbook.settings': return ['resource.worldbook.settings', params]",
-        "case 'worldbook.character': return ['resource.worldbook.character', params]",
-        "case 'slash.trigger': return ['commands.execute', params]",
-        "case 'generate.start': return ['generation.start', params]",
-        "case 'generate.raw': return ['generation.raw', params]",
-        "case 'generate.cancel': return ['generation.cancel', params]",
-        "case 'storage.set': return ['storage.entries.set', params]",
-        "case 'storage.remove': return ['storage.entries.remove', params]",
-        "case 'storage.clear': return ['storage.entries.clear', params]",
-        "case 'storage.reset': return ['storage.entries.reset', params]",
       ]) {
         expect(script, contains(mapping), reason: mapping);
       }
+      final config = jsonDecode(
+        script.substring(script.lastIndexOf('})(') + 3, script.length - 2),
+      ) as Map<String, dynamic>;
+      final aliases = config['nativeCapabilityAliases'] as Map;
+      for (final entry in const {
+        'vars.set': 'vars.replace',
+        'state.flush': 'state.persist',
+        'worldbook.get': 'resource.worldbook.get',
+        'worldbook.replace': 'resource.worldbook.replace',
+        'worldbook.entries': 'resource.worldbook.entries',
+        'worldbook.settings': 'resource.worldbook.settings',
+        'worldbook.character': 'resource.worldbook.character',
+        'slash.trigger': 'commands.execute',
+        'generate.start': 'generation.start',
+        'generate.raw': 'generation.raw',
+        'generate.cancel': 'generation.cancel',
+        'storage.set': 'storage.entries.set',
+        'storage.remove': 'storage.entries.remove',
+        'storage.clear': 'storage.entries.clear',
+        'storage.reset': 'storage.entries.reset',
+      }.entries) {
+        expect(aliases[entry.key], entry.value, reason: entry.key);
+      }
+      expect(script, contains('config.nativeCapabilityAliases[method] ?? method'));
       expect(
         script,
         contains(
           'options: params.options, opId: params.opId, expectedRevision: params.expectedRevision',
         ),
       );
-      expect(script, contains("'storage.set': 'storage.entries.set'"));
-      expect(script, contains("'storage.reset': 'storage.entries.reset'"));
+      expect(aliases['storage.set'], 'storage.entries.set');
+      expect(aliases['storage.reset'], 'storage.entries.reset');
       expect(
         script,
         contains(
@@ -228,7 +237,7 @@ void main() {
         script,
         contains("request('state.flush', {revision}, {signal: persistSignal})"),
       );
-      expect(script, contains("return ['vars.get', params]"));
+      expect(aliases, isNot(contains('vars.get')));
       expect(script, contains("'vars.read.' + t.type"));
       expect(
         script,
@@ -273,12 +282,7 @@ void main() {
         script,
         contains("getGlobalWorldbookNames: 'worldbook.globalNames'"),
       );
-      expect(
-        script,
-        contains(
-          "case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params]",
-        ),
-      );
+      expect(script, contains('"worldbook.globalNames":"resource.worldbook.globalNames"'));
       expect(script, contains("request('worldbook.globalNames', {})"));
       expect(
         script,

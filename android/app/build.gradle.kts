@@ -113,6 +113,7 @@ val kotlinJvmCheckSources = files(
         "compatibility/CompatibilityResources.kt",
         "compatibility/CompatibilityScriptHost.kt",
         "compatibility/CompatibilityScriptDocument.kt",
+        "compatibility/CompatibilityMethodCatalog.kt",
         "compatibility/CompatibilityScriptProtocol.kt",
         "compatibility/CompatibilityScriptRequestLeases.kt",
         "compatibility/CompatibilityWebViewLifecycle.kt",

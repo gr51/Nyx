@@ -18,9 +18,13 @@ const rawScript = (file, declaration) => {
 };
 
 const runtime = [
+  // Dart 单一词表生成；生产 generate() 同样注入配置，测试不能另写别名表。
+  `config.nativeCapabilityAliases = ${read('test/features/tavern_helper_plugin/data/services/compatibility_method_aliases.generated.json')};`,
   rawScript('lib/features/tavern_helper_plugin/data/services/tavern_shared_events_script.dart', 'source'),
   rawScript('lib/features/tavern_helper_plugin/data/services/tavern_composer_script.dart', 'source'),
   rawScript('lib/features/tavern_helper_plugin/data/services/tavern_write_coordinator_script.dart', 'source'),
+  rawScript('lib/features/tavern_helper_plugin/data/services/tavern_legacy_api_script.dart', 'characterBookConverter'),
+  rawScript('lib/features/tavern_helper_plugin/data/services/tavern_legacy_api_script.dart', '_runtime'),
   rawScript('lib/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart', '_runtime'),
 ].join('\n');
 

@@ -1083,6 +1083,7 @@ void main() {
         'persona.get': 'persona.get',
         'preset.get': 'preset.get',
         'session.resources': 'session.resources',
+        'resource.document': 'resource.document',
         'commands.execute': 'commands.execute',
         'generation.start': 'generation.start',
         'generation.raw': 'generation.raw',
@@ -1703,6 +1704,10 @@ String _failureCode(web_host.WebHostFailureMessage? failure) =>
       web_host.WebHostFailureCode.timeout => 'timeout',
       web_host.WebHostFailureCode.closed => 'closed',
       web_host.WebHostFailureCode.rendererGone => 'renderer_gone',
+      web_host.WebHostFailureCode.notFound => 'not_found',
+      web_host.WebHostFailureCode.conflict => 'conflict',
+      web_host.WebHostFailureCode.saveFailed => 'save_failed',
+      web_host.WebHostFailureCode.denied => 'denied',
       web_host.WebHostFailureCode.failed => 'failed',
       null => 'failed',
     };

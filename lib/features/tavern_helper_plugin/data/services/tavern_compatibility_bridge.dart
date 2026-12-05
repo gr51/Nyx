@@ -1,4 +1,5 @@
 // 把酒馆助手 API 外观与协议映射封装在独立兼容 feature 中。
+import 'package:nyx/core/platform/compatibility/compatibility_method_catalog.dart';
 import 'tavern_protocol.dart';
 import 'jsr_compat_bridge_script.dart';
 
@@ -22,101 +23,14 @@ final class TavernCompatibilityBridge {
   static final cardHostCapabilitiesWithWorldbookWrites =
       JsrCompatBridgeScript.cardHostCapabilitiesWithWorldbookWrites;
 
-  static const _nativeMethods = <String>{
-    'session.state',
-    'state.snapshot',
-    'state.reset',
-    'state.persist',
-    'chat.get',
-    'chat.messages.get',
-    'chat.messages.last',
-    'chat.draft.get',
-    'chat.draft.set',
-    'chat.messages.set',
-    'chat.messages.create',
-    'chat.messages.delete',
-    'chat.messages.rotate',
-    'vars.get',
-    'vars.replace',
-    'event.subscribe',
-    'event.unsubscribe',
-    'event.emit',
-    'event.emitAndWait',
-    'event.ack',
-    'prompt.inject',
-    'script.buttons.set',
-    'events.subscribe',
-    'events.unsubscribe',
-    'events.emit',
-    'events.emitAndWait',
-    'resource.snapshot',
-    'resource.worldbook.get',
-    'resource.worldbook.document',
-    'resource.worldbook.replace',
-    'resource.worldbook.entries',
-    'resource.worldbook.settings',
-    'resource.worldbook.settings.set',
-    'resource.worldbook.character',
-    'resource.worldbook.names',
-    'resource.worldbook.characterNames',
-    'resource.worldbook.chatName',
-    'resource.worldbook.globalNames',
-    'worldbook.globalNames',
-    'worldbook.names',
-    'worldbook.entries',
-    'worldbook.chatName',
-    'character.get',
-    'persona.get',
-    'preset.get',
-    'session.resources',
-    'resource.document',
-    'macro.substitute',
-    'commands.execute',
-    'helper.version',
-    'generation.start',
-    'generation.raw',
-    'generation.cancel',
-    'storage.entries.set',
-    'storage.entries.remove',
-    'storage.entries.clear',
-    'storage.entries.reset',
-  };
-
-  static const _methods = <String, String>{
-    'state.flush': 'state.persist',
-    'chat.set': 'chat.messages.set',
-    'chat.create': 'chat.messages.create',
-    'chat.delete': 'chat.messages.delete',
-    'chat.rotate': 'chat.messages.rotate',
-    'vars.set': 'vars.replace',
-    'events.emit': 'events.emit',
-    'worldbook.get': 'resource.worldbook.get',
-    'worldbook.document': 'resource.worldbook.document',
-    'worldbook.replace': 'resource.worldbook.replace',
-    'worldbook.entries': 'resource.worldbook.entries',
-    'worldbook.settings': 'resource.worldbook.settings',
-    'worldbook.settings.set': 'resource.worldbook.settings.set',
-    'worldbook.character': 'resource.worldbook.character',
-    'slash.trigger': 'commands.execute',
-    'generate.start': 'generation.start',
-    'generate.raw': 'generation.raw',
-    'generate.cancel': 'generation.cancel',
-    'storage.set': 'storage.entries.set',
-    'storage.remove': 'storage.entries.remove',
-    'storage.clear': 'storage.entries.clear',
-    'storage.reset': 'storage.entries.reset',
-  };
-
   /// 兼容旧别名及 runtime 已转换的原生方法，但不扩大宿主的授权范围。
   static TavernNativeRequest mapRequest(
     String method,
     Map<String, Object?> params,
   ) {
     final native =
-        _methods[method] ??
-        (_nativeMethods.contains(method)
-            ? method
-            : TavernProtocol.fail(TavernError.unavailable));
+        CompatibilityMethodCatalog.bridgeMethods[method] ??
+        TavernProtocol.fail(TavernError.unavailable);
     final safe = TavernProtocol.object(params);
     if (native == 'chat.messages.set' || native == 'chat.messages.create') {
       final field = native == 'chat.messages.set' ? 'patches' : 'drafts';

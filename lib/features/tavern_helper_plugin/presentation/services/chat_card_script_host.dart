@@ -13,6 +13,7 @@ import 'package:nyx/features/stories/data/services/st_chat_snapshot_adapter.dart
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_method_catalog.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
@@ -376,60 +377,13 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       'storage.entries.$name': storageRepository != null,
   });
 
-  static const _nativeMethods = <String, String>{
-    'state.flush': 'state.persist',
-    'chat.get': 'chat.messages.get',
-    'chat.draft.get': 'chat.draft.get',
-    'chat.draft.set': 'chat.draft.set',
-    'chat.set': 'chat.messages.set',
-    'chat.create': 'chat.messages.create',
-    'chat.delete': 'chat.messages.delete',
-    'chat.rotate': 'chat.messages.rotate',
-    'vars.set': 'vars.replace',
-    'vars.replace': 'vars.replace',
-    'vars.get': 'vars.get',
-    'worldbook.get': 'resource.worldbook.get',
-    'worldbook.document': 'resource.worldbook.document',
-    'worldbook.replace': 'resource.worldbook.replace',
-    'worldbook.entries': 'resource.worldbook.entries',
-    'worldbook.character': 'resource.worldbook.character',
-    'worldbook.settings': 'resource.worldbook.settings',
-    'worldbook.settings.set': 'resource.worldbook.settings.set',
-    'worldbook.globalNames': 'resource.worldbook.globalNames',
-    'worldbook.names': 'resource.worldbook.names',
-    'worldbook.characterNames': 'resource.worldbook.characterNames',
-    'worldbook.chatName': 'resource.worldbook.chatName',
-    'character.get': 'character.get',
-    'persona.get': 'persona.get',
-    'preset.get': 'preset.get',
-    'session.resources': 'session.resources',
-    'resource.document': 'resource.document',
-    'events.subscribe': 'event.subscribe',
-    'events.unsubscribe': 'event.unsubscribe',
-    'events.emit': 'event.emit',
-    'events.emitAndWait': 'event.emitAndWait',
-    'events.ack': 'event.ack',
-    'prompt.inject': 'prompt.inject',
-    'script.buttons.set': 'script.buttons.set',
-    'slash.trigger': 'commands.execute',
-    'generate.start': 'generation.start',
-    'generate.raw': 'generation.raw',
-    'generate.cancel': 'generation.cancel',
-    'storage.set': 'storage.entries.set',
-    'storage.remove': 'storage.entries.remove',
-    'storage.clear': 'storage.entries.clear',
-    'storage.reset': 'storage.entries.reset',
-  };
+  static final _nativeMethods = CompatibilityMethodCatalog.hostMethods;
 
   @override
   Set<String> get supportedNativeMethods {
     if (!_current()) return const {};
-    final capabilities = nativeCapabilities;
-    return Set.unmodifiable(
-      _nativeMethods.values.where(
-        (method) =>
-            capabilities[method] == true || capabilities[method] == 'partial',
-      ),
+    return CompatibilityMethodCatalog.supportedNativeMethods(
+      nativeCapabilities,
     );
   }
 
@@ -476,30 +430,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     String method,
     Map<String, Object?> params,
   ) {
-    final matches = _nativeMethods.entries.where(
-      (entry) => entry.value == method,
-    );
-    // 变量分发器在同一租约内按 chat/message/共享表选择对应持久化 owner。
-    final operation = switch (method) {
-      // 通用变量分发器负责按目标选择写入 owner，消息变量也必须经过稳定候选路径。
-      'vars.replace' => 'vars.replace',
-      'vars.get' => 'vars.get',
-      'resource.worldbook.globalNames' => 'worldbook.globalNames',
-      'resource.worldbook.names' => 'worldbook.names',
-      'resource.worldbook.characterNames' => 'worldbook.characterNames',
-      'resource.worldbook.chatName' => 'worldbook.chatName',
-      'character.get' => 'character.get',
-      'persona.get' => 'persona.get',
-      'preset.get' => 'preset.get',
-      'session.resources' => 'session.resources',
-      'event.subscribe' => 'event.subscribe',
-      'event.unsubscribe' => 'event.unsubscribe',
-      'event.emit' => 'event.emit',
-      'event.emitAndWait' => 'event.emitAndWait',
-      'event.ack' => 'event.ack',
-      _ when matches.isNotEmpty => matches.first.key,
-      _ => throw StateError('unavailable'),
-    };
+    final operation = CompatibilityMethodCatalog.hostOperations[method];
+    if (operation == null) throw StateError('unavailable');
     final input = Map<String, Object?>.of(params);
     final key = operation == 'chat.set'
         ? 'patches'

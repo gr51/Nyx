@@ -10,6 +10,7 @@ import 'background_scripts.dart';
 import 'compatibility_action.dart';
 import 'compatibility_assets.dart';
 import 'compatibility_failure.dart';
+import 'compatibility_method_catalog.dart';
 import 'compatibility_projection.dart';
 import 'compatibility_script_lease.dart';
 
@@ -176,57 +177,7 @@ class CompatibilitySurface {
 
   /// 仅由受信任宿主显式启用；固定传输方法映射到能力键，不读取作者参数。
   /// 必须使用带撤销通知的宿主回调。放行不替代业务授权或取消工作接线。
-  static const optionalScriptMethods = <String, String>{
-    // Runtime-native requests are admitted only when the trusted business host
-    // reports the corresponding method as available or partial.
-    'state.persist': 'state.persist',
-    'chat.messages.get': 'chat.messages.get',
-    'chat.draft.get': 'chat.draft.get',
-    'chat.draft.set': 'chat.draft.set',
-    'chat.messages.set': 'chat.messages.set',
-    'chat.messages.create': 'chat.messages.create',
-    'chat.messages.delete': 'chat.messages.delete',
-    'chat.messages.rotate': 'chat.messages.rotate',
-    'vars.get': 'vars.get',
-    'vars.replace': 'vars.replace',
-    'resource.worldbook.get': 'resource.worldbook.get',
-    'resource.worldbook.document': 'resource.worldbook.document',
-    'resource.worldbook.replace': 'resource.worldbook.replace',
-    'resource.worldbook.entries': 'resource.worldbook.entries',
-    'resource.worldbook.settings': 'resource.worldbook.settings',
-    'resource.worldbook.settings.set': 'resource.worldbook.settings.set',
-    'resource.worldbook.character': 'resource.worldbook.character',
-    'resource.worldbook.names': 'resource.worldbook.names',
-    'resource.worldbook.characterNames': 'resource.worldbook.characterNames',
-    'resource.worldbook.chatName': 'resource.worldbook.chatName',
-    'resource.worldbook.globalNames': 'resource.worldbook.globalNames',
-    'character.get': 'character.get',
-    'persona.get': 'persona.get',
-    'preset.get': 'preset.get',
-    'session.resources': 'session.resources',
-    'resource.document': 'resource.document',
-    'commands.execute': 'commands.execute',
-    'generation.start': 'generation.start',
-    'generation.raw': 'generation.raw',
-    'generation.cancel': 'generation.cancel',
-    'storage.entries.set': 'storage.entries.set',
-    'storage.entries.remove': 'storage.entries.remove',
-    'storage.entries.clear': 'storage.entries.clear',
-    'storage.entries.reset': 'storage.entries.reset',
-    // Event adapter methods are authorized only when a real host provides them.
-    'event.subscribe': 'event.subscribe',
-    'event.unsubscribe': 'event.unsubscribe',
-    'event.emit': 'event.emit',
-    'event.emitAndWait': 'event.emitAndWait',
-    'event.ack': 'event.ack',
-    'prompt.inject': 'prompt.inject',
-    'script.buttons.set': 'script.buttons.set',
-    // Older trusted callers may still opt into the legacy method vocabulary.
-    'generate.start': 'generation.start',
-    'generate.raw': 'generation.raw',
-    'generate.cancel': 'generation.cancel',
-    'slash.trigger': 'commands.execute',
-  };
+  static final optionalScriptMethods = CompatibilityMethodCatalog.optionalScriptMethods;
   final Set<String> enabledScriptMethods;
 
   bool get _scriptsEnabled =>

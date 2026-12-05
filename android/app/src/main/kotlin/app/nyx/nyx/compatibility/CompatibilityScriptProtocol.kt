@@ -14,25 +14,7 @@ internal object CompatibilityScriptProtocol {
     val revocationReasons = setOf("cancelled", "timeout", "stale", "unavailable", "closed")
     fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
     // 固定词表只是传输上限；业务授权仍由 Dart 每个表面的可信构造参数控制。
-    val methods = setOf(
-        // Legacy aliases remain transportable for older trusted callers.
-        "state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel", "slash.trigger",
-        "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get", "worldbook.replace",
-        "storage.set", "storage.remove", "storage.clear", "storage.reset",
-        // Canonical native business methods emitted by the compatibility runtime.
-        "state.persist", "chat.messages.get", "chat.draft.get", "chat.draft.set", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
-        "vars.get", "vars.replace", "character.get", "persona.get", "preset.get", "session.resources", "resource.document",
-        "resource.worldbook.get", "resource.worldbook.document", "resource.worldbook.replace", "resource.worldbook.entries",
-        "resource.worldbook.settings", "resource.worldbook.settings.set", "resource.worldbook.character",
-        "resource.worldbook.names", "resource.worldbook.characterNames",
-        "resource.worldbook.chatName", "resource.worldbook.globalNames", "commands.execute",
-        "generation.start", "generation.raw", "generation.cancel",
-        "storage.entries.set", "storage.entries.remove", "storage.entries.clear", "storage.entries.reset",
-        // Authenticated event adapter methods emitted by the compatibility runtime.
-        "event.subscribe", "event.unsubscribe", "event.emit", "event.emitAndWait", "event.ack",
-        // Script buttons and prompt injection requested by the helper runtime.
-        "script.buttons.set", "prompt.inject",
-    )
+    val methods: Set<String> = CompatibilityMethodCatalog.methods
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
         "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied",

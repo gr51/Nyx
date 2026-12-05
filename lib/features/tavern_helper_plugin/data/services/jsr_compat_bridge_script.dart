@@ -1,6 +1,8 @@
 // 生成酒馆助手兼容入口，维护同步消息变量镜像并向 Nyx 宿主异步写穿。
 import 'dart:convert';
 
+import 'package:nyx/core/platform/compatibility/compatibility_method_catalog.dart';
+
 import 'tavern_composer_script.dart';
 import 'tavern_legacy_api_script.dart';
 import 'tavern_shared_events_script.dart';
@@ -89,6 +91,8 @@ final class JsrCompatBridgeScript {
               'version': '$version+nyx.compat.1',
               'state': state,
               'hostCapabilities': hostCapabilities,
+              'nativeCapabilityAliases':
+                  CompatibilityMethodCatalog.capabilityAliases,
             })
             .replaceAll('<', r'\u003c')
             .replaceAll('\u2028', r'\u2028')
@@ -166,22 +170,9 @@ const capabilityNames = [
   ...Object.keys(publicCapabilityAliases),
 ];
 const nativeCapabilityAliases = Object.freeze({
-  'state.flush': 'state.persist', 'chat.get': 'chat.messages.get',
-  'chat.set': 'chat.messages.set', 'chat.create': 'chat.messages.create',
-  'chat.delete': 'chat.messages.delete', 'chat.rotate': 'chat.messages.rotate',
-  'events.emit': 'event.emit', 'events.emitAndWait': 'event.emitAndWait',
-  'events.subscribe': 'event.subscribe', 'events.unsubscribe': 'event.unsubscribe',
-  'vars.set': 'vars.replace', 'vars.schema.register': 'vars.schema.register',
-  'storage.set': 'storage.entries.set', 'storage.remove': 'storage.entries.remove',
-  'storage.clear': 'storage.entries.clear', 'storage.reset': 'storage.entries.reset',
-  'worldbook.entries': 'resource.worldbook.entries', 'worldbook.settings': 'resource.worldbook.settings',
-  'worldbook.settings.set': 'resource.worldbook.settings.set',
-  'worldbook.character': 'resource.worldbook.character', 'worldbook.get': 'resource.worldbook.get',
-  'worldbook.document': 'resource.worldbook.document', 'worldbook.replace': 'resource.worldbook.replace', 'worldbook.names': 'resource.worldbook.names',
-  'worldbook.characterNames': 'resource.worldbook.characterNames', 'worldbook.chatName': 'resource.worldbook.chatName',
-  'worldbook.globalNames': 'resource.worldbook.globalNames',
+  ...config.nativeCapabilityAliases,
+  'vars.schema.register': 'vars.schema.register',
   'getGlobalWorldbookNames': 'resource.worldbook.globalNames',
-  'slash.trigger': 'commands.execute', 'generate.start': 'generation.start', 'generate.raw': 'generation.raw', 'generate.cancel': 'generation.cancel',
 });
 const nativeCapabilities = Object.freeze({ ...(config.hostCapabilities ?? {}) });
 if (Object.values(nativeCapabilities).some(value => ![true,false,'partial'].includes(value))) fail('invalid');
@@ -383,20 +374,8 @@ const requireLive = () => { if (closed) fail('unavailable'); writeCoordinator.ch
 // native dispatcher contract without owning or duplicating business state.
 function nativeRequest(method, params) {
   switch (method) {
-    case 'vars.get': return ['vars.get', params];
-    case 'worldbook.names': return ['resource.worldbook.names', params];
-    case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params];
-    case 'worldbook.characterNames': return ['resource.worldbook.characterNames', params];
-    case 'worldbook.chatName': return ['resource.worldbook.chatName', params];
-    case 'resource.document': return ['resource.document', params];
-    case 'character.get': case 'persona.get': case 'preset.get': case 'session.resources':
-    case 'helper.version': case 'macro.substitute': return [method, params];
-    case 'events.subscribe': return ['event.subscribe', params];
-    case 'events.unsubscribe': return ['event.unsubscribe', params];
-    case 'events.emit': return ['event.emit', params];
-    case 'events.emitAndWait': return ['event.emitAndWait', params];
-    case 'event.subscribe': case 'event.unsubscribe': case 'event.emit': case 'event.emitAndWait': case 'event.ack':
-      return [method, params];
+    // 这两个旧入口只在本页同步读取或由业务宿主自行判定，不经方法别名转换。
+    case 'chat.get': case 'events.ack': return [method, params];
     case 'chat.set': return ['chat.messages.set', { patches: params.messages,
       options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
     case 'chat.create': return ['chat.messages.create', { drafts: params.messages,
@@ -405,24 +384,7 @@ function nativeRequest(method, params) {
       options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
     case 'chat.rotate': return ['chat.messages.rotate', { begin: params.begin, middle: params.middle,
       end: params.end, options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
-    case 'vars.set': return ['vars.replace', params];
-    case 'state.flush': return ['state.persist', params];
-    case 'worldbook.get': return ['resource.worldbook.get', params];
-    case 'worldbook.document': return ['resource.worldbook.document', params];
-    case 'worldbook.replace': return ['resource.worldbook.replace', params];
-    case 'worldbook.entries': return ['resource.worldbook.entries', params];
-    case 'worldbook.settings': return ['resource.worldbook.settings', params];
-    case 'worldbook.settings.set': return ['resource.worldbook.settings.set', params];
-    case 'worldbook.character': return ['resource.worldbook.character', params];
-    case 'slash.trigger': return ['commands.execute', params];
-    case 'generate.start': return ['generation.start', params];
-    case 'generate.raw': return ['generation.raw', params];
-    case 'generate.cancel': return ['generation.cancel', params];
-    case 'storage.set': return ['storage.entries.set', params];
-    case 'storage.remove': return ['storage.entries.remove', params];
-    case 'storage.clear': return ['storage.entries.clear', params];
-    case 'storage.reset': return ['storage.entries.reset', params];
-    default: return [method, params];
+    default: return [config.nativeCapabilityAliases[method] ?? method, params];
   }
 }
 // signal 属于可选 transport 参数，不序列化到 RPC；真正取消和租约验证仍由宿主负责。
