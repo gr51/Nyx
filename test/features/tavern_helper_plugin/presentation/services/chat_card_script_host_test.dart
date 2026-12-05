@@ -681,7 +681,7 @@ void main() {
         {'bInfo': true},
       ]);
       expect(stream.turnLinks, hasLength(1));
-      expect(stream.projectTurns().single.replies.first.mvuRanges, [
+      expect(stream.projectTurns().single.replies.first.variableReleaseRanges, [
         (start: 0, end: 7),
       ]);
       expect(
@@ -744,10 +744,10 @@ void main() {
       {'a': 1},
       {'b': 2},
     ]);
-    expect(stream.projectTurns().single.replies.first.mvuRanges, [
+    expect(stream.projectTurns().single.replies.first.variableReleaseRanges, [
       (start: 0, end: 13),
     ]);
-    expect(stream.projectTurns().single.replies[1].mvuRanges, [
+    expect(stream.projectTurns().single.replies[1].variableReleaseRanges, [
       (start: 0, end: 7),
     ]);
     expect(stream.messages[1].mes, 'unprojected');
@@ -1037,7 +1037,7 @@ void main() {
         stream.projectTurns().single.id,
         original.projectTurns().single.id,
       );
-      expect(stream.projectTurns().single.replies.first.mvuRanges, [
+      expect(stream.projectTurns().single.replies.first.variableReleaseRanges, [
         (start: 0, end: 8),
       ]);
       expect(
@@ -1064,7 +1064,7 @@ void main() {
       expect(stream.messages[3].mes, 'reply-b');
       expect(stream.messages[3].selectedVariables, {'b': 2});
       expect(stream.projectTurns().single.selectedReply, 1);
-      expect(stream.projectTurns().single.replies.first.mvuRanges, [
+      expect(stream.projectTurns().single.replies.first.variableReleaseRanges, [
         (start: 0, end: 7),
       ]);
       expect(await f.dispatch('chat.set', params), {'revision': 2});
@@ -1115,7 +1115,7 @@ void main() {
         original.projectTurns().single.replies.first,
       );
       expect(saved.turns.single.replies[1].text, 'edited-b');
-      expect(saved.turns.single.replies[1].mvuRanges, [
+      expect(saved.turns.single.replies[1].variableReleaseRanges, [
         (start: 0, end: 8),
       ]);
     },
@@ -1659,12 +1659,12 @@ Future<_Fixture> _fixture({
           ChatReply(
             text: 'reply-a',
             status: ChatTurnStatus.complete,
-            mvuRanges: [(start: 0, end: 7)],
+            variableReleaseRanges: [(start: 0, end: 7)],
           ),
           ChatReply(
             text: 'reply-b',
             status: ChatTurnStatus.complete,
-            mvuRanges: [(start: 0, end: 7)],
+            variableReleaseRanges: [(start: 0, end: 7)],
           ),
         ],
       ),

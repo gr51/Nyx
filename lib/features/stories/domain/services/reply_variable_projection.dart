@@ -1,4 +1,5 @@
 // 声明回复变量投影的插件挂载点：核心只维护契约与注册表，具体投影语义由启用的插件安装。
+import '../models/chat_reply.dart';
 import '../models/chat_turn.dart';
 
 /// 回复变量投影：从会话基础变量与已授权的选中回复重放，得到只读的会话变量。
@@ -15,7 +16,7 @@ abstract interface class ReplyVariableProjector {
   bool acceptsRelease({
     required Map<String, Object?> variables,
     required ChatTurn turn,
-    required ({int start, int end}) range,
+    required ReplyVariableReleaseRange range,
   });
 }
 

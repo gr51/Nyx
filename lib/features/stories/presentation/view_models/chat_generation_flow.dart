@@ -257,7 +257,7 @@ final class _ChatGenerationFlow {
                   routing: reply.routing,
                   resourcePins: plan.pins,
                   sampling: reply.sampling,
-                  mvuRanges: reply.mvuRanges,
+                  variableReleaseRanges: reply.variableReleaseRanges,
                 ),
               );
             }
@@ -355,8 +355,8 @@ final class _ChatGenerationFlow {
             : compiled.pins,
         sampling: sampling,
         // 续写期间只继承旧授权，新的增量要等本次成功完成才发布。
-        mvuRanges: attempt.isContinuation && previous != null
-            ? previous.replies[previous.selectedReply].mvuRanges
+        variableReleaseRanges: attempt.isContinuation && previous != null
+            ? previous.replies[previous.selectedReply].variableReleaseRanges
             : const [],
       );
       // Resources read the conversation alone; the prompts around it are

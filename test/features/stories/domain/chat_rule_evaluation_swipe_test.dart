@@ -136,9 +136,12 @@ void main() {
       _begin(session, 'turn-1');
       _finish(session, r'<UpdateVariable>_.set("hp", 11);</UpdateVariable>');
     }
-    expect(enabled.turns.single.replies.single.mvuRanges, isNotEmpty);
+    expect(
+      enabled.turns.single.replies.single.variableReleaseRanges,
+      isNotEmpty,
+    );
     expect(enabled.projectedChatVariables()['hp'], 11);
-    expect(disabled.turns.single.replies.single.mvuRanges, isEmpty);
+    expect(disabled.turns.single.replies.single.variableReleaseRanges, isEmpty);
     expect(disabled.projectedChatVariables(), isEmpty);
   });
 

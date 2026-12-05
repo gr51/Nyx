@@ -7,7 +7,7 @@ import '../models/chat_message_stream.dart';
 import '../models/chat_opaque_data.dart';
 
 /// v17 already persists opaque chat metadata. This explicit versioned record
-/// identifies greeting slots only; it conveys no script or MVU authorization.
+/// identifies greeting slots only; it conveys no script or reply-variable authorization.
 abstract final class ChatOpeningOrigin {
   static const metadataKey = 'nyxOpeningOrigin';
   static const version = 1;

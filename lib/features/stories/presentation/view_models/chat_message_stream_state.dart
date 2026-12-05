@@ -8,7 +8,8 @@ import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
-import 'chat_variable_state.dart' show sameChatSnapshotValue, hashChatSnapshotValue;
+import 'chat_variable_state.dart'
+    show sameChatSnapshotValue, hashChatSnapshotValue;
 
 final class ChatMessageStreamState {
   ChatMessageStreamState.fromSession(ChatSession? session)
@@ -99,7 +100,10 @@ bool _sameLink(ChatTurnLink a, ChatTurnLink b) =>
         a.state.selectedReply == b.state.selectedReply &&
         a.state.userVisibility == b.state.userVisibility &&
         a.state.assistantVisibility == b.state.assistantVisibility &&
-        listEquals(a.state.assistantCandidateIds, b.state.assistantCandidateIds) &&
+        listEquals(
+          a.state.assistantCandidateIds,
+          b.state.assistantCandidateIds,
+        ) &&
         _sameItems(a.state.replies, b.state.replies, _sameReply);
 
 int _linkHash(ChatTurnLink link) => Object.hash(
@@ -121,7 +125,7 @@ bool _sameReply(ChatReply a, ChatReply b) =>
         a.failure == b.failure &&
         a.sampling == b.sampling &&
         listEquals(a.resourcePins, b.resourcePins) &&
-        listEquals(a.mvuRanges, b.mvuRanges) &&
+        listEquals(a.variableReleaseRanges, b.variableReleaseRanges) &&
         _sameRouting(a.routing, b.routing);
 
 int _replyHash(ChatReply reply) => Object.hash(
@@ -130,7 +134,7 @@ int _replyHash(ChatReply reply) => Object.hash(
   reply.failure,
   reply.sampling,
   reply.resourcePins == null ? null : Object.hashAll(reply.resourcePins!),
-  Object.hashAll(reply.mvuRanges),
+  Object.hashAll(reply.variableReleaseRanges),
   _routingHash(reply.routing),
 );
 

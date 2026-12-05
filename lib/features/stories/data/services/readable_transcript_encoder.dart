@@ -1,6 +1,7 @@
 // 有界编码规范消息流可见原文，跳过隐藏删除并以动态围栏防止正文解释成 Markdown。
 import 'dart:convert';
 import 'dart:typed_data';
+
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_reply.dart';
@@ -11,8 +12,13 @@ import '../../domain/models/readable_transcript_format.dart';
 
 abstract final class ReadableTranscriptEncoder {
   static const maxBytes = 8 * 1024 * 1024;
-  static Uint8List encode(ChatSessionSnapshot snapshot, ReadableTranscriptFormat format) {
-    if (snapshot.turns.any((turn) => turn.status == ChatTurnStatus.generating)) {
+  static Uint8List encode(
+    ChatSessionSnapshot snapshot,
+    ReadableTranscriptFormat format,
+  ) {
+    if (snapshot.turns.any(
+      (turn) => turn.status == ChatTurnStatus.generating,
+    )) {
       throw const ChatTransferFailure(ChatTransferIssue.busy);
     }
     final output = _BoundedBytes();
@@ -32,19 +38,27 @@ abstract final class ReadableTranscriptEncoder {
     // 开场也按消息流位置输出，保留脚本插入在开场之前的消息顺序。
     for (final message in stream.messages) {
       if (message.hidden ||
-          _isInternalComment(message.extra, message.swipeInfo[message.swipeId])) {
+          _isInternalComment(
+            message.extra,
+            message.swipeInfo[message.swipeId],
+          )) {
         continue;
       }
       final link = links[message.id];
       final turn = link == null ? null : turns[link.state.id];
-      if (link != null && turn != null && link.assistantMessageId == message.id) {
+      if (link != null &&
+          turn != null &&
+          link.assistantMessageId == message.id) {
         final reply = turn.replies[turn.selectedReply];
         if (reply.status == ChatTurnStatus.generating) {
           throw const ChatTransferFailure(ChatTransferIssue.busy);
         }
-        if (reply.mvuRanges.any((range) =>
-            range.start < 0 || range.end > message.mes.length ||
-            range.end < range.start)) {
+        if (reply.variableReleaseRanges.any(
+          (range) =>
+              range.start < 0 ||
+              range.end > message.mes.length ||
+              range.end < range.start,
+        )) {
           throw const ChatTransferFailure(ChatTransferIssue.malformed);
         }
       }
@@ -58,16 +72,27 @@ abstract final class ReadableTranscriptEncoder {
       final label = switch (message.role) {
         ChatMessageRole.user => '用户',
         ChatMessageRole.assistant => '角色',
-        ChatMessageRole.system => _systemLabel(message.extra, message.swipeInfo[message.swipeId]),
+        ChatMessageRole.system => _systemLabel(
+          message.extra,
+          message.swipeInfo[message.swipeId],
+        ),
       };
       // 用回合关联编号，避免仅有角色回复的回合造成后续编号偏移。
-      final linkedState = linkedTurn == null ? null : turns[linkedTurn.state.id]!;
-      final suffix = linkedTurn == null ? '' :
-          ' · 第 ${turnNumbers[linkedTurn.state.id]} 轮'
-          '${message.id == linkedTurn.assistantMessageId ? _statusSuffix(linkedState!) : ''}';
-      final body = linkedTurn != null && linkedTurn.assistantMessageId == message.id
-          ? _withoutMvuRanges(
-              message.mes, linkedState!.replies[linkedState.selectedReply].mvuRanges)
+      final linkedState = linkedTurn == null
+          ? null
+          : turns[linkedTurn.state.id]!;
+      final suffix = linkedTurn == null
+          ? ''
+          : ' · 第 ${turnNumbers[linkedTurn.state.id]} 轮'
+                '${message.id == linkedTurn.assistantMessageId ? _statusSuffix(linkedState!) : ''}';
+      final body =
+          linkedTurn != null && linkedTurn.assistantMessageId == message.id
+          ? _withoutVariableReleaseRanges(
+              message.mes,
+              linkedState!
+                  .replies[linkedState.selectedReply]
+                  .variableReleaseRanges,
+            )
           : message.mes;
       if (body.trim().isEmpty) continue;
       section(text, markdown, '$label$suffix', body);
@@ -76,12 +101,17 @@ abstract final class ReadableTranscriptEncoder {
     return output.bytes.takeBytes();
   }
 
-  static String _withoutMvuRanges(String text, List<ChatMvuRange> ranges) {
+  static String _withoutVariableReleaseRanges(
+    String text,
+    List<ReplyVariableReleaseRange> ranges,
+  ) {
     if (ranges.isEmpty) return text;
     var previousEnd = 0;
     for (final range in ranges) {
-      if (range.start < previousEnd || range.start < 0 ||
-          range.end < range.start || range.end > text.length) {
+      if (range.start < previousEnd ||
+          range.start < 0 ||
+          range.end < range.start ||
+          range.end > text.length) {
         throw const ChatTransferFailure(ChatTransferIssue.malformed);
       }
       previousEnd = range.end;
@@ -98,7 +128,10 @@ abstract final class ReadableTranscriptEncoder {
     Map<String, Object?> info,
   ) => (info['type'] ?? extra['type']) == 'comment';
 
-  static String _systemLabel(Map<String, Object?> extra, Map<String, Object?> info) {
+  static String _systemLabel(
+    Map<String, Object?> extra,
+    Map<String, Object?> info,
+  ) {
     final type = info['type'] ?? extra['type'];
     return switch (type) {
       'narrator' => '旁白',
@@ -115,7 +148,12 @@ abstract final class ReadableTranscriptEncoder {
     ChatTurnStatus.generating => '',
   };
 
-  static void section(StringConversionSink output, bool markdown, String label, String body) {
+  static void section(
+    StringConversionSink output,
+    bool markdown,
+    String label,
+    String body,
+  ) {
     output.add(markdown ? '## $label\n\n' : '[$label]\n');
     final fence = markdown ? _fence(body) : '';
     if (markdown) output.add('${fence}text\n');
@@ -125,6 +163,7 @@ abstract final class ReadableTranscriptEncoder {
     }
     output.add(markdown ? '\n$fence\n\n' : '\n\n');
   }
+
   static String _fence(String body) {
     var run = 0;
     var longest = 2;
@@ -135,6 +174,7 @@ abstract final class ReadableTranscriptEncoder {
     return '`' * (longest + 1);
   }
 }
+
 class _BoundedBytes implements Sink<List<int>> {
   final bytes = BytesBuilder(copy: false);
   @override
@@ -144,6 +184,7 @@ class _BoundedBytes implements Sink<List<int>> {
     }
     bytes.add(data);
   }
+
   @override
   void close() {}
 }

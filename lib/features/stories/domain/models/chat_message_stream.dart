@@ -21,7 +21,7 @@ ChatTurn _freezeLinkState(ChatTurn state) => ChatTurn.withReplies(
             ? null
             : List.unmodifiable(reply.resourcePins!),
         sampling: reply.sampling,
-        mvuRanges: List.unmodifiable(reply.mvuRanges),
+        variableReleaseRanges: List.unmodifiable(reply.variableReleaseRanges),
       ),
   ],
   assistantCandidateIds: state.hasExplicitAssistantCandidateIds
@@ -34,8 +34,11 @@ ChatTurn _freezeLinkState(ChatTurn state) => ChatTurn.withReplies(
 
 /// Only compatibility state lives here; message bodies live in the stream.
 final class ChatTurnLink {
-  ChatTurnLink({required ChatTurn state, required this.userMessageId,
-    required this.assistantMessageId}) : state = _freezeLinkState(state);
+  ChatTurnLink({
+    required ChatTurn state,
+    required this.userMessageId,
+    required this.assistantMessageId,
+  }) : state = _freezeLinkState(state);
 
   final ChatTurn state;
   final String? userMessageId;
@@ -63,7 +66,9 @@ final class ChatMessageStream {
     this.openingMessageId,
     this.openingVisibility = ChatMessageVisibility.visible,
     List<ChatTurnLink> turnLinks = const [],
-    Map<String, Object?> chatMetadata = const {'variables': <String, Object?>{}},
+    Map<String, Object?> chatMetadata = const {
+      'variables': <String, Object?>{},
+    },
     Map<String, Object?> characterVariables = const {},
   }) : messages = List<ChatMessageRecord>.unmodifiable(messages),
        chatMetadata = ChatOpaqueData.freeze(chatMetadata),
@@ -75,9 +80,12 @@ final class ChatMessageStream {
       _invalid();
     }
     ChatOpaqueData.checkTotal([
-      this.chatMetadata, this.characterVariables,
+      this.chatMetadata,
+      this.characterVariables,
       for (final message in messages) ...[
-        message.extra, ...message.variables, ...message.swipeInfo,
+        message.extra,
+        ...message.variables,
+        ...message.swipeInfo,
       ],
     ]);
     final byId = <String, ChatMessageRecord>{};
@@ -91,13 +99,15 @@ final class ChatMessageStream {
     }
     _messageIndices = Map<String, int>.unmodifiable(indices);
     this.turnLinks = List<ChatTurnLink>.unmodifiable([
-      for (final link in turnLinks) _bindLegacyLink(link, byId[link.assistantMessageId]),
+      for (final link in turnLinks)
+        _bindLegacyLink(link, byId[link.assistantMessageId]),
     ]);
     final used = <String>{};
     final opening = openingMessageId;
     if (opening != null) {
       final message = byId[opening];
-      if (message == null || message.role != ChatMessageRole.assistant ||
+      if (message == null ||
+          message.role != ChatMessageRole.assistant ||
           !_matches(message, openingVisibility)) {
         _invalid();
       }
@@ -111,21 +121,29 @@ final class ChatMessageStream {
       final userId = link.userMessageId;
       final assistant = byId[link.assistantMessageId];
       final assistantIndex = indexOfId(link.assistantMessageId);
-      if (!turnIds.add(link.state.id) || !used.add(link.assistantMessageId) ||
-          assistant == null || assistant.role != ChatMessageRole.assistant ||
+      if (!turnIds.add(link.state.id) ||
+          !used.add(link.assistantMessageId) ||
+          assistant == null ||
+          assistant.role != ChatMessageRole.assistant ||
           link.state.assistantCandidateIds.any(
             (id) => !assistant.candidateIds.contains(id),
-          ) || assistantIndex <= lastIndex ||
+          ) ||
+          assistantIndex <= lastIndex ||
           !_matches(assistant, link.state.assistantVisibility)) {
         _invalid();
       }
       if (userId == null) {
-        if (link.state.userVisibility != ChatMessageVisibility.deleted) _invalid();
+        if (link.state.userVisibility != ChatMessageVisibility.deleted) {
+          _invalid();
+        }
       } else {
         final user = byId[userId];
         final userIndex = indexOfId(userId);
-        if (!used.add(userId) || user == null || user.role != ChatMessageRole.user ||
-            userIndex <= lastIndex || assistantIndex <= userIndex ||
+        if (!used.add(userId) ||
+            user == null ||
+            user.role != ChatMessageRole.user ||
+            userIndex <= lastIndex ||
+            assistantIndex <= userIndex ||
             !_matches(user, link.state.userVisibility)) {
           _invalid();
         }
@@ -146,7 +164,10 @@ final class ChatMessageStream {
   final Map<String, Object?> characterVariables;
 
   /// 旧调用者没有候选身份时只在首次链接按记录原位置绑定；已有身份不重算。
-  static ChatTurnLink _bindLegacyLink(ChatTurnLink link, ChatMessageRecord? message) {
+  static ChatTurnLink _bindLegacyLink(
+    ChatTurnLink link,
+    ChatMessageRecord? message,
+  ) {
     final state = link.state;
     if (state.hasExplicitAssistantCandidateIds || message == null) return link;
     final List<String> ids;
@@ -160,8 +181,11 @@ final class ChatMessageStream {
     }
     return ChatTurnLink(
       state: ChatTurn.withReplies(
-        id: state.id, userText: '', replies: state.replies,
-        assistantCandidateIds: ids, selectedReply: state.selectedReply,
+        id: state.id,
+        userText: '',
+        replies: state.replies,
+        assistantCandidateIds: ids,
+        selectedReply: state.selectedReply,
         userVisibility: state.userVisibility,
         assistantVisibility: state.assistantVisibility,
       ),
@@ -180,9 +204,8 @@ final class ChatMessageStream {
   ChatMessageRecord? get opening =>
       openingMessageId == null ? null : messageAt(indexOfId(openingMessageId!));
 
-  List<ChatTurn> projectTurns() => List<ChatTurn>.unmodifiable(
-    turnLinks.map(_projectTurn),
-  );
+  List<ChatTurn> projectTurns() =>
+      List<ChatTurn>.unmodifiable(turnLinks.map(_projectTurn));
 
   /// 单个链接的只读回合投影，供按身份写入时读取当前候选状态。
   ChatTurn projectTurnAt(int index) => _projectTurn(turnLinks[index]);
@@ -211,8 +234,7 @@ final class ChatMessageStream {
     final aligned = states.length == assistant.swipes.length;
     final stateCandidateIds = link.state.assistantCandidateIds;
     final statesById = {
-      for (var i = 0; i < states.length; i++)
-        stateCandidateIds[i]: states[i],
+      for (var i = 0; i < states.length; i++) stateCandidateIds[i]: states[i],
     };
     // 旧链接可能只保存选中候选的状态；身份不匹配的正文不继承授权。
     return ChatTurn.withReplies(
@@ -224,7 +246,8 @@ final class ChatMessageStream {
             aligned
                 ? statesById[assistant.candidateIds[index]]!.withText(text)
                 : statesById[assistant.candidateIds[index]]!
-                    .withText(text).withMvuRanges(const [])
+                      .withText(text)
+                      .withVariableReleaseRanges(const [])
           else
             ChatReply(
               text: text,
@@ -242,40 +265,74 @@ final class ChatMessageStream {
 
   /// Explicit legacy adapter. Names and dates missing in old versions use
   /// session-level values, never the current clock or random identifiers.
-  factory ChatMessageStream.fromTurns({required String opening,
+  factory ChatMessageStream.fromTurns({
+    required String opening,
     required ChatMessageVisibility openingVisibility,
-    required List<ChatTurn> turns, required String characterName,
-    required DateTime createdAt}) {
+    required List<ChatTurn> turns,
+    required String characterName,
+    required DateTime createdAt,
+  }) {
     final messages = <ChatMessageRecord>[
-      ChatMessageRecord(id: 'msg-opening', role: ChatMessageRole.assistant,
-        name: characterName, hidden: !openingVisibility.includedInHistory,
-        mes: opening, createdAt: createdAt),
+      ChatMessageRecord(
+        id: 'msg-opening',
+        role: ChatMessageRole.assistant,
+        name: characterName,
+        hidden: !openingVisibility.includedInHistory,
+        mes: opening,
+        createdAt: createdAt,
+      ),
     ];
     final links = <ChatTurnLink>[];
     for (final turn in turns) {
       final userId = 'msg-${turn.id}-user';
       final assistantId = 'msg-${turn.id}-assistant';
-      messages.add(ChatMessageRecord(id: userId, role: ChatMessageRole.user,
-        name: '', hidden: !turn.userVisibility.includedInHistory,
-        mes: turn.userText, createdAt: createdAt));
-      messages.add(ChatMessageRecord(id: assistantId, role: ChatMessageRole.assistant,
-        name: characterName, hidden: !turn.assistantVisibility.includedInHistory,
-        mes: turn.assistantText,
-        swipes: [for (final reply in turn.replies) reply.text],
-        candidateIds: turn.assistantCandidateIds,
-        swipeId: turn.selectedReply,
-        createdAt: createdAt));
-      links.add(ChatTurnLink(state: turn, userMessageId: userId,
-        assistantMessageId: assistantId));
+      messages.add(
+        ChatMessageRecord(
+          id: userId,
+          role: ChatMessageRole.user,
+          name: '',
+          hidden: !turn.userVisibility.includedInHistory,
+          mes: turn.userText,
+          createdAt: createdAt,
+        ),
+      );
+      messages.add(
+        ChatMessageRecord(
+          id: assistantId,
+          role: ChatMessageRole.assistant,
+          name: characterName,
+          hidden: !turn.assistantVisibility.includedInHistory,
+          mes: turn.assistantText,
+          swipes: [for (final reply in turn.replies) reply.text],
+          candidateIds: turn.assistantCandidateIds,
+          swipeId: turn.selectedReply,
+          createdAt: createdAt,
+        ),
+      );
+      links.add(
+        ChatTurnLink(
+          state: turn,
+          userMessageId: userId,
+          assistantMessageId: assistantId,
+        ),
+      );
     }
-    return ChatMessageStream(messages: messages, openingMessageId: 'msg-opening',
-      openingVisibility: openingVisibility, turnLinks: links);
+    return ChatMessageStream(
+      messages: messages,
+      openingMessageId: 'msg-opening',
+      openingVisibility: openingVisibility,
+      turnLinks: links,
+    );
   }
 
   /// Reconcile legacy UI state without rebuilding or losing unprojected data.
-  ChatMessageStream reconcile({required String opening,
-    required ChatMessageVisibility openingVisibility, required List<ChatTurn> turns,
-    required String characterName, required DateTime createdAt}) {
+  ChatMessageStream reconcile({
+    required String opening,
+    required ChatMessageVisibility openingVisibility,
+    required List<ChatTurn> turns,
+    required String characterName,
+    required DateTime createdAt,
+  }) {
     final linksByTurn = {for (final link in turnLinks) link.state.id: link};
     final boundTurns = <ChatTurn>[];
     for (final turn in turns) {
@@ -295,78 +352,132 @@ final class ChatMessageStream {
       } else {
         _invalid();
       }
-      boundTurns.add(ChatTurn.withReplies(
-        id: turn.id, userText: turn.userText, replies: turn.replies,
-        assistantCandidateIds: ids, selectedReply: turn.selectedReply,
-        userVisibility: turn.userVisibility,
-        assistantVisibility: turn.assistantVisibility,
-      ));
+      boundTurns.add(
+        ChatTurn.withReplies(
+          id: turn.id,
+          userText: turn.userText,
+          replies: turn.replies,
+          assistantCandidateIds: ids,
+          selectedReply: turn.selectedReply,
+          userVisibility: turn.userVisibility,
+          assistantVisibility: turn.assistantVisibility,
+        ),
+      );
     }
-    final fresh = ChatMessageStream.fromTurns(opening: opening,
-      openingVisibility: openingVisibility, turns: boundTurns,
-      characterName: characterName, createdAt: createdAt);
+    final fresh = ChatMessageStream.fromTurns(
+      opening: opening,
+      openingVisibility: openingVisibility,
+      turns: boundTurns,
+      characterName: characterName,
+      createdAt: createdAt,
+    );
     final replacements = <String, ChatMessageRecord>{};
     final links = <ChatTurnLink>[];
     final retained = <String>{};
     var lastExistingTurnIndex = -1;
-    final oldBound = {?openingMessageId,
-      for (final link in turnLinks) ...[?link.userMessageId, link.assistantMessageId]};
-    String merge(String freshId, String? oldId, ChatMessageVisibility visibility,
-        ChatMessageVisibility? previousVisibility, {bool multiSwipe = false}) {
+    final oldBound = {
+      ?openingMessageId,
+      for (final link in turnLinks) ...[
+        ?link.userMessageId,
+        link.assistantMessageId,
+      ],
+    };
+    String merge(
+      String freshId,
+      String? oldId,
+      ChatMessageVisibility visibility,
+      ChatMessageVisibility? previousVisibility, {
+      bool multiSwipe = false,
+    }) {
       final next = fresh.messages[fresh.indexOfId(freshId)];
       final old = oldId == null ? null : messageAt(indexOfId(oldId));
       final ChatMessageRecord value;
       if (old == null) {
         value = next;
       } else if (multiSwipe) {
-        final deleted = visibility == ChatMessageVisibility.deleted &&
+        final deleted =
+            visibility == ChatMessageVisibility.deleted &&
             previousVisibility != ChatMessageVisibility.deleted;
         value = ChatMessageRecord(
-          id: old.id, role: old.role, name: old.name,
-          hidden: next.hidden, mes: next.mes, createdAt: old.createdAt,
-          swipes: next.swipes, candidateIds: next.candidateIds, swipeId: next.swipeId,
-          variables: deleted ? const [] : [
-            for (final candidateId in next.candidateIds)
-              old.candidateIds.contains(candidateId)
-                  ? old.variables[old.candidateIds.indexOf(candidateId)]
-                  : const <String, Object?>{},
-          ],
-          swipeInfo: deleted ? const [] : [
-            for (final candidateId in next.candidateIds)
-              old.candidateIds.contains(candidateId)
-                  ? old.swipeInfo[old.candidateIds.indexOf(candidateId)]
-                  : const <String, Object?>{},
-          ],
+          id: old.id,
+          role: old.role,
+          name: old.name,
+          hidden: next.hidden,
+          mes: next.mes,
+          createdAt: old.createdAt,
+          swipes: next.swipes,
+          candidateIds: next.candidateIds,
+          swipeId: next.swipeId,
+          variables: deleted
+              ? const []
+              : [
+                  for (final candidateId in next.candidateIds)
+                    old.candidateIds.contains(candidateId)
+                        ? old.variables[old.candidateIds.indexOf(candidateId)]
+                        : const <String, Object?>{},
+                ],
+          swipeInfo: deleted
+              ? const []
+              : [
+                  for (final candidateId in next.candidateIds)
+                    old.candidateIds.contains(candidateId)
+                        ? old.swipeInfo[old.candidateIds.indexOf(candidateId)]
+                        : const <String, Object?>{},
+                ],
           extra: old.extra,
         );
       } else {
-        value = old.withLegacyText(next.mes,
-          hidden: next.hidden, deleted: visibility == ChatMessageVisibility.deleted &&
-            previousVisibility != ChatMessageVisibility.deleted);
+        value = old.withLegacyText(
+          next.mes,
+          hidden: next.hidden,
+          deleted:
+              visibility == ChatMessageVisibility.deleted &&
+              previousVisibility != ChatMessageVisibility.deleted,
+        );
       }
       replacements[value.id] = value;
       retained.add(value.id);
       return value.id;
     }
-    final openingId = openingMessageId == null && opening.isEmpty ? null :
-      merge('msg-opening', openingMessageId, openingVisibility, this.openingVisibility);
+
+    final openingId = openingMessageId == null && opening.isEmpty
+        ? null
+        : merge(
+            'msg-opening',
+            openingMessageId,
+            openingVisibility,
+            this.openingVisibility,
+          );
     for (final link in fresh.turnLinks) {
       final old = linksByTurn[link.state.id];
       final oldAssistantIndex = old == null
           ? -1
           : indexOfId(old.assistantMessageId);
-      if (oldAssistantIndex >= 0 && oldAssistantIndex <= lastExistingTurnIndex) {
+      if (oldAssistantIndex >= 0 &&
+          oldAssistantIndex <= lastExistingTurnIndex) {
         _invalid();
       }
       if (oldAssistantIndex >= 0) lastExistingTurnIndex = oldAssistantIndex;
-      links.add(ChatTurnLink(state: link.state,
-        userMessageId: old != null && old.userMessageId == null
-            ? null
-            : merge(link.userMessageId!, old?.userMessageId,
-                link.state.userVisibility, old?.state.userVisibility),
-        assistantMessageId: merge(link.assistantMessageId, old?.assistantMessageId,
-          link.state.assistantVisibility, old?.state.assistantVisibility,
-          multiSwipe: true)));
+      links.add(
+        ChatTurnLink(
+          state: link.state,
+          userMessageId: old != null && old.userMessageId == null
+              ? null
+              : merge(
+                  link.userMessageId!,
+                  old?.userMessageId,
+                  link.state.userVisibility,
+                  old?.state.userVisibility,
+                ),
+          assistantMessageId: merge(
+            link.assistantMessageId,
+            old?.assistantMessageId,
+            link.state.assistantVisibility,
+            old?.state.assistantVisibility,
+            multiSwipe: true,
+          ),
+        ),
+      );
     }
     final result = <ChatMessageRecord>[];
     final ordered = replacements.values.toList(growable: false);
@@ -387,9 +498,14 @@ final class ChatMessageStream {
     result.addAll(ordered.skip(cursor));
     // Reordering existing turns is outside the legacy UI contract; reject it
     // rather than silently move hidden/system messages to another position.
-    return ChatMessageStream(messages: result, openingMessageId: openingId,
-      openingVisibility: openingVisibility, turnLinks: links,
-      chatMetadata: chatMetadata, characterVariables: characterVariables);
+    return ChatMessageStream(
+      messages: result,
+      openingMessageId: openingId,
+      openingVisibility: openingVisibility,
+      turnLinks: links,
+      chatMetadata: chatMetadata,
+      characterVariables: characterVariables,
+    );
   }
 
   /// Removes the selected reply and its own variables together. All remaining
@@ -407,16 +523,32 @@ final class ChatMessageStream {
     final info = [...message.swipeInfo]..removeAt(removed);
     final selected = state.selectedReply;
     final next = ChatMessageRecord(
-      id: id, role: message.role, name: message.name, hidden: message.hidden,
-      createdAt: message.createdAt, mes: texts[selected], swipes: texts,
-      candidateIds: candidateIds, swipeId: selected, variables: variables, swipeInfo: info, extra: message.extra,
+      id: id,
+      role: message.role,
+      name: message.name,
+      hidden: message.hidden,
+      createdAt: message.createdAt,
+      mes: texts[selected],
+      swipes: texts,
+      candidateIds: candidateIds,
+      swipeId: selected,
+      variables: variables,
+      swipeInfo: info,
+      extra: message.extra,
     );
     return copyWith(
-      messages: [for (final record in messages) record.id == id ? next : record],
-      turnLinks: [for (final item in turnLinks)
-        identical(item, link)
-            ? ChatTurnLink(state: state, userMessageId: item.userMessageId, assistantMessageId: id)
-            : item,
+      messages: [
+        for (final record in messages) record.id == id ? next : record,
+      ],
+      turnLinks: [
+        for (final item in turnLinks)
+          identical(item, link)
+              ? ChatTurnLink(
+                  state: state,
+                  userMessageId: item.userMessageId,
+                  assistantMessageId: id,
+                )
+              : item,
       ],
     );
   }
@@ -440,10 +572,13 @@ final class ChatMessageStream {
     characterVariables: characterVariables ?? this.characterVariables,
   );
 
-  static bool _matches(ChatMessageRecord message, ChatMessageVisibility visibility) =>
+  static bool _matches(
+    ChatMessageRecord message,
+    ChatMessageVisibility visibility,
+  ) =>
       message.hidden == !visibility.includedInHistory &&
       (visibility != ChatMessageVisibility.deleted ||
-        message.swipes.every((text) => text.isEmpty));
+          message.swipes.every((text) => text.isEmpty));
 
   static Never _invalid() =>
       throw const ChatSessionFailure(ChatSessionFailureKind.invalidRecord);

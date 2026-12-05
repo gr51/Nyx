@@ -227,12 +227,12 @@ final class ChatSession {
       return;
     }
     final selected = completed.replies[completed.selectedReply];
-    final ranges = selected.mvuRanges;
+    final ranges = selected.variableReleaseRanges;
     final start = prefix.length;
     final end = selected.text.length;
     if (start >= end ||
         !selected.text.startsWith(prefix) ||
-        ranges.length >= ChatReply.maxMvuRanges ||
+        ranges.length >= ChatReply.maxVariableReleaseRanges ||
         (ranges.isNotEmpty && ranges.last.end > start)) {
       return;
     }
@@ -250,7 +250,7 @@ final class ChatSession {
       messageStream.withCandidate(
         completed.id,
         completed.assistantCandidateIds[completed.selectedReply],
-        (reply) => reply.withMvuRanges([...ranges, range]),
+        (reply) => reply.withVariableReleaseRanges([...ranges, range]),
       ),
     );
   }
@@ -877,8 +877,9 @@ final class ChatSession {
     for (final record in stream.messages.take(stop)) {
       if (record.hidden || unfinished.contains(record.id)) continue;
       if (record.mes.isEmpty &&
-          ChatImageAttachment.fromExtra(record.extra).isEmpty)
+          ChatImageAttachment.fromExtra(record.extra).isEmpty) {
         continue;
+      }
       labels.add(
         record.role == ChatMessageRole.assistant &&
                 record.name.trim().isNotEmpty

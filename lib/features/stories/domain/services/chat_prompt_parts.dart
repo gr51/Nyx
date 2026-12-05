@@ -28,7 +28,7 @@ final _exampleSeparator = RegExp('<START>', caseSensitive: false);
 typedef DepthNote = ({int depth, int order, PromptRole role, String text});
 
 /// 规范流按存储顺序保留独立 system/旁白行；旧调用方可继续提供 turns。
-/// 目标回合之前只纳入完整回复，隐藏/删除不发送，助手正文剥离 MVU 指令块。
+/// 目标回合之前只纳入完整回复，隐藏/删除不发送，助手正文交给启用的插件剥离指令块。
 List<ChatMessage> buildChatHistory({
   required String opening,
   required List<ChatTurn> turns,
@@ -59,13 +59,25 @@ List<ChatMessage> buildChatHistory({
           : record.mes;
       final images = ChatImageAttachment.fromExtra(record.extra);
       if (content.isNotEmpty || images.isNotEmpty) {
-        history.add(ChatMessage(role: record.role, content: content, images: images));
+        history.add(
+          ChatMessage(role: record.role, content: content, images: images),
+        );
       }
     }
-    final userRecord = target?.userMessageId == null ? null : messageStream.messages
-        .where((m) => m.id == target!.userMessageId).firstOrNull;
-    history.add(ChatMessage(role: ChatMessageRole.user, content: pending.userText,
-      images: userRecord == null ? const [] : ChatImageAttachment.fromExtra(userRecord.extra)));
+    final userRecord = target?.userMessageId == null
+        ? null
+        : messageStream.messages
+              .where((m) => m.id == target!.userMessageId)
+              .firstOrNull;
+    history.add(
+      ChatMessage(
+        role: ChatMessageRole.user,
+        content: pending.userText,
+        images: userRecord == null
+            ? const []
+            : ChatImageAttachment.fromExtra(userRecord.extra),
+      ),
+    );
     return history;
   }
   final history = <ChatMessage>[

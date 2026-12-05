@@ -20,8 +20,15 @@ import 'chat_prompt_parts.dart';
 
 final class ChatRuleEvaluation {
   ChatRuleEvaluation._(
-    this.pack, this.before, this._overrides, this._onceIds, this._sources,
-    this._tailTurnId, this._parentState, this._text, this._swipeIndex,
+    this.pack,
+    this.before,
+    this._overrides,
+    this._onceIds,
+    this._sources,
+    this._tailTurnId,
+    this._parentState,
+    this._text,
+    this._swipeIndex,
     this._isAuthorized,
   );
 
@@ -48,8 +55,9 @@ final class ChatRuleEvaluation {
     int swipeIndex = 0,
   }) {
     final state = _selectedState(session.messageStream);
-    final sources = snapshot.values[VariableAddress.chat(session.id)]?.entries
-        ?? const <String, Object?>{};
+    final sources =
+        snapshot.values[VariableAddress.chat(session.id)]?.entries ??
+        const <String, Object?>{};
     final overrides = _applicableOverrides(state, sources);
     final once = _readOnce(state);
     final context = <String, Object?>{...sources, ...overrides};
@@ -58,18 +66,28 @@ final class ChatRuleEvaluation {
       pack: frozenPack,
       event: RuleTriggerEvent.beforeSend,
       context: RuleExecutionContext(
-        variables: context, messageText: text, swipeIndex: swipeIndex,
+        variables: context,
+        messageText: text,
+        swipeIndex: swipeIndex,
         emittedOnceIds: once,
       ),
     );
-    // 只保存规则改变的键，不能把 MVU 投影整体写回基础变量后再次重放。
-    return ChatRuleEvaluation._(frozenPack, result,
+    // 只保存规则改变的键，不能把回复变量投影整体写回基础变量后再次重放。
+    return ChatRuleEvaluation._(
+      frozenPack,
+      result,
       _changes(overrides, context, result.variables),
-      {...once, ...result.newlyEmittedOnceIds}, sources,
+      {...once, ...result.newlyEmittedOnceIds},
+      sources,
       session.turns.lastOrNull?.id,
-      _selectedState(session.messageStream,
-        endBefore: session.turns.length - 1),
-      text, swipeIndex, isAuthorized);
+      _selectedState(
+        session.messageStream,
+        endBefore: session.turns.length - 1,
+      ),
+      text,
+      swipeIndex,
+      isAuthorized,
+    );
   }
 
   /// 当前候选路径的只读变量视图；外部变量写入优先于已经失效的规则覆盖。
@@ -81,29 +99,41 @@ final class ChatRuleEvaluation {
     });
   }
 
-  VariableSnapshot promptSnapshot(VariableSnapshot original, String sessionId) =>
-      VariableSnapshot.fromValues(revision: original.revision, values: {
-        ...original.values,
-        VariableAddress.chat(sessionId): VariableValues(before.variables),
-      });
+  VariableSnapshot promptSnapshot(
+    VariableSnapshot original,
+    String sessionId,
+  ) => VariableSnapshot.fromValues(
+    revision: original.revision,
+    values: {
+      ...original.values,
+      VariableAddress.chat(sessionId): VariableValues(before.variables),
+    },
+  );
 
   String systemText(RulePromptPosition position) => before.promptContributions
       .where((item) => item.position == position)
-      .map((item) => item.content).join('\n');
+      .map((item) => item.content)
+      .join('\n');
 
   List<DepthNote> get depthNotes => [
     for (final item in before.promptContributions)
       if (item.position == RulePromptPosition.atDepth)
-        (depth: item.depth, order: item.order, role: PromptRole.system,
-          text: item.content),
+        (
+          depth: item.depth,
+          order: item.order,
+          role: PromptRole.system,
+          text: item.content,
+        ),
   ];
 
   /// 调用方须先确认 attempt 仍有效；这里无异步、无仓库写入或自动生成请求。
   /// 成功完成回复推进一个回合，临时 Buff 默认在此到期；显式 payload 可覆盖到期信号。
-  List<String> complete(ChatSession session, ChatTurn turn, {
+  List<String> complete(
+    ChatSession session,
+    ChatTurn turn, {
     Map<String, Object?> eventPayload = const {},
   }) {
-    if ((_isAuthorized != null && !_isAuthorized!()) ||
+    if ((_isAuthorized != null && !_isAuthorized()) ||
         turn.status != ChatTurnStatus.complete ||
         turn.assistantVisibility == ChatMessageVisibility.deleted) {
       return const [];
@@ -118,14 +148,19 @@ final class ChatRuleEvaluation {
       return const [];
     }
     final link = stream.turnLinks[turnIndex];
-    final message = stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
+    final message = stream.messageAt(
+      stream.indexOfId(link.assistantMessageId),
+    )!;
     final candidateId = turn.assistantCandidateIds[turn.selectedReply];
     final candidateIndex = message.swipeId;
     if (message.candidateIds[candidateIndex] != candidateId) return const [];
     final paths = _pathsThrough(session, stream, turnIndex);
     final existing = _asMap(message.selectedInfo[metadataKey]);
     // 同一候选的完成回调即使换了求值器实例也不能再次结算。
-    if (existing['path'] == paths.canonical || existing['path'] == paths.legacy) return const [];
+    if (existing['path'] == paths.canonical ||
+        existing['path'] == paths.legacy) {
+      return const [];
+    }
     final path = paths.canonical;
 
     var acceptedOverrides = _overrides;
@@ -136,9 +171,12 @@ final class ChatRuleEvaluation {
       final parentOnce = _readOnce(_parentState);
       final input = {..._sources, ...parentOverrides};
       final before = _engine.evaluate(
-        pack: pack, event: RuleTriggerEvent.beforeSend,
+        pack: pack,
+        event: RuleTriggerEvent.beforeSend,
         context: RuleExecutionContext(
-          variables: input, messageText: _text, swipeIndex: _swipeIndex,
+          variables: input,
+          messageText: _text,
+          swipeIndex: _swipeIndex,
           emittedOnceIds: parentOnce,
         ),
       );
@@ -146,19 +184,20 @@ final class ChatRuleEvaluation {
       acceptedOnce = {...parentOnce, ...before.newlyEmittedOnceIds};
     }
     final sources = session.projectedChatVariables();
-    // 新回复的 MVU 写入优先于发送前的旧覆盖，避免旧钳位遮住本轮更新。
+    // 新回复的变量投影优先于发送前的旧覆盖，避免旧钳位遮住本轮更新。
     final overrides = _applicableOverrides({
-      'variables': acceptedOverrides, 'sources': _sources,
+      'variables': acceptedOverrides,
+      'sources': _sources,
     }, sources);
-    final context = <String, Object?>{
-      ...sources, ...overrides,
-    };
+    final context = <String, Object?>{...sources, ...overrides};
     final result = _engine.evaluate(
       pack: pack,
       event: RuleTriggerEvent.afterReply,
       context: RuleExecutionContext(
-        variables: context, messageText: turn.assistantText,
-        swipeIndex: candidateIndex, emittedOnceIds: acceptedOnce,
+        variables: context,
+        messageText: turn.assistantText,
+        swipeIndex: candidateIndex,
+        emittedOnceIds: acceptedOnce,
         eventPayload: {
           'turnCompleted': true,
           'expireTemporaryBuffs': true,
@@ -172,7 +211,8 @@ final class ChatRuleEvaluation {
     final variables = VariableValues(
       _changes(overrides, context, result.variables),
     ).entries;
-    final once = {...acceptedOnce, ...result.newlyEmittedOnceIds}.toList()..sort();
+    final once = {...acceptedOnce, ...result.newlyEmittedOnceIds}.toList()
+      ..sort();
     if (once.length > 4096) throw const FormatException('规则去重状态超出预算');
     final branch = <String, Object?>{
       'path': path,
@@ -184,37 +224,48 @@ final class ChatRuleEvaluation {
       'onceIds': once,
     };
     final updated = ChatMessageRecord(
-      id: message.id, role: message.role, name: message.name,
-      hidden: message.hidden, mes: message.mes, createdAt: message.createdAt,
-      swipes: message.swipes, candidateIds: message.candidateIds,
+      id: message.id,
+      role: message.role,
+      name: message.name,
+      hidden: message.hidden,
+      mes: message.mes,
+      createdAt: message.createdAt,
+      swipes: message.swipes,
+      candidateIds: message.candidateIds,
       swipeId: message.swipeId,
-      variables: message.variables, extra: message.extra,
+      variables: message.variables,
+      extra: message.extra,
       swipeInfo: [
         for (final (index, info) in message.swipeInfo.indexed)
-          if (index == candidateIndex) {...info, metadataKey: branch}
-          else info,
+          if (index == candidateIndex) {...info, metadataKey: branch} else info,
       ],
     );
     final oldState = _asMap(stream.chatMetadata[metadataKey]);
     // 最终发布门与持久会话授权同刻复核，过期授权不写入规则状态。
-    if (_isAuthorized != null && !_isAuthorized!()) {
+    if (_isAuthorized != null && !_isAuthorized()) {
       return const [];
     }
-    session.replaceMessageStream(stream.copyWith(
-      messages: [for (final item in stream.messages)
-        if (item.id == updated.id) updated else item],
-      chatMetadata: {
-        ...stream.chatMetadata,
-        // 保留旧调用者读取的字段；新求值以候选记录为准。
-        metadataKey: {
-          ...oldState,
-          'variables': variables, 'onceIds': once,
-          'branchVersion': 1,
-          'legacy': oldState['branchVersion'] == 1
-              ? _asMap(oldState['legacy']) : oldState,
+    session.replaceMessageStream(
+      stream.copyWith(
+        messages: [
+          for (final item in stream.messages)
+            if (item.id == updated.id) updated else item,
+        ],
+        chatMetadata: {
+          ...stream.chatMetadata,
+          // 保留旧调用者读取的字段；新求值以候选记录为准。
+          metadataKey: {
+            ...oldState,
+            'variables': variables,
+            'onceIds': once,
+            'branchVersion': 1,
+            'legacy': oldState['branchVersion'] == 1
+                ? _asMap(oldState['legacy'])
+                : oldState,
+          },
         },
-      },
-    ));
+      ),
+    );
     return result.notices;
   }
 
@@ -224,11 +275,13 @@ final class ChatRuleEvaluation {
   static Set<String> _readOnce(Map<String, Object?> state) {
     final raw = state['onceIds'];
     return raw is List<Object?>
-        ? raw.whereType<String>().take(4096).toSet() : <String>{};
+        ? raw.whereType<String>().take(4096).toSet()
+        : <String>{};
   }
 
   static Map<String, Object?> _applicableOverrides(
-    Map<String, Object?> state, Map<String, Object?> sources,
+    Map<String, Object?> state,
+    Map<String, Object?> sources,
   ) {
     final variables = VariableValues(_asMap(state['variables'])).entries;
     if (!state.containsKey('sources')) return variables;
@@ -242,23 +295,32 @@ final class ChatRuleEvaluation {
   }
 
   /// Replays branch state in canonical stream order. Turn projections remain
-  /// useful for MVU ranges, but they must not define which messages exist.
+  /// useful for released variable ranges, but they must not define which messages exist.
   static Map<String, Object?> _selectedState(
-    ChatMessageStream stream, {int? endBefore, String? boundaryTurnId}
-  ) {
+    ChatMessageStream stream, {
+    int? endBefore,
+    String? boundaryTurnId,
+  }) {
     final root = _asMap(stream.chatMetadata[metadataKey]);
     // Metadata written before the stream branch format remains authoritative.
     if (root['branchVersion'] != 1) return root;
     var state = _asMap(root['legacy']);
-    final boundary = boundaryTurnId ?? (endBefore == null || endBefore < 0 ||
-            endBefore >= stream.turnLinks.length
-        ? null : stream.turnLinks[endBefore].state.id);
-    final projected = {for (final link in stream.turnLinks) link.state.id: link.state};
+    final boundary =
+        boundaryTurnId ??
+        (endBefore == null ||
+                endBefore < 0 ||
+                endBefore >= stream.turnLinks.length
+            ? null
+            : stream.turnLinks[endBefore].state.id);
+    final projected = {
+      for (final link in stream.turnLinks) link.state.id: link.state,
+    };
     var path = '';
     var legacyPath = '';
     for (final entry in stream.projectEntries()) {
       final link = entry.turn;
-      if (boundary != null && link?.state.id == boundary &&
+      if (boundary != null &&
+          link?.state.id == boundary &&
           link?.assistantMessageId == entry.record.id) {
         break;
       }
@@ -266,8 +328,9 @@ final class ChatRuleEvaluation {
       path = paths.canonical;
       legacyPath = paths.legacy;
       if (entry.record.role != ChatMessageRole.assistant ||
-          (link != null && link.state.assistantVisibility ==
-              ChatMessageVisibility.deleted)) {
+          (link != null &&
+              link.state.assistantVisibility ==
+                  ChatMessageVisibility.deleted)) {
         continue;
       }
       final candidate = _asMap(entry.record.selectedInfo[metadataKey]);
@@ -282,7 +345,9 @@ final class ChatRuleEvaluation {
   /// Returns the path at a turn's canonical assistant message, including any
   /// independent stream entries that precede it.
   static ({String canonical, String legacy}) _pathsThrough(
-    ChatSession session, ChatMessageStream stream, int end,
+    ChatSession session,
+    ChatMessageStream stream,
+    int end,
   ) {
     final target = session.turns[end].id;
     final projected = {for (final turn in session.turns) turn.id: turn};
@@ -334,52 +399,96 @@ final class ChatRuleEvaluation {
     final legacySlot = candidateId.startsWith(migratedPrefix)
         ? int.tryParse(candidateId.substring(migratedPrefix.length))
         : null;
-    final Object identity = legacySlot != null &&
-            legacySlot >= 0 && legacySlot < ChatTurn.maxReplies &&
+    final Object identity =
+        legacySlot != null &&
+            legacySlot >= 0 &&
+            legacySlot < ChatTurn.maxReplies &&
             candidateId == '$migratedPrefix$legacySlot'
-        ? legacySlot : candidateId;
-    return sha256.convert(utf8.encode(jsonEncode([
-      parent, turn.id, identity, message.mes,
-      turn.assistantVisibility.name,
-      [for (final range in turn.replies[turn.selectedReply].mvuRanges)
-        [range.start, range.end]],
-    ]))).toString();
+        ? legacySlot
+        : candidateId;
+    return sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              parent,
+              turn.id,
+              identity,
+              message.mes,
+              turn.assistantVisibility.name,
+              [
+                for (final range
+                    in turn.replies[turn.selectedReply].variableReleaseRanges)
+                  [range.start, range.end],
+              ],
+            ]),
+          ),
+        )
+        .toString();
   }
 
-  static String _nextLegacyPath(String parent, ChatTurn turn) => sha256.convert(
-    utf8.encode(jsonEncode([
-      parent, turn.id, turn.selectedReply, turn.assistantText,
-      turn.assistantVisibility.name,
-      [for (final range in turn.replies[turn.selectedReply].mvuRanges)
-        [range.start, range.end]],
-    ])),
-  ).toString();
+  static String _nextLegacyPath(String parent, ChatTurn turn) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            parent,
+            turn.id,
+            turn.selectedReply,
+            turn.assistantText,
+            turn.assistantVisibility.name,
+            [
+              for (final range
+                  in turn.replies[turn.selectedReply].variableReleaseRanges)
+                [range.start, range.end],
+            ],
+          ]),
+        ),
+      )
+      .toString();
 
   static String _nextMessagePath(String parent, ChatMessageRecord message) {
     final candidateId = message.candidateIds[message.swipeId];
-    return sha256.convert(utf8.encode(jsonEncode([
-      parent, 'message', message.id, message.role.name, candidateId,
-      message.mes, message.hidden,
-    ]))).toString();
+    return sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              parent,
+              'message',
+              message.id,
+              message.role.name,
+              candidateId,
+              message.mes,
+              message.hidden,
+            ]),
+          ),
+        )
+        .toString();
   }
 
-  static Map<String, Object?> _changes(Map<String, Object?> previous,
-      Map<String, Object?> input, Map<String, Object?> output) => {
+  static Map<String, Object?> _changes(
+    Map<String, Object?> previous,
+    Map<String, Object?> input,
+    Map<String, Object?> output,
+  ) => {
     ...previous,
     for (final entry in output.entries)
-      if (!input.containsKey(entry.key) || !_same(input[entry.key], entry.value))
+      if (!input.containsKey(entry.key) ||
+          !_same(input[entry.key], entry.value))
         entry.key: entry.value,
   };
 
   static bool _same(Object? a, Object? b) {
     if (identical(a, b)) return true;
     if (a is Map<String, Object?> && b is Map<String, Object?>) {
-      return a.length == b.length && a.entries.every((entry) =>
-        b.containsKey(entry.key) && _same(entry.value, b[entry.key]));
+      return a.length == b.length &&
+          a.entries.every(
+            (entry) =>
+                b.containsKey(entry.key) && _same(entry.value, b[entry.key]),
+          );
     }
     if (a is List<Object?> && b is List<Object?>) {
-      return a.length == b.length && [for (var i = 0; i < a.length; i++) i]
-        .every((i) => _same(a[i], b[i]));
+      return a.length == b.length &&
+          [for (var i = 0; i < a.length; i++) i]
+              .every((i) => _same(a[i], b[i]));
     }
     return a == b;
   }

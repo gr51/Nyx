@@ -53,8 +53,11 @@ final class ChatTurn {
         selectedReply < 0 ||
         selectedReply >= replies.length ||
         (assistantVisibility == ChatMessageVisibility.deleted &&
-            replies.any((reply) =>
-                reply.text.isNotEmpty || reply.mvuRanges.isNotEmpty))) {
+            replies.any(
+              (reply) =>
+                  reply.text.isNotEmpty ||
+                  reply.variableReleaseRanges.isNotEmpty,
+            ))) {
       throw ArgumentError('Invalid reply selection');
     }
   }
@@ -72,12 +75,14 @@ final class ChatTurn {
   final SamplingParameters? _sampling;
   final List<ChatReply>? _replies;
   final List<String>? _assistantCandidateIds;
+
   /// 供流链接区分首次迁移与已携带稳定身份的回合。
   final bool hasExplicitAssistantCandidateIds;
   final int selectedReply;
 
   /// 与 replies 位置对齐；位置、正文、生成状态均不是候选身份。
-  List<String> get assistantCandidateIds => _assistantCandidateIds ??
+  List<String> get assistantCandidateIds =>
+      _assistantCandidateIds ??
       ChatCandidateIdentity.resolve(messageId: 'msg-$id-assistant', count: 1);
 
   /// 消息流投影传入记录的稳定身份；旧回合按稳定消息 ID 和原位置迁移。
@@ -87,16 +92,18 @@ final class ChatTurn {
     return index < 0 || index >= ids.length ? null : ids[index];
   }
 
-  List<ChatReply> get replies => _replies ?? List.unmodifiable([
-    ChatReply(
-      text: _assistantText,
-      status: _status,
-      failure: _failure,
-      routing: _routing,
-      resourcePins: _resourcePins,
-      sampling: _sampling,
-    ),
-  ]);
+  List<ChatReply> get replies =>
+      _replies ??
+      List.unmodifiable([
+        ChatReply(
+          text: _assistantText,
+          status: _status,
+          failure: _failure,
+          routing: _routing,
+          resourcePins: _resourcePins,
+          sampling: _sampling,
+        ),
+      ]);
 
   String get assistantText => _replies?[selectedReply].text ?? _assistantText;
   ChatTurnStatus get status => _replies?[selectedReply].status ?? _status;
@@ -118,38 +125,44 @@ final class ChatTurn {
     id: id,
     userText: user == ChatMessageVisibility.deleted ? '' : userText,
     replies: assistant == ChatMessageVisibility.deleted
-        ? [replies[selectedReply].withText('').withMvuRanges(const [])]
+        ? [
+            replies[selectedReply]
+                .withText('')
+                .withVariableReleaseRanges(const []),
+          ]
         : replies,
     assistantCandidateIds: assistant == ChatMessageVisibility.deleted
         ? [assistantCandidateIds[selectedReply]]
         : assistantCandidateIds,
-    selectedReply: assistant == ChatMessageVisibility.deleted ? 0 : selectedReply,
+    selectedReply: assistant == ChatMessageVisibility.deleted
+        ? 0
+        : selectedReply,
     userVisibility: user ?? userVisibility,
     assistantVisibility: assistant ?? assistantVisibility,
   );
 
   ChatTurn withText({String? userText, String? assistantText}) =>
       ChatTurn.withReplies(
-    id: id,
-    userText: userVisibility == ChatMessageVisibility.deleted
-        ? ''
-        : userText ?? this.userText,
-    replies: [
-      for (final (index, reply) in replies.indexed)
-        if (index == selectedReply && assistantText != null)
-          reply.withText(
-            assistantVisibility == ChatMessageVisibility.deleted
-                ? ''
-                : assistantText,
-          )
-        else
-          reply,
-    ],
-    assistantCandidateIds: assistantCandidateIds,
-    selectedReply: selectedReply,
-    userVisibility: userVisibility,
-    assistantVisibility: assistantVisibility,
-  );
+        id: id,
+        userText: userVisibility == ChatMessageVisibility.deleted
+            ? ''
+            : userText ?? this.userText,
+        replies: [
+          for (final (index, reply) in replies.indexed)
+            if (index == selectedReply && assistantText != null)
+              reply.withText(
+                assistantVisibility == ChatMessageVisibility.deleted
+                    ? ''
+                    : assistantText,
+              )
+            else
+              reply,
+        ],
+        assistantCandidateIds: assistantCandidateIds,
+        selectedReply: selectedReply,
+        userVisibility: userVisibility,
+        assistantVisibility: assistantVisibility,
+      );
 
   ChatTurn withRouting(ChatTurnRouting? value) =>
       replaceReply(replies[selectedReply].withRouting(value));
@@ -193,10 +206,11 @@ final class ChatTurn {
     );
   }
 
-  ChatTurn _withReplies(List<ChatReply> value, int selected, {
+  ChatTurn _withReplies(
+    List<ChatReply> value,
+    int selected, {
     List<String>? candidateIds,
-  }) =>
-      ChatTurn.withReplies(
+  }) => ChatTurn.withReplies(
     id: id,
     userText: userText,
     replies: value,

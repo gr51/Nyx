@@ -3,7 +3,9 @@ import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart'
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+
 import 'mvu_patch_engine.dart';
+
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 /// 每个会话单独持有一个实例。投影不会把派生变量写回基础变量。
@@ -24,17 +26,18 @@ final class ChatMvuState {
   static bool acceptsRelease({
     required Map<String, Object?> variables,
     required ChatTurn turn,
-    required ChatMvuRange range,
+    required ReplyVariableReleaseRange range,
   }) {
     final text = turn.assistantText;
     return turn.assistantVisibility != ChatMessageVisibility.deleted &&
         _validRange(text, range) &&
         _tryApply(
-          variables,
-          text.substring(range.start, range.end),
-          turnId: turn.id,
-          swipeIndex: turn.selectedReply,
-        ) != null;
+              variables,
+              text.substring(range.start, range.end),
+              turnId: turn.id,
+              swipeIndex: turn.selectedReply,
+            ) !=
+            null;
   }
 
   /// [endBefore] 是不包含的物理回合索引，不随选中回复或可见性变化。
@@ -123,11 +126,15 @@ final class ChatMvuState {
   _MvuRelease? _releaseFor(ChatTurn turn, _MvuRelease? previous) {
     if (turn.assistantVisibility == ChatMessageVisibility.deleted) return null;
     final reply = turn.replies[turn.selectedReply];
-    final ranges = reply.mvuRanges;
-    if (ranges.isEmpty || ranges.length > ChatReply.maxMvuRanges) return null;
+    final ranges = reply.variableReleaseRanges;
+    if (ranges.isEmpty || ranges.length > ChatReply.maxVariableReleaseRanges) {
+      return null;
+    }
     var previousEnd = 0;
     for (final range in ranges) {
-      if (range.start < previousEnd || !_validRange(reply.text, range)) return null;
+      if (range.start < previousEnd || !_validRange(reply.text, range)) {
+        return null;
+      }
       previousEnd = range.end;
     }
     // 状态改变不撤销已发布的片段；流式增量不会影响重放缓存。
@@ -140,7 +147,7 @@ final class ChatMvuState {
     return _MvuRelease(turn.id, turn.selectedReply, reply);
   }
 
-  static bool _validRange(String text, ChatMvuRange range) =>
+  static bool _validRange(String text, ReplyVariableReleaseRange range) =>
       range.start >= 0 &&
       range.end > range.start &&
       range.end <= text.length &&
@@ -152,12 +159,14 @@ final class ChatMvuState {
   ) {
     var projected = variables;
     for (final text in release.segments) {
-      projected = _tryApply(
-        projected,
-        text,
-        turnId: release.turnId,
-        swipeIndex: release.swipeIndex,
-      ) ?? projected;
+      projected =
+          _tryApply(
+            projected,
+            text,
+            turnId: release.turnId,
+            swipeIndex: release.swipeIndex,
+          ) ??
+          projected;
     }
     return projected;
   }
@@ -214,20 +223,20 @@ final class ChatMvuState {
 final class _MvuRelease {
   _MvuRelease(this.turnId, this.swipeIndex, ChatReply reply)
     : _rawText = reply.text,
-      _ranges = reply.mvuRanges,
+      _ranges = reply.variableReleaseRanges,
       segments = [
-        for (final range in reply.mvuRanges)
+        for (final range in reply.variableReleaseRanges)
           reply.text.substring(range.start, range.end),
       ];
 
   final String turnId;
   final int swipeIndex;
-  final List<ChatMvuRange> _ranges;
+  final List<ReplyVariableReleaseRange> _ranges;
   final String _rawText;
   final List<String> segments;
 
   bool matches(ChatReply reply) {
-    final ranges = reply.mvuRanges;
+    final ranges = reply.variableReleaseRanges;
     if (!identical(ranges, _ranges)) {
       if (ranges.length != _ranges.length) return false;
       for (var i = 0; i < _ranges.length; i++) {
