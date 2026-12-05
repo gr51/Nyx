@@ -129,19 +129,19 @@ void main() {
     navigator.pushNamed(NyxRoutes.appearance);
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.widgetWithText(ListTile, '画布与背景'));
+    await _tap(tester, find.widgetWithText(InkWell, '画布与背景'));
     expect(find.byType(CanvasSettingsPage), findsOneWidget);
     navigator.pop();
     await tester.pumpAndSettle();
     expect(find.byType(AppearanceHubPage), findsOneWidget);
 
-    await _tap(tester, find.widgetWithText(ListTile, '本地背景图库'));
+    await _tap(tester, find.widgetWithText(InkWell, '本地背景图库'));
     expect(find.byType(LocalAssetsPage), findsOneWidget);
     navigator.pop();
     await tester.pumpAndSettle();
     expect(find.byType(AppearanceHubPage), findsOneWidget);
 
-    await _tap(tester, find.widgetWithText(ListTile, '字体与高亮'));
+    await _tap(tester, find.widgetWithText(InkWell, '字体与高亮'));
     expect(find.byType(TypographySettingsPage), findsOneWidget);
     navigator.pop();
     await tester.pumpAndSettle();

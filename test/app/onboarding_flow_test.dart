@@ -420,7 +420,8 @@ void main() {
     expect(find.widgetWithText(TextField, '应用重建草稿'), findsOneWidget);
     await _tap(tester, find.byTooltip('打开对话抽屉'));
     expect(find.text('应用重建草稿'), findsNWidgets(2));
-    expect(find.text('新建对话'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '角色'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '工坊'), findsOneWidget);
     expect(generation.calls, isEmpty);
     expect(models.loadAttempts, 0);
   });

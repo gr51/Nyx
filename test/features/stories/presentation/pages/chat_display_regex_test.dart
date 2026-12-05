@@ -72,11 +72,7 @@ void main() {
     await tester.tap(more);
     await tester.pumpAndSettle();
     final tile = find.widgetWithText(ListTile, '正则');
-    await tester.scrollUntilVisible(
-      tile,
-      170,
-      scrollable: drawerScrollable,
-    );
+    await tester.scrollUntilVisible(tile, 170, scrollable: drawerScrollable);
     // Clear of the edge it was scrolled in from.
     await tester.ensureVisible(tile);
     await tester.pumpAndSettle();
@@ -108,7 +104,7 @@ void main() {
     final snapshot = sessions.records.values.single;
     await tester.tap(find.byTooltip('打开当前会话侧栏'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.tap(find.byKey(const Key('current-session-search')));
     await tester.pumpAndSettle();
     final search = find.descendant(
       of: find.byType(InChatSearchBar),

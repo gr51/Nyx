@@ -79,7 +79,7 @@ void main() {
       '字体与高亮',
       '自定义气泡样式',
     ]) {
-      final row = find.widgetWithText(ListTile, title);
+      final row = find.widgetWithText(InkWell, title);
       await tester.ensureVisible(row);
       await tester.tap(row);
     }

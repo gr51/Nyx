@@ -9,6 +9,7 @@ import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_request_parameters_validation.dart';
 import 'package:nyx/features/model_settings/domain/models/model_routing_group.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/services/model_configuration_import.dart';
 
 void main() {
@@ -332,7 +333,12 @@ void main() {
         appended.groups.single.members.single.providerId,
         appended.providers.last.id,
       );
-      expect(appended.currentTarget, isNull);
+      expect(
+        appended.currentTarget,
+        const DirectModelTarget(
+          ModelReference(providerId: 'existing', modelId: 'm'),
+        ),
+      );
     },
   );
   test('rejects auth URL and unknown credential field', () {

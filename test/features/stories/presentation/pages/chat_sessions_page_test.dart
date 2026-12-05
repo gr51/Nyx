@@ -150,6 +150,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> restart(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('打开当前会话侧栏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('current-session-restart')));
+    await tester.pumpAndSettle();
+  }
+
   Future<void> open(WidgetTester tester, String id) async {
     await openHistory(tester);
     await tester.scrollUntilVisible(
@@ -368,12 +375,7 @@ void main() {
     expect(find.text('正在读取本机对话…'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     await openHistory(tester);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '新建对话'))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('新建对话'), findsNothing);
     expect(
       tester
           .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '角色'))
@@ -425,9 +427,7 @@ void main() {
     sessions.records[saved.id] = saved;
     await launch(tester);
     await open(tester, saved.id);
-    await openHistory(tester);
-    await tester.tap(find.text('新建对话'));
-    await tester.pumpAndSettle();
+    await restart(tester);
     expect(find.byType(ChatHistoryDrawer), findsNothing);
     expect(find.text(_character.openingMessage), findsOneWidget);
     expect(find.text('原问题'), findsNothing);
@@ -450,11 +450,14 @@ void main() {
       '原草稿',
     );
     expect(generation.calls, isEmpty);
-    expect(connections.loadAttempts, 0);
+    // 当前会话侧栏读取一次本地模型选项，但不拉取远端模型或保存配置。
+    expect(connections.loadAttempts, 1);
+    expect(connections.fetchAttempts, 0);
+    expect(connections.saveAttempts, 0);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('没有选角的新建先关闭侧栏并显式选角，取消不创建', (tester) async {
+  testWidgets('未选角时角色入口先关闭侧栏并显式选角，取消不创建', (tester) async {
     var chooses = 0;
     CharacterCard? selected;
     await launch(
@@ -466,14 +469,14 @@ void main() {
       },
     );
     await openHistory(tester);
-    await tester.tap(find.text('新建对话'));
+    await tester.tap(find.widgetWithText(OutlinedButton, '角色'));
     await tester.pumpAndSettle();
     expect(chooses, 1);
     expect(sessions.records, isEmpty);
     expect(find.text('未选择角色'), findsOneWidget);
     selected = _character;
     await openHistory(tester);
-    await tester.tap(find.text('新建对话'));
+    await tester.tap(find.widgetWithText(OutlinedButton, '角色'));
     await tester.pumpAndSettle();
     expect(chooses, 2);
     expect(sessions.records, hasLength(1));
@@ -586,9 +589,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     expect(find.text('保存失败'), findsOneWidget);
-    await openHistory(tester);
-    await tester.tap(find.text('新建对话'));
-    await tester.pumpAndSettle();
+    await restart(tester);
     expect(find.text('保存失败'), findsOneWidget);
     await openHistory(tester);
     await tester.scrollUntilVisible(
@@ -720,7 +721,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('320dp 两倍字号下长标题会话列表可滚动且底部导航可达', (tester) async {
+  testWidgets('320dp 两倍字号下长标题会话列表可滚动且顶部导航可达', (tester) async {
     for (var i = 1; i <= 12; i++) {
       final longTitle = List.filled(8, '长标题 $i').join('，');
       final saved = _snapshot(
@@ -735,7 +736,7 @@ void main() {
     }
     await launch(tester, narrow: true);
     await openHistory(tester);
-    expect(find.text('新建对话').hitTestable(), findsOneWidget);
+    expect(find.text('新建对话'), findsNothing);
     for (final label in ['角色', '工坊']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }

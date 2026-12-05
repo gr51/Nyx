@@ -88,11 +88,12 @@ void main() {
     expect(await draft.save(), isNull);
     expect(draft.dirty, isTrue);
     expect(draft.saveError, '保存失败，请重试。');
+    expect(repository.configuration.currentTarget, isNull);
     repository.failSave = false;
     final saved = await draft.save();
     expect(saved!.provider('provider-a')!.name, '修改合成名称');
     expect(saved.provider('provider-b')!.apiKey, 'test-key-b');
-    expect(saved.currentTarget, isNull);
+    expect(saved.currentTarget, const DirectModelTarget(testReferenceA));
     expect(draft.dirty, isFalse);
   });
 
@@ -109,7 +110,7 @@ void main() {
     expect(repository.fetchAttempts, 0);
   });
 
-  test('可以保存无模型的供应商，不自动成为当前目标', () async {
+  test('可以保存无模型的供应商，并回填已有可用模型', () async {
     final draft = ModelProviderViewModel(
       repository: repository,
       configuration: repository.configuration,
@@ -119,7 +120,7 @@ void main() {
     draft.baseUrl.text = 'http://127.0.0.1:1234/v1';
     final saved = await draft.save();
     expect(saved!.provider(draft.id)!.modelIds, isEmpty);
-    expect(saved.currentTarget, isNull);
+    expect(saved.currentTarget, const DirectModelTarget(testReferenceA));
     expect(repository.fetchAttempts, 0);
   });
 
