@@ -2,8 +2,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'chat_input_state.dart';
-import 'chat_message_stream_state.dart';
 import 'chat_providers.dart';
 import 'chat_view_model.dart';
 

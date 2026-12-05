@@ -107,8 +107,9 @@ void main() {
     var leaseActive = true;
     TableApprovalGuard? captureGuard(TableDocument table) {
       final expected = currentSource;
-      if (expected == null || table.sessionId != expected.sessionId)
+      if (expected == null || table.sessionId != expected.sessionId) {
         return null;
+      }
       return TableApprovalGuard(
         expected: expected,
         readCurrent: () => currentSource,

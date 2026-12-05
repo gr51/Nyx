@@ -17,13 +17,11 @@ typedef TableApprovalContext = ({
 final class TableApprovalGuard {
   const TableApprovalGuard({
     required this.expected,
-    required TableApprovalContext? Function() readCurrent,
-    required bool Function() isLeaseCurrent,
+    required this._readCurrent,
+    required this._isLeaseCurrent,
     this.sourceCandidateId,
-    String? Function()? readCurrentCandidateId,
-  }) : _readCurrent = readCurrent,
-       _isLeaseCurrent = isLeaseCurrent,
-       _readCurrentCandidateId = readCurrentCandidateId;
+    this._readCurrentCandidateId,
+  });
 
   final TableApprovalContext expected;
   final String? sourceCandidateId;

@@ -73,12 +73,10 @@ final class ChatCardEventAdapter {
     required this._isCurrent,
     required this._deliver,
     Iterable<String> hostEvents = const [],
-    // ignore: prefer_initializing_formals
-    bool Function(String event)? customHostEvent,
+    this._customHostEvent,
     Duration ackTimeout = const Duration(seconds: 2),
   }) :
        _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
-       _customHostEvent = customHostEvent,
        _ackTimeout = ackTimeout {
     if (ackTimeout <= Duration.zero ||
         ackTimeout > const Duration(seconds: 5)) {

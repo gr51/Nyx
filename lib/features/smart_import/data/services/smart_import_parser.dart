@@ -115,7 +115,6 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
 NativeUpgradeDraft? _nativeUpgradeDraft(String name, Map root) {
   final data = root['data'];
   final fields = data is Map ? data : root;
-  if (fields is! Map) return null;
   final extensions = fields['extensions'];
   final features = <String>[];
   final warnings = <String>[];

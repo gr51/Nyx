@@ -13,12 +13,10 @@ final class ChatSessionReadLease {
   ChatSessionReadLease({
     required this.sessionId,
     required this.activation,
-    required bool Function() isCurrent,
-    required ChatSessionSnapshot Function() readSession,
-    required VariableSnapshot? Function() readVariables,
-  }) : _isCurrent = isCurrent,
-       _readSession = readSession,
-       _readVariables = readVariables;
+    required this._isCurrent,
+    required this._readSession,
+    required this._readVariables,
+  });
 
   final String sessionId;
   final Object activation;

@@ -11,14 +11,8 @@ abstract interface class ChatWorldbookTokenizerProvider {
 /// NyxApp 的生产聊天链路优先通过应用依赖显式注入 provider。
 /// 默认未支持，尚未注册真实引擎时不会改变世界书预算行为。
 abstract final class ChatWorldbookTokenizerProviders {
-  static ChatWorldbookTokenizerProvider _current =
+  static ChatWorldbookTokenizerProvider current =
       const UnsupportedChatWorldbookTokenizerProvider();
-
-  static ChatWorldbookTokenizerProvider get current => _current;
-
-  static set current(ChatWorldbookTokenizerProvider provider) {
-    _current = provider;
-  }
 }
 
 /// 由宿主注入对应 tokenizer binding 的本地注册 provider。

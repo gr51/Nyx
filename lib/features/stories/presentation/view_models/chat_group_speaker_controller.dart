@@ -16,22 +16,13 @@ import 'chat_generation_attempt.dart';
 
 final class ChatGroupSpeakerController {
   ChatGroupSpeakerController({
-    required ChatGenerationRepository repository,
-    required ChatWorldbookTokenizerProvider tokenizerProvider,
-    required bool Function(ChatGenerationAttempt attempt) isCurrent,
-    required Future<bool> Function(ChatSession session) saveSession,
-    required void Function() notify,
-    required ModelTarget? Function(
-      ModelConfiguration configuration,
-      ChatSession session,
-    )
-    decisionTarget,
-  }) : _repository = repository,
-       _tokenizerProvider = tokenizerProvider,
-       _isCurrent = isCurrent,
-       _saveSession = saveSession,
-       _notify = notify,
-       _decisionTarget = decisionTarget;
+    required this._repository,
+    required this._tokenizerProvider,
+    required this._isCurrent,
+    required this._saveSession,
+    required this._notify,
+    required this._decisionTarget,
+  });
 
   final ChatGenerationRepository _repository;
   final ChatWorldbookTokenizerProvider _tokenizerProvider;

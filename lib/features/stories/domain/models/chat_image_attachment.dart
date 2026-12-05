@@ -43,7 +43,9 @@ final class ChatImageAttachment {
       if (item is! Map || item['type'] != 'image' ||
           item['url'] is! String || item['width'] is! int ||
           item['height'] is! int || item['bytes'] is! int ||
-          item['mime_type'] != 'image/jpeg') continue;
+          item['mime_type'] != 'image/jpeg') {
+        continue;
+      }
       final image = ChatImageAttachment(url: item['url'] as String,
         width: item['width'] as int, height: item['height'] as int,
         byteLength: item['bytes'] as int);

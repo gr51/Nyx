@@ -15,11 +15,10 @@ import '../../domain/services/chat_worldbook_tokenizer_provider.dart';
 final class ChatModelSelectionViewModel extends ChangeNotifier {
   ChatModelSelectionViewModel(
     this._repository, {
-    ChatWorldbookTokenizerProvider tokenizerProvider =
+    this._tokenizerProvider =
         const UnsupportedChatWorldbookTokenizerProvider(),
-    int defaultMaxTokens = 1024,
-  }) : _tokenizerProvider = tokenizerProvider,
-       _defaultMaxTokens = defaultMaxTokens;
+    this._defaultMaxTokens = 1024,
+  });
 
   final ModelConnectionRepository _repository;
   final ChatWorldbookTokenizerProvider _tokenizerProvider;

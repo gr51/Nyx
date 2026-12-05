@@ -1,6 +1,5 @@
 // 定义 Stage 4/5 原生插件 ABI v2 清单、槽位枚举、声明式设置字段与槽位贡献描述模型。
 import 'dart:async';
-import 'dart:convert';
 
 import '../../../../core/storage/strict_json.dart';
 import '../../../stories/domain/models/variable_values.dart';

@@ -70,8 +70,9 @@ extension ChatCardScriptButtons on ChatCardScriptHost {
       for (final button in buttons) {
         if (button is! Map) continue;
         final name = button['name'];
-        if (name is String && _buttonEvent(scriptId, name) == event)
+        if (name is String && _buttonEvent(scriptId, name) == event) {
           return true;
+        }
       }
     }
     return false;

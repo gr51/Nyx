@@ -37,11 +37,9 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   CharacterEditorViewModel(
     this.repository,
     CharacterCard? character, {
-    Future<Uint8List?> Function()? pickPortrait,
-    Future<Uint8List?> Function()? pickExpression,
-  }) : _pickPortrait = pickPortrait,
-       _pickExpression = pickExpression,
-       portraitPath = character?.source == TestCharacterSource.imported
+    this._pickPortrait,
+    this._pickExpression,
+  }) : portraitPath = character?.source == TestCharacterSource.imported
            ? character?.portraitPath
            : null,
        original = character?.source == TestCharacterSource.imported ? character?.frozen() : null,

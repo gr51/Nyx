@@ -7,11 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
-import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_image_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
-import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_image_attachment.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 

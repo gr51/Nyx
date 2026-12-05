@@ -35,12 +35,10 @@ final class ChatMessageTranslation {
   ChatMessageTranslation._({
     required this.language,
     required this.recordIds,
-    required List<String> sources,
-    required ModelTarget? target,
-    required List<ChatRoutingCursor> cursors,
-  }) : _sources = sources,
-       _target = target,
-       _cursors = cursors;
+    required this._sources,
+    required this._target,
+    required this._cursors,
+  });
 
   /// 按会话存储顺序冻结可见、非空的所选消息；没有可翻译内容时返回 null。
   static ChatMessageTranslation? prepare(

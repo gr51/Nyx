@@ -9,7 +9,6 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_image_repository.dart';
-import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/data/services/native_chat_protocol_codec.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_image_attachment.dart';

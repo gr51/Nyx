@@ -172,8 +172,9 @@ final class _ChatMessageEditor {
   }
 
   ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) {
-    if (!model.canEditMessages || captureMessage(part, turnId) == null)
+    if (!model.canEditMessages || captureMessage(part, turnId) == null) {
       return null;
+    }
     final session = model.currentSession!;
     ChatTurn? selected;
     if (part != ChatMessagePart.opening) {

@@ -8,7 +8,6 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_generation_prompt_planner.dart';
 import 'package:nyx/features/stories/domain/services/chat_prompt_injection_registry.dart';
 import 'package:nyx/features/stories/domain/services/message_api_failure.dart';
