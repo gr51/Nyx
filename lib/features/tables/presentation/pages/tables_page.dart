@@ -6,6 +6,7 @@ import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/table_approval.dart';
 import '../../domain/models/table_row.dart';
@@ -243,35 +244,18 @@ class _TablesPageState extends State<TablesPage> {
                   const SizedBox(height: 12),
                 ],
                 if (table != null) ...[
-                  InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: '当前表格',
-                      border:
-                          theme.inputDecorationTheme.border ??
-                          const OutlineInputBorder(),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: table.tableId,
-                        isDense: true,
-                        isExpanded: true,
-                        items: [
-                          for (final item in model.tables)
-                            DropdownMenuItem(
-                              value: item.tableId,
-                              child: Text(
-                                item.schema.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: model.writing
-                            ? null
-                            : (value) {
-                                if (value != null) model.selectTable(value);
-                              },
-                      ),
-                    ),
+                  NyxSelectField<String>(
+                    label: '当前表格',
+                    value: table.tableId,
+                    enabled: !model.writing,
+                    options: [
+                      for (final item in model.tables)
+                        NyxSelectOption<String>(
+                          value: item.tableId,
+                          label: item.schema.name,
+                        ),
+                    ],
+                    onChanged: model.writing ? null : model.selectTable,
                   ),
                   const SizedBox(height: 12),
                   TextField(

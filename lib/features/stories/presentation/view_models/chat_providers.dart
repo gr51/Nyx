@@ -68,6 +68,7 @@ final chatDisplayProjectionProvider = Provider.autoDispose
         ruleIds: ruleIds,
         macros: ruleIds.isEmpty ? null : session?.macros,
         reasoning: model.generatingReasoning,
+        selection: session?.resources,
       );
     });
 

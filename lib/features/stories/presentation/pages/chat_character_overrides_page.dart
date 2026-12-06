@@ -127,6 +127,13 @@ class _ChatCharacterOverridesPageState
     );
   }
 
+  void _resetAll() {
+    for (final field in ChatCharacterField.values) {
+      _draft.setField(field, null);
+      _controllers[field]!.text = _inherited(field);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final editable = widget.canApply && !_saving;
@@ -134,51 +141,64 @@ class _ChatCharacterOverridesPageState
       canPop: !_saving,
       child: ListenableBuilder(
         listenable: _draft,
-        builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('角色提示词')),
-          body: SafeArea(
-            top: false,
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.all(20),
-              children: [
-                for (final field in ChatCharacterField.values) ...[
-                  _buildField(field, editable: editable),
-                  const SizedBox(height: 12),
-                ],
-                if (!_draft.value.isValid)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: NyxNoticeBanner(message: '内容过长或包含空字符'),
+        builder: (context, _) {
+          final hasAnyOverride = ChatCharacterField.values.any(
+            (field) => _draft.field(field) != null,
+          );
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('角色提示词'),
+              actions: [
+                if (hasAnyOverride)
+                  TextButton(
+                    onPressed: editable ? _resetAll : null,
+                    child: const Text('恢复默认'),
                   ),
-                if (_failed)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: NyxNoticeBanner(
-                      message: '未保存或设置已变化，请重试。',
-                      actions: [
-                        TextButton(
-                          onPressed: editable && _draft.value.isValid
-                              ? _apply
-                              : null,
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: FilledButton(
+                    onPressed: editable && _draft.value.isValid ? _apply : null,
+                    child: const Text('应用到此会话'),
                   ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.square(kMinInteractiveDimension),
-                    visualDensity: VisualDensity.standard,
-                  ),
-                  onPressed: editable && _draft.value.isValid ? _apply : null,
-                  child: const Text('应用到此会话'),
                 ),
               ],
             ),
-          ),
-        ),
+            body: SafeArea(
+              top: false,
+              child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                children: [
+                  if (!_draft.value.isValid)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: NyxNoticeBanner(message: '内容过长或包含空字符'),
+                    ),
+                  if (_failed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: NyxNoticeBanner(
+                        message: '未保存或设置已变化，请重试。',
+                        actions: [
+                          TextButton(
+                            onPressed: editable && _draft.value.isValid
+                                ? _apply
+                                : null,
+                            child: const Text('重试'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final field in ChatCharacterField.values) ...[
+                    _buildField(field, editable: editable),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

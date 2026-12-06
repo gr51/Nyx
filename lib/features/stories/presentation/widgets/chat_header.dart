@@ -92,39 +92,34 @@ class ChatHeader extends StatelessWidget {
                           ),
                         ),
                         if (subtitle case final value? when value.isNotEmpty)
-                          Text(
-                            value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              height: 1.25,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          )
-                        else if (isGenerating)
                           Row(
                             mainAxisSize: MainAxisSize.min,
-                            spacing: 5,
+                            spacing: 6,
                             children: [
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: nyx?.accent ?? colors.primary,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const SizedBox(width: 5, height: 5),
-                              ),
                               Flexible(
                                 child: Text(
-                                  '正在回应',
+                                  value,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    height: 1.2,
+                                    height: 1.25,
                                     color: colors.onSurfaceVariant,
                                   ),
                                 ),
                               ),
+                              if (isGenerating)
+                                _HeaderGeneratingTag(
+                                  color: nyx?.accent ?? colors.primary,
+                                  labelColor: colors.onSurfaceVariant,
+                                  style: theme.textTheme.bodySmall,
+                                ),
                             ],
+                          )
+                        else if (isGenerating)
+                          _HeaderGeneratingTag(
+                            color: nyx?.accent ?? colors.primary,
+                            labelColor: colors.onSurfaceVariant,
+                            style: theme.textTheme.bodySmall,
                           ),
                       ],
                     ),
@@ -205,6 +200,36 @@ class ChatHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HeaderGeneratingTag extends StatelessWidget {
+  const _HeaderGeneratingTag({
+    required this.color,
+    required this.labelColor,
+    required this.style,
+  });
+
+  final Color color;
+  final Color labelColor;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 5,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        child: const SizedBox(width: 5, height: 5),
+      ),
+      Text(
+        '正在回应',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style?.copyWith(height: 1.2, color: labelColor),
+      ),
+    ],
+  );
 }
 
 class _HeaderButton extends StatelessWidget {

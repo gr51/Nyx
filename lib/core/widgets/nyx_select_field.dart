@@ -1,0 +1,308 @@
+// 提供统一的现代底部弹窗选择器，替代默认下拉框并支持空值、副标题与校验提示。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
+
+/// 单个可选项。
+final class NyxSelectOption<T> {
+  const NyxSelectOption({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.icon,
+    this.enabled = true,
+  });
+
+  final T value;
+  final String label;
+  final String? subtitle;
+  final IconData? icon;
+  final bool enabled;
+}
+
+/// 现代圆角表单选择器：点击弹出底部列表，避免默认下拉菜单的突兀弹出框样式。
+class NyxSelectField<T> extends StatelessWidget {
+  const NyxSelectField({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.label,
+    this.sheetTitle,
+    this.hintText = '请选择',
+    this.helperText,
+    this.errorText,
+    this.enabled = true,
+    this.dense = false,
+  });
+
+  final T value;
+  final List<NyxSelectOption<T>> options;
+  final ValueChanged<T>? onChanged;
+  final String? label;
+  final String? sheetTitle;
+  final String hintText;
+  final String? helperText;
+  final String? errorText;
+  final bool enabled;
+  final bool dense;
+
+  NyxSelectOption<T>? get _selected {
+    for (final option in options) {
+      if (option.value == value) return option;
+    }
+    return null;
+  }
+
+  Future<void> _openSheet(BuildContext context) async {
+    if (!enabled || onChanged == null || options.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final theme = Theme.of(context);
+    final tokens = NyxSurfaceTokens.of(theme);
+    final pickedIndex = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.62;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if ((sheetTitle ?? label) case final title?
+                    when title.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: tokens.text,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 2),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      final isSelected = option.value == value;
+                      final canPick = option.enabled;
+                      return Material(
+                        color: isSelected
+                            ? tokens.surfaceAlt
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: canPick
+                              ? () => Navigator.of(sheetContext).pop(index)
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                if (option.icon case final icon?) ...[
+                                  Icon(
+                                    icon,
+                                    size: 18,
+                                    color: !canPick
+                                        ? tokens.muted.withValues(alpha: 0.4)
+                                        : isSelected
+                                        ? tokens.accent
+                                        : tokens.muted,
+                                  ),
+                                  const SizedBox(width: 12),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        option.label,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: !canPick
+                                                  ? tokens.muted.withValues(
+                                                      alpha: 0.45,
+                                                    )
+                                                  : tokens.text,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
+                                      ),
+                                      if (option.subtitle case final sub?
+                                          when sub.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          sub,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(color: tokens.muted),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 10),
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 18,
+                                    color: tokens.accent,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (pickedIndex != null &&
+        pickedIndex >= 0 &&
+        pickedIndex < options.length) {
+      onChanged?.call(options[pickedIndex].value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tokens = NyxSurfaceTokens.of(theme);
+    final selected = _selected;
+    final interactive = enabled && onChanged != null && options.isNotEmpty;
+    final hasError = errorText != null && errorText!.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label case final text? when text.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 6),
+            child: Text(
+              text,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: hasError ? colors.error : tokens.muted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+        Semantics(
+          button: true,
+          enabled: interactive,
+          label: label == null
+              ? selected?.label ?? hintText
+              : '$label，${selected?.label ?? hintText}',
+          child: Material(
+            color: interactive
+                ? tokens.surface
+                : tokens.surfaceAlt.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: interactive ? () => _openSheet(context) : null,
+              child: Container(
+                constraints: BoxConstraints(minHeight: dense ? 40 : 44),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: dense ? 8 : 10,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: hasError
+                        ? colors.error
+                        : tokens.border.withValues(alpha: interactive ? 0.9 : 0.5),
+                    width: hasError ? 1.2 : 0.9,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (selected?.icon case final icon?) ...[
+                      Icon(
+                        icon,
+                        size: 17,
+                        color: interactive
+                            ? tokens.muted
+                            : tokens.muted.withValues(alpha: 0.5),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        selected?.label ?? hintText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: selected == null
+                              ? tokens.muted
+                              : interactive
+                              ? tokens.text
+                              : tokens.muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.unfold_more_rounded,
+                      size: 18,
+                      color: interactive
+                          ? tokens.muted
+                          : tokens.muted.withValues(alpha: 0.45),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 6),
+            child: Text(
+              errorText!,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+            ),
+          )
+        else if (helperText case final help? when help.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 6),
+            child: Text(
+              help,
+              style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted),
+            ),
+          ),
+      ],
+    );
+  }
+}

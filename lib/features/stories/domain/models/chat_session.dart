@@ -263,7 +263,7 @@ final class ChatSession {
         opening: opening,
         openingVisibility: openingVisibility,
         turns: turns,
-        characterName: character.name,
+        characterName: displayCharacterName,
         createdAt: createdAt,
       );
     }
@@ -280,7 +280,7 @@ final class ChatSession {
       final record = ChatMessageRecord(
         id: 'msg-opening',
         role: ChatMessageRole.assistant,
-        name: character.name,
+        name: displayCharacterName,
         hidden: isHidden,
         mes: targetMes,
         createdAt: createdAt,
@@ -455,7 +455,7 @@ final class ChatSession {
       opening: '',
       openingVisibility: stream.openingVisibility,
       turns: [turn],
-      characterName: speaker?.name ?? character.name,
+      characterName: speaker?.name ?? displayCharacterName,
       createdAt: createdAt,
     );
     final link = fresh.turnLinks.single;
@@ -517,7 +517,7 @@ final class ChatSession {
         opening: '',
         openingVisibility: stream.openingVisibility,
         turns: [turn],
-        characterName: character.name,
+        characterName: displayCharacterName,
         createdAt: createdAt,
       );
       final appended = fresh.messages
@@ -537,7 +537,7 @@ final class ChatSession {
       opening: '',
       openingVisibility: stream.openingVisibility,
       turns: [turn],
-      characterName: character.name,
+      characterName: displayCharacterName,
       createdAt: createdAt,
     );
     final inserted = fresh.messages
@@ -586,6 +586,7 @@ final class ChatSession {
   String? _openingText;
   String? _openingSource;
   Persona? _openingPersona;
+  String? _openingCharName;
 
   // 已保存的多候选由消息记录管理，正文被编辑后仍按同一候选身份切换。
   ChatMessageRecord? get _openingCandidates {
@@ -659,14 +660,17 @@ final class ChatSession {
     if (openingVisibility == ChatMessageVisibility.deleted) {
       return '';
     }
+    final charName = displayCharacterName;
     final shown = _openingText;
     if (shown != null &&
         _openingPersona == persona &&
-        _openingSource == opening) {
+        _openingSource == opening &&
+        _openingCharName == charName) {
       return shown;
     }
     _openingSource = opening;
     _openingPersona = persona;
+    _openingCharName = charName;
     return _openingText = _expandOpening(opening);
   }
 
@@ -684,8 +688,12 @@ final class ChatSession {
     final card = speaker ?? character;
     // 角色覆盖只属于会话角色本身，发言成员是别人时不能套用。
     final overrides = includeOverrides && card.id == character.id;
+    final charName = group == null && card.id == character.id
+        ? displayCharacterName
+        : card.name;
     return characterMacros(
       card,
+      charName: charName,
       userName: persona?.name ?? MacroContext.defaultUserName,
       persona: persona?.description ?? '',
       now: now,
@@ -736,6 +744,19 @@ final class ChatSession {
   static const _placeholderTitles = {'新建对话', '新对话'};
 
   static const _displaySnippetLength = 16;
+
+  /// 单角色会话内展示与 `{{char}}` 使用的角色名：重命名会话后跟随会话名称，否则沿用角色卡名称。
+  String get displayCharacterName {
+    if (group == null) {
+      final custom = customTitle?.trim();
+      if (custom != null &&
+          custom.isNotEmpty &&
+          !_placeholderTitles.contains(custom)) {
+        return custom;
+      }
+    }
+    return character.name;
+  }
 
   /// 列表显示用的派生标题，不写回存储：用户命名优先，否则为
   /// 「角色名 · 首条用户消息前 16 字」，尚无用户消息时只用角色名。

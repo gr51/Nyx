@@ -1,5 +1,7 @@
 // 提供新建表、添加行与单元格编辑弹窗，并保留提交失败时的输入。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -233,28 +235,27 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<TableColumnType>(
-                        initialValue: column.type,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: '列类型'),
-                        items: [
+                      NyxSelectField<TableColumnType>(
+                        label: '列类型',
+                        dense: true,
+                        value: column.type,
+                        enabled: !_saving,
+                        options: [
                           for (final type in TableColumnType.values)
-                            DropdownMenuItem(
+                            NyxSelectOption<TableColumnType>(
                               value: type,
-                              child: Text(_typeLabel(type)),
+                              label: _typeLabel(type),
                             ),
                         ],
                         onChanged: _saving
                             ? null
                             : (value) {
-                                if (value != null) {
-                                  setState(() {
-                                    if (column.type != value) {
-                                      column.type = value;
-                                      column.defaultValue = null;
-                                    }
-                                  });
-                                }
+                                setState(() {
+                                  if (column.type != value) {
+                                    column.type = value;
+                                    column.defaultValue = null;
+                                  }
+                                });
                               },
                       ),
                       const SizedBox(height: 10),
@@ -262,30 +263,37 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          FilterChip(
-                            label: const Text('必填'),
+                          NyxOptionChip(
+                            label: '必填',
+                            compact: true,
                             selected:
                                 column.required || _primaryKey == column.id,
-                            onSelected: _saving || _primaryKey == column.id
+                            onTap: _saving || _primaryKey == column.id
                                 ? null
-                                : (value) =>
-                                      setState(() => column.required = value),
+                                : () => setState(
+                                    () => column.required = !column.required,
+                                  ),
                           ),
-                          FilterChip(
-                            label: const Text('唯一'),
+                          NyxOptionChip(
+                            label: '唯一',
+                            compact: true,
                             selected: column.unique || _primaryKey == column.id,
-                            onSelected: _saving || _primaryKey == column.id
+                            onTap: _saving || _primaryKey == column.id
                                 ? null
-                                : (value) =>
-                                      setState(() => column.unique = value),
+                                : () => setState(
+                                    () => column.unique = !column.unique,
+                                  ),
                           ),
-                          FilterChip(
-                            label: const Text('主键'),
+                          NyxOptionChip(
+                            label: '主键',
+                            compact: true,
                             selected: _primaryKey == column.id,
-                            onSelected: _saving
+                            onTap: _saving
                                 ? null
-                                : (value) => setState(() {
-                                    _primaryKey = value ? column.id : null;
+                                : () => setState(() {
+                                    _primaryKey = _primaryKey == column.id
+                                        ? null
+                                        : column.id;
                                   }),
                           ),
                         ],
@@ -455,25 +463,30 @@ class _TableRowEditorState extends State<_TableRowEditor> {
     final column = input.column;
     final label = input.required ? '${column.name}（必填）' : column.name;
     if (column.type == TableColumnType.boolean) {
-      return DropdownButtonFormField<_BooleanInput>(
-        initialValue: input.boolean,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: label),
-        items: [
+      return NyxSelectField<_BooleanInput>(
+        label: label,
+        dense: true,
+        value: input.boolean,
+        enabled: !_saving,
+        options: [
           if (!input.required || input.boolean == _BooleanInput.unset)
-            DropdownMenuItem(
+            NyxSelectOption<_BooleanInput>(
               value: _BooleanInput.unset,
+              label: '未设置',
               enabled: !input.required,
-              child: const Text('未设置'),
             ),
-          const DropdownMenuItem(value: _BooleanInput.yes, child: Text('是')),
-          const DropdownMenuItem(value: _BooleanInput.no, child: Text('否')),
+          const NyxSelectOption<_BooleanInput>(
+            value: _BooleanInput.yes,
+            label: '是',
+          ),
+          const NyxSelectOption<_BooleanInput>(
+            value: _BooleanInput.no,
+            label: '否',
+          ),
         ],
         onChanged: _saving
             ? null
-            : (value) {
-                if (value != null) setState(() => input.boolean = value);
-              },
+            : (value) => setState(() => input.boolean = value),
       );
     }
     final isText = column.type == TableColumnType.text;

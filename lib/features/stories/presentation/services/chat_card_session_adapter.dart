@@ -4,6 +4,8 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxVariableScope;
 import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
+import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -154,6 +156,30 @@ final class ChatCardSessionAdapter implements ChatCardSessionHost {
     sourceSwipeId: sourceSwipeId,
     isCurrent: isCurrent,
     chatVariables: chatVariables,
+  );
+  @override
+  Future<int> commitCardCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) => _chat.commitCardCharacterOverrides(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
+  );
+  @override
+  Future<int> commitCardSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) => _chat.commitCardSamplingOverrides(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
   );
   @override
   Future<int> commitCardResourceSelection(

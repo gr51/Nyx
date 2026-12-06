@@ -39,6 +39,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.isHidden = false,
     this.isFolded = false,
     this.isStreaming = false,
+    this.nonStreaming = false,
     this.onSend,
     this.onSubmit,
     this.onStop,
@@ -58,6 +59,9 @@ class NyxGalgameStage extends StatefulWidget {
     this.draftFocus,
     this.keepReplyOpen = false,
     this.onExpandDraft,
+    this.immersive = false,
+    this.headerVisible = true,
+    this.onToggleHeader,
   });
 
   final Widget header;
@@ -80,6 +84,7 @@ class NyxGalgameStage extends StatefulWidget {
   final bool isHidden;
   final bool isFolded;
   final bool isStreaming;
+  final bool nonStreaming;
   final ValueChanged<String>? onSend;
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
@@ -99,6 +104,9 @@ class NyxGalgameStage extends StatefulWidget {
   final FocusNode? draftFocus;
   final bool keepReplyOpen;
   final VoidCallback? onExpandDraft;
+  final bool immersive;
+  final bool headerVisible;
+  final VoidCallback? onToggleHeader;
 
   @override
   State<NyxGalgameStage> createState() => _NyxGalgameStageState();
@@ -280,10 +288,31 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
           button: true,
           child: Material(
             type: MaterialType.transparency,
-            child: InkWell(
-              onTap: _toggleChrome,
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragEnd: widget.immersive &&
+                      !widget.headerVisible &&
+                      widget.onToggleHeader != null
+                  ? (details) {
+                      if ((details.primaryVelocity ?? 0) > 180) {
+                        widget.onToggleHeader!();
+                      }
+                    }
+                  : null,
+              child: InkWell(
+                onTap: () {
+                  if (widget.immersive &&
+                      widget.headerVisible &&
+                      !_hidden &&
+                      widget.onToggleHeader != null) {
+                    widget.onToggleHeader!();
+                    return;
+                  }
+                  _toggleChrome();
+                },
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+              ),
             ),
           ),
         ),
@@ -370,7 +399,51 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
           maintainState: true,
           child: Column(
             children: [
-              widget.header,
+              if (widget.immersive && !widget.headerVisible)
+                SafeArea(
+                  bottom: false,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onToggleHeader,
+                    onVerticalDragEnd: (details) {
+                      if ((details.primaryVelocity ?? 0) > 80) {
+                        widget.onToggleHeader?.call();
+                      }
+                    },
+                    child: Semantics(
+                      button: true,
+                      label: '展开顶栏与侧边栏入口',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: nyx.surface.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: nyx.border.withValues(alpha: 0.65),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 3,
+                              ),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: nyx.muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                widget.header,
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(bottom: viewInsetsBottom),
@@ -561,7 +634,12 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                             ),
                                             child: NyxStreamingIndicator(
                                               compact: displayText.isNotEmpty,
-                                              label: '正在组织回复',
+                                              label: displayText.isNotEmpty
+                                                  ? '正在生成回复'
+                                                  : widget.nonStreaming
+                                                  ? '正在等待完整回复（非流式）'
+                                                  : '正在等待模型响应',
+                                              showElapsed: displayText.isEmpty,
                                             ),
                                           ),
                                         if (widget.statusLabel != null)

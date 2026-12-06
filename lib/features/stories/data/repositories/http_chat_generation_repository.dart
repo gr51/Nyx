@@ -246,7 +246,8 @@ final class _HttpChatGeneration implements ChatGeneration {
         if (_stopped) return;
       }
       final bytes = _encodeRequest(connection, prepared);
-      final url = NativeChatProtocolCodec.endpoint(connection, stream: true);
+      final stream = connection.streaming;
+      final url = NativeChatProtocolCodec.endpoint(connection, stream: stream);
       _pluginLease = _pluginScope?.acquire();
       final transport =
           _settings._transportFactory?.call() ??
@@ -260,10 +261,15 @@ final class _HttpChatGeneration implements ChatGeneration {
       }
       _transport = transport;
       final total = _totalTimeout(connection);
-      _headersTimer = Timer(_bounded(_settings.headerTimeout, total), _timeout);
+      final headerWait = stream
+          ? _settings.headerTimeout
+          : (_settings.startTimeout > _settings.headerTimeout
+                ? _settings.startTimeout
+                : _settings.headerTimeout);
+      _headersTimer = Timer(_bounded(headerWait, total), _timeout);
       _totalTimer = Timer(total, _timeout);
       final headers = {
-        'Accept': 'text/event-stream',
+        'Accept': stream ? 'text/event-stream' : 'application/json',
         'Content-Type': 'application/json; charset=utf-8',
         ...NativeChatProtocolCodec.headers(connection),
       };
@@ -291,8 +297,10 @@ final class _HttpChatGeneration implements ChatGeneration {
         _ => ChatFailureKind.request,
       };
       final contentType = _mediaType(response.headers['content-type']);
-      final isJson = contentType == 'application/json';
-      final isSse = contentType == null || contentType == 'text/event-stream';
+      final isJson =
+          contentType == 'application/json' || (!stream && contentType == null);
+      final isSse =
+          contentType == 'text/event-stream' || (stream && contentType == null);
       if (failure != null ||
           (response.contentLength ?? 0) > _settings.maxResponseBytes ||
           !isJson && !isSse) {
@@ -348,6 +356,7 @@ final class _HttpChatGeneration implements ChatGeneration {
         } else {
           _nativeParser = NativeChatResponseParser(
             connection.protocol,
+            allowToolCalls: _allowToolCalls,
             usage: _usage,
             maxResponseBytes: _settings.maxResponseBytes,
             maxEventBytes: _settings.maxEventBytes,
@@ -383,14 +392,12 @@ final class _HttpChatGeneration implements ChatGeneration {
     List<ChatMessage> messages,
   ) {
     if (connection.protocol != ModelProtocol.openAiChat) {
-      if (_options?.isEmpty == false) {
-        throw const ChatFailure(ChatFailureKind.unsupportedResponse);
-      }
       final encoded = NativeChatProtocolCodec.encode(
         connection: connection,
         messages: messages,
         sampling: _sampling,
         maxTokens: _settings.maxTokens,
+        options: _options,
       );
       if (encoded.length > _settings.maxRequestBytes) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
@@ -410,10 +417,16 @@ final class _HttpChatGeneration implements ChatGeneration {
     for (var i = 0; i < messages.length; i++) {
       if (i > 0) sink.add(const [44]);
       final message = messages[i];
-      json({'role': message.role.value, 'content': message.openAiContent});
+      json(message.openAiMessage);
     }
-    sink.add(utf8.encode('],"stream":true'));
-    if (_usage != null && !connection.extraBody.containsKey('stream_options')) {
+    sink.add(
+      utf8.encode(
+        connection.streaming ? '],"stream":true' : '],"stream":false',
+      ),
+    );
+    if (connection.streaming &&
+        _usage != null &&
+        !connection.extraBody.containsKey('stream_options')) {
       sink.add(utf8.encode(',"stream_options":{"include_usage":true}'));
     }
     if (connection.reasoningEffort != ReasoningEffort.auto) {
@@ -500,6 +513,7 @@ final class _HttpChatGeneration implements ChatGeneration {
               maxReasoningBytes: _settings.maxReasoningBytes,
             ).parse(responseBytes, usage: _usage)
           : NativeChatJsonParser(
+              allowToolCalls: _allowToolCalls,
               maxContentBytes: _settings.maxContentBytes,
               maxReasoningBytes: _settings.maxReasoningBytes,
             ).parse(responseBytes, _connection.protocol, usage: _usage);

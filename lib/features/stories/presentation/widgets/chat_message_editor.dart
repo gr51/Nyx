@@ -42,7 +42,7 @@ class _ChatMessageEditorState extends State<ChatMessageEditor> {
       case ChatMessageEditResult.unchanged:
       case ChatMessageEditResult.saveFailed:
         setState(() => _saving = false);
-        Navigator.pop(context);
+        Navigator.pop(context, result);
       case ChatMessageEditResult.invalid:
       case ChatMessageEditResult.stale:
       case ChatMessageEditResult.regexFailed:

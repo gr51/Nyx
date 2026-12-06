@@ -28,9 +28,11 @@ final class ChatCompleted extends ChatGenerationEvent {
     this.reason, {
     this.toolCalls = const [],
     this.providerFinishReason,
+    this.providerParts = const [],
   });
 
   final ChatFinishReason reason;
   final List<Map<String, Object?>> toolCalls;
   final String? providerFinishReason;
+  final List<Map<String, Object?>> providerParts;
 }

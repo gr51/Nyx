@@ -15,6 +15,7 @@ final class NativeChatResponseParser {
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
     this.usage,
+    this.allowToolCalls = false,
   }) : assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0),
@@ -22,6 +23,11 @@ final class NativeChatResponseParser {
 
   final ModelProtocol protocol;
   final ChatResponseUsage? usage;
+  final bool allowToolCalls;
+  late final _anthropic = _AnthropicTurn(allowToolCalls: allowToolCalls);
+  final _toolCalls = <Map<String, Object?>>[];
+  final _providerParts = <Map<String, Object?>>[];
+  String? _providerFinishReason;
   final int maxResponseBytes, maxEventBytes, maxContentBytes, maxReasoningBytes;
   final _line = <int>[];
   final _data = StringBuffer();
@@ -132,9 +138,20 @@ final class NativeChatResponseParser {
       ModelProtocol.openAiChat => throw const ChatFailure(
         ChatFailureKind.unsupportedResponse,
       ),
-      ModelProtocol.anthropicMessages => _anthropicEvent(value),
-      ModelProtocol.geminiGenerateContent => _geminiPayload(value),
+      ModelProtocol.anthropicMessages => _anthropic.add(value),
+      ModelProtocol.geminiGenerateContent => _geminiPayload(
+        value,
+        allowToolCalls: allowToolCalls,
+        callOffset: _toolCalls.length,
+      ),
     };
+    _toolCalls.addAll(payload.toolCalls);
+    _providerParts.addAll(payload.providerParts);
+    _providerFinishReason =
+        payload.providerFinishReason ?? _providerFinishReason;
+    if (_toolCalls.length > 64) {
+      throw const ChatFailure(ChatFailureKind.responseTooLarge);
+    }
     final contentSize = utf8.encode(payload.content).length;
     final reasoningSize = utf8.encode(payload.thought).length;
     // Validate the entire event before exposing either channel.
@@ -151,19 +168,26 @@ final class NativeChatResponseParser {
       yield ChatTextDelta(payload.content);
     }
     if (payload.finish case final reason?) {
-      if (usage != null && protocol == ModelProtocol.geminiGenerateContent) {
-        // Gemini 可在候选结束后另发一条只有用量的事件。
-        _finishReason = reason;
-      } else {
-        yield _finish(reason);
-      }
+      // Continue reading lifecycle/usage envelopes after completion evidence.
+      _finishReason = reason;
     }
   }
 
   ChatCompleted _finish(ChatFinishReason reason) {
-    if (_content == 0) _emptyNativeResponse(reason);
+    final payload = protocol == ModelProtocol.anthropicMessages
+        ? _anthropic.finish(reason)
+        : _NativePayload(toolCalls: _toolCalls, providerParts: _providerParts);
+    if (_content == 0 && payload.toolCalls.isEmpty) {
+      _emptyNativeResponse(reason);
+    }
+    _validateNativeCalls(payload.toolCalls);
     _done = true;
-    return ChatCompleted(reason);
+    return ChatCompleted(
+      reason,
+      toolCalls: payload.toolCalls,
+      providerParts: payload.providerParts,
+      providerFinishReason: _providerFinishReason,
+    );
   }
 }
 
@@ -171,9 +195,12 @@ final class NativeChatJsonParser {
   const NativeChatJsonParser({
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
-  }) : assert(maxContentBytes > 0), assert(maxReasoningBytes > 0);
+    this.allowToolCalls = false,
+  }) : assert(maxContentBytes > 0),
+       assert(maxReasoningBytes > 0);
 
   final int maxContentBytes, maxReasoningBytes;
+  final bool allowToolCalls;
 
   /// The transport owns the complete response byte limit, as for OpenAI JSON.
   List<ChatGenerationEvent> parse(
@@ -191,20 +218,34 @@ final class NativeChatJsonParser {
         ),
         ModelProtocol.anthropicMessages => _anthropicBlocks(
           value['content'],
-          finish: _anthropicReason(value['stop_reason']) ?? ChatFinishReason.stop,
+          allowToolCalls: allowToolCalls,
+          finish:
+              _anthropicReason(value['stop_reason']) ?? ChatFinishReason.stop,
+          providerFinishReason: value['stop_reason'] as String?,
         ),
-        ModelProtocol.geminiGenerateContent => _geminiPayload(value),
+        ModelProtocol.geminiGenerateContent => _geminiPayload(
+          value,
+          allowToolCalls: allowToolCalls,
+        ),
       };
       if (utf8.encode(payload.content).length > maxContentBytes ||
           utf8.encode(payload.thought).length > maxReasoningBytes) {
         throw const ChatFailure(ChatFailureKind.responseTooLarge);
       }
       final reason = payload.finish ?? ChatFinishReason.stop;
-      if (payload.content.isEmpty) _emptyNativeResponse(reason);
+      if (payload.content.isEmpty && payload.toolCalls.isEmpty) {
+        _emptyNativeResponse(reason);
+      }
+      _validateNativeCalls(payload.toolCalls);
       return [
         if (payload.thought.isNotEmpty) ChatReasoningDelta(payload.thought),
-        ChatTextDelta(payload.content),
-        ChatCompleted(reason),
+        if (payload.content.isNotEmpty) ChatTextDelta(payload.content),
+        ChatCompleted(
+          reason,
+          toolCalls: payload.toolCalls,
+          providerParts: payload.providerParts,
+          providerFinishReason: payload.providerFinishReason,
+        ),
       ];
     } on ChatFailure {
       rethrow;
@@ -215,9 +256,18 @@ final class NativeChatJsonParser {
 }
 
 final class _NativePayload {
-  const _NativePayload({this.content = '', this.thought = '', this.finish});
+  const _NativePayload({
+    this.content = '',
+    this.thought = '',
+    this.finish,
+    this.toolCalls = const [],
+    this.providerParts = const [],
+    this.providerFinishReason,
+  });
   final String content, thought;
   final ChatFinishReason? finish;
+  final List<Map<String, Object?>> toolCalls, providerParts;
+  final String? providerFinishReason;
 }
 
 Map<String, dynamic> _nativeObject(Object? value) {
@@ -236,49 +286,135 @@ void _checkNativeError(Map<String, dynamic> value) {
   }
 }
 
-_NativePayload _anthropicEvent(Map<String, dynamic> value) {
-  switch (value['type']) {
-    case 'content_block_start':
-      return _anthropicBlocks([value['content_block']]);
-    case 'content_block_delta':
-      final delta = _nativeObject(value['delta']);
-      return switch (delta['type']) {
-        'text_delta' => _NativePayload(content: _nativeText(delta['text'])),
-        'thinking_delta' => _NativePayload(thought: _nativeText(delta['thinking'])),
-        'signature_delta' || 'citations_delta' => const _NativePayload(),
-        _ => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
-      };
-    case 'message_delta':
-      final delta = _nativeObject(value['delta']);
-      return _NativePayload(finish: _anthropicReason(delta['stop_reason']));
-    case 'message_stop':
-      return const _NativePayload(finish: ChatFinishReason.stop);
-    case 'ping' || 'message_start' || 'content_block_stop':
-      return const _NativePayload();
-    case String():
-      // Future lifecycle events are metadata, never completion evidence.
-      // Unknown content blocks/deltas still fail instead of losing output.
-      return const _NativePayload();
-    default:
-      throw const ChatFailure(ChatFailureKind.invalidResponse);
+/// Keeps the original ordered content blocks, including opaque signatures,
+/// instead of reconstructing signed thinking from display-only deltas.
+final class _AnthropicTurn {
+  _AnthropicTurn({required this.allowToolCalls});
+  final bool allowToolCalls;
+  final _blocks = <int, Map<String, dynamic>>{};
+  final _inputs = <int, StringBuffer>{};
+
+  _NativePayload add(Map<String, dynamic> value) {
+    switch (value['type']) {
+      case 'content_block_start':
+        final index = value['index'];
+        if (index is! int ||
+            index < 0 ||
+            index > 255 ||
+            _blocks.containsKey(index)) {
+          throw const ChatFailure(ChatFailureKind.invalidResponse);
+        }
+        final block = Map<String, dynamic>.from(
+          _nativeObject(value['content_block']),
+        );
+        _blocks[index] = block;
+        if (block['type'] == 'tool_use') {
+          if (!allowToolCalls) {
+            throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+          }
+          _inputs[index] = StringBuffer();
+          return const _NativePayload();
+        }
+        return _anthropicBlocks([block], allowToolCalls: allowToolCalls);
+      case 'content_block_delta':
+        final block = _blocks[value['index']];
+        if (block == null) {
+          throw const ChatFailure(ChatFailureKind.invalidResponse);
+        }
+        final delta = _nativeObject(value['delta']);
+        switch (delta['type']) {
+          case 'text_delta':
+            final text = _nativeText(delta['text']);
+            block['text'] = '${block['text'] ?? ''}$text';
+            return _NativePayload(content: text);
+          case 'thinking_delta':
+            final text = _nativeText(delta['thinking']);
+            block['thinking'] = '${block['thinking'] ?? ''}$text';
+            return _NativePayload(thought: text);
+          case 'signature_delta':
+            block['signature'] =
+                '${block['signature'] ?? ''}${_nativeText(delta['signature'])}';
+          case 'input_json_delta':
+            final buffer = _inputs[value['index']];
+            if (buffer == null) {
+              throw const ChatFailure(ChatFailureKind.invalidResponse);
+            }
+            buffer.write(_nativeText(delta['partial_json']));
+          case 'citations_delta':
+            final citations =
+                block.putIfAbsent('citations', () => <Object?>[]) as List;
+            citations.add(delta['citation']);
+          default:
+            throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+        }
+        return const _NativePayload();
+      case 'message_delta':
+        final delta = _nativeObject(value['delta']);
+        return _NativePayload(
+          finish: _anthropicReason(delta['stop_reason']),
+          providerFinishReason: delta['stop_reason'] as String?,
+        );
+      case 'message_stop':
+        return const _NativePayload(finish: ChatFinishReason.stop);
+      case String():
+        return const _NativePayload();
+      default:
+        throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+  }
+
+  _NativePayload finish(ChatFinishReason reason) {
+    for (final entry in _inputs.entries) {
+      if (entry.value.isEmpty) continue;
+      try {
+        _blocks[entry.key]!['input'] = _nativeObject(
+          jsonDecode(entry.value.toString()),
+        );
+      } on FormatException {
+        if (reason != ChatFinishReason.stop) return const _NativePayload();
+        throw const ChatFailure(ChatFailureKind.invalidResponse);
+      }
+    }
+    final indexes = _blocks.keys.toList()..sort();
+    return _anthropicBlocks(
+      [for (final index in indexes) _blocks[index]],
+      allowToolCalls: allowToolCalls,
+      finish: reason,
+    );
   }
 }
 
-_NativePayload _anthropicBlocks(Object? raw, {ChatFinishReason? finish}) {
-  if (raw is! List) {
-    throw const ChatFailure(ChatFailureKind.invalidResponse);
-  }
+_NativePayload _anthropicBlocks(
+  Object? raw, {
+  ChatFinishReason? finish,
+  bool allowToolCalls = false,
+  String? providerFinishReason,
+}) {
+  if (raw is! List) throw const ChatFailure(ChatFailureKind.invalidResponse);
   final content = StringBuffer(), thought = StringBuffer();
+  final calls = <Map<String, Object?>>[], parts = <Map<String, Object?>>[];
   for (final item in raw) {
     final block = _nativeObject(item);
+    parts.add(block);
     switch (block['type']) {
       case 'text':
         content.write(_nativeText(block['text']));
       case 'thinking':
         thought.write(_nativeText(block['thinking']));
       case 'redacted_thinking':
-        // Opaque encrypted thinking is never body or visible reasoning.
         break;
+      case 'tool_use':
+        if (!allowToolCalls) {
+          throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+        }
+        calls.add({
+          'id': _nativeText(block['id']),
+          'type': 'function',
+          'function': {
+            'name': _nativeText(block['name']),
+            'arguments': jsonEncode(_nativeObject(block['input'])),
+          },
+        });
       case String():
         throw const ChatFailure(ChatFailureKind.unsupportedResponse);
       default:
@@ -289,19 +425,29 @@ _NativePayload _anthropicBlocks(Object? raw, {ChatFinishReason? finish}) {
     content: content.toString(),
     thought: thought.toString(),
     finish: finish,
+    toolCalls: calls,
+    providerParts: parts,
+    providerFinishReason: providerFinishReason,
   );
 }
 
 ChatFinishReason? _anthropicReason(Object? value) => switch (value) {
   null => null,
-  'end_turn' || 'stop_sequence' || 'pause_turn' => ChatFinishReason.stop,
+  'end_turn' ||
+  'stop_sequence' ||
+  'pause_turn' ||
+  'tool_use' => ChatFinishReason.stop,
   'max_tokens' => ChatFinishReason.length,
   'refusal' => ChatFinishReason.contentFilter,
   String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
   _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
 };
 
-_NativePayload _geminiPayload(Map<String, dynamic> value) {
+_NativePayload _geminiPayload(
+  Map<String, dynamic> value, {
+  bool allowToolCalls = false,
+  int callOffset = 0,
+}) {
   final feedback = value['promptFeedback'];
   if (feedback != null) {
     final blockReason = _nativeObject(feedback)['blockReason'];
@@ -328,6 +474,8 @@ _NativePayload _geminiPayload(Map<String, dynamic> value) {
   }
   final finish = _geminiReason(candidate['finishReason']);
   final content = StringBuffer(), thought = StringBuffer();
+  final calls = <Map<String, Object?>>[],
+      providerParts = <Map<String, Object?>>[];
   final rawContent = candidate['content'];
   if (rawContent != null) {
     final message = _nativeObject(rawContent);
@@ -340,13 +488,39 @@ _NativePayload _geminiPayload(Map<String, dynamic> value) {
     }
     for (final item in parts) {
       final part = _nativeObject(item);
+      providerParts.add(part);
+      if (part['functionCall'] case final rawCall?) {
+        if (!allowToolCalls) {
+          throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+        }
+        final call = _nativeObject(rawCall);
+        calls.add({
+          'id': call['id'] ?? 'nyx-gemini-${callOffset + calls.length}',
+          'type': 'function',
+          'function': {
+            'name': _nativeText(call['name']),
+            'arguments': jsonEncode(
+              call['args'] == null
+                  ? <String, Object?>{}
+                  : _nativeObject(call['args']),
+            ),
+          },
+          if (part['thoughtSignature'] != null)
+            'thoughtSignature': part['thoughtSignature'],
+        });
+        continue;
+      }
       if (part['text'] == null) {
+        // Signature-only parts are opaque metadata required for continuation.
+        if (part['thoughtSignature'] != null && part.length == 1) continue;
         throw const ChatFailure(ChatFailureKind.unsupportedResponse);
       }
       if (part['thought'] != null && part['thought'] is! bool) {
         throw const ChatFailure(ChatFailureKind.invalidResponse);
       }
-      (part['thought'] == true ? thought : content).write(_nativeText(part['text']));
+      (part['thought'] == true ? thought : content).write(
+        _nativeText(part['text']),
+      );
     }
   } else if (finish == null) {
     throw const ChatFailure(ChatFailureKind.invalidResponse);
@@ -355,7 +529,30 @@ _NativePayload _geminiPayload(Map<String, dynamic> value) {
     content: content.toString(),
     thought: thought.toString(),
     finish: finish,
+    toolCalls: calls,
+    providerParts: providerParts,
+    providerFinishReason: candidate['finishReason'] as String?,
   );
+}
+
+void _validateNativeCalls(List<Map<String, Object?>> calls) {
+  if (calls.length > 64) {
+    throw const ChatFailure(ChatFailureKind.responseTooLarge);
+  }
+  final ids = <String>{};
+  for (final call in calls) {
+    final id = call['id'];
+    final function = call['function'] as Map<String, Object?>;
+    final name = function['name'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 256 ||
+        !ids.add(id) ||
+        name is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(name)) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+  }
 }
 
 ChatFinishReason? _geminiReason(Object? value) => switch (value) {
@@ -369,8 +566,7 @@ ChatFinishReason? _geminiReason(Object? value) => switch (value) {
   'SPII' ||
   'IMAGE_SAFETY' ||
   'IMAGE_PROHIBITED_CONTENT' ||
-  'MODEL_ARMOR' =>
-    ChatFinishReason.contentFilter,
+  'MODEL_ARMOR' => ChatFinishReason.contentFilter,
   String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
   _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
 };

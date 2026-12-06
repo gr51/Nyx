@@ -50,6 +50,7 @@ class NyxSearchCapsule extends StatefulWidget {
     this.onClear,
     this.hasQuery,
     this.enabled = true,
+    this.compact = false,
     this.clearTooltip = '清空搜索',
   });
 
@@ -62,6 +63,7 @@ class NyxSearchCapsule extends StatefulWidget {
   final VoidCallback? onClear;
   final bool? hasQuery;
   final bool enabled;
+  final bool compact;
   final String clearTooltip;
 
   @override
@@ -87,6 +89,7 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
     final nyx = NyxSurfaceTokens.of(theme);
     final colors = theme.colorScheme;
     final isDark = nyx.brightness == Brightness.dark;
+    final compact = widget.compact;
     final hasText =
         widget.hasQuery ?? (widget.controller?.text.isNotEmpty ?? false);
 
@@ -99,26 +102,30 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
         curve: NyxMotion.curve,
         decoration: BoxDecoration(
           color: _focused ? colors.surface : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(compact ? 11 : 14),
           border: Border.all(
-            color: _focused ? nyx.accent : colors.outline,
-            width: _focused ? 1.4 : 1.0,
+            color: _focused ? nyx.accent : colors.outline.withValues(alpha: 0.7),
+            width: _focused ? 1.2 : 0.8,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: _focused
-                  ? nyx.accent.withValues(alpha: isDark ? 0.16 : 0.08)
-                  : Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
-              blurRadius: _focused ? 12 : 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: nyx.accent.withValues(alpha: isDark ? 0.14 : 0.06),
+                    blurRadius: 8,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : const [],
         ),
         child: TextField(
           key: widget.fieldKey,
           controller: widget.controller,
           focusNode: widget.focusNode,
           enabled: widget.enabled,
+          style: compact
+              ? theme.textTheme.bodyMedium?.copyWith(fontSize: 13)
+              : null,
+          textAlignVertical: TextAlignVertical.center,
           textInputAction: TextInputAction.search,
           onChanged: (value) {
             widget.onChanged?.call(value);
@@ -129,11 +136,25 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
               : (_) => widget.onSubmitted!(),
           decoration: InputDecoration(
             hintText: widget.hintText,
+            hintStyle: compact
+                ? theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 13,
+                    color: nyx.muted,
+                  )
+                : null,
             filled: false,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 11,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 12,
+              vertical: compact ? 7 : 9,
+            ),
+            prefixIconConstraints: BoxConstraints(
+              minWidth: compact ? 34 : 38,
+              minHeight: compact ? 34 : 38,
+            ),
+            suffixIconConstraints: BoxConstraints(
+              minWidth: compact ? 32 : 36,
+              minHeight: compact ? 32 : 36,
             ),
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
@@ -142,15 +163,21 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
             prefixIcon: ExcludeSemantics(
               child: Icon(
                 Icons.search_rounded,
-                size: 20,
+                size: compact ? 17 : 19,
                 color: _focused ? nyx.accent : nyx.muted,
               ),
             ),
             suffixIcon: hasText && widget.enabled
                 ? IconButton(
                     tooltip: widget.clearTooltip,
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
                     onPressed: _handleClear,
-                    icon: Icon(Icons.close_rounded, size: 18, color: nyx.muted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: compact ? 16 : 18,
+                      color: nyx.muted,
+                    ),
                   )
                 : null,
           ),

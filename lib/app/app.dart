@@ -21,11 +21,14 @@ import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase
     as quick_phrase_files;
 import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/chat_resources/data/services/st_preset_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/preset_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/presentation/widgets/preset_compatibility_scope.dart';
 import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -36,6 +39,7 @@ import 'package:nyx/features/model_settings/data/repositories/local_model_connec
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/native_card_plugins/presentation/services/native_card_session_contribution.dart';
 import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repository.dart';
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
@@ -47,6 +51,7 @@ import 'package:nyx/features/personas/domain/repositories/persona_avatar_reposit
 import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar_image.dart';
+import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
@@ -113,6 +118,7 @@ class NyxApp extends StatefulWidget {
     this.resourceBackupService,
     this.pickQuickPhraseImport = quick_phrase_files.pickQuickPhraseImport,
     this.resourceImportFiles = const ResourceImportFiles(),
+    this.presetCompatibility = const StPresetCompatibility(),
     this.regexMatcher,
     this.pluginPackageRepository,
     this.pluginStateRepository,
@@ -152,6 +158,7 @@ class NyxApp extends StatefulWidget {
   final ResourceBackupService? resourceBackupService;
   final Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport;
   final ResourceImportFiles resourceImportFiles;
+  final PresetCompatibility presetCompatibility;
 
   /// 为空时在应用自己的后台 isolate 里匹配。
   final RegexMatcher? regexMatcher;
@@ -207,6 +214,7 @@ class _NyxAppState extends State<NyxApp> {
         tables: widget.tableRepository,
         rules: widget.ruleRepository,
         cardStorage: widget.cardStorageRepository,
+        plugins: _dependencies.plugins,
       );
 
   @override
@@ -557,7 +565,10 @@ class _NyxAppState extends State<NyxApp> {
       appDependenciesProvider.overrideWithValue(_dependencies),
       appShellProvider.overrideWithValue(_shell),
     ],
-    child: _buildShell(),
+    child: PresetCompatibilityScope(
+      compatibility: widget.presetCompatibility,
+      child: _buildShell(),
+    ),
   );
 
   Widget _buildShell() {
@@ -632,6 +643,7 @@ class _NyxAppState extends State<NyxApp> {
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           pickCharacterPortrait: widget.characterImportFiles.pickPortrait,
+          pickCharacterExpression: widget.characterImportFiles.pickExpression,
           characterRepository: dependencies.characters,
           testCharacterCatalog: widget.testCharacterCatalog,
           personaExchange: widget.personaExchange,
@@ -643,7 +655,6 @@ class _NyxAppState extends State<NyxApp> {
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: dependencies.regex,
           pluginPackageRepository: dependencies.plugins,
-          builtinPlugins: shell.builtinPlugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
           modelConnectionTester: dependencies.connectionTester,
@@ -755,10 +766,10 @@ class _NyxHome extends ConsumerWidget {
   ) => PersonaAvatarScope(
     repository: personaAvatars,
     child: ListenableBuilder(
-      listenable: shell.builtinPlugins,
+      listenable: shell.plugins,
       builder: (context, _) {
-        final plugins = shell.pluginComposition.forEnabled(
-          shell.builtinPlugins.enabledIds,
+        final plugins = dependencies.pluginComposition.forEnabled(
+          shell.plugins.enabledBuiltinIds,
         );
         return ChatPage(
           initialCharacter: shell.onboarding.selectedCharacter,
@@ -782,12 +793,14 @@ class _NyxHome extends ConsumerWidget {
           pluginPackageRepository: dependencies.plugins,
           pluginStateRepository: dependencies.pluginStates,
           nativePlugins: (_) => plugins.registrations,
+          sessionContributionFactory: NativeCardSessionContribution.new,
+          pluginNetworkTransport: const HttpPluginNetworkTransport(),
           cardSurfaceRuntimes: plugins.cardSurfaces,
           registerBackupWriter: dependencies.backupLifecycle.register,
           tokenizerProvider: dependencies.tokenizerProvider,
-          onOpenCharacters: () => Navigator.of(
-            context,
-          ).pushNamed<CharacterCard>(NyxRoutes.characters),
+          onOpenCharacters: () =>
+              Navigator.of(context)
+                  .pushNamed<CharacterCard>(NyxRoutes.characters),
           onOpenStudio: () => _go(context, NyxRoutes.studio),
           appearanceDefaults: shell.appearance.value,
           onOpenImport: onImport,

@@ -240,6 +240,12 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
   );
 
   Widget _catalog(BuildContext context, ResourceCatalogSnapshot? catalog) {
+    // 右侧选择器必须看见本会话私有正文，不能退回同 ID 的共享源。
+    if (catalog != null) {
+      catalog = _selected.effectiveCatalog(catalog);
+    } else if (_selected.bodyOverrides != null) {
+      catalog = _selected.effectiveCatalog(ResourceCatalogSnapshot());
+    }
     final entries = catalog == null
         ? <({String id, String name})>[]
         : switch (widget.kind) {

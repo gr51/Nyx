@@ -353,7 +353,7 @@ final class _ChatPromptInputLoader {
     for (final unit in session.id.codeUnits) {
       seed = (seed * 31 + unit) & 0x7fffffff;
     }
-    final selection = session.resources;
+    var selection = session.resources;
     final pins = (attempt.isRetry || attempt.isContinuation)
         ? previous?.resourcePins ?? const []
         : null;
@@ -396,6 +396,21 @@ final class _ChatPromptInputLoader {
             pins == null && selection.presetMode == ChatPresetMode.inherit,
         generationMode: attempt.promptMode,
       );
+      final bodies = selection.bodyOverrides;
+      final activePresetId = pins == null && selection.presetMode == ChatPresetMode.inherit
+          ? catalog.defaultPresetId
+          : presetId;
+      if (bodies != null && bodies.presets.any((item) => item.id == activePresetId)) {
+        // This detached selection is request-only. The preset owner merges its
+        // archived edits before projecting this speaker and generation mode.
+        selection = selection.withBodies(await model.resources!.projectForCharacter(
+          bodies,
+          characterId: session.promptCharacter.id,
+          presetId: activePresetId,
+          useDefaultPreset: false,
+          generationMode: attempt.promptMode,
+        ));
+      }
     } on ChatResourceCompileException {
       rethrow;
     } catch (_) {

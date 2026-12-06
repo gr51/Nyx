@@ -38,6 +38,7 @@ final class _ChatGenerationFlow {
     );
     model._attempt =
         attempt; // Synchronous: no double taps before load/save awaits.
+    model._dismissedRetryTurnBySession.remove(session.id);
     if (!attempt.isImpersonation && session.failure != null) {
       session.failure = null;
       model._changed(session);
@@ -290,8 +291,8 @@ final class _ChatGenerationFlow {
           () => model._runner.run(
             attempt: attempt,
             isCurrent: () => model._current(attempt),
-            onDelta: model._notify,
-            onReasoningDelta: model._notify,
+            onDelta: model._scheduleStreamingNotify,
+            onReasoningDelta: model._scheduleStreamingNotify,
             onCandidateProgress: () => _publishImpersonationPreview(attempt),
             onComplete: () {
               if (!model._current(attempt)) return;
@@ -423,9 +424,9 @@ final class _ChatGenerationFlow {
           isCurrent: () => model._current(attempt),
           onDelta: () {
             model._changed(session);
-            model._notify();
+            model._scheduleStreamingNotify();
           },
-          onReasoningDelta: model._notify,
+          onReasoningDelta: model._scheduleStreamingNotify,
           onComplete: () => _complete(attempt),
           onFailure: (kind, status) => _fail(attempt, kind, status),
           rewriteReply: attempt.rules.isEmpty
@@ -489,8 +490,10 @@ final class _ChatGenerationFlow {
     debugPrint('chat generation failed: $kind');
     if (!model._current(attempt)) return;
     if (attempt.isImpersonation) {
+      attempt.session.failure = kind;
       _settleImpersonationDraft();
       model._attempt = null;
+      model._changed(attempt.session, immediate: true);
       model._notify();
       return;
     }

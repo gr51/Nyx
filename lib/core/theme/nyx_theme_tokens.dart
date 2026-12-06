@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 enum NyxLayoutMode { bubble, novel, galgame }
 
-const nyxDefaultReadingSize = 14.5;
-const nyxMinReadingSize = 12.0;
+const nyxDefaultReadingSize = 13.5;
+const nyxMinReadingSize = 11.5;
 const nyxMaxReadingSize = 19.0;
 const nyxReadingSizeStep = 0.5;
 

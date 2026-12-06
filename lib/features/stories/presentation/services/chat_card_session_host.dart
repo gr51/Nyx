@@ -1,5 +1,7 @@
 // 声明卡片运行时所需的纯会话端口；状态、授权与持久化仍由聊天 owner 负责。
 import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
+import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -83,6 +85,18 @@ abstract interface class ChatCardSessionHost {
     required int sourceSwipeId,
     required bool Function() isCurrent,
     Map<String, Object?>? chatVariables,
+  });
+  Future<int> commitCardCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  });
+  Future<int> commitCardSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
   });
   Future<int> commitCardResourceSelection(
     ChatSessionSettingsToken token,

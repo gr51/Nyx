@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/chat_session_note.dart';
@@ -83,24 +84,16 @@ class _ChatSessionNotePageState extends State<ChatSessionNotePage> {
           ),
           const SizedBox(height: 16),
           const NyxFieldLabel('发送身份'),
-          LayoutBuilder(
-            builder: (context, constraints) => SegmentedButton<PromptRole>(
-              direction:
-                  constraints.maxWidth <
-                      240 * MediaQuery.textScalerOf(context).scale(14) / 14
-                  ? Axis.vertical
-                  : Axis.horizontal,
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: PromptRole.system, label: Text('系统')),
-                ButtonSegment(value: PromptRole.user, label: Text('用户')),
-                ButtonSegment(value: PromptRole.assistant, label: Text('角色')),
-              ],
-              selected: {_model.role},
-              onSelectionChanged: _model.saving
-                  ? null
-                  : (values) => _model.update(role: values.single),
-            ),
+          NyxSegmentedControl<PromptRole>(
+            segments: const [
+              NyxSegment(value: PromptRole.system, label: '系统'),
+              NyxSegment(value: PromptRole.user, label: '用户'),
+              NyxSegment(value: PromptRole.assistant, label: '角色'),
+            ],
+            selected: _model.role,
+            onChanged: _model.saving
+                ? null
+                : (role) => _model.update(role: role),
           ),
           const SizedBox(height: 16),
           const NyxFieldLabel('注入深度'),

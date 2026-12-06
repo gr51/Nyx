@@ -11,6 +11,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart'
 
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/services/reply_variable_projection.dart';
 
@@ -142,8 +143,9 @@ final class ChatDisplayText extends ChangeNotifier {
   MacroContext? _macros;
   List<String> _ruleIds = const [];
 
-  /// The catalog's rules by ID; null until read, and after a failed read.
-  Map<String, RegexRule>? _catalog;
+  /// 全局目录与会话正文覆盖分开缓存，正文覆盖改变也必须使显示正则失效。
+  ResourceCatalogSnapshot? _catalog;
+  ChatResourceSelection? _selection;
   int _reads = 0;
 
   /// The chosen rules that have a say in what is shown, in running order.
@@ -166,6 +168,7 @@ final class ChatDisplayText extends ChangeNotifier {
     List<ChatDisplayLine> lines, {
     required List<String> ruleIds,
     required MacroContext Function() macros,
+    ChatResourceSelection? selection,
     String? reasoning,
   }) {
     if (_disposed || _resources == null || _matcher == null) return;
@@ -188,8 +191,9 @@ final class ChatDisplayText extends ChangeNotifier {
       _broken.clear();
     }
     _macros = nextMacros;
-    if (!listEquals(ruleIds, _ruleIds)) {
+    if (!listEquals(ruleIds, _ruleIds) || selection != _selection) {
       _ruleIds = List.of(ruleIds);
+      _selection = selection;
       _resolve();
       if (_catalog == null) unawaited(_reload());
     }
@@ -219,7 +223,10 @@ final class ChatDisplayText extends ChangeNotifier {
     final candidate =
         shown != null &&
             shown.generation == _generation &&
-            (shown.raw == raw || (!shown.settled && raw.startsWith(shown.raw)))
+            (shown.raw == raw ||
+                (!shown.settled &&
+                    shown.raw.isNotEmpty &&
+                    raw.startsWith(shown.raw)))
         ? shown.text
         : raw;
     return ReplyVariableProjection.stripDirectives(
@@ -248,7 +255,7 @@ final class ChatDisplayText extends ChangeNotifier {
     try {
       final catalog = await _resources!.read();
       if (_disposed || read != _reads) return;
-      _catalog = {for (final rule in catalog.regexRules) rule.id: rule};
+      _catalog = catalog;
     } on ResourceCatalogException {
       // What was read before keeps showing.
       return;
@@ -258,13 +265,14 @@ final class ChatDisplayText extends ChangeNotifier {
   }
 
   void _resolve() {
-    final catalog = _catalog;
+    final source = _catalog ?? ResourceCatalogSnapshot();
+    final effective = _selection?.effectiveCatalog(source) ?? source;
+    final catalog = {for (final rule in effective.regexRules) rule.id: rule};
     final rules = [
-      if (catalog != null)
-        for (final id in _ruleIds)
-          if (catalog[id] case final rule?
-              when rule.enabled && rule.scope != RegexScope.prompt)
-            rule,
+      for (final id in _ruleIds)
+        if (catalog[id] case final rule?
+            when rule.enabled && rule.scope != RegexScope.prompt)
+          rule,
     ];
     if (listEquals(rules, _rules)) return;
     _rules = rules;
@@ -419,8 +427,43 @@ final class ChatDisplayText extends ChangeNotifier {
             );
       reasoningChanged = reasoningStale;
     }
-    if (!identical(lines, _lines)) return reasoningChanged;
+    if (identical(lines, _lines)) {
+      for (final (index, entry) in stale.indexed) {
+        _shown[entry.line.key] = _Shown(
+          raw: entry.line.text,
+          settled: entry.line.settled,
+          depth: entry.depth,
+          generation: generation,
+          text: texts[index],
+        );
+      }
+      return true;
+    }
+    // 流式增量到达时只提交仍匹配最新行身份与未落盘前缀的条目，避免整轮输出被持续丢弃。
+    final current = _lines;
+    final currentByDepth = rules.any(
+      (rule) => rule.minDepth != null || rule.maxDepth != null,
+    );
+    final currentLines = <String, ({ChatDisplayLine line, int? depth})>{
+      for (final (index, line) in current.indexed)
+        line.key: (
+          line: line,
+          depth: currentByDepth ? current.length - index - 1 : null,
+        ),
+    };
+    var committed = false;
     for (final (index, entry) in stale.indexed) {
+      final latest = currentLines[entry.line.key];
+      if (latest == null || latest.depth != entry.depth) continue;
+      final exact =
+          latest.line.text == entry.line.text &&
+          latest.line.settled == entry.line.settled;
+      final streamingPrefix =
+          !entry.line.settled &&
+          !latest.line.settled &&
+          entry.line.text.isNotEmpty &&
+          latest.line.text.startsWith(entry.line.text);
+      if (!exact && !streamingPrefix) continue;
       _shown[entry.line.key] = _Shown(
         raw: entry.line.text,
         settled: entry.line.settled,
@@ -428,8 +471,9 @@ final class ChatDisplayText extends ChangeNotifier {
         generation: generation,
         text: texts[index],
       );
+      committed = true;
     }
-    return true;
+    return committed || reasoningChanged;
   }
 
   @override

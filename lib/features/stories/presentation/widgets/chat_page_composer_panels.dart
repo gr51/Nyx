@@ -2,12 +2,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
-import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_image_repository.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
-import '../services/chat_native_plugin_host.dart';
+import '../view_models/chat_plugin_execution_controller.dart';
 import '../services/chat_card_surface_runtime.dart';
 import 'chat_group_speaker_bar.dart';
 import 'chat_image_strip.dart';
@@ -21,11 +19,8 @@ class ChatPageComposerPanels extends StatelessWidget {
     required this.model,
     required this.ready,
     required this.canChangeModel,
-    required this.pluginPackageRepository,
-    required this.pluginStateRepository,
-    this.nativePluginHost,
+    this.pluginExecutionController,
     this.nativeCardScript,
-    required this.draft,
     required this.cardSessionPort,
     required this.onOpenGroupSettings,
     required this.onOpenPluginSettings,
@@ -34,11 +29,8 @@ class ChatPageComposerPanels extends StatelessWidget {
   final ChatViewModel? model;
   final bool ready;
   final bool canChangeModel;
-  final PluginPackageRepository? pluginPackageRepository;
-  final PluginSessionStateRepository? pluginStateRepository;
-  final ChatNativePluginHost? nativePluginHost;
+  final ChatPluginExecutionController? pluginExecutionController;
   final Widget? nativeCardScript;
-  final TextEditingController draft;
   final ChatCardSessionPort? Function() cardSessionPort;
   final VoidCallback onOpenGroupSettings;
   final VoidCallback onOpenPluginSettings;
@@ -56,17 +48,10 @@ class ChatPageComposerPanels extends StatelessWidget {
             onSelect: (id) => unawaited(model.selectGroupSpeaker(id)),
             onOpenSettings: onOpenGroupSettings,
           );
-    final panels =
-        model != null &&
-            ready &&
-            pluginPackageRepository != null &&
-            pluginStateRepository != null
+    final controller = pluginExecutionController;
+    final panels = ready && controller != null
         ? ChatPluginPanels(
-            model: model,
-            packages: pluginPackageRepository!,
-            states: pluginStateRepository!,
-            nativeHost: nativePluginHost,
-            draft: draft,
+            controller: controller,
             onOpenSettings: onOpenPluginSettings,
           )
         : null;

@@ -32,68 +32,72 @@ class GalgameDialogueBox extends StatelessWidget {
     final sigma = blur ?? nyx.blurSigma;
     final isDark = nyx.brightness == Brightness.dark;
     const corners = BorderRadius.all(Radius.circular(20));
+    final speakerName = speaker.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 6, bottom: 6),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Color.lerp(
-                  nyx.surface,
-                  nyx.accent,
-                  isDark ? 0.18 : 0.10,
-                )!.withValues(alpha: sigma > 0 ? 0.88 : 0.96),
-                border: Border.all(
-                  color: nyx.accent.withValues(alpha: isDark ? 0.36 : 0.28),
-                  width: 0.75,
-                ),
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
+        if (speakerName.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6, bottom: 6),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    nyx.surface,
+                    nyx.accent,
+                    isDark ? 0.18 : 0.10,
+                  )!.withValues(alpha: sigma > 0 ? 0.88 : 0.96),
+                  border: Border.all(
+                    color: nyx.accent.withValues(alpha: isDark ? 0.36 : 0.28),
+                    width: 0.75,
                   ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 4,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: nyx.accent,
-                        shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.22 : 0.05,
                       ),
-                      child: const SizedBox(width: 6, height: 6),
-                    ),
-                    Flexible(
-                      child: Text(
-                        speaker,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: nyx.text,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.15,
-                        ),
-                      ),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
                     ),
                   ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: nyx.accent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const SizedBox(width: 6, height: 6),
+                      ),
+                      Flexible(
+                        child: Text(
+                          speakerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: nyx.text,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: corners,

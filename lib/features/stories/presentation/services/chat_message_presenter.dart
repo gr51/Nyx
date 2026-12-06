@@ -19,12 +19,15 @@ import 'chat_message_actions.dart';
 
 List<Widget> presentChatMessages({
   required CharacterCard? character,
+  String? characterDisplayName,
   required String opening,
   List<ChatTurn> turns = const [],
+
   /// Canonical rows. When supplied, linked rows keep the turn rendering and
   /// unlinked rows (narrator, system, script-inserted) become their own bubble
   /// at their stored position instead of disappearing.
   List<ChatMessageStreamEntry>? entries,
+
   /// 群聊成员；用于按消息记录的发言者 id 显示名字和头像。
   ChatGroup? group,
   List<Widget> fixtures = const [],
@@ -42,8 +45,14 @@ List<Widget> presentChatMessages({
   void Function(ChatMessagePart part, String? turnId)? onToggleBatchSelect,
   Widget? openingControls,
 }) {
-  String shown(String Function(String sessionId) key, String text) =>
-      display == null || sessionId == null
+  String shown(
+    String Function(String sessionId) key,
+    String text, {
+    bool streaming = false,
+  }) =>
+      // 流式回合直接显示当前消息流正文；异步正则投影完成后再接管最终文本，
+      // 避免旧投影缓存覆盖已收到的增量，导致删除消息后才触发显示。
+      streaming || display == null || sessionId == null
       ? text
       : display.of(key(sessionId), text, sessionId: sessionId);
   ChatGroupMember? memberOf(ChatMessageRecord record) =>
@@ -67,6 +76,7 @@ List<Widget> presentChatMessages({
     bool isLatest = false,
     bool editable = true,
     bool isStreaming = false,
+    bool nonStreaming = false,
     bool hasInlineCardSlot = false,
   }) {
     final target = actions?.model.captureMessage(part, turnId);
@@ -98,7 +108,9 @@ List<Widget> presentChatMessages({
     return ChatDialogueMessage(
       key: key,
       body: body,
-      images: images.isNotEmpty ? images : ChatImageAttachment.fromExtra(target?.record?.extra ?? const {}),
+      images: images.isNotEmpty
+          ? images
+          : ChatImageAttachment.fromExtra(target?.record?.extra ?? const {}),
       isUser: isUser,
       sourceMessageId: isUser ? null : turnId,
       sourceRecordId: sourceRecordId ?? target?.record?.id,
@@ -106,12 +118,13 @@ List<Widget> presentChatMessages({
       compatibilityMessageKey: sessionId == null || isUser
           ? null
           : compatibilityKey ??
-          (turnId == null
-              ? ChatDisplayText.openingKey(sessionId)
-              : ChatDisplayText.replyKey(sessionId, turnId)),
+                (turnId == null
+                    ? ChatDisplayText.openingKey(sessionId)
+                    : ChatDisplayText.replyKey(sessionId, turnId)),
       speaker: resolvedSpeaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
+      nonStreaming: nonStreaming,
       hasInlineCardSlot:
           hasInlineCardSlot && visibility != ChatMessageVisibility.hidden,
       batchSelected: batchSelectedKeys.contains(batchKey),
@@ -119,8 +132,7 @@ List<Widget> presentChatMessages({
           onToggleBatchSelect != null && target != null && !isStreaming
           ? () => onToggleBatchSelect(part, turnId)
           : null,
-      onSelectToHere:
-          onSelectToHere != null && target != null && !isStreaming
+      onSelectToHere: onSelectToHere != null && target != null && !isStreaming
           ? () => onSelectToHere(part, turnId)
           : null,
       reasoning:
@@ -175,7 +187,8 @@ List<Widget> presentChatMessages({
           : statusLabel,
       isHidden: visibility == ChatMessageVisibility.hidden,
       isFolded: visibility == ChatMessageVisibility.folded,
-      onCopy: onCopy != null &&
+      onCopy:
+          onCopy != null &&
               visibility == ChatMessageVisibility.visible &&
               !isStreaming &&
               body.isNotEmpty
@@ -203,7 +216,9 @@ List<Widget> presentChatMessages({
                   ? ChatMessageVisibility.visible
                   : ChatMessageVisibility.folded,
             ),
-      onDelete: target == null ? null : () => actions!.delete(target),
+      onDelete: target == null || part == ChatMessagePart.opening
+          ? null
+          : () => actions!.delete(target),
       onTranslate:
           actions != null &&
               target?.record != null &&
@@ -235,6 +250,110 @@ List<Widget> presentChatMessages({
 
   final byTurn = {for (final turn in turns) turn.id: turn};
   final lastTurn = turns.isEmpty ? null : turns.last;
+  final effectiveCharacterName =
+      (characterDisplayName?.trim().isNotEmpty ?? false)
+      ? characterDisplayName!.trim()
+      : character?.name;
+
+  List<Widget> presentEntry(ChatMessageStreamEntry entry) {
+    final link = entry.turn;
+    if (link == null) {
+      return [
+        message(
+          key: ValueKey('row:${entry.record.id}'),
+          images: ChatImageAttachment.fromExtra(entry.record.extra),
+          part: ChatMessagePart.assistant,
+          compatibilityKey: sessionId == null
+              ? null
+              : ChatDisplayText.rowKey(sessionId, entry.record.id),
+          visibility: entry.record.hidden
+              ? ChatMessageVisibility.hidden
+              : ChatMessageVisibility.visible,
+          speaker: entry.record.role.value == 'user'
+              ? null
+              : (group == null &&
+                        (entry.record.name.trim().isEmpty ||
+                            entry.record.name == character?.name)
+                    ? effectiveCharacterName
+                    : entry.record.name),
+          speakerMember: memberOf(entry.record),
+          speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
+          body: shown(
+            (id) => ChatDisplayText.rowKey(id, entry.record.id),
+            entry.record.mes,
+          ),
+          isUser: entry.record.role.value == 'user',
+          hasInlineCardSlot: entry.record.role.value != 'user',
+          editable: false,
+        ),
+      ];
+    }
+
+    final turn = byTurn[link.state.id];
+    if (link.userMessageId == entry.record.id) {
+      if ((turn?.userVisibility ?? ChatMessageVisibility.deleted) ==
+          ChatMessageVisibility.deleted) {
+        return const [];
+      }
+      return [
+        message(
+          key: ValueKey('user:${link.state.id}'),
+          images: ChatImageAttachment.fromExtra(entry.record.extra),
+          part: ChatMessagePart.user,
+          turnId: link.state.id,
+          visibility: turn?.userVisibility ?? ChatMessageVisibility.visible,
+          body: shown(
+            (id) => ChatDisplayText.userKey(id, link.state.id),
+            turn?.userText ?? entry.record.mes,
+          ),
+          isUser: true,
+          editable: turn?.status != ChatTurnStatus.generating,
+        ),
+      ];
+    }
+
+    if (link.assistantMessageId != entry.record.id ||
+        turn == null ||
+        turn.assistantVisibility == ChatMessageVisibility.deleted) {
+      return const [];
+    }
+    return [
+      message(
+        key: ValueKey('assistant:${turn.id}'),
+        part: ChatMessagePart.assistant,
+        turnId: turn.id,
+        visibility: turn.assistantVisibility,
+        speaker: effectiveCharacterName,
+        speakerMember: memberOf(entry.record),
+        speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
+        replyTurn: turn,
+        isLatest: identical(turn, lastTurn),
+        body: shown(
+          (id) => ChatDisplayText.replyKey(id, turn.id),
+          turn.assistantText,
+          streaming: turn.status == ChatTurnStatus.generating,
+        ),
+        isUser: false,
+        isStreaming: turn.status == ChatTurnStatus.generating,
+        nonStreaming:
+            turn.status == ChatTurnStatus.generating &&
+            (actions?.model.activeReplyNonStreaming ?? false),
+        sourceRecordId: entry.record.id,
+        hasInlineCardSlot: true,
+        editable:
+            turn.status != ChatTurnStatus.generating &&
+            turn.assistantText.trim().isNotEmpty,
+        statusLabel: switch (turn.status) {
+          ChatTurnStatus.generating => null,
+          ChatTurnStatus.stopped => '已停止，回复未完成',
+          ChatTurnStatus.failed => '回复失败，可重试',
+          ChatTurnStatus.truncated => '回复未完成',
+          ChatTurnStatus.complete => null,
+        },
+      ),
+    ];
+  }
+
   return [
     if (character != null &&
         opening.trim().isNotEmpty &&
@@ -243,7 +362,7 @@ List<Widget> presentChatMessages({
         key: ValueKey('opening:${character.id}'),
         part: ChatMessagePart.opening,
         visibility: openingVisibility,
-        speaker: character.name,
+        speaker: effectiveCharacterName,
         sourceRecordId: sessionId == null
             ? null
             : actions?.model.currentSession?.messageStream.openingMessageId,
@@ -274,19 +393,27 @@ List<Widget> presentChatMessages({
             part: ChatMessagePart.assistant,
             turnId: turn.id,
             visibility: turn.assistantVisibility,
-            speaker: character?.name,
+            speaker: effectiveCharacterName,
             replyTurn: turn,
             isLatest: identical(turn, turns.last),
-            sourceRecordId: actions?.model.currentSession?.messageStream.turnLinks
+            sourceRecordId: actions
+                ?.model
+                .currentSession
+                ?.messageStream
+                .turnLinks
                 .where((link) => link.state.id == turn.id)
                 .map((link) => link.assistantMessageId)
                 .firstOrNull,
             body: shown(
               (id) => ChatDisplayText.replyKey(id, turn.id),
               turn.assistantText,
+              streaming: turn.status == ChatTurnStatus.generating,
             ),
             isUser: false,
             isStreaming: turn.status == ChatTurnStatus.generating,
+            nonStreaming:
+                turn.status == ChatTurnStatus.generating &&
+                (actions?.model.activeReplyNonStreaming ?? false),
             hasInlineCardSlot: true,
             editable:
                 turn.status != ChatTurnStatus.generating &&
@@ -301,89 +428,6 @@ List<Widget> presentChatMessages({
           ),
       ]
     else
-      for (final entry in entries)
-        if (entry.turn case final link?)
-          if (link.userMessageId == entry.record.id)
-            if ((byTurn[link.state.id]?.userVisibility ??
-                    ChatMessageVisibility.deleted) !=
-                ChatMessageVisibility.deleted)
-              message(
-                key: ValueKey('user:${link.state.id}'),
-                images: ChatImageAttachment.fromExtra(entry.record.extra),
-                part: ChatMessagePart.user,
-                turnId: link.state.id,
-                visibility:
-                    byTurn[link.state.id]?.userVisibility ??
-                    ChatMessageVisibility.visible,
-                body: shown(
-                  (id) => ChatDisplayText.userKey(id, link.state.id),
-                  byTurn[link.state.id]?.userText ?? entry.record.mes,
-                ),
-                isUser: true,
-                editable:
-                    byTurn[link.state.id]?.status !=
-                    ChatTurnStatus.generating,
-              )
-            else
-              const SizedBox.shrink()
-          else if (byTurn[link.state.id] case final turn?)
-            if (turn.assistantVisibility != ChatMessageVisibility.deleted)
-              message(
-                key: ValueKey('assistant:${turn.id}'),
-                part: ChatMessagePart.assistant,
-                turnId: turn.id,
-                visibility: turn.assistantVisibility,
-                speaker: character?.name,
-                speakerMember: memberOf(entry.record),
-                speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
-                replyTurn: turn,
-                isLatest: identical(turn, lastTurn),
-                body: shown(
-                  (id) => ChatDisplayText.replyKey(id, turn.id),
-                  turn.assistantText,
-                ),
-                isUser: false,
-                isStreaming: turn.status == ChatTurnStatus.generating,
-                sourceRecordId: entry.record.id,
-                hasInlineCardSlot: true,
-                editable:
-                    turn.status != ChatTurnStatus.generating &&
-                    turn.assistantText.trim().isNotEmpty,
-                statusLabel: switch (turn.status) {
-                  ChatTurnStatus.generating => null,
-                  ChatTurnStatus.stopped => '已停止，回复未完成',
-                  ChatTurnStatus.failed => '回复失败，可重试',
-                  ChatTurnStatus.truncated => '回复未完成',
-                  ChatTurnStatus.complete => null,
-                },
-              )
-            else
-              const SizedBox.shrink()
-          else
-            const SizedBox.shrink()
-        else
-          message(
-            key: ValueKey('row:${entry.record.id}'),
-            images: ChatImageAttachment.fromExtra(entry.record.extra),
-            part: ChatMessagePart.assistant,
-            compatibilityKey: sessionId == null
-                ? null
-                : ChatDisplayText.rowKey(sessionId, entry.record.id),
-            visibility: entry.record.hidden
-                ? ChatMessageVisibility.hidden
-                : ChatMessageVisibility.visible,
-            speaker: entry.record.role.value == 'user'
-                ? null
-                : entry.record.name,
-            speakerMember: memberOf(entry.record),
-            speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
-            body: shown(
-              (id) => ChatDisplayText.rowKey(id, entry.record.id),
-              entry.record.mes,
-            ),
-            isUser: entry.record.role.value == 'user',
-            hasInlineCardSlot: entry.record.role.value != 'user',
-            editable: false,
-          ),
+      for (final entry in entries) ...presentEntry(entry),
   ];
 }

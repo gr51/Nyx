@@ -1,4 +1,5 @@
-// 展示流式生成中的脉冲光环、文字扫光与三点波浪动效，并在禁用动画或测试环境下平稳降级。
+// 展示流式生成中的脉冲光环、文字扫光、三点波浪动效与可选等待计时，并在禁用动画或测试环境下平稳降级。
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -10,11 +11,13 @@ class NyxStreamingIndicator extends StatefulWidget {
     super.key,
     this.compact = false,
     this.label = '正在思考回复',
+    this.showElapsed = false,
     this.animateInTests = false,
   });
 
   final bool compact;
   final String label;
+  final bool showElapsed;
   final bool animateInTests;
 
   @override
@@ -24,6 +27,9 @@ class NyxStreamingIndicator extends StatefulWidget {
 class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  Timer? _elapsedTimer;
+  final _stopwatch = Stopwatch();
+  int _elapsedSeconds = 0;
   bool _animating = false;
 
   void _syncAnimation() {
@@ -37,6 +43,25 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
     } else if (!animate && _animating) {
       _animating = false;
       _controller.stop();
+    }
+    _syncElapsedTimer(animate);
+  }
+
+  void _syncElapsedTimer(bool ambientActive) {
+    final shouldTick = widget.showElapsed && !widget.compact && ambientActive;
+    if (shouldTick && _elapsedTimer == null) {
+      _stopwatch.start();
+      _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final seconds = _stopwatch.elapsed.inSeconds;
+        if (seconds != _elapsedSeconds) {
+          setState(() => _elapsedSeconds = seconds);
+        }
+      });
+    } else if (!shouldTick && _elapsedTimer != null) {
+      _elapsedTimer?.cancel();
+      _elapsedTimer = null;
+      _stopwatch.stop();
     }
   }
 
@@ -58,15 +83,26 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
   @override
   void didUpdateWidget(covariant NyxStreamingIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animateInTests != widget.animateInTests) {
+    if (oldWidget.animateInTests != widget.animateInTests ||
+        oldWidget.showElapsed != widget.showElapsed ||
+        oldWidget.compact != widget.compact) {
       _syncAnimation();
     }
   }
 
   @override
   void dispose() {
+    _elapsedTimer?.cancel();
+    _stopwatch.stop();
     _controller.dispose();
     super.dispose();
+  }
+
+  String get _displayLabel {
+    if (!widget.showElapsed || _elapsedSeconds < 3) {
+      return widget.label;
+    }
+    return '${widget.label} · ${_elapsedSeconds}s';
   }
 
   @override
@@ -74,6 +110,7 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
     final nyx = context.nyx;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final text = _displayLabel;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
@@ -88,7 +125,7 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
           letterSpacing: 0.15,
         );
         final baseLabel = Text(
-          widget.label,
+          text,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: labelStyle,
@@ -117,7 +154,7 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
 
         return Semantics(
           liveRegion: true,
-          label: widget.label,
+          label: text,
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: widget.compact ? 9 : 11,

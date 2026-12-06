@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import 'nyx_motion.dart';
 
@@ -24,15 +25,14 @@ class PromptRoleSelector extends StatelessWidget {
     children: [
       Text('发送身份', style: Theme.of(context).textTheme.labelLarge),
       const SizedBox(height: 8),
-      SegmentedButton<PromptRole>(
-        showSelectedIcon: false,
+      NyxSegmentedControl<PromptRole>(
         segments: const [
-          ButtonSegment(value: PromptRole.system, label: Text('系统')),
-          ButtonSegment(value: PromptRole.user, label: Text('用户')),
-          ButtonSegment(value: PromptRole.assistant, label: Text('角色')),
+          NyxSegment(value: PromptRole.system, label: '系统'),
+          NyxSegment(value: PromptRole.user, label: '用户'),
+          NyxSegment(value: PromptRole.assistant, label: '角色'),
         ],
-        selected: {role},
-        onSelectionChanged: (value) => onChanged(value.single),
+        selected: role,
+        onChanged: onChanged,
       ),
     ],
   );

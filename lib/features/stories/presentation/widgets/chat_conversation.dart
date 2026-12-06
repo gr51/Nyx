@@ -559,9 +559,7 @@ class _ChatConversationState extends State<ChatConversation> {
     final turn =
         !widget.searchOpen &&
             widget.bookmarkTarget == null &&
-            context.nyx.layoutMode == NyxLayoutMode.galgame &&
-            widget.messages.isNotEmpty &&
-            widget.messages.last is ChatDialogueMessage
+            context.nyx.layoutMode == NyxLayoutMode.galgame
         ? _latestDialogue()
         : null;
     final wrap = widget.wrapTranscript;
@@ -578,16 +576,20 @@ class _ChatConversationState extends State<ChatConversation> {
       context,
     ).confirmBeforeSend;
     final immersive = ChatPreferencesScope.immersiveModeOf(context);
-    final stageHeader = immersive && !_immersiveHeaderVisible
-        ? SizedBox(height: MediaQuery.paddingOf(context).top)
-        : widget.header;
     Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
       content = _expressionStage(turn, index, (context, sprite) => ChatInputStateBuilder(
         inputState: widget.inputState,
         builder: (context, _) => NyxGalgameStage(
-          header: stageHeader,
+          header: widget.header,
+          immersive: immersive,
+          headerVisible: !immersive || _immersiveHeaderVisible,
+          onToggleHeader: immersive
+              ? () => setState(
+                  () => _immersiveHeaderVisible = !_immersiveHeaderVisible,
+                )
+              : null,
           speaker: turn.speakerLabel,
           speakerAvatar: turn.isUser
               ? PersonaAvatar(
@@ -611,6 +613,7 @@ class _ChatConversationState extends State<ChatConversation> {
           isHidden: turn.isHidden,
           isFolded: turn.isFolded,
           isStreaming: turn.isStreaming,
+          nonStreaming: turn.nonStreaming,
           reasoning:
               turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
               ? null

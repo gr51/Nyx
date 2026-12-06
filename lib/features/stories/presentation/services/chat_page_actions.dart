@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
-import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/services/chat_session_stats.dart';
 
@@ -13,40 +12,6 @@ import 'chat_native_plugin_host.dart';
 /// 页面只传当前快照与回调，确认和展示流程集中在服务内。
 class ChatPageActions {
   const ChatPageActions._();
-
-  static Future<void> showNativeCardDiagnostics(
-    BuildContext context,
-    List<NyxCardNativeDiagnostic> diagnostics,
-  ) {
-    if (diagnostics.isEmpty || !context.mounted) return Future.value();
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('NyxCard 诊断'),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final diagnostic in diagnostics)
-                ListTile(
-                  dense: true,
-                  title: Text(diagnostic.message),
-                  subtitle: Text(diagnostic.path),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
 
   static Future<bool> confirmBatchDelete(
     BuildContext context,

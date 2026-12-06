@@ -11,6 +11,8 @@ class NyxStatusBanner extends StatelessWidget {
     this.tone = NyxStatusTone.error,
     this.icon,
     this.actions = const [],
+    this.onDismiss,
+    this.dismissTooltip = '关闭提示',
     this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 10),
     this.borderRadius = 14,
     this.liveRegion = true,
@@ -21,6 +23,8 @@ class NyxStatusBanner extends StatelessWidget {
   final NyxStatusTone tone;
   final IconData? icon;
   final List<Widget> actions;
+  final VoidCallback? onDismiss;
+  final String dismissTooltip;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
   final bool liveRegion;
@@ -105,6 +109,27 @@ class NyxStatusBanner extends StatelessWidget {
                         : textWidget,
                   ),
                 ),
+                if (onDismiss != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: dismissTooltip,
+                    onPressed: onDismiss,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    style: IconButton.styleFrom(
+                      foregroundColor: nyx.muted,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                  ),
+                ],
               ],
             ),
             if (actions.isNotEmpty) ...[

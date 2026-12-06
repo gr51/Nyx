@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
@@ -37,7 +38,6 @@ import 'package:nyx/features/model_settings/presentation/pages/model_settings_pa
 import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
-import 'package:nyx/features/plugins/data/repositories/builtin_plugin_preferences.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
@@ -99,8 +99,7 @@ abstract final class NyxRoutes {
     Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport,
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
-    required PluginPackageRepository pluginPackageRepository,
-    BuiltinPluginPreferencesController? builtinPlugins,
+    required PluginInstallationRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
     ModelConnectionTester? modelConnectionTester,
@@ -119,6 +118,7 @@ abstract final class NyxRoutes {
     UsageStatsRepository? usageStatsRepository,
     VoidCallback? onOpenOnboarding,
     Future<Uint8List?> Function()? pickCharacterPortrait,
+    Future<Uint8List?> Function()? pickCharacterExpression,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -208,6 +208,9 @@ abstract final class NyxRoutes {
         repository: characterRepository,
         testCatalog: testCharacterCatalog,
         pickPortrait: pickCharacterPortrait,
+        pickExpression:
+            pickCharacterExpression ??
+            const CharacterImportFiles().pickExpression,
         hasConversation: (id) async => (await chatSessionRepository.loadAll())
             .sessions
             .any((session) => session.character.id == id),
@@ -310,10 +313,7 @@ abstract final class NyxRoutes {
         onImport: importOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
-      plugins: (context) => PluginsPage(
-        repository: pluginPackageRepository,
-        builtinPlugins: builtinPlugins,
-      ),
+      plugins: (context) => PluginsPage(repository: pluginPackageRepository),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
         pickQuickPhraseImport: pickQuickPhraseImport,

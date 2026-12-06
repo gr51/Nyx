@@ -1,5 +1,9 @@
-// 严格编解码会话资源选择与回合修订引用，不接受资源正文或未知字段。
+// 严格编解码会话资源引用、私有正文覆盖与回合修订，完整复用目录资源映射。
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/preset_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/worldbook_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
 
 import '../../domain/services/chat_resource_compiler.dart';
 
@@ -14,7 +18,39 @@ abstract final class ChatResourceMapper {
     'worldbooks': value.worldbookIds,
     'regex': value.regexRuleIds,
     'quickPhrases': value.quickPhraseIds,
+    if (value.bodyOverrides != null) 'bodyOverrides': _bodies(value.bodyOverrides!),
+    if (value.hiddenResourceIds.isNotEmpty) 'hiddenResourceIds': value.hiddenResourceIds,
   };
+
+  static Map<String, Object?> _bodies(ResourceCatalogSnapshot value) {
+    ResourceCatalogMapper.validate(value);
+    if (value.defaultPresetId != null || value.quickPhrases.isNotEmpty) _invalid();
+    return {
+      'revision': value.revision,
+      'presets': [for (final item in value.presets) PresetMapper.encode(item)],
+      'worldbooks': [for (final item in value.worldbooks) WorldbookMapper.encode(item)],
+      'regexRules': [for (final item in value.regexRules) RegexRuleMapper.encode(item)],
+    };
+  }
+
+  static ResourceCatalogSnapshot _readBodies(Object? value) {
+    final map = _object(value, {'revision', 'presets', 'worldbooks', 'regexRules'});
+    final revision = map['revision'];
+    if (revision is! int) _invalid();
+    List<Object?> items(String key) {
+      final list = map[key];
+      if (list is! List || list.length > 128) _invalid();
+      return list;
+    }
+    final snapshot = ResourceCatalogSnapshot(
+      revision: revision,
+      presets: items('presets').map(PresetMapper.decode).toList(),
+      worldbooks: items('worldbooks').map(WorldbookMapper.decode).toList(),
+      regexRules: items('regexRules').map(RegexRuleMapper.decode).toList(),
+    );
+    ResourceCatalogMapper.validate(snapshot);
+    return snapshot;
+  }
 
   static ChatResourceSelection readSelection(
     Object? value, {
@@ -29,6 +65,8 @@ abstract final class ChatResourceMapper {
       'worldbooks',
       'regex',
       phraseKey,
+      if (value is Map && value.containsKey('bodyOverrides')) 'bodyOverrides',
+      if (value is Map && value.containsKey('hiddenResourceIds')) 'hiddenResourceIds',
     });
     final mode = _enum(ChatPresetMode.values, map['presetMode']);
     final preset = map['presetId'];
@@ -42,6 +80,8 @@ abstract final class ChatResourceMapper {
       worldbookIds: _ids(map['worldbooks']),
       regexRuleIds: _ids(map['regex']),
       quickPhraseIds: _ids(map[phraseKey]),
+      bodyOverrides: map.containsKey('bodyOverrides') ? _readBodies(map['bodyOverrides']) : null,
+      hiddenResourceIds: map.containsKey('hiddenResourceIds') ? _ids(map['hiddenResourceIds'], max: 384) : const [],
     );
   }
 
@@ -82,8 +122,8 @@ abstract final class ChatResourceMapper {
     return List.unmodifiable(result);
   }
 
-  static List<String> _ids(Object? value) {
-    if (value is! List || value.length > 32) _invalid();
+  static List<String> _ids(Object? value, {int max = 32}) {
+    if (value is! List || value.length > max) _invalid();
     final result = <String>[];
     for (final id in value) {
       if (id is! String ||

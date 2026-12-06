@@ -98,9 +98,12 @@ final class ChatResourceCompiler {
     required ResourceCatalogSnapshot catalog,
     required ChatResourceSelection selection,
     List<ChatResourcePin>? retryPins,
-  }) => retryPins == null
-      ? _resolveNew(catalog, selection)
-      : _resolveRetry(catalog, retryPins);
+  }) {
+    final effective = selection.effectiveCatalog(catalog);
+    return retryPins == null
+        ? _resolveNew(effective, selection)
+        : _resolveRetry(effective, retryPins);
+  }
 
   /// The rules among [resources] that are switched on, in running order.
   static List<RegexRule> rulesOf(List<CatalogResource> resources) => [

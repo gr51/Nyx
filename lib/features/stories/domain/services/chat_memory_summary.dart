@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_entry.dart';
 import 'package:nyx/features/memory/domain/models/memory_settings.dart';
@@ -189,7 +190,10 @@ final class ChatMemorySummary {
     if (mode == ChatPresetMode.none) return null;
     try {
       // 上下文大小不随 ST 角色投影改变，只需目录中的已保存值。
-      final catalog = await resources?.load();
+      final source = await resources?.load();
+      final catalog = source == null && _selection.bodyOverrides == null
+          ? null
+          : _selection.effectiveCatalog(source ?? ResourceCatalogSnapshot());
       final id = mode == ChatPresetMode.inherit
           ? catalog?.defaultPresetId
           : _selection.presetId;

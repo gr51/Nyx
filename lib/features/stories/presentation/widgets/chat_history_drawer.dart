@@ -1,4 +1,4 @@
-// 组装顶部角色与工坊导航及下方可滚动的本机会话列表。
+// 组装紧凑顶栏（对话标题与角色、工坊短入口）及下方可滚动的本机会话列表。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -57,23 +57,25 @@ class ChatHistoryDrawer extends StatelessWidget {
         MediaQuery.textScalerOf(context).scale(1) <= 1.1 &&
         sessions.every((s) => !s.saveFailed);
     final buttonShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(9),
     );
     final characterStyle = OutlinedButton.styleFrom(
       backgroundColor: Color.lerp(
         nyx.surface,
         nyx.accent,
-        isDark ? 0.14 : 0.08,
+        isDark ? 0.14 : 0.07,
       ),
       foregroundColor: nyx.text,
       side: BorderSide(
-        color: nyx.accent.withValues(alpha: isDark ? 0.34 : 0.28),
-        width: 0.8,
+        color: nyx.accent.withValues(alpha: isDark ? 0.34 : 0.25),
+        width: 0.75,
       ),
       shape: buttonShape,
-      minimumSize: const Size.fromHeight(44),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      textStyle: theme.textTheme.labelLarge?.copyWith(
+      minimumSize: const Size(0, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      textStyle: theme.textTheme.labelMedium?.copyWith(
+        fontSize: 12.5,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -81,13 +83,15 @@ class ChatHistoryDrawer extends StatelessWidget {
       backgroundColor: nyx.surface,
       foregroundColor: nyx.text,
       side: BorderSide(
-        color: nyx.border.withValues(alpha: 0.72),
+        color: nyx.border.withValues(alpha: 0.75),
         width: 0.75,
       ),
       shape: buttonShape,
-      minimumSize: const Size.fromHeight(44),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      textStyle: theme.textTheme.labelLarge?.copyWith(
+      minimumSize: const Size(0, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      textStyle: theme.textTheme.labelMedium?.copyWith(
+        fontSize: 12.5,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -100,18 +104,18 @@ class ChatHistoryDrawer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+              padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final vertical =
-                      MediaQuery.textScalerOf(context).scale(14) > 20 ||
-                      constraints.maxWidth < 240;
+                  final wrapped =
+                      MediaQuery.textScalerOf(context).scale(14) > 19 ||
+                      constraints.maxWidth < 230;
                   final characters = OutlinedButton.icon(
                     style: characterStyle,
                     onPressed: ready ? onOpenCharacters : null,
                     icon: Icon(
                       Icons.people_outline_rounded,
-                      size: 18,
+                      size: 15,
                       color: ready
                           ? nyx.accent
                           : nyx.muted.withValues(alpha: 0.5),
@@ -120,44 +124,61 @@ class ChatHistoryDrawer extends StatelessWidget {
                       '角色',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
                     ),
                   );
                   final studio = OutlinedButton.icon(
                     style: studioStyle,
                     onPressed: onOpenStudio,
                     icon: Icon(
-                      Icons.tune_rounded,
-                      size: 18,
+                      Icons.handyman_outlined,
+                      size: 15,
                       color: nyx.muted,
                     ),
                     label: const Text(
                       '工坊',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
                     ),
                   );
-                  final primaryRow = vertical
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            characters,
-                            const SizedBox(height: 8),
-                            studio,
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(child: characters),
-                            const SizedBox(width: 8),
-                            Expanded(child: studio),
-                          ],
-                        );
+                  final heading = Semantics(
+                    header: true,
+                    child: Text(
+                      '对话',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: nyx.text,
+                      ),
+                    ),
+                  );
+                  final actionsRow = Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      characters,
+                      const SizedBox(width: 6),
+                      studio,
+                    ],
+                  );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      primaryRow,
+                      if (wrapped)
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [heading, actionsRow],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(child: heading),
+                            const SizedBox(width: 8),
+                            actionsRow,
+                          ],
+                        ),
                       if (transferActions case final actions?) ...[
                         const SizedBox(height: 8),
                         actions,
@@ -172,22 +193,6 @@ class ChatHistoryDrawer extends StatelessWidget {
               thickness: 0.5,
               color: nyx.border.withValues(alpha: 0.55),
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 14, 2),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  '对话',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: nyx.muted,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-            ),
             Expanded(
               child: CustomScrollView(
                 key: const ValueKey('chat-history-scroll'),
@@ -196,7 +201,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                   if (controls != null)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                         child: controls,
                       ),
                     ),

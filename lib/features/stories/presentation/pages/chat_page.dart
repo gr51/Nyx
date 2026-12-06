@@ -1,8 +1,6 @@
 // 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +12,6 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
@@ -22,26 +19,24 @@ import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
-import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
+import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
-import 'package:nyx/features/stories/domain/models/chat_plugin_grant.dart';
-import 'package:nyx/features/rules/data/mappers/rule_pack_codec.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import '../services/chat_native_plugin_host.dart';
 import '../services/chat_card_session_adapter.dart';
 import '../services/chat_page_actions.dart';
-import '../services/nyx_card_native_plugin_adapter.dart';
+import '../services/chat_sdk_card_surface_runtime.dart';
+import '../services/chat_session_contribution.dart';
 
 import '../widgets/chat_page_composer_panels.dart';
-import '../widgets/chat_native_card_script_panel.dart';
 import '../widgets/chat_page_drawers.dart';
 import '../widgets/chat_page_header_section.dart';
 
@@ -51,9 +46,6 @@ import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
 
-import 'package:nyx/features/rules/domain/models/rule_definition.dart';
-
-import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/repositories/global_variable_repository.dart';
 import '../view_models/chat_variable_view.dart';
 import '../services/chat_message_actions.dart';
@@ -64,6 +56,7 @@ import '../../domain/services/chat_worldbook_tokenizer_provider.dart';
 import '../../domain/models/chat_bookmark.dart';
 import '../../domain/repositories/chat_bookmark_repository.dart';
 import '../view_models/chat_bookmarks_view_model.dart';
+import '../view_models/chat_message_edit.dart';
 import '../view_models/chat_message_target.dart';
 import '../widgets/chat_bookmarks_sheet.dart';
 import '../view_models/chat_history_view_model.dart';
@@ -76,6 +69,7 @@ import '../services/chat_session_settings_routes.dart';
 import '../view_models/chat_display_projection.dart';
 import '../view_models/chat_display_text.dart';
 import '../view_models/chat_model_selection_view_model.dart';
+import '../view_models/chat_plugin_execution_controller.dart';
 import '../view_models/chat_conversation_state_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../view_models/chat_view_model.dart';
@@ -162,7 +156,9 @@ class ChatPage extends StatefulWidget {
     this.memoryVectors,
     this.pluginPackageRepository,
     this.pluginStateRepository,
+    this.pluginNetworkTransport,
     this.nativePlugins,
+    this.sessionContributionFactory,
     this.cardSurfaceRuntimes = const [],
     this.registerBackupWriter,
     this.tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
@@ -230,10 +226,14 @@ class ChatPage extends StatefulWidget {
   final MemoryVectorIndexer? memoryVectors;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
+  final PluginNetworkTransport? pluginNetworkTransport;
 
   /// 由应用所有者按会话提供已授权的原生入口；返回稳定的注册对象。
   final List<ChatNativePluginRegistration> Function(String sessionId)?
   nativePlugins;
+
+  /// 应用选择会话功能所有者，页面只协调它的生命周期及通用投影。
+  final ChatSessionContributionFactory? sessionContributionFactory;
 
   /// 应用装配层筛选后的卡片展示插件，空集合保留完整原生聊天。
   final List<ChatCardSurfaceRuntime> cardSurfaceRuntimes;
@@ -257,37 +257,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Map<String, String> _presetNames = const {};
   StreamSubscription<void>? _presetChanges;
   ChatNativePluginHost? _nativePluginHost;
-  ChatSession? _nativeCardSession;
-  CharacterNativeBlueprintRepository? _nativeCardRepository;
-  ChatNativePluginRegistration? _nativeCardRegistration;
-  Future<NyxCardNativeBlueprint?>? _nativeCardBlueprint;
-  int _nativeCardLoad = 0;
-  List<NyxCardNativeDiagnostic> _nativeCardDiagnostics = const [];
-  String? _nativeCardDiagnosticSessionId;
-
-  void _showNativeCardDiagnosticNotice() {
-    unawaited(
-      ChatPageActions.showNativeCardDiagnostics(
-        context,
-        _nativeCardDiagnostics,
-      ),
-    );
-  }
-
-  // 固定的首方只读入口；卡片只提供显示声明，不声明插件权限。
-  static final _nativeCardHudRelease = NyxPluginRelease(
-    manifest: PluginManifestV2(
-      id: NyxCardNativePluginAdapter.pluginId,
-      name: 'NyxCard 状态栏',
-      version: '1.0.0',
-      minAppVersion: '1.0.0',
-      contributions: PluginContributionManifest(
-        slots: const {PluginSlotId.chatStatusHud},
-        permissions: const {'variables.read', 'ui.render'},
-      ),
-    ),
-    digest: sha256.convert('nyx:card-native-hud:1.0.0'.codeUnits).toString(),
+  BuildContext? _interactionContext;
+  late final _pluginInteractions = FlutterPluginInteractionService(
+    context: () => _interactionContext ?? context,
+    isCurrent: () => mounted && _ready,
   );
+  ChatSessionContribution? _sessionContribution;
+  ChatPluginExecutionController? _pluginExecutionController;
+  final _sdkCardSurfaceRuntime = ChatSdkCardSurfaceRuntime();
   ProviderContainer? _chatScope;
   ProviderSubscription<ChatInputState>? _inputSubscription;
   ProviderSubscription<ChatDisplayState>? _displaySubscription;
@@ -393,17 +370,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _batchSelectedKeys.isEmpty) {
       return;
     }
+    final openingKey = _batchKey(ChatMessagePart.opening, null);
+    final selectedKeys = visibility == ChatMessageVisibility.deleted
+        ? _batchSelectedKeys.where((key) => key != openingKey).toSet()
+        : _batchSelectedKeys;
+    if (selectedKeys.isEmpty) {
+      showNyxNotice(context, '默认开场白不能删除');
+      _clearBatchSelection();
+      return;
+    }
     if (visibility == ChatMessageVisibility.deleted &&
         ChatPreferencesScope.confirmationsOf(context).confirmBeforeDelete) {
       final confirmed = await ChatPageActions.confirmBatchDelete(
         context,
-        _batchSelectedKeys.length,
+        selectedKeys.length,
       );
       if (!confirmed || !mounted) return;
     }
     final targets = <ChatMessageTarget>[];
     for (final item in _orderedBatchItems(session)) {
-      if (!_batchSelectedKeys.contains(_batchKey(item.$1, item.$2))) continue;
+      if (!selectedKeys.contains(_batchKey(item.$1, item.$2))) continue;
       final target = model.captureMessage(item.$1, item.$2);
       if (target != null) targets.add(target);
     }
@@ -512,8 +498,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         rules: widget.ruleRepository,
         tokenizerProvider: widget.tokenizerProvider,
         nativeCardRules: (session) async =>
-            (await _readNativeCardBlueprint(session))?.rulePack,
-        authorizeNativeCardRules: _authorizeNativeCardRules,
+            await _sessionContribution?.readRules(session),
+        authorizeNativeCardRules: (session, pack) async =>
+            await _sessionContribution?.authorizeRules(session, pack) ?? false,
         globalVariables: widget.globalVariableRepository,
         initialCharacter: widget.initialCharacter,
         nativePluginPrompts: () =>
@@ -531,6 +518,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _nativePluginHost?.activeVariables() ?? const {},
       );
       _model = _chatScope!.read(chatViewModelProvider(create));
+      _createSessionContribution();
+      _syncPluginExecutionController();
       _cardSessionHost = ChatCardSessionAdapter(_model!);
       _inputSubscription = _chatScope!.listen(chatInputStateProvider(create), (
         previous,
@@ -629,6 +618,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _syncNativePluginHost();
     }
     _routeCurrent = current;
+    _pluginExecutionController?.setDark(
+      Theme.of(context).brightness == Brightness.dark,
+    );
   }
 
   @override
@@ -637,11 +629,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final repositoriesChanged =
         oldWidget.pluginStateRepository != widget.pluginStateRepository ||
         oldWidget.pluginPackageRepository != widget.pluginPackageRepository ||
+        oldWidget.pluginNetworkTransport != widget.pluginNetworkTransport ||
         oldWidget.tableRepository != widget.tableRepository;
+    if (oldWidget.sessionContributionFactory !=
+        widget.sessionContributionFactory) {
+      _disposeSessionContribution();
+      _createSessionContribution();
+    }
     if (repositoriesChanged) {
       _clearNativeRuntimeChanges();
       _nativePluginHost?.dispose();
       _nativePluginHost = null;
+      _sdkCardSurfaceRuntime.updateHost(null);
+      _syncPluginExecutionController();
     } else if (oldWidget.nativePlugins != widget.nativePlugins) {
       // 父级重建会产生新的闭包；由实际注册列表比较决定是否替换宿主。
       _syncNativePluginHost();
@@ -654,6 +654,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _fixtureCharacter = character;
       }
     }
+  }
+
+  void _createSessionContribution() {
+    final model = _model;
+    final factory = widget.sessionContributionFactory;
+    if (model == null || factory == null) return;
+    final contribution = factory(
+      ChatSessionContributionContext(
+        model: model,
+        characters: () => widget.characterRepository,
+        context: () => context,
+        isCurrent: () => mounted && identical(_model, model) && _ready,
+      ),
+    );
+    _sessionContribution = contribution;
+    contribution.addListener(_onSessionContributionChanged);
+    contribution.synchronize();
+  }
+
+  void _disposeSessionContribution() {
+    final contribution = _sessionContribution;
+    _sessionContribution = null;
+    contribution?.removeListener(_onSessionContributionChanged);
+    contribution?.dispose();
+  }
+
+  void _onSessionContributionChanged() {
+    if (!mounted) return;
+    _syncNativePluginHost();
+    setState(() {});
   }
 
   void _onChoicesChanged() {
@@ -916,7 +946,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openSessionPlugins() {
+  void _openSessionPlugins({String? requiredPluginId}) {
     final model = _model;
     if (model == null) {
       widget.onOpenPlugins?.call();
@@ -930,6 +960,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         model: model,
         repository: packages,
         defaults: _appearanceDefaults,
+        pluginRegistry: () => _nativePluginHost?.registry,
+        requiredPluginId: requiredPluginId,
       ),
     );
   }
@@ -944,7 +976,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (model == null || edit == null) return;
     final appearance = model.currentSession!.appearanceOverrides;
     final defaults = _appearanceDefaults;
-    await showDialog<void>(
+    final result = await showDialog<ChatMessageEditResult>(
       context: context,
       barrierDismissible: false,
       builder: (context) => ChatAppearanceScope(
@@ -956,6 +988,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (!mounted || result != ChatMessageEditResult.saved) return;
+    if (part == ChatMessagePart.user &&
+        turnId != null &&
+        model.currentSession?.turns.lastOrNull?.id == turnId) {
+      if (model.canRegenerate) {
+        model.regenerateLast();
+      } else if (model.retryableTurn?.id == turnId) {
+        model.retryLast();
+      }
+    }
   }
 
   Future<void> _toggleBookmark(
@@ -1024,8 +1066,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _batchSessionId = null;
       _batchSelectedKeys.clear();
     }
+    final model = _model!;
     _bookmarks?.show(
-      _model!.isCurrentSessionDeleting ? null : _model!.currentSession,
+      model.isCurrentSessionDeleting ? null : model.currentSession,
     );
     setState(() {});
   }
@@ -1057,16 +1100,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_presetChanges?.cancel());
     _cardSurfacesKey.currentState?.releaseAll();
-    _nativeCardLoad++;
-    _nativeCardSession = null;
-    _nativeCardRepository = null;
-    _nativeCardRegistration = null;
-    _nativeCardBlueprint = null;
-    _nativeCardDiagnostics = const [];
-    _nativeCardDiagnosticSessionId = null;
+    _disposeSessionContribution();
+    _pluginInteractions.dispose();
+    _interactionContext = null;
     _clearNativeRuntimeChanges();
+    _pluginExecutionController?.dispose();
+    _pluginExecutionController = null;
     _nativePluginHost?.dispose();
     _nativePluginHost = null;
+    _sdkCardSurfaceRuntime.updateHost(null);
     _unregisterBackupWriter?.call();
     _unregisterBackupWriter = null;
     _model?.removeListener(_onModelChanged);
@@ -1249,167 +1291,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await _afterDrawer(() => _model?.openSession(id));
   }
 
-  Future<bool> _authorizeNativeCardRules(
-    ChatSession session,
-    RulePack pack,
-  ) async {
-    final model = _model;
-    final token = model?.captureSettings();
-    if (!mounted ||
-        model == null ||
-        token == null ||
-        !identical(model.currentSession, session)) {
-      return false;
-    }
-    final digest = sha256
-        .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
-        .toString();
-    final grant = ChatPluginGrant(
-      id: 'nyx-card-rules',
-      digest: digest,
-      capabilities: const {'card.rules'},
-    );
-    if (session.pluginGrants.contains(grant)) {
-      return model.isPluginGrantActive(token, grant);
-    }
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('启用角色卡规则？'),
-        content: const Text('此会话中的角色卡规则可修改会话变量并注入提示词。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('暂不启用'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('启用'),
-          ),
-        ],
-      ),
-    );
-    if (approved != true ||
-        !mounted ||
-        !identical(model.currentSession, session) ||
-        !model.isSettingsCurrent(token)) {
-      return false;
-    }
-    try {
-      return await model.setPluginGrants(token, [
-        ...session.pluginGrants.where((item) => item.id != grant.id),
-        grant,
-      ], nativeCardRuleAuthorization: true);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Widget? _nativeCardScriptPanel() {
-    final host = _nativePluginHost;
-    final session = _model?.currentSession;
-    final blueprint = _nativeCardBlueprint;
-    final Object? repository = widget.characterRepository;
-    if (host == null ||
-        !host.isCurrent ||
-        session == null ||
-        blueprint == null ||
-        repository is! CharacterNativeScriptRepository ||
-        session.character.format != CharacterCardFormat.nyxCard) {
-      return null;
-    }
-    return ChatNativeCardScriptPanel(
-      key: ValueKey('native-card-script:${session.id}'),
-      host: host,
-      model: _model!,
-      characterId: session.character.id,
-      name: session.character.name,
-      blueprint: blueprint,
-      repository: repository,
-    );
-  }
-
-  Future<NyxCardNativeBlueprint?> _readNativeCardBlueprint(
-    ChatSession session,
-  ) async {
-    if (session.character.format != CharacterCardFormat.nyxCard) return null;
-    final Object? repository = widget.characterRepository;
-    if (repository is! CharacterNativeBlueprintRepository) return null;
-    if (_nativeCardSession?.id == session.id &&
-        identical(_nativeCardSession?.character, session.character) &&
-        identical(_nativeCardRepository, repository) &&
-        _nativeCardBlueprint != null) {
-      return _nativeCardBlueprint!;
-    }
-    return repository.loadNativeBlueprint(session.character.id);
-  }
-
-  void _loadNativeCardHud(ChatViewModel model, ChatSession? session) {
-    final Object? characters = widget.characterRepository;
-    final repository = characters is CharacterNativeBlueprintRepository
-        ? characters
-        : null;
-    if (_nativeCardSession?.id == session?.id &&
-        identical(_nativeCardSession?.character, session?.character) &&
-        identical(_nativeCardRepository, repository)) {
-      return;
-    }
-    _nativeCardSession = session;
-    _nativeCardRepository = repository;
-    _nativeCardRegistration = null;
-    _nativeCardBlueprint = null;
-    _nativeCardDiagnostics = const [];
-    _nativeCardDiagnosticSessionId = null;
-    final load = ++_nativeCardLoad;
-    if (session == null ||
-        repository == null ||
-        session.character.format != CharacterCardFormat.nyxCard) {
-      return;
-    }
-
-    bool isCurrent() =>
-        mounted &&
-        _nativeCardLoad == load &&
-        model.currentSession?.id == session.id &&
-        identical(model.currentSession?.character, session.character) &&
-        model.captureSettings() != null;
-
-    final pending = _readNativeCardBlueprint(session);
-    _nativeCardBlueprint = pending;
-    unawaited(() async {
-      final NyxCardNativeBlueprint? blueprint;
-      try {
-        blueprint = await pending;
-      } on Exception {
-        return;
-      }
-      if (!isCurrent() || blueprint == null) return;
-      final diagnostics = blueprint.diagnostics.toList(growable: false);
-      if (diagnostics.isNotEmpty) {
-        setState(() {
-          _nativeCardDiagnostics = diagnostics;
-          _nativeCardDiagnosticSessionId = session.id;
-        });
-      }
-      if (blueprint.statusHud.isEmpty) return;
-      final registration = NyxCardNativePluginAdapter(blueprint: blueprint)
-          .registration(
-            release: _nativeCardHudRelease,
-            readProjectedState: () => isCurrent()
-                ? ChatRuleEvaluation.projectedVariables(model.currentSession!)
-                : const {},
-            changes: model,
-            isCurrent: isCurrent,
-          );
-      setState(() => _nativeCardRegistration = registration);
-      _syncNativePluginHost();
-    }());
-  }
-
   void _clearNativeRuntimeChanges() {
     unawaited(_nativeRuntimeChanges?.cancel());
     _nativeRuntimeChanges = null;
     _missingCardRuntime = null;
+  }
+
+  void _syncPluginExecutionController() {
+    final model = _model;
+    final packages = widget.pluginPackageRepository;
+    final states = widget.pluginStateRepository;
+    if (model == null || packages == null || states == null) {
+      _pluginExecutionController?.dispose();
+      _pluginExecutionController = null;
+      return;
+    }
+    final existing = _pluginExecutionController;
+    if (existing == null) {
+      _pluginExecutionController = ChatPluginExecutionController(
+        model: model,
+        packages: packages,
+        states: states,
+        draft: _draft,
+        nativeHost: _nativePluginHost,
+      );
+    } else {
+      existing.updateDependencies(
+        packages: packages,
+        states: states,
+        draft: _draft,
+        nativeHost: _nativePluginHost,
+      );
+    }
   }
 
   void _syncNativePluginHost() {
@@ -1420,10 +1333,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final tables = widget.tableRepository;
     final old = _nativePluginHost;
     if (model != null) {
-      _loadNativeCardHud(
-        model,
-        _ready && model.captureSettings() != null ? session : null,
-      );
+      _sessionContribution?.synchronize();
     }
     if (model == null ||
         sessionId == null ||
@@ -1433,26 +1343,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _clearNativeRuntimeChanges();
       old?.dispose();
       _nativePluginHost = null;
+      _sdkCardSurfaceRuntime.updateHost(null);
+      _syncPluginExecutionController();
       return;
     }
     final plugins = <ChatNativePluginRegistration>[
-      for (final registration
-          in widget.nativePlugins?.call(sessionId) ??
-              const <ChatNativePluginRegistration>[])
-        if (registration.release.manifest.id !=
-            NyxCardNativePluginAdapter.pluginId)
-          registration,
-      ?_nativeCardRegistration,
+      ...?widget.nativePlugins?.call(sessionId),
+      ...?_sessionContribution?.registrations,
     ];
+    final byId = <String, ChatNativePluginRegistration>{
+      for (final registration in plugins)
+        registration.release.manifest.id: registration,
+    };
     if (old != null &&
         old.sessionId == sessionId &&
         old.isCurrent &&
-        listEquals(old.plugins, plugins)) {
+        listEquals(old.plugins, byId.values.toList(growable: false))) {
+      _sdkCardSurfaceRuntime.updateHost(old);
+      _syncPluginExecutionController();
       return;
     }
     _clearNativeRuntimeChanges();
     old?.dispose();
     _nativePluginHost = null;
+    _sdkCardSurfaceRuntime.updateHost(null);
     late final ChatNativePluginHost host;
     host = ChatNativePluginHost(
       model: model,
@@ -1462,14 +1376,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context: () => context,
       packages: widget.pluginPackageRepository,
       characters: widget.characterRepository,
-      plugins: plugins,
+      plugins: byId.values.toList(growable: false),
+      networkTransport: widget.pluginNetworkTransport,
+      interactionService: _pluginInteractions,
       isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,
     );
     _nativePluginHost = host;
+    _sdkCardSurfaceRuntime.updateHost(host);
+    _syncPluginExecutionController();
     _nativeRuntimeChanges = host.registry.changes.listen((_) {
       if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
         return;
       }
+      setState(() {});
       unawaited(
         _attachCardRuntime(host, session!).catchError((Object _) {
           // 启用、替换与撤销可使旧 attach 失效；下次登记变化由新租约重试。
@@ -1512,7 +1431,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _missingCardRuntime = null;
     } else if (_missingCardRuntime != missing) {
       _missingCardRuntime = missing;
-      showNyxNotice(context, '此角色卡需先启用插件：$missing', isError: true);
+      showNyxNotice(
+        context,
+        '角色卡高级能力暂不可用，基础聊天仍可继续：$missing',
+        actionLabel: '启用插件',
+        onAction: () => _openSessionPlugins(requiredPluginId: missing),
+        isError: true,
+        duration: const Duration(days: 1),
+      );
     }
   }
 
@@ -1721,31 +1647,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return ChatAppearanceScope(
       overrides: model.currentSession?.appearanceOverrides,
       defaults: _appearanceDefaults,
-      child: ValueListenableBuilder<List<String>>(
-        valueListenable: model.nativeRuleNotices,
-        builder: (context, notices, child) => Stack(
-          children: [
-            Builder(builder: _buildChat),
-            if (notices.isNotEmpty &&
-                model.nativeRuleNoticeSessionId == model.sessionId)
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 8,
-                left: 16,
-                right: 16,
-                child: Material(
-                  elevation: 4,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(notices.join(' · ')),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+      child: Builder(
+        builder: (context) {
+          _interactionContext = context;
+          return PluginInteractionScope(
+            service: _pluginInteractions,
+            child: _sessionContribution?.wrapConversation(
+                  context,
+                  _buildChat(context),
+                ) ??
+                _buildChat(context),
+          );
+        },
       ),
     );
   }
@@ -1760,17 +1673,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return buildConversation((sessionId: null, messageKey: null, card: null));
     }
     final layout = context.nyx.layoutMode;
-    final latest = messages.lastOrNull;
+    final latest = messages.whereType<ChatDialogueMessage>().lastOrNull;
+    final runtime = _sdkCardSurfaceRuntime;
+    final runtimes = <ChatCardSurfaceRuntime>[
+      ...widget.cardSurfaceRuntimes,
+      runtime,
+    ];
     return ChatCompatibilitySurfacePool(
       key: _cardSurfacesKey,
-      runtimes: widget.cardSurfaceRuntimes,
+      runtimes: runtimes,
       chat: _cardSessionHost!,
       characters: widget.characterRepository,
       display: _display,
       active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,
       inlineLayout: (layout, _nativePluginHost != null),
-      inlineMessageFilter:
-          layout == NyxLayoutMode.galgame && latest is ChatDialogueMessage
+      inlineMessageFilter: layout == NyxLayoutMode.galgame && latest != null
           ? (messageKey) => latest.compatibilityMessageKey == messageKey
           : null,
       storageRepository: widget.cardStorageRepository,
@@ -1801,7 +1718,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final sessionTitle = _sessionTitle;
     final conversationState = _conversationState;
     final permissions = conversationState?.permissions;
-    final messageStream = conversationState?.messageStream;
+    // 正文直接读取模型当前的不可变消息流；模型监听先于页面重建，避免流式增量等待 provider 下一轮重算。
+    final messageStream = model == null
+        ? conversationState?.messageStream
+        : ChatMessageStreamState.fromSession(model.currentSession);
     final generationState = conversationState?.generationState;
     final header = ChatPageHeaderSection(
       character: character,
@@ -1810,12 +1730,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       fallbackTitle: widget.title,
       group: model?.currentSession?.group,
       groupSpeakerName: model?.currentSession?.groupSpeaker?.name,
-      diagnosticCount:
-          model != null && _nativeCardDiagnosticSessionId == model.sessionId
-          ? _nativeCardDiagnostics.length
-          : 0,
+      diagnosticCount: _sessionContribution?.diagnosticCount ?? 0,
       isGenerating: generationState?.busy == true,
-      onShowDiagnostics: _showNativeCardDiagnosticNotice,
+      onShowDiagnostics: () => _sessionContribution?.showDiagnostics(context),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
         if (_drawerNavigating) return;
@@ -1857,6 +1774,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         : null;
     final messages = presentChatMessages(
       character: character,
+      characterDisplayName: model?.currentSession?.displayCharacterName,
       opening:
           messageStream?.opening ??
           (character == null
@@ -1883,6 +1801,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
       openingControls: greetingControls,
     );
+    final contributionComposer = _nativePluginHost == null
+        ? null
+        : _sessionContribution?.buildComposer(context, _nativePluginHost!);
     final page = Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: true,
@@ -1905,7 +1826,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         bookmarks: _bookmarks,
         modelChoices: _modelChoices,
         transfer: _transfer,
-        presetNames: _presetNames,
+        presetNames: {
+          for (final entry in _presetNames.entries)
+            if (!(model?.currentSession?.resources.hiddenResourceIds
+                    .contains(entry.key) ?? false))
+              entry.key: entry.value,
+          for (final preset in model?.currentSession?.resources.bodyOverrides
+                  ?.presets ?? const <Preset>[])
+            if (!(model?.currentSession?.resources.hiddenResourceIds
+                    .contains(preset.id) ?? false))
+              preset.id: preset.name,
+        },
         pluginExports: ChatPageActions.pluginExports(
           context,
           _nativePluginHost,
@@ -2061,11 +1992,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   model: model,
                   ready: _ready,
                   canChangeModel: permissions?.canChangeModel ?? true,
-                  pluginPackageRepository: widget.pluginPackageRepository,
-                  pluginStateRepository: widget.pluginStateRepository,
-                  nativePluginHost: _nativePluginHost,
-                  nativeCardScript: _nativeCardScriptPanel(),
-                  draft: _draft,
+                  pluginExecutionController: _pluginExecutionController,
+                  nativeCardScript: contributionComposer,
                   cardSessionPort: _cardSessionPort,
                   onOpenGroupSettings: () => unawaited(_openGroupSettings()),
                   onOpenPluginSettings: _openSessionPlugins,

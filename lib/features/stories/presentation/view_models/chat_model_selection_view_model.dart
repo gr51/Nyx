@@ -52,6 +52,10 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
   Future<ModelConfiguration> loadConfiguration() =>
       _repository.loadConfiguration();
 
+  /// 返回当前会话实际会采用的模型目标；仅读取配置，不触发生成或路由推进。
+  ModelTarget? effectiveTarget(ModelConfiguration configuration, ChatSession session) =>
+      _resolveEffectiveTarget(configuration, sessionTarget: session.modelTarget);
+
   /// 决策用途单独指定的连接优先，其次是会话模型、当前目标或首个可用模型。
   ModelTarget? decisionTarget(
     ModelConfiguration configuration,

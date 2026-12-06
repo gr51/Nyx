@@ -1,4 +1,4 @@
-// 以对话框展示当前会话的只读统计：天数、用户与角色消息数、总字数、首条与最近消息时间。
+// 以紧凑 2×2 指标网格与时间轴展示当前会话只读统计。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -34,66 +34,114 @@ class ChatSessionStatsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
     return AlertDialog(
-      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            _StatRow(
-              key: const Key('session-stats-days'),
-              icon: Icons.calendar_today_outlined,
-              label: '天数',
-              value: '${stats.days}',
-            ),
-            _StatRow(
-              key: const Key('session-stats-user-messages'),
-              icon: Icons.person_outline_rounded,
-              label: '用户消息',
-              value: '${stats.userMessages}',
-            ),
-            _StatRow(
-              key: const Key('session-stats-character-messages'),
-              icon: Icons.chat_bubble_outline_rounded,
-              label: '角色消息',
-              value: '${stats.characterMessages}',
-            ),
-            _StatRow(
-              key: const Key('session-stats-characters'),
-              icon: Icons.text_fields_rounded,
-              label: '总字数',
-              value: '${stats.characters}',
-            ),
-            _StatRow(
-              key: const Key('session-stats-first'),
-              icon: Icons.first_page_rounded,
-              label: '首条消息',
-              value: formatTime(stats.firstMessageAt),
-            ),
-            _StatRow(
-              key: const Key('session-stats-last'),
-              icon: Icons.last_page_rounded,
-              label: '最近消息',
-              value: formatTime(stats.lastMessageAt),
-            ),
-          ],
+      title: Text(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.titleMedium,
+      ),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: _StatGridTile(
+                      key: const Key('session-stats-days'),
+                      icon: Icons.calendar_today_outlined,
+                      label: '相伴天数',
+                      value: '${stats.days}',
+                    ),
+                  ),
+                  Expanded(
+                    child: _StatGridTile(
+                      key: const Key('session-stats-characters'),
+                      icon: Icons.text_fields_rounded,
+                      label: '总字数',
+                      value: '${stats.characters}',
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: _StatGridTile(
+                      key: const Key('session-stats-user-messages'),
+                      icon: Icons.person_outline_rounded,
+                      label: '用户消息',
+                      value: '${stats.userMessages}',
+                    ),
+                  ),
+                  Expanded(
+                    child: _StatGridTile(
+                      key: const Key('session-stats-character-messages'),
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: '角色消息',
+                      value: '${stats.characterMessages}',
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: nyx.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.65),
+                    width: 0.7,
+                  ),
+                ),
+                child: Column(
+                  spacing: 6,
+                  children: [
+                    _TimeRow(
+                      key: const Key('session-stats-first'),
+                      label: '首条消息',
+                      value: formatTime(stats.firstMessageAt),
+                    ),
+                    Divider(
+                      height: 1,
+                      color: nyx.border.withValues(alpha: 0.5),
+                    ),
+                    _TimeRow(
+                      key: const Key('session-stats-last'),
+                      label: '最近消息',
+                      value: formatTime(stats.lastMessageAt),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
+        TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('确定'),
+          child: const Text('关闭'),
         ),
       ],
     );
   }
 }
 
-class _StatRow extends StatelessWidget {
-  const _StatRow({
+class _StatGridTile extends StatelessWidget {
+  const _StatGridTile({
     super.key,
     required this.icon,
     required this.label,
@@ -112,39 +160,85 @@ class _StatRow extends StatelessWidget {
       label: '$label，$value',
       excludeSemantics: true,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: nyx.surfaceAlt,
           borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: nyx.border.withValues(alpha: 0.65),
+            width: 0.7,
+          ),
         ),
-        child: Row(
-          spacing: 12,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 20, color: nyx.muted),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-            Flexible(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: nyx.accent,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+            Row(
+              spacing: 5,
+              children: [
+                Icon(icon, size: 14, color: nyx.muted),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: nyx.muted,
+                    ),
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: nyx.text,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TimeRow extends StatelessWidget {
+  const _TimeRow({super.key, required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return Semantics(
+      label: '$label，$value',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        spacing: 8,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
+          ),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: nyx.text,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

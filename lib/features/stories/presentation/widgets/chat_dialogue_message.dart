@@ -108,6 +108,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.statusLabel,
     this.reasoning,
     this.isStreaming = false,
+    this.nonStreaming = false,
     this.hasInlineCardSlot = false,
   });
 
@@ -146,6 +147,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final String? statusLabel;
   final String? reasoning;
   final bool isStreaming;
+  final bool nonStreaming;
   final bool hasInlineCardSlot;
 
   String get speakerLabel {
@@ -203,6 +205,7 @@ class ChatDialogueMessage extends StatelessWidget {
           statusLabel: statusLabel,
           reasoning: reasoning,
           isStreaming: isStreaming,
+          nonStreaming: nonStreaming,
           hasInlineCardSlot: hasInlineCardSlot,
         );
 
@@ -501,7 +504,12 @@ class ChatDialogueMessage extends StatelessWidget {
                     padding: EdgeInsets.only(top: visibleBody.isNotEmpty ? 4 : 0),
                     child: NyxStreamingIndicator(
                       compact: visibleBody.isNotEmpty,
-                      label: '正在组织回复',
+                      label: visibleBody.isNotEmpty
+                          ? '正在生成回复'
+                          : nonStreaming
+                          ? '正在等待完整回复（非流式）'
+                          : '正在等待模型响应',
+                      showElapsed: visibleBody.isEmpty,
                     ),
                   ),
                 if (statusLabel != null)
@@ -546,7 +554,13 @@ class ChatDialogueMessage extends StatelessWidget {
             !isHidden &&
             !isFolded &&
             !isStreaming &&
-            (onRegenerate != null || onContinue != null || onCopy != null))
+            (onRegenerate != null ||
+                onContinue != null ||
+                onCopy != null ||
+                onEdit != null ||
+                onHide != null ||
+                onFold != null ||
+                onDelete != null))
         ? _ReplyQuickBar(
             onRegenerate: isUser ? null : onRegenerate,
             onContinue: isUser ? null : onContinue,
@@ -693,7 +707,9 @@ class ChatDialogueMessage extends StatelessWidget {
         color: customFill != null
             ? Color(customFill)
             : (userBubble ? nyx.bubbleUser : nyx.bubbleAi).withValues(
-                alpha: nyx.bubbleBlur > 0 ? 0.90 : 1,
+                alpha: nyx.bubbleBlur > 0
+                    ? (0.86 - (nyx.bubbleBlur / 24) * 0.28).clamp(0.56, 0.86)
+                    : 1,
               ),
         border: customBorder != null
             ? Border.all(color: Color(customBorder))
@@ -729,7 +745,8 @@ class ChatDialogueMessage extends StatelessWidget {
         child: interactiveContent,
       ),
     );
-    final bubbleSurface = nyx.bubbleBlur > 0 && customFill == null
+    // 流式阶段暂停离屏毛玻璃重绘，避免气泡边框随增量刷新闪烁与掉帧。
+    final bubbleSurface = nyx.bubbleBlur > 0 && !isStreaming && customFill == null
         ? ClipRRect(
             borderRadius: bubbleRadius,
             child: BackdropFilter(

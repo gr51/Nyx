@@ -1,10 +1,12 @@
-// 用现有外观控件编辑当前会话的已生效选项，“仅此会话”开关切换会话覆盖与继承全局；由调用方接收并保存覆盖值。
+// 用吸顶预览与四分组标签编辑当前会话外观，“仅此会话”切换会话覆盖与继承全局；由调用方保存覆盖值。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/appearance/domain/models/background_image.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_page_body.dart';
+import 'package:nyx/features/appearance/presentation/widgets/appearance_preview.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_theme_grid.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/bubble_layout_controls.dart';
@@ -16,7 +18,9 @@ import 'package:nyx/features/appearance/presentation/widgets/reading_layout_sele
 import '../../domain/models/chat_appearance_overrides.dart';
 import '../widgets/chat_appearance_scope.dart';
 
-class ChatAppearancePage extends StatelessWidget {
+enum _ChatAppearanceTab { theme, canvas, bubble, typography }
+
+class ChatAppearancePage extends StatefulWidget {
   const ChatAppearancePage({
     super.key,
     required this.overrides,
@@ -35,246 +39,333 @@ class ChatAppearancePage extends StatelessWidget {
   final Widget? saveStatus;
 
   @override
+  State<ChatAppearancePage> createState() => _ChatAppearancePageState();
+}
+
+class _ChatAppearancePageState extends State<ChatAppearancePage> {
+  var _tab = _ChatAppearanceTab.theme;
+
+  ChatAppearanceOverrides get _base =>
+      widget.overrides ?? const ChatAppearanceOverrides.empty();
+
+  void _update(ChatAppearanceOverrides? next) {
+    if (widget.enabled) widget.onChanged(next);
+  }
+
+  @override
   Widget build(BuildContext context) => ChatAppearanceScope(
-    overrides: overrides,
-    defaults: defaults,
+    overrides: widget.overrides,
+    defaults: widget.defaults,
     child: Builder(builder: _buildPage),
   );
 
   Widget _buildPage(BuildContext context) {
-    final themeControls = AppearanceControlPanel(
+    final nyx = context.nyx;
+    final theme = Theme.of(context);
+    final enabled = widget.enabled;
+    final overrides = widget.overrides;
+    final tabContent = switch (_tab) {
+      _ChatAppearanceTab.theme => _buildThemeTab(context),
+      _ChatAppearanceTab.canvas => _buildCanvasTab(),
+      _ChatAppearanceTab.bubble => _buildBubbleTab(context),
+      _ChatAppearanceTab.typography => _buildTypographyTab(context),
+    };
+    final bodyItems = enabled
+        ? tabContent
+        : [
+            Semantics(
+              enabled: false,
+              child: ExcludeFocus(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: 0.5,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 14,
+                      children: tabContent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('会话外观'),
+        actions: [
+          TextButton(
+            onPressed: enabled && overrides != null
+                ? () => widget.onChanged(null)
+                : null,
+            child: const Text('恢复全局'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: AppearanceStickyPreviewLayout(
+          preview: const AppearancePreview(),
+          headerExtra: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: nyx.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.65),
+                    width: 0.7,
+                  ),
+                ),
+                child: SwitchListTile(
+                  key: const Key('chat-appearance-session-only'),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '仅此会话',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  value: overrides != null,
+                  // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
+                  onChanged: enabled
+                      ? (value) => widget.onChanged(
+                          value ? const ChatAppearanceOverrides.empty() : null,
+                        )
+                      : null,
+                ),
+              ),
+              NyxSegmentedControl<_ChatAppearanceTab>(
+                compact: true,
+                segments: const [
+                  NyxSegment(value: _ChatAppearanceTab.theme, label: '主题'),
+                  NyxSegment(value: _ChatAppearanceTab.canvas, label: '画布'),
+                  NyxSegment(value: _ChatAppearanceTab.bubble, label: '气泡'),
+                  NyxSegment(
+                    value: _ChatAppearanceTab.typography,
+                    label: '字体',
+                  ),
+                ],
+                selected: _tab,
+                onChanged: (next) => setState(() => _tab = next),
+              ),
+            ],
+          ),
+          children: [...bodyItems, ?widget.saveStatus],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildThemeTab(BuildContext context) => [
+    AppearanceControlPanel(
       children: [
         const AppearanceSectionHeading('主题'),
         AppearanceThemeGrid(
-          onSelect: enabled
-              ? (theme) => onChanged(
+          onSelect: widget.enabled
+              ? (theme) => _update(
                   ChatAppearanceAdapter.selectPreset(
-                    overrides,
-                    defaults,
+                    widget.overrides,
+                    widget.defaults,
                     theme,
                     MediaQuery.platformBrightnessOf(context),
                   ),
                 )
               : null,
         ),
-        const AppearanceSectionHeading('阅读排版'),
-        ReadingLayoutSelector(
-          compact: false,
-          onChanged: enabled
-              ? (layout) => onChanged(
-                  ChatAppearanceAdapter.setLayout(overrides, layout),
-                )
-              : null,
-        ),
-        ReadingFontSelector(
-          selected: context.nyx.readingFont,
-          onChanged: enabled
-              ? (v) => onChanged(
-                  (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                    readingFont: v,
-                  ),
-                )
-              : null,
-        ),
-        AppearanceSlider(
-          label: '正文行高',
-          value: context.nyx.lineHeight ?? 1.68,
-          min: 1.35,
-          max: 2.1,
-          formatValue: (v) => v.toStringAsFixed(2),
-          onChanged: (v) {
-            if (enabled) {
-              onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  lineHeight: v,
-                ),
-              );
-            }
-          },
-        ),
-        if (overrides?.lineHeight != null)
-          TextButton(
-            onPressed: enabled
-                ? () => onChanged(
-                    overrides!.reset(ChatAppearanceField.lineHeight),
+      ],
+    ),
+    AppearanceControlPanel(
+      children: [
+        AppearanceSectionHeading(
+          '阅读排版',
+          trailing: AppearanceResetButton(
+            tooltip: '恢复全局排版',
+            onPressed: widget.enabled && widget.overrides?.layout != null
+                ? () => widget.onChanged(
+                    widget.overrides!.reset(ChatAppearanceField.layout),
                   )
                 : null,
-            child: const Text('恢复全局行高'),
           ),
-        AppearanceSlider(
-          label: '正文字号',
-          value: context.nyx.readingSize.clamp(
-            nyxMinReadingSize,
-            nyxMaxReadingSize,
-          ),
-          min: nyxMinReadingSize,
-          max: nyxMaxReadingSize,
-          divisions:
-              ((nyxMaxReadingSize - nyxMinReadingSize) / nyxReadingSizeStep)
-                  .round(),
-          formatValue: (value) => '${value.toStringAsFixed(1)} 像素',
-          onChanged: (value) {
-            if (enabled) {
-              onChanged(ChatAppearanceAdapter.setReadingSize(overrides, value));
-            }
-          },
+        ),
+        ReadingLayoutSelector(
+          compact: false,
+          onChanged: widget.enabled
+              ? (layout) =>
+                    _update(ChatAppearanceAdapter.setLayout(widget.overrides, layout))
+              : null,
         ),
       ],
-    );
-    final controls = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
-      children: [
-        AppearanceControlPanel(
-          children: [
-            SwitchListTile(
-              key: const Key('chat-appearance-session-only'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('仅此会话'),
-              value: overrides != null,
-              // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
-              onChanged: enabled
-                  ? (value) => onChanged(
-                      value ? const ChatAppearanceOverrides.empty() : null,
-                    )
+    ),
+  ];
+
+  List<Widget> _buildCanvasTab() => [
+    BackgroundImageControls(
+      session: true,
+      selection: widget.overrides?.backgroundImage,
+      onChanged: widget.onBackgroundChanged,
+      enabled: widget.enabled,
+    ),
+    CanvasControlPanel(
+      onBackgroundChanged: (value) => _update(_base.copyWith(background: value)),
+      onDimChanged: (value) => _update(_base.copyWith(backgroundDim: value)),
+      onBlurChanged: (value) => _update(_base.copyWith(backgroundBlur: value)),
+    ),
+  ];
+
+  List<Widget> _buildBubbleTab(BuildContext context) {
+    final overrides = widget.overrides;
+    final enabled = widget.enabled;
+    final hasCustomBubble =
+        overrides != null &&
+        (overrides.bubbleRadius != null ||
+            overrides.bubbleBlur != null ||
+            overrides.bubbleMaxWidth != null ||
+            overrides.messageSpacing != null ||
+            overrides.bubbleAlignment != null ||
+            overrides.showAvatar != null ||
+            overrides.showName != null);
+    return [
+      AppearanceControlPanel(
+        children: [
+          AppearanceSectionHeading(
+            '气泡排版',
+            trailing: AppearanceResetButton(
+              tooltip: '恢复全局气泡设置',
+              onPressed: enabled && hasCustomBubble
+                  ? () {
+                      var next = overrides;
+                      for (final field in const [
+                        ChatAppearanceField.bubbleRadius,
+                        ChatAppearanceField.bubbleBlur,
+                        ChatAppearanceField.bubbleMaxWidth,
+                        ChatAppearanceField.messageSpacing,
+                        ChatAppearanceField.bubbleAlignment,
+                        ChatAppearanceField.showAvatar,
+                        ChatAppearanceField.showName,
+                      ]) {
+                        next = next.reset(field);
+                      }
+                      widget.onChanged(next);
+                    }
                   : null,
-            ),
-          ],
-        ),
-        themeControls,
-        BackgroundImageControls(
-          session: true,
-          selection: overrides?.backgroundImage,
-          onChanged: onBackgroundChanged,
-          enabled: enabled,
-        ),
-        AppearanceControlPanel(
-          children: [
-            BubbleStyleControls(
-              onRadiusChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  bubbleRadius: v,
-                ),
-              ),
-              onBlurChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  bubbleBlur: v,
-                ),
-              ),
-              onMaxWidthChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  bubbleMaxWidth: v,
-                ),
-              ),
-              onSpacingChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  messageSpacing: v,
-                ),
-              ),
-              onAlignmentChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  bubbleAlignment: v,
-                ),
-              ),
-              onShowAvatarChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  showAvatar: v,
-                ),
-              ),
-              onShowNameChanged: (v) => onChanged(
-                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-                  showName: v,
-                ),
-              ),
-            ),
-          ],
-        ),
-        AppearanceControlPanel(
-          children: [
-            ComposerAppearanceControls(
-              composerStyle: context.nyx.composerStyle,
-              glassDegradeOnLowPerf: context.nyx.glassDegradeOnLowPerf,
-              onComposerStyleChanged: enabled
-                  ? (value) => onChanged(
-                      (overrides ?? const ChatAppearanceOverrides.empty())
-                          .copyWith(composerStyle: value),
-                    )
-                  : null,
-              onGlassDegradeChanged: enabled
-                  ? (value) => onChanged(
-                      (overrides ?? const ChatAppearanceOverrides.empty())
-                          .copyWith(glassDegradeOnLowPerf: value),
-                    )
-                  : null,
-            ),
-            if (overrides?.composerStyle != null)
-              TextButton(
-                onPressed: enabled
-                    ? () => onChanged(
-                        overrides!.reset(ChatAppearanceField.composerStyle),
-                      )
-                    : null,
-                child: const Text('恢复全局输入区样式'),
-              ),
-            if (overrides?.glassDegradeOnLowPerf != null)
-              TextButton(
-                onPressed: enabled
-                    ? () => onChanged(
-                        overrides!.reset(
-                          ChatAppearanceField.glassDegradeOnLowPerf,
-                        ),
-                      )
-                    : null,
-                child: const Text('恢复全局材质降级设置'),
-              ),
-          ],
-        ),
-        CanvasControlPanel(
-          onBackgroundChanged: (value) => onChanged(
-            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-              background: value,
             ),
           ),
-          onDimChanged: (value) => onChanged(
-            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-              backgroundDim: value,
-            ),
+          BubbleStyleControls(
+            onRadiusChanged: (v) => _update(_base.copyWith(bubbleRadius: v)),
+            onBlurChanged: (v) => _update(_base.copyWith(bubbleBlur: v)),
+            onMaxWidthChanged: (v) =>
+                _update(_base.copyWith(bubbleMaxWidth: v)),
+            onSpacingChanged: (v) => _update(_base.copyWith(messageSpacing: v)),
+            onAlignmentChanged: (v) =>
+                _update(_base.copyWith(bubbleAlignment: v)),
+            onShowAvatarChanged: (v) => _update(_base.copyWith(showAvatar: v)),
+            onShowNameChanged: (v) => _update(_base.copyWith(showName: v)),
           ),
-          onBlurChanged: (value) => onChanged(
-            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
-              backgroundBlur: value,
-            ),
-          ),
-        ),
-      ],
-    );
-    return Scaffold(
-      appBar: AppBar(title: const Text('会话外观')),
-      body: SafeArea(
-        top: false,
-        child: AppearancePageBody(
-          children: [
-            if (enabled)
-              controls
-            else
-              Semantics(
-                enabled: false,
-                child: ExcludeFocus(
-                  child: IgnorePointer(
-                    child: Opacity(opacity: 0.5, child: controls),
-                  ),
-                ),
-              ),
-            ?saveStatus,
-            OutlinedButton(
-              onPressed: enabled && overrides != null
-                  ? () => onChanged(null)
-                  : null,
-              child: const Text('恢复全局'),
-            ),
-          ],
-        ),
+        ],
       ),
-    );
+      AppearanceControlPanel(
+        children: [
+          ComposerAppearanceControls(
+            composerStyle: context.nyx.composerStyle,
+            glassDegradeOnLowPerf: context.nyx.glassDegradeOnLowPerf,
+            onComposerStyleChanged: enabled
+                ? (value) => _update(_base.copyWith(composerStyle: value))
+                : null,
+            onGlassDegradeChanged: enabled
+                ? (value) =>
+                      _update(_base.copyWith(glassDegradeOnLowPerf: value))
+                : null,
+          ),
+          if (overrides?.composerStyle != null ||
+              overrides?.glassDegradeOnLowPerf != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (overrides?.composerStyle != null)
+                  TextButton(
+                    onPressed: enabled
+                        ? () => widget.onChanged(
+                            overrides!.reset(ChatAppearanceField.composerStyle),
+                          )
+                        : null,
+                    child: const Text('恢复全局输入区样式'),
+                  ),
+                if (overrides?.glassDegradeOnLowPerf != null)
+                  TextButton(
+                    onPressed: enabled
+                        ? () => widget.onChanged(
+                            overrides!.reset(
+                              ChatAppearanceField.glassDegradeOnLowPerf,
+                            ),
+                          )
+                        : null,
+                    child: const Text('恢复全局材质降级设置'),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _buildTypographyTab(BuildContext context) {
+    final overrides = widget.overrides;
+    final enabled = widget.enabled;
+    return [
+      AppearanceControlPanel(
+        children: [
+          ReadingFontSelector(
+            selected: context.nyx.readingFont,
+            onChanged: enabled
+                ? (v) => _update(_base.copyWith(readingFont: v))
+                : null,
+          ),
+          AppearanceSlider(
+            label: '正文字号',
+            value: context.nyx.readingSize.clamp(
+              nyxMinReadingSize,
+              nyxMaxReadingSize,
+            ),
+            min: nyxMinReadingSize,
+            max: nyxMaxReadingSize,
+            divisions:
+                ((nyxMaxReadingSize - nyxMinReadingSize) / nyxReadingSizeStep)
+                    .round(),
+            formatValue: (value) => '${value.toStringAsFixed(1)} 像素',
+            onChanged: (value) =>
+                _update(ChatAppearanceAdapter.setReadingSize(overrides, value)),
+          ),
+          AppearanceSlider(
+            label: '正文行高',
+            value: context.nyx.lineHeight ?? 1.68,
+            min: 1.35,
+            max: 2.1,
+            formatValue: (v) => v.toStringAsFixed(2),
+            onChanged: (v) => _update(_base.copyWith(lineHeight: v)),
+          ),
+          if (overrides?.lineHeight != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: enabled
+                    ? () => widget.onChanged(
+                        overrides!.reset(ChatAppearanceField.lineHeight),
+                      )
+                    : null,
+                child: const Text('恢复全局行高'),
+              ),
+            ),
+        ],
+      ),
+    ];
   }
 }

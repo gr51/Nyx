@@ -1,7 +1,7 @@
 // 编辑会话内群聊快照；成员顺序、静音和触发开关彼此独立，保存前不修改会话。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
-import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 
@@ -49,32 +49,18 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const NyxFieldLabel('发言方式'),
-            DropdownButtonFormField<ChatGroupTurnMode>(
-              initialValue: _group.turnMode,
-              isExpanded: true,
-              isDense: false,
-              itemHeight: null,
-              decoration: const InputDecoration(),
-              // 已选项也使用自适应高度，避免大字号仍被默认的 48 高度裁切。
-              selectedItemBuilder: (context) => [
-                for (final label in turnModes.values) Text(label),
-              ],
-              items: [
+            NyxSelectField<ChatGroupTurnMode>(
+              label: '发言方式',
+              value: _group.turnMode,
+              options: [
                 for (final entry in turnModes.entries)
-                  DropdownMenuItem(
+                  NyxSelectOption<ChatGroupTurnMode>(
                     value: entry.key,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(entry.value),
-                    ),
+                    label: entry.value,
                   ),
               ],
-              onChanged: (mode) {
-                if (mode != null) {
-                  setState(() => _group = _group.withTurnMode(mode));
-                }
-              },
+              onChanged: (mode) =>
+                  setState(() => _group = _group.withTurnMode(mode)),
             ),
             const SizedBox(height: 16),
             for (var index = 0; index < _group.members.length; index++) ...[

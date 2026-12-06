@@ -59,8 +59,8 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       _userDragging = false;
       _follow = true;
       _setImmersive(false);
+      _scheduleFollow();
     }
-    _scheduleFollow();
   }
 
   void _setImmersive(bool value) {
@@ -71,9 +71,11 @@ class _ChatTranscriptState extends State<ChatTranscript> {
 
   void _onScroll() {
     // Listen to position changes, including ballistic motion after drag release.
-    // Content growth alone must not turn off an existing follow intent.
+    // Content growth, keyboard dismissal or composer resize must not turn off
+    // an existing follow intent unless the user actively dragged away.
     final position = _scroll.position;
-    final follow = position.extentAfter < 48;
+    final nearBottom = position.extentAfter < 48;
+    final follow = nearBottom ? true : (_userDragging ? false : _follow);
     if (_follow != follow) setState(() => _follow = follow);
     if (follow) {
       _upwardTravel = 0;
@@ -132,10 +134,13 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       _scheduled = false;
       if (!mounted || !_follow || _userDragging || !_scroll.hasClients) return;
       final position = _scroll.position;
-      if (position.pixels != position.maxScrollExtent) {
+      final gap = position.maxScrollExtent - position.pixels;
+      if (gap.abs() > 0.5) {
         _scroll.jumpTo(position.maxScrollExtent);
       }
     });
+    // ScrollMetricsNotification fires post-layout; ensure a frame runs even
+    // when streaming animations have just stopped.
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
@@ -186,8 +191,9 @@ class _ChatTranscriptState extends State<ChatTranscript> {
               if (!_follow && notification.metrics.extentAfter < 48) {
                 setState(() => _follow = true);
               }
-              // Recheck after viewport changes or lazy slivers reveal more content.
-              _scheduleFollow();
+              if (_follow && notification.metrics.extentAfter > 0.5) {
+                _scheduleFollow();
+              }
               return false;
             },
             child: widget.onTapBackground == null

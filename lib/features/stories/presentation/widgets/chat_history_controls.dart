@@ -71,16 +71,17 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
           fieldKey: const ValueKey('chat-history-search'),
           controller: _controller,
           enabled: widget.enabled,
+          compact: true,
           hintText: '搜索标题或角色',
           hasQuery: widget.query.isNotEmpty,
           onChanged: widget.onQueryChanged,
           onClear: _clear,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         DecoratedBox(
           decoration: BoxDecoration(
             color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: nyx.border.withValues(alpha: 0.85),
               width: 0.8,
@@ -175,37 +176,37 @@ class _HistoryFilterTab extends StatelessWidget {
         curve: NyxMotion.curve,
         decoration: BoxDecoration(
           color: selected ? nyx.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(7.5),
           border: selected
               ? Border.all(color: nyx.border.withValues(alpha: 0.9), width: 0.8)
               : null,
         ),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(7.5),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: enabled ? onTap : null,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 34),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+                  horizontal: 8,
+                  vertical: 5,
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 15, color: foreground),
-                    const SizedBox(width: 6),
+                    Icon(icon, size: 14.5, color: foreground),
+                    const SizedBox(width: 5),
                     Flexible(
                       child: Text(
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge?.copyWith(
-                          fontSize: 13,
+                          fontSize: 12.5,
                           color: foreground,
                           fontWeight: selected
                               ? FontWeight.w600

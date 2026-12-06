@@ -7,6 +7,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
 
 import '../models/chat_message_part.dart';
+import '../models/chat_resource_selection.dart';
 
 Future<String> rewriteChatMessageEdit({
   required String text,
@@ -15,12 +16,14 @@ Future<String> rewriteChatMessageEdit({
   required ResourceCatalogRepository? resources,
   required RegexMatcher? matcher,
   required MacroContext macros,
+  ChatResourceSelection? selection,
 }) async {
   if (ruleIds.isEmpty) return text;
   if (resources == null) {
     throw const ResourceCatalogException(ResourceCatalogIssue.load);
   }
-  final catalog = await resources.read();
+  final source = await resources.read();
+  final catalog = selection?.effectiveCatalog(source) ?? source;
   final placement = part == ChatMessagePart.user
       ? RegexPlacement.userInput
       : RegexPlacement.aiOutput;

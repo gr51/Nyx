@@ -55,11 +55,20 @@ final class PackageHttpStreamingTransport implements StreamingHttpTransport {
     if (_closed) return null;
     if (_sent) throw StateError('Transport only supports one request');
     _sent = true;
+    final requestHeaders = Map<String, String>.of(headers);
+    if (_clientFactory == null &&
+        requestHeaders['Accept'] == 'text/event-stream' &&
+        !requestHeaders.keys.any(
+          (key) => key.toLowerCase() == 'accept-encoding',
+        )) {
+      // 阻止代理按 gzip 压缩块缓存 SSE 分片，确保流式增量实时送达。
+      requestHeaders['Accept-Encoding'] = 'identity';
+    }
     final request =
         http.AbortableRequest('POST', url, abortTrigger: _abort.future)
           ..followRedirects = false
           ..maxRedirects = 0
-          ..headers.addAll(headers)
+          ..headers.addAll(requestHeaders)
           ..bodyBytes = bodyBytes;
     final client = _clientFactory?.call() ?? http.Client();
     // The factory itself may synchronously trigger cancellation.

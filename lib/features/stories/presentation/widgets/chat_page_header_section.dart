@@ -40,16 +40,16 @@ class ChatPageHeaderSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (character?.name ?? characterName)?.trim();
     final hasCharacter = name != null && name.isNotEmpty;
+    final customTitle = sessionTitle?.trim();
+    final effectiveTitle = customTitle != null && customTitle.isNotEmpty
+        ? customTitle
+        : (hasCharacter ? name : fallbackTitle);
     final portraitPath = character?.portraitPath;
     return ChatHeader(
       diagnosticCount: diagnosticCount,
       isGenerating: isGenerating,
       onShowDiagnostics: onShowDiagnostics,
-      title: hasCharacter
-          ? name
-          : (sessionTitle?.trim().isNotEmpty == true
-                ? sessionTitle!
-                : fallbackTitle),
+      title: effectiveTitle,
       subtitle: group != null
           ? '群聊 · ${group!.members.length} 人 · '
                 '${groupSpeakerName ?? '待选择发言者'}'
@@ -59,7 +59,7 @@ class ChatPageHeaderSection extends StatelessWidget {
       portrait: !hasCharacter
           ? null
           : CharacterPortrait(
-              name: name,
+              name: effectiveTitle,
               width: 36,
               height: 36,
               radius: 18,

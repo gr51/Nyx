@@ -2,13 +2,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import '../../domain/models/chat_plugin_grant.dart';
 import '../widgets/chat_plugin_generation_settings.dart';
+import '../widgets/chat_plugin_settings_section.dart';
 
 class ChatPluginsPage extends StatefulWidget {
   const ChatPluginsPage({
@@ -17,6 +18,8 @@ class ChatPluginsPage extends StatefulWidget {
     required this.grants,
     required this.canChange,
     required this.onChanged,
+    this.registry,
+    this.requiredPluginId,
     this.generationPolicy,
     this.canChangeGeneration = false,
     this.onGenerationModeChanged,
@@ -28,12 +31,16 @@ class ChatPluginsPage extends StatefulWidget {
 
   /// 授权落盘成功才返回 true；失败时会话保持原授权。
   final Future<bool> Function(List<ChatPluginGrant>) onChanged;
+  final NyxPluginRuntimeRegistry? registry;
+  /// 从角色卡依赖预检进入时，自动定位并启用这个插件。
+  final String? requiredPluginId;
   final PluginSessionPolicy? generationPolicy;
   final bool canChangeGeneration;
   final Future<bool> Function(
     PluginGenerationMode mode, {
     required PluginGenerationMode expected,
-  })? onGenerationModeChanged;
+  })?
+  onGenerationModeChanged;
 
   @override
   State<ChatPluginsPage> createState() => _ChatPluginsPageState();
@@ -43,6 +50,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   List<PluginInstallation>? _installed;
   bool _loadFailed = false;
   bool _saving = false;
+  bool _requiredHandled = false;
 
   @override
   void initState() {
@@ -54,7 +62,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     setState(() => _loadFailed = false);
     try {
       final installed = await widget.repository.listInstalled();
-      if (mounted) setState(() => _installed = installed);
+      if (!mounted) return;
+      setState(() => _installed = installed);
+      await _enableRequired(installed);
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
     }
@@ -70,6 +80,43 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
           item.id,
     ],
   );
+
+  Future<void> _enableRequired(List<PluginInstallation> installed) async {
+    final required = widget.requiredPluginId;
+    if (_requiredHandled || required == null || required.isEmpty) return;
+    _requiredHandled = true;
+    final target = installed.where((item) => item.manifest.id == required).firstOrNull;
+    if (target == null) {
+      _say('角色卡需要插件「$required」，请先在工坊安装');
+      return;
+    }
+    final enabledIds = {for (final grant in widget.grants) grant.id};
+    final dependencies = <String, PluginInstallation>{
+      for (final item in installed) item.manifest.id: item,
+    };
+    final toEnable = <PluginInstallation>[];
+    void visit(PluginInstallation item) {
+      if (enabledIds.contains(item.manifest.id) ||
+          toEnable.any((value) => value.manifest.id == item.manifest.id)) {
+        return;
+      }
+      for (final dependencyId in _dependencies(item)) {
+        final dependency = dependencies[dependencyId];
+        if (dependency != null) visit(dependency);
+      }
+      toEnable.add(item);
+    }
+    visit(target);
+    if (toEnable.isEmpty) return;
+    await _apply([
+      ...widget.grants,
+      for (final item in toEnable)
+        if (_canRun(item)) _grantFor(item),
+    ]);
+  }
+
+  bool _canRun(PluginInstallation value) =>
+      value.manifest.capabilities.isNotEmpty;
 
   Future<void> _apply(List<ChatPluginGrant> next) async {
     if (_saving || !widget.canChange) return;
@@ -121,10 +168,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             item.manifest.id: _dependencies(item),
       });
       if (dependents.isNotEmpty) {
-        final confirmed = await _confirmCascade(
-          value.manifest.name,
-          [for (final other in dependents) names[other] ?? other],
-        );
+        final confirmed = await _confirmCascade(value.manifest.name, [
+          for (final other in dependents) names[other] ?? other,
+        ]);
         if (!confirmed || !mounted) return;
         removed.addAll(dependents);
       }
@@ -132,8 +178,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     await _apply([
       for (final grant in widget.grants)
         if (!removed.contains(grant.id)) grant,
-      if (enabled && value.manifest.capabilities.contains(PluginCapability.uiRender))
-        _grantFor(value),
+      if (enabled && _canRun(value)) _grantFor(value),
     ]);
   }
 
@@ -183,11 +228,17 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              if (widget.registry case final registry?)
+                ChatPluginSettingsSection(
+                  key: ObjectKey(registry),
+                  registry: registry,
+                ),
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: ChatPluginGenerationSettings(
                   policy: widget.generationPolicy,
-                  enabled: widget.canChangeGeneration &&
+                  enabled:
+                      widget.canChangeGeneration &&
                       !_saving &&
                       widget.generationPolicy != null &&
                       widget.onGenerationModeChanged != null,
@@ -206,7 +257,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                   actions: [
                     TextButton(
                       style: TextButton.styleFrom(
-                        minimumSize: const Size.square(kMinInteractiveDimension),
+                        minimumSize: const Size.square(
+                          kMinInteractiveDimension,
+                        ),
                       ),
                       onPressed: _load,
                       child: const Text('重试'),
@@ -224,7 +277,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Text(
-                        '暂无插件，可在工坊安装',
+                        '暂无包插件，可在工坊安装',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -317,18 +370,16 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
 
   Widget _tile(PluginInstallation value, bool enabled) {
     final manifest = value.manifest;
-    final missing = missingDependencies(
-      _dependencies(value),
-      {for (final grant in widget.grants) grant.id},
-    );
+    final missing = missingDependencies(_dependencies(value), {
+      for (final grant in widget.grants) grant.id,
+    });
     final exact = _grantFor(value);
     final active = widget.grants.contains(exact);
     final outdated =
         !active && widget.grants.any((grant) => grant.id == manifest.id);
-    final runnable = manifest.capabilities.contains(PluginCapability.uiRender);
-    final permissions = [
-      for (final item in manifest.capabilities) item.label,
-    ].join('、');
+    final runnable = _canRun(value);
+    final permissions = [for (final item in manifest.capabilities) item.label]
+        .join('、');
     return SwitchListTile(
       key: ValueKey('chat-plugin-${manifest.id}'),
       minTileHeight: kMinInteractiveDimension,
@@ -336,7 +387,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       title: Text(manifest.name),
       subtitle: Text(
         !runnable
-            ? '未声明界面，无法在会话中运行'
+            ? '未声明会话能力，无法在会话中运行'
             : missing.isNotEmpty && !active
             ? '需先启用：${missing.join('、')}'
             : outdated
@@ -346,7 +397,8 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             : '${manifest.version} · $permissions',
       ),
       value: active,
-      onChanged: enabled &&
+      onChanged:
+          enabled &&
               (runnable || active || outdated) &&
               (active || missing.isEmpty)
           ? (next) => _toggle(value, next)

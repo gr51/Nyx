@@ -7,6 +7,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/services/character_worldbook.dart';
 
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import '../pages/chat_plugins_page.dart';
 import '../pages/chat_resource_picker.dart';
@@ -302,6 +303,8 @@ abstract final class ChatSessionSettingsRoutes {
     required ChatViewModel model,
     required PluginPackageRepository repository,
     required NyxAppearance defaults,
+    NyxPluginRuntimeRegistry? Function()? pluginRegistry,
+    String? requiredPluginId,
   }) async {
     final token = model.captureSettings();
     if (token == null) return;
@@ -321,6 +324,8 @@ abstract final class ChatSessionSettingsRoutes {
                   ? ChatPluginsPage(
                       key: ValueKey(token.epoch),
                       repository: repository,
+                      registry: pluginRegistry?.call(),
+                      requiredPluginId: requiredPluginId,
                       grants: model.currentSession!.pluginGrants,
                       canChange: model.canChangeResources,
                       onChanged: (values) => model.setPluginGrants(token, values),

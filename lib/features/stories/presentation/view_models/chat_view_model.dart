@@ -48,6 +48,8 @@ import 'package:nyx/features/memory/domain/services/chat_memory_note.dart';
 import 'package:nyx/features/memory/domain/services/chat_memory_recall.dart';
 import 'package:nyx/features/memory/domain/services/memory_recall_injector.dart';
 import 'package:nyx/features/memory/domain/services/memory_vector_indexer.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -275,6 +277,15 @@ final class ChatViewModel extends ChangeNotifier
   _consumeNativePluginEphemeral;
   final _nativePromptSnapshots = Expando<List<NyxPromptInjection>>();
   final _nativeRawOperations = <void Function()>{};
+  final _nativeRawConversations =
+      Expando<
+        ({
+          String sessionId,
+          int revision,
+          ModelTarget? target,
+          ModelConnection connection,
+        })
+      >();
   final Map<String, Object?> Function()? _nativePluginVariables;
   final TableRepository? _tables;
   final RuleRepository? _rules;
@@ -446,6 +457,7 @@ final class ChatViewModel extends ChangeNotifier
   final Map<String, String?> _turnEventIdBySession = {};
   final Map<String, int> _completedReplySerialBySession = {};
   final Map<String, String?> _completedReplyTurnIdBySession = {};
+  final Map<String, String> _dismissedRetryTurnBySession = {};
 
   /// 每次用户回合落盘成功后递增，供只读观察者区分“已保存”和“刚显示”。
   int get acceptedTurnSerial {
@@ -606,6 +618,7 @@ final class ChatViewModel extends ChangeNotifier
     if (session.customTitle != title) {
       session.customTitle = title;
       session.changed(DateTime.now().toUtc());
+      _notify();
     }
     return _trackWrite(_persistence.save(session));
   }
@@ -1160,6 +1173,66 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
+  /// 卡片文档只提交当前会话可表达的角色提示字段，不改共享角色卡。
+  Future<int> commitCardCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) {
+    final session = currentSession;
+    if (session == null ||
+        !isSettingsCurrent(token) ||
+        !canChangeModel ||
+        !isCurrent() ||
+        session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    if (!value.isValid) throw StateError('invalid');
+    if (_catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    return _publishCardScriptStream(
+      session,
+      token,
+      session.messageStream,
+      restoredTurnId: session.restoredTurnId,
+      expectedRevision: expectedRevision,
+      isCurrent: isCurrent,
+      characterOverrides: value,
+    );
+  }
+
+  /// 兼容设置只提交当前会话采样覆盖，复用保存后发布的租约与修订校验。
+  Future<int> commitCardSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) {
+    final session = currentSession;
+    if (session == null ||
+        !isSettingsCurrent(token) ||
+        !canChangeModel ||
+        !isCurrent() ||
+        session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    if (!value.valid) throw StateError('invalid');
+    if (_catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    return _publishCardScriptStream(
+      session,
+      token,
+      session.messageStream,
+      restoredTurnId: session.restoredTurnId,
+      expectedRevision: expectedRevision,
+      isCurrent: isCurrent,
+      samplingOverrides: value,
+    );
+  }
+
   Future<int> _publishCardScriptStream(
     ChatSession session,
     ChatSessionSettingsToken token,
@@ -1169,8 +1242,16 @@ final class ChatViewModel extends ChangeNotifier
     required bool Function() isCurrent,
     ChatWorldbookSettings? worldbookSettings,
     ChatResourceSelection? resources,
+    ChatCharacterOverrides? characterOverrides,
+    ChatSamplingOverrides? samplingOverrides,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
+    if (characterOverrides != null) {
+      candidate.characterOverrides = characterOverrides;
+    }
+    if (samplingOverrides != null) {
+      candidate.samplingOverrides = samplingOverrides;
+    }
     if (resources != null) candidate.resources = resources;
     if (worldbookSettings != null) {
       candidate.worldbookSettings = worldbookSettings;
@@ -1209,6 +1290,12 @@ final class ChatViewModel extends ChangeNotifier
         session.replaceMessageStream(next);
         session.restoredTurnId = restoredTurnId;
         if (resources != null) session.resources = resources;
+        if (characterOverrides != null) {
+          session.characterOverrides = characterOverrides;
+        }
+        if (samplingOverrides != null) {
+          session.samplingOverrides = samplingOverrides;
+        }
         if (worldbookSettings != null) {
           session.worldbookSettings = worldbookSettings;
         }
@@ -1321,7 +1408,9 @@ final class ChatViewModel extends ChangeNotifier
     final record = ChatMessageRecord(
       id: id,
       role: role,
-      name: role == ChatMessageRole.assistant ? session.character.name : '',
+      name: role == ChatMessageRole.assistant
+          ? session.displayCharacterName
+          : '',
       hidden: message.hidden,
       mes: texts[message.swipeIndex],
       createdAt: DateTime.now().toUtc(),
@@ -1681,19 +1770,43 @@ final class ChatViewModel extends ChangeNotifier
     }
     addListener(check);
     _nativeRawOperations.add(abort);
-    unawaited(revoked.then((_) => abort()));
-    unawaited(request.cancellationToken?.whenCancelled.then((_) => abort()));
+    void Function()? revoke = abort;
+    unawaited(revoked.then((_) => revoke?.call()));
+    unawaited(
+      request.cancellationToken?.whenCancelled.then((_) => revoke?.call()),
+    );
     StreamIterator<ChatGenerationEvent>? iterator;
     try {
       final configuration = await _modelSelection.loadConfiguration();
       if (!valid() || aborted.isCompleted) return;
-      final allocation = _modelSelection.allocate(
-        configuration,
-        session: session!,
-        target: _modelSelection.decisionTarget(configuration, session),
-      );
-      final connection = allocation?.plan.candidates.firstOrNull?.connection;
+      final target = _modelSelection.decisionTarget(configuration, session!);
+      final identity = request.conversationIdentity;
+      final pinned = identity == null
+          ? null
+          : _nativeRawConversations[identity];
+      if (pinned != null &&
+          (pinned.sessionId != sessionId ||
+              pinned.revision != configuration.revision ||
+              pinned.target != target)) {
+        throw StateError('工具对话的模型连接已变化');
+      }
+      final connection =
+          pinned?.connection ??
+          _modelSelection
+              .allocate(configuration, session: session, target: target)
+              ?.plan
+              .candidates
+              .firstOrNull
+              ?.connection;
       if (connection == null) throw StateError('当前会话未配置可用模型');
+      if (identity != null && pinned == null) {
+        _nativeRawConversations[identity] = (
+          sessionId: sessionId,
+          revision: configuration.revision,
+          target: target,
+          connection: connection,
+        );
+      }
       // 生成对象在构造时读取调用链用途，同步包裹即可计入插件用量。
       final repository = _pluginGenerationRepository(authorization);
       final messages = [
@@ -1706,6 +1819,10 @@ final class ChatViewModel extends ChangeNotifier
           ChatMessage(
             role: ChatMessageRole.values.byName(message.role),
             content: message.text,
+            toolCalls: message.toolCalls,
+            toolCallId: message.toolCallId,
+            toolName: message.toolName,
+            providerParts: message.providerParts,
           ),
       ];
       final sampling = SamplingParameters(maxTokens: request.maxTokens);
@@ -1740,6 +1857,7 @@ final class ChatViewModel extends ChangeNotifier
       // 原始生成只返回公开失败分类，底层连接异常不得带出凭据或响应正文。
       throw const ChatFailure(ChatFailureKind.request);
     } finally {
+      revoke = null;
       active = false;
       authorization.close();
       _nativeRawOperations.remove(abort);
@@ -2087,6 +2205,14 @@ final class ChatViewModel extends ChangeNotifier
     return true;
   }
 
+  /// 读取当前会话的模型目标与配置快照；公开元数据由插件资源映射过滤。
+  Future<ModelConfiguration> loadNativePluginModelConfiguration() async {
+    final value = await _modelSelection.loadConfiguration();
+    final session = currentSession;
+    if (session == null) return value;
+    return value.select(_modelSelection.effectiveTarget(value, session));
+  }
+
   /// Chooses who the user is in this conversation; null follows the default.
 
   /// Picks up personas edited elsewhere, such as in the workshop.
@@ -2145,6 +2271,16 @@ final class ChatViewModel extends ChangeNotifier
   String? get nativeRuleNoticeSessionId => _nativeRuleNoticeSessionId;
 
   bool get impersonating => _attempt?.isImpersonation == true;
+
+  /// 请求已发出但尚未落盘生成中回合的准备阶段（如群聊选人、加载提示词/资源）。
+  bool get preparingReply =>
+      _attempt != null && !_attempt!.isImpersonation && _attempt!.turn == null;
+
+  /// 当前主候选明确配置为非流式传输时为 true，供等待提示区分流式与非流式等待。
+  bool get activeReplyNonStreaming =>
+      _attempt != null &&
+      !_attempt!.isImpersonation &&
+      _attempt!.plan?.candidates.firstOrNull?.connection.streaming == false;
 
   /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
   /// 接收有效推理增量时只通知监听者，不标脏或保存；达到累积上限后忽略后续增量。
@@ -2212,6 +2348,36 @@ final class ChatViewModel extends ChangeNotifier
       ChatTurnStatus.truncated => last,
       _ => null,
     };
+  }
+
+  bool get showRetryableStatus {
+    final turn = retryableTurn;
+    final id = sessionId;
+    if (turn == null || id == null) return false;
+    return _dismissedRetryTurnBySession[id] != turn.id;
+  }
+
+  void dismissGenerationStatus() {
+    final session = currentSession;
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        busy ||
+        session == null) {
+      return;
+    }
+    var changed = false;
+    if (session.failure != null) {
+      session.failure = null;
+      _changed(session, immediate: true);
+      changed = true;
+    }
+    final turn = retryableTurn;
+    if (turn != null && _dismissedRetryTurnBySession[session.id] != turn.id) {
+      _dismissedRetryTurnBySession[session.id] = turn.id;
+      changed = true;
+    }
+    if (changed) _notify();
   }
 
   Future<void> _load() async {
@@ -2431,8 +2597,37 @@ final class ChatViewModel extends ChangeNotifier
     if (refreshed) _notify();
   }
 
+  static const _streamingNotifyInterval = Duration(milliseconds: 50);
+  Timer? _streamingNotifyTimer;
+  bool _streamingNotifyPending = false;
+
+  void _cancelStreamingNotify() {
+    _streamingNotifyTimer?.cancel();
+    _streamingNotifyTimer = null;
+    _streamingNotifyPending = false;
+  }
+
+  /// 流式增量按固定帧间隔合并刷新，避免每个 token 触发全量变量同步与摘要调度造成掉帧。
+  void _scheduleStreamingNotify() {
+    if (_disposed) return;
+    if (_streamingNotifyTimer != null) {
+      _streamingNotifyPending = true;
+      return;
+    }
+    notifyListeners();
+    _streamingNotifyTimer = Timer(_streamingNotifyInterval, () {
+      _streamingNotifyTimer = null;
+      if (_disposed) return;
+      if (_streamingNotifyPending) {
+        _streamingNotifyPending = false;
+        _scheduleStreamingNotify();
+      }
+    });
+  }
+
   void _notify({bool draftOnly = false}) {
     if (_disposed) return;
+    _cancelStreamingNotify();
     final summary = _memorySummary;
     if (summary != null && !summary.isCurrent()) {
       _settings._cancelMemorySummary();
@@ -3178,6 +3373,7 @@ final class ChatViewModel extends ChangeNotifier
     _generation._settleImpersonationDraft();
     _disposeStarted = true;
     _disposed = true;
+    _cancelStreamingNotify();
     for (final source in _tableExtractionSources.toList()) {
       source.dispose();
     }

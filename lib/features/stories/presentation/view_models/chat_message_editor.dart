@@ -264,6 +264,7 @@ final class _ChatMessageEditor {
           resources: model.resources,
           matcher: model._regexMatcher,
           macros: session.macros,
+          selection: selection,
         );
       } catch (_) {
         return ChatMessageEditResult.regexFailed;

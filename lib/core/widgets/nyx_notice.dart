@@ -5,27 +5,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
-OverlayEntry? _activeNoticeEntry;
+VoidCallback? _activeNoticeDismiss;
 
-/// Dismisses any currently visible top notice.
+/// 关闭当前顶部通知，包含已插入但尚未绘制的浮层。
 void hideCurrentNyxNotice() {
-  final entry = _activeNoticeEntry;
-  _activeNoticeEntry = null;
-  if (entry != null && entry.mounted) {
-    entry.remove();
-  }
+  final dismiss = _activeNoticeDismiss;
+  _activeNoticeDismiss = null;
+  dismiss?.call();
 }
 
-/// Shows a top-aligned notice styled from the caller's theme.
-void showNyxNotice(
+/// 展示顶部通知并返回只关闭本条通知的幂等回调。
+VoidCallback showNyxNotice(
   BuildContext context,
   String message, {
   String? actionLabel,
   VoidCallback? onAction,
   bool isError = false,
   Duration duration = const Duration(seconds: 3),
+  IconData? icon,
+  VoidCallback? onDismissed,
 }) {
-  if (!context.mounted) return;
+  if (!context.mounted) return () {};
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   final theme = Theme.of(context);
   final entranceDuration = NyxMotion.duration(
@@ -34,22 +34,38 @@ void showNyxNotice(
   );
   final nyx = NyxSurfaceTokens.of(theme);
   if (overlay == null) {
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: duration,
-          action: actionLabel != null && onAction != null
-              ? SnackBarAction(label: actionLabel, onPressed: onAction)
-              : null,
-        ),
-      );
-    return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return () {};
+    messenger.hideCurrentSnackBar();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: duration,
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
+            : null,
+      ),
+    );
+    unawaited(controller.closed.then<void>((_) => onDismissed?.call()));
+    return () { controller.close(); };
   }
 
   hideCurrentNyxNotice();
   late final OverlayEntry entry;
+  var removed = false;
+  var notified = false;
+  void notifyDismissed() {
+    if (notified) return;
+    notified = true;
+    onDismissed?.call();
+  }
+  void dismiss() {
+    if (removed) return;
+    removed = true;
+    if (identical(_activeNoticeDismiss, dismiss)) _activeNoticeDismiss = null;
+    entry.remove();
+    notifyDismissed();
+  }
   entry = OverlayEntry(
     builder: (overlayContext) => _NyxTopNoticeHost(
       theme: theme,
@@ -58,25 +74,16 @@ void showNyxNotice(
       actionLabel: actionLabel,
       onAction: onAction,
       isError: isError,
+      icon: icon,
       duration: duration,
       entranceDuration: entranceDuration,
-      onDismissed: () {
-        if (identical(_activeNoticeEntry, entry)) {
-          _activeNoticeEntry = null;
-        }
-        if (entry.mounted) {
-          entry.remove();
-        }
-      },
-      onDisposed: () {
-        if (identical(_activeNoticeEntry, entry)) {
-          _activeNoticeEntry = null;
-        }
-      },
+      onDismissed: dismiss,
+      onDisposed: notifyDismissed,
     ),
   );
-  _activeNoticeEntry = entry;
+  _activeNoticeDismiss = dismiss;
   overlay.insert(entry);
+  return dismiss;
 }
 
 class _NyxTopNoticeHost extends StatefulWidget {
@@ -91,6 +98,7 @@ class _NyxTopNoticeHost extends StatefulWidget {
     required this.onDisposed,
     this.actionLabel,
     this.onAction,
+    this.icon,
   });
 
   final ThemeData theme;
@@ -99,6 +107,7 @@ class _NyxTopNoticeHost extends StatefulWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool isError;
+  final IconData? icon;
   final Duration duration;
   final Duration entranceDuration;
   final VoidCallback onDismissed;
@@ -196,9 +205,10 @@ class _NyxTopNoticeHostState extends State<_NyxTopNoticeHost>
                       child: Row(
                         children: [
                           Icon(
-                            widget.isError
-                                ? Icons.error_outline_rounded
-                                : Icons.info_outline_rounded,
+                            widget.icon ??
+                                (widget.isError
+                                    ? Icons.error_outline_rounded
+                                    : Icons.info_outline_rounded),
                             size: 19,
                             color: iconColor,
                           ),

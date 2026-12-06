@@ -1,4 +1,6 @@
 // 记录当前会话对精确插件包摘要的显式能力授权，不包含脚本或共享安装权限。
+import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
+
 final class ChatPluginGrant {
   ChatPluginGrant({
     required this.id,
@@ -18,12 +20,9 @@ final class ChatPluginGrant {
   static final _reservedPattern = RegExp(
     r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$',
   );
-  // 当前会话支持的插件能力，包括 NyxCard 声明式规则执行。
-  static const supportedCapabilities = {
-    'storage.local',
-    'ui.render',
-    'chat.read',
-    'chat.generate',
+  // 当前会话允许授权公开 SDK 的全部能力；card.rules 是内置卡运行时的领域能力。
+  static final supportedCapabilities = <String>{
+    ...PluginCapability.values.map((capability) => capability.id),
     'card.rules',
   };
   static bool validId(String value) =>

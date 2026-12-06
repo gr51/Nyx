@@ -1,15 +1,15 @@
-// 管理真实聊天会话的原生插件租约、变量持久化、提示片段、槽位与表格审阅。
+// 协调真实聊天会话的原生插件租约、变量、提示与槽位，并转交表格功能。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
-import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
@@ -19,14 +19,11 @@ import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_prompt_injection_ledger.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
+import 'package:nyx/features/chat_resources/data/services/st_preset_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
-import 'package:nyx/features/tables/domain/models/table_approval.dart';
-import 'package:nyx/features/tables/domain/models/table_batch.dart';
-import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
-import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
-import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
+import 'package:nyx/features/tables/presentation/services/table_plugin_service.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message.dart';
@@ -39,6 +36,7 @@ import '../../domain/services/session_variable_writer.dart';
 import '../../domain/models/variable_values.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
+import 'chat_plugin_resource_service.dart';
 
 /// 应用所有者按当前会话提供已校验、已授权的原生 release 和可信 Dart 入口。
 /// 不从包内脚本创建原生入口，也不将 v1 WebView 授权自动升级为 v2 权限。
@@ -81,7 +79,10 @@ final class ChatNativePluginHost
         NyxPluginPromptLedgerPorts,
         NyxPluginRawGenerationPorts,
         NyxPluginDetailedGenerationPorts,
-        NyxPluginResourcePorts {
+        NyxPluginInteractionPorts,
+        NyxPluginResourcePorts,
+        NyxPluginResourceDocumentPorts,
+        NyxPluginCharacterReadPorts {
   ChatNativePluginHost({
     required this.model,
     required this.sessionId,
@@ -94,7 +95,11 @@ final class ChatNativePluginHost
     List<ChatNativePluginRegistration> plugins = const [],
     bool includeBuiltinCatalog = false,
     BuiltinNativePluginCatalog? builtinCatalog,
+    PluginNetworkTransport? networkTransport,
+    this.interactionService,
   }) : plugins = List.unmodifiable(plugins),
+       _networkTransport =
+           networkTransport ?? const HttpPluginNetworkTransport(),
        _session = model.currentSession {
     if (_session == null || model.sessionId != sessionId) {
       throw StateError('原生插件需要真实的当前会话');
@@ -151,6 +156,8 @@ final class ChatNativePluginHost
   final ChatViewModel model;
   final String sessionId;
   final PluginPackageRepository? packages;
+  final PluginNetworkTransport _networkTransport;
+  final PluginInteractionService? interactionService;
 
   /// 提供原生卡 `card.native`；未传时取应用依赖中的角色仓库，
   /// 两者都没有或不支持读取蓝图时插件回落到会话变量配置。
@@ -176,11 +183,14 @@ final class ChatNativePluginHost
   late final PluginPromptInjectionLedger promptInjectionLedger =
       PluginPromptInjectionLedger(sessionId: sessionId);
   final _promptLeases = <NyxPluginAccess>{};
-  StreamSubscription<TableChangeEvent>? _tableChanges;
-  TableRepository? _repository;
+  late final _tableService = TablePluginService(
+    sessionId: sessionId,
+    repository: _tables,
+    isCurrent: () => isCurrent,
+    onChanged: (data) => eventBus.publish('tables.changed', sessionId, data),
+  );
   Future<void>? _starting;
   bool _disposed = false;
-  bool _reviewing = false;
   _ChatNativeGenerationLease? _generationLease;
   int _accepted = 0;
   int _completed = 0;
@@ -393,30 +403,45 @@ final class ChatNativePluginHost
   /// 权限全开后只校验会话租约，[permission] 保留为调用点标注。
   void _require(NyxPluginAccess access, String permission) => _check(access);
 
-  TableRepository _repositoryFor(NyxPluginAccess access) {
-    _check(access);
-    if (_repository case final repository?) return repository;
-    final repository = _tables();
-    if (repository == null) throw UnsupportedError('宿主未提供表格仓库');
-    _repository = repository;
-    _tableChanges = repository
-        .watchChanges(sessionId)
-        .listen(
-          (event) {
-            if (!isCurrent) return;
-            eventBus.publish('tables.changed', sessionId, {
-              'tableId': event.tableId,
-              'revision': event.revision,
-              'kind': event.kind.name,
-              'affectedRowIds': event.affectedRowIds,
-            });
-          },
-          onError: (Object _) {
-            // 后续操作仍由仓库返回可处理的读取或写入错误。
-          },
-        );
-    return repository;
-  }
+  TablePluginContext _tableContext(NyxPluginAccess access) =>
+      TablePluginContext(
+        checkCurrent: () => _check(access),
+        require: (permission) => _require(access, permission),
+        captureSession: () {
+          final session = model.currentSession!;
+          return TablePluginSession(
+            readSnapshot: () => (
+              sessionId: session.id,
+              revision: session.revision,
+              messages: [
+                for (final message in session.messageStream.messages)
+                  TablePluginMessageSnapshot(
+                    selected: (
+                      messageId: message.id,
+                      swipeIndex: message.swipeId,
+                      candidateValue: message.mes,
+                    ),
+                    role: message.role.value,
+                    hidden: message.hidden,
+                    candidates: message.swipes,
+                    candidateIds: message.candidateIds,
+                  ),
+              ],
+            ),
+            canManage: () => model.canManageSession(sessionId),
+            captureLease: () {
+              final token = model.captureSettings();
+              if (token == null) return null;
+              return () =>
+                  isCurrent &&
+                  access.isCurrent &&
+                  model.isSettingsCurrent(token);
+            },
+          );
+        },
+        context: _context,
+        present: <T>(Route<T> route) => _present<T>(access, route),
+      );
 
   Map<String, ({int index, int count, String? turnId})> _selectedSwipeSnapshot(
     ChatMessageStream stream,
@@ -601,270 +626,90 @@ final class ChatNativePluginHost
   }
 
   @override
-  Future<TableDocument?> tableSnapshot(
+  Future<PluginPopupResult> showPluginPopup(
     NyxPluginAccess access,
-    String table,
-  ) async {
-    final snapshot = await _repositoryFor(access).getTable(sessionId, table);
+    PluginPopupRequest request, {
+    required bool Function() requestCurrent,
+    required Future<void> cancelled,
+  }) async {
+    _require(access, 'ui.render');
+    final service = interactionService;
+    if (service == null) throw UnsupportedError('宿主未提供插件交互服务');
+    bool current() {
+      _check(access);
+      return requestCurrent();
+    }
+
+    final result = await service.popup(
+      request,
+      owner: access,
+      isCurrent: current,
+      cancelled: Future.any<void>([access.revoked, cancelled]),
+    );
     _check(access);
-    return snapshot;
+    if (!requestCurrent()) throw const PluginInteractionCancelled();
+    return result;
   }
+
+  @override
+  Future<String> showPluginNotice(
+    NyxPluginAccess access,
+    PluginNoticeRequest request, {
+    required bool Function() requestCurrent,
+    required Future<void> cancelled,
+  }) async {
+    _require(access, 'ui.render');
+    final service = interactionService;
+    if (service == null) throw UnsupportedError('宿主未提供插件交互服务');
+    final id = await service.notify(
+      request,
+      owner: access,
+      isCurrent: () {
+        _check(access);
+        return requestCurrent();
+      },
+      cancelled: Future.any<void>([access.revoked, cancelled]),
+    );
+    _check(access);
+    if (!requestCurrent()) throw const PluginInteractionCancelled();
+    return id;
+  }
+
+  @override
+  Future<void> clearPluginNotices(NyxPluginAccess access, {String? id}) async {
+    _require(access, 'ui.render');
+    final service = interactionService;
+    if (service == null) throw UnsupportedError('宿主未提供插件交互服务');
+    await service.clearNotices(owner: access, id: id);
+    _check(access);
+  }
+
+  @override
+  Future<TableDocument?> tableSnapshot(NyxPluginAccess access, String table) =>
+      _tableService.snapshot(_tableContext(access), table);
 
   @override
   Future<List<Map<String, Object?>>> readTable(
     NyxPluginAccess access,
     String table,
-  ) async => List.unmodifiable(
-    (await tableSnapshot(access, table))?.rows.map((row) => row.cells) ??
-        const <Map<String, Object?>>[],
-  );
+  ) => _tableService.read(_tableContext(access), table);
 
   @override
   Future<void> replaceTable(
     NyxPluginAccess access,
     String table,
     List<Map<String, Object?>> rows,
-  ) async {
-    final snapshot = await tableSnapshot(access, table);
-    if (snapshot == null) throw StateError('目标表不存在');
-    final operations = <TableBatchOp>[
-      for (final row in snapshot.rows) TableBatchOp.deleteRow(rowId: row.rowId),
-      for (final cells in rows)
-        TableBatchOp.insertRow(rowId: newOpaqueId(), cells: cells),
-    ];
-    if (operations.isEmpty) return;
-    await reviewTableDraft(
-      access,
-      TableExtractionDraft(
-        id: newOpaqueId(),
-        sessionId: sessionId,
-        tableId: table,
-        expectedRevision: snapshot.revision,
-        operations: operations,
-      ),
-    );
-  }
+  ) => _tableService.replace(_tableContext(access), table, rows);
 
   @override
-  Future<void> openTables(NyxPluginAccess access) async {
-    _require(access, 'tables.read');
-    final repository = _repositoryFor(access);
-    final session = model.currentSession!;
-    var open = true;
-    ({TableDocument table, ChatMessageRecord source, TableApprovalGuard guard})?
-    captured;
-
-    TableApprovalGuard? captureSource(TableDocument table) {
-      _check(access);
-      final token = model.captureSettings();
-      if (token == null ||
-          !model.canManageSession(sessionId) ||
-          table.sessionId != sessionId) {
-        return null;
-      }
-      final source = session.messageStream.messages.reversed
-          .where(
-            (message) =>
-                !message.hidden &&
-                message.role == ChatMessageRole.assistant &&
-                message.mes.trim().isNotEmpty,
-          )
-          .firstOrNull;
-      if (source == null) return null;
-      TableApprovalContext readCurrent() {
-        final stream = session.messageStream;
-        final latest = stream.messageAt(stream.indexOfId(source.id));
-        return (
-          sessionId: session.id,
-          sessionRevision: session.revision,
-          source: latest == null || latest.hidden
-              ? null
-              : (
-                  messageId: latest.id,
-                  swipeIndex: latest.swipeId,
-                  candidateValue: latest.mes,
-                ),
-        );
-      }
-
-      final guard = TableApprovalGuard(
-        expected: readCurrent(),
-        readCurrent: readCurrent,
-        isLeaseCurrent: () =>
-            open &&
-            isCurrent &&
-            access.isCurrent &&
-            model.isSettingsCurrent(token),
-        sourceCandidateId: source.candidateIdAt(source.swipeId),
-        readCurrentCandidateId: () {
-          final stream = session.messageStream;
-          final latest = stream.messageAt(stream.indexOfId(source.id));
-          return latest == null || latest.hidden
-              ? null
-              : latest.candidateIdAt(latest.swipeId);
-        },
-      );
-      captured = (table: table, source: source, guard: guard);
-      return guard;
-    }
-
-    try {
-      await _present<void>(
-        access,
-        MaterialPageRoute<void>(
-          builder: (_) => TablesPage(
-            repository: repository,
-            sessionId: sessionId,
-            captureApprovalGuard: captureSource,
-            extractor: (table) async {
-              _require(access, 'tables.write');
-              _require(access, 'chat.read');
-              final current = captured;
-              if (current == null || !identical(current.table, table)) {
-                throw StateError('提取来源已变化，请重新提取');
-              }
-              final source = current.source;
-              final draft = const TableExtractionService().extract(
-                snapshot: table,
-                text: source.mes,
-                sourceMessageId: source.id,
-                sourceSwipeIndex: source.swipeId,
-                sourceCandidateValue: source.mes,
-                sourceCandidateId: current.guard.sourceCandidateId,
-                sourceSessionRevision: current.guard.expected.sessionRevision,
-              );
-              if (!current.guard.isCurrentFor(draft)) {
-                throw StateError('来源消息或会话已变化，请重新提取');
-              }
-              return (
-                operations: draft.operations,
-                sourceMessageId: draft.sourceMessageId,
-                sourceSwipeIndex: draft.sourceSwipeIndex,
-                sourceCandidateId: draft.sourceCandidateId,
-                sourceSessionRevision: draft.sourceSessionRevision,
-              );
-            },
-          ),
-        ),
-      );
-    } finally {
-      open = false;
-      captured = null;
-    }
-  }
+  Future<void> openTables(NyxPluginAccess access) =>
+      _tableService.open(_tableContext(access));
 
   @override
   Future<TableDocument?> reviewTableDraft(
     NyxPluginAccess access,
     TableExtractionDraft draft,
-  ) async {
-    _require(access, 'tables.write');
-    if (draft.sessionId != sessionId) throw StateError('表格草稿不属于当前会话');
-    if (_reviewing) throw StateError('请先完成当前表格审阅');
-    final repository = _repositoryFor(access);
-    if (repository is! TableApprovalRepository) {
-      throw const TableRepositoryException(
-        TableRepositoryIssue.unavailable,
-        '当前表格存储无法审批草稿',
-      );
-    }
-    final session = model.currentSession!;
-    final token = model.captureSettings()!;
-    final sourceId = draft.sourceMessageId;
-    final candidateId = draft.sourceCandidateId;
-    TableApprovalSource? readSource() {
-      if (sourceId == null) return null;
-      final stream = session.messageStream;
-      final index = stream.indexOfId(sourceId);
-      final message = index < 0 ? null : stream.messageAt(index);
-      if (message == null || message.hidden) return null;
-      final candidate = candidateId == null
-          ? message.swipeId
-          : message.candidateIds.indexOf(candidateId);
-      if (candidate < 0) return null;
-      return (
-        messageId: message.id,
-        swipeIndex: candidate,
-        candidateValue: message.swipes[candidate],
-      );
-    }
-
-    TableApprovalContext readCurrent() => (
-      sessionId: session.id,
-      sessionRevision: session.revision,
-      source: readSource(),
-    );
-
-    final expected = readCurrent();
-    final guard = TableApprovalGuard(
-      expected: expected,
-      readCurrent: readCurrent,
-      isLeaseCurrent: () =>
-          _reviewing &&
-          isCurrent &&
-          access.isCurrent &&
-          model.isSettingsCurrent(token),
-      sourceCandidateId: candidateId,
-      readCurrentCandidateId: () {
-        final source = readSource();
-        if (source == null) return null;
-        final stream = session.messageStream;
-        final message = stream.messageAt(stream.indexOfId(source.messageId));
-        return message?.candidateIdAt(source.swipeIndex);
-      },
-    );
-    const stale = TableRepositoryException(
-      TableRepositoryIssue.approvalStale,
-      '来源消息或会话已变化，请重新提取',
-    );
-    _reviewing = true;
-    try {
-      // 固定行 ID 和来源原文，预览与提交使用同一份草稿。
-      draft = TableExtractionDraft(
-        id: draft.id,
-        sessionId: draft.sessionId,
-        tableId: draft.tableId,
-        expectedRevision: draft.expectedRevision,
-        sourceMessageId: draft.sourceMessageId,
-        sourceSwipeIndex: draft.sourceSwipeIndex,
-        sourceCandidateId: draft.sourceCandidateId,
-        sourceSessionRevision: draft.sourceSessionRevision,
-        sourceCandidateValue: draft.sourceCandidateValue,
-        operations: draft.operations.map(
-          (op) => op.kind == TableBatchOpKind.insertRow && op.rowId == null
-              ? TableBatchOp.insertRow(
-                  rowId: newOpaqueId(),
-                  cells: op.cells,
-                  sourceMessageId: op.sourceMessageId,
-                  sourceSwipeIndex: op.sourceSwipeIndex,
-                )
-              : op,
-        ),
-      );
-      if (!guard.isCurrentFor(draft)) throw stale;
-      final snapshot = await tableSnapshot(access, draft.tableId);
-      if (snapshot == null) throw StateError('目标表不存在');
-      if (!guard.isCurrentFor(draft)) throw stale;
-      const TableExtractionService().preview(snapshot, draft);
-      late final DialogRoute<TableDocument> route;
-      final approval = guard.withLease(() => route.isActive);
-      route = DialogRoute<TableDocument>(
-        context: _context(),
-        barrierDismissible: false,
-        builder: (_) => _ChatTableDraftReview(
-          snapshot: snapshot,
-          draft: draft,
-          submit: () => (repository as TableApprovalRepository).approveDraft(
-            draft,
-            guard: approval,
-          ),
-        ),
-      );
-      return await _present<TableDocument>(access, route);
-    } finally {
-      _reviewing = false;
-    }
-  }
+  ) => _tableService.review(_tableContext(access), draft);
 
   Future<T?> _present<T>(
     NyxPluginAccess access,
@@ -1568,6 +1413,18 @@ final class ChatNativePluginHost
       lease.started = true;
       final text = StringBuffer();
       final reasoning = StringBuffer();
+      Future<void> observe(
+        FutureOr<void> Function(String)? callback,
+        String delta,
+      ) async {
+        if (callback == null) return;
+        await Future.any<void>([
+          Future<void>.sync(() => callback(delta)),
+          lease.cancelled,
+        ]);
+        lease.requireCurrent();
+      }
+
       ChatCompleted? completed;
       await for (final event in model.streamNativeRawDetailed(
         sessionId,
@@ -1581,8 +1438,10 @@ final class ChatNativePluginHost
         switch (event) {
           case ChatTextDelta(text: final chunk):
             text.write(chunk);
+            await observe(request.onTextDelta, chunk);
           case ChatReasoningDelta(text: final thought):
             reasoning.write(thought);
+            await observe(request.onReasoningDelta, thought);
           case ChatCompleted():
             completed = event;
         }
@@ -1605,6 +1464,7 @@ final class ChatNativePluginHost
         text: content,
         reasoning: reasoning.toString(),
         toolCalls: finish.toolCalls,
+        providerParts: finish.providerParts,
         finishReason: switch (finish.reason) {
           ChatFinishReason.stop => finish.providerFinishReason ?? 'stop',
           ChatFinishReason.length => 'length',
@@ -1764,6 +1624,97 @@ final class ChatNativePluginHost
     return controller.stream;
   }
 
+  late final _resourceService = ChatPluginResourceService(
+    model: model,
+    checkCurrent: _check,
+  );
+
+  @override
+  Future<Map<String, Object?>> readResourceCatalog(
+    NyxPluginAccess access,
+    NyxResourceScope scope,
+  ) => _resourceService.readResourceCatalog(access, scope);
+
+  @override
+  Future<List<Map<String, Object?>>> listResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    NyxResourceScope scope,
+  ) => _resourceService.listResourceDocuments(access, kind, scope);
+
+  @override
+  Future<NyxPluginResourceDocument?> readResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    NyxResourceScope scope,
+  ) => _resourceService.readResourceDocument(access, kind, id, scope);
+
+  @override
+  Future<NyxPluginResourceDocument> createResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    Map<String, Object?> content,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  }) => _resourceService.createResourceDocument(
+    access,
+    kind,
+    content,
+    scope,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<NyxPluginResourceDocument> updateResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    Map<String, Object?> content,
+    NyxResourceScope scope, {
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+  }) => _resourceService.updateResourceDocument(
+    access,
+    kind,
+    id,
+    content,
+    scope,
+    expectedRevision: expectedRevision,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<void> deleteResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    NyxResourceScope scope, {
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+  }) => _resourceService.deleteResourceDocument(
+    access,
+    kind,
+    id,
+    scope,
+    expectedRevision: expectedRevision,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<NyxPluginResourceDocument?> readCurrentPreset(
+    NyxPluginAccess access,
+  ) => _resourceService.readCurrentPreset(access);
+  @override
+  Future<Map<String, Object?>?> readCurrentPersona(NyxPluginAccess access) =>
+      _resourceService.readCurrentPersona(access);
+  @override
+  Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access) =>
+      _resourceService.readCurrentModel(access);
+  @override
+  Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) =>
+      _resourceService.readCurrentCharacter(access);
+
   @override
   Future<NyxPluginResourceSnapshot> readResources(
     NyxPluginAccess access,
@@ -1834,12 +1785,36 @@ final class ChatNativePluginHost
     if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
     final session = model.currentSession!;
     final snapshot = await repository.loadForCharacter(
-      characterId: session.character.id,
+      characterId: session.promptCharacter.id,
       presetId: selection.presetId,
       useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
     );
     _check(access);
-    return snapshot;
+    final merged = selection.effectiveCatalog(snapshot);
+    final activeId = selection.presetMode == ChatPresetMode.inherit
+        ? merged.defaultPresetId
+        : selection.presetId;
+    if (!(selection.bodyOverrides?.presets.any((item) => item.id == activeId) ??
+        false)) {
+      return merged;
+    }
+    return ResourceCatalogSnapshot(
+      revision: merged.revision,
+      defaultPresetId: merged.defaultPresetId,
+      presets: [
+        for (final item in merged.presets)
+          if (item.id == activeId)
+            selectStPresetCharacter(
+              item,
+              characterId: session.promptCharacter.id,
+            )
+          else
+            item,
+      ],
+      worldbooks: merged.worldbooks,
+      regexRules: merged.regexRules,
+      quickPhrases: merged.quickPhrases,
+    );
   }
 
   @override
@@ -1854,6 +1829,7 @@ final class ChatNativePluginHost
       throw StateError('当前会话身份已失效');
     }
     final session = model.currentSession!;
+    final expectedRevision = session.revision;
     final previous = session.resources;
     var selection = previous;
     for (final entry in overrides.entries) {
@@ -1900,7 +1876,16 @@ final class ChatNativePluginHost
             ))) {
       throw StateError('会话资源覆盖引用了不可用的资源');
     }
-    await model.saveNativeResourceOverrides(token, selection);
+    await model.commitCardResourceSelection(
+      token,
+      selection,
+      expectedRevision: expectedRevision,
+      isCurrent: () {
+        _check(access);
+        return model.isSettingsCurrent(token) &&
+            identical(model.currentSession, session);
+      },
+    );
     _check(access);
   }
 
@@ -2041,30 +2026,13 @@ final class ChatNativePluginHost
     NyxPluginNetworkRequest request,
   ) async {
     _check(access);
-    final client = http.Client();
-    final revoked = access.revoked.then((_) => client.close());
-    try {
-      final response =
-          await (request.method == NyxPluginHttpMethod.post
-                  ? client.post(request.uri, body: request.body)
-                  : client.get(request.uri))
-              .timeout(const Duration(seconds: 30));
-      _check(access);
-      final bytes = response.bodyBytes;
-      if (bytes.length > _networkBodyLimit) {
-        throw StateError('插件网络响应超过 ${_networkBodyLimit ~/ 1024} KB');
-      }
-      return NyxPluginNetworkResponse(
-        statusCode: response.statusCode,
-        body: utf8.decode(bytes, allowMalformed: true),
-      );
-    } finally {
-      client.close();
-      unawaited(revoked);
-    }
+    final response = await _networkTransport.send(
+      request,
+      cancelled: access.revoked,
+    );
+    _check(access);
+    return response;
   }
-
-  static const _networkBodyLimit = 2 * 1024 * 1024;
 
   void dispose() {
     if (_disposed) return;
@@ -2089,7 +2057,7 @@ final class ChatNativePluginHost
       close();
     }
     _closeRoutes.clear();
-    unawaited(_tableChanges?.cancel());
+    _tableService.dispose();
     eventBus.dispose();
   }
 }
@@ -2120,6 +2088,7 @@ final class _ChatNativeGenerationLease {
   final bool Function() current;
   final VoidCallback release;
   final _cancelled = Completer<void>();
+  final _detachSignals = <VoidCallback>[];
   PluginGenerationAuthorization? authorization;
   void Function()? cancelOperation;
   bool started = false;
@@ -2141,142 +2110,27 @@ final class _ChatNativeGenerationLease {
   }
 
   void observe(Future<void> signal) {
-    unawaited(signal.then((_) => dispose(cancel: true)));
+    if (_disposed) return;
+    _ChatNativeGenerationLease? target = this;
+    _detachSignals.add(() => target = null);
+    unawaited(
+      signal.then<void>(
+        (_) => target?.dispose(cancel: true),
+        onError: (Object _) => target?.dispose(cancel: true),
+      ),
+    );
   }
 
   void dispose({bool cancel = false}) {
     if (_disposed) return;
     _disposed = true;
+    for (final detach in _detachSignals) {
+      detach();
+    }
+    _detachSignals.clear();
     authorization?.close();
     if (!_cancelled.isCompleted) _cancelled.complete();
     if (cancel) cancelOperation?.call();
     release();
-  }
-}
-
-class _ChatTableDraftReview extends StatefulWidget {
-  const _ChatTableDraftReview({
-    required this.snapshot,
-    required this.draft,
-    required this.submit,
-  });
-  final TableDocument snapshot;
-  final TableExtractionDraft draft;
-  final Future<TableDocument> Function() submit;
-
-  @override
-  State<_ChatTableDraftReview> createState() => _ChatTableDraftReviewState();
-}
-
-class _ChatTableDraftReviewState extends State<_ChatTableDraftReview> {
-  bool _submitting = false;
-  String? _error;
-
-  Future<void> _approve() async {
-    if (_submitting) return;
-    setState(() => _submitting = true);
-    try {
-      final saved = await widget.submit();
-      if (mounted) Navigator.pop(context, saved);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        _error = error is TableRepositoryException
-            ? error.message
-            : '无法提交草稿，请取消后重新提取';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final snapshot = widget.snapshot;
-    final names = {
-      for (final column in snapshot.schema.columns) column.id: column.name,
-    };
-    final previous = {for (final row in snapshot.rows) row.rowId: row.cells};
-    final steps =
-        <
-          ({
-            TableBatchOp operation,
-            Map<String, Object?>? before,
-            Map<String, Object?> after,
-          })
-        >[];
-    for (final op in widget.draft.operations) {
-      final before = previous[op.rowId];
-      final after = switch (op.kind) {
-        TableBatchOpKind.insertRow => snapshot.schema.prepareCells(
-          op.cells,
-          useDefaults: true,
-        ),
-        TableBatchOpKind.updateCell || TableBatchOpKind.updateRow =>
-          <String, Object?>{...?before, ...op.cells},
-        TableBatchOpKind.deleteRow => const <String, Object?>{},
-      };
-      steps.add((operation: op, before: before, after: after));
-      if (op.kind == TableBatchOpKind.deleteRow) {
-        previous.remove(op.rowId);
-      } else {
-        previous[op.rowId!] = after;
-      }
-    }
-    return PopScope(
-      canPop: !_submitting,
-      child: AlertDialog(
-        title: Text('审阅提取 · ${snapshot.schema.name}'),
-        scrollable: true,
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${widget.draft.operations.length} 项变更 · 修订 ${widget.draft.expectedRevision}',
-              ),
-              if (widget.draft.sourceMessageId case final source?)
-                Text('来源：$source · 候选 ${widget.draft.sourceSwipeIndex ?? 0}'),
-              for (final (index, step) in steps.indexed) ...[
-                const SizedBox(height: 12),
-                Text(
-                  '${index + 1}. ${switch (step.operation.kind) {
-                    TableBatchOpKind.insertRow => '新增行',
-                    TableBatchOpKind.updateCell => '修改单元格',
-                    TableBatchOpKind.updateRow => '修改行',
-                    TableBatchOpKind.deleteRow => '删除行',
-                  }} · ${step.operation.rowId}',
-                ),
-                if (step.operation.kind == TableBatchOpKind.deleteRow)
-                  for (final cell
-                      in (step.before ?? const <String, Object?>{}).entries)
-                    Text('${names[cell.key] ?? cell.key}：${cell.value ?? '空'}'),
-                for (final cell in step.after.entries)
-                  Text(
-                    '${names[cell.key] ?? cell.key}：'
-                    '${step.before != null ? '${step.before?[cell.key] ?? '空'} → ' : ''}'
-                    '${cell.value ?? '空'}',
-                  ),
-              ],
-              if (_error case final error?) ...[
-                const SizedBox(height: 12),
-                Text(error),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _submitting ? null : () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: _submitting ? null : _approve,
-            child: Text(_submitting ? '提交中…' : '批准并提交'),
-          ),
-        ],
-      ),
-    );
   }
 }
