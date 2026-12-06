@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
+import 'package:nyx/features/stories/presentation/pages/chat_plugins_page.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
@@ -14,6 +16,8 @@ import 'package:nyx/features/tables/domain/models/table_batch.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/models/table_schema.dart';
 import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
+
+import '../../support/memory_plugin_package_repository.dart';
 
 const _session = 'session-plugin-widgets';
 const _message = <String, Object?>{
@@ -318,6 +322,73 @@ void main() {
     });
   });
 
+  testWidgets('会话插件页可配置原生插件、读回保存值、恢复默认及撤销入口', (tester) async {
+    final fixture = _WidgetFixture(start: SampleTableTrackerPlugin.start);
+    addTearDown(fixture.dispose);
+    final release = _trackerRelease();
+    final repository = MemoryPluginPackageRepository();
+    await fixture.runtime.activate(release);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPluginsPage(
+          repository: repository,
+          registry: fixture.runtime,
+          grants: const [],
+          canChange: true,
+          onChanged: (_) async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('插件配置'), findsOneWidget);
+    expect(find.text('暂无包插件，可在工坊安装'), findsOneWidget);
+    expect(find.text(_settingsTitle), findsOneWidget);
+    await tester.tap(find.text(_settingsTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginSettingsView), findsOneWidget);
+    await tester.enterText(_textField(_tableField), 'inventory');
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(await fixture.host.settings.read(), {
+      SampleTableTrackerPlugin.enabledSetting: false,
+      SampleTableTrackerPlugin.tableSetting: 'inventory',
+    });
+    // 保存会刷新插件其他槽位，但不能误将当前设置页面当作已撤销。
+    expect(find.byType(PluginSettingsView), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_settingsTitle));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(_textField(_tableField)).controller!.text,
+      'inventory',
+    );
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+    await tester.tap(find.text('恢复默认值'));
+    await tester.pumpAndSettle();
+    expect(await fixture.host.settings.read(), {
+      SampleTableTrackerPlugin.enabledSetting: true,
+      SampleTableTrackerPlugin.tableSetting:
+          SampleTableTrackerPlugin.defaultTable,
+    });
+    await fixture.runtime.pause(release.manifest.id);
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginSettingsView), findsNothing);
+    expect(find.text('插件配置'), findsNothing);
+    expect(find.text(_settingsTitle), findsNothing);
+    expect(find.text('会话插件'), findsOneWidget);
+    await fixture.runtime.resume(release);
+    await tester.pumpAndSettle();
+    expect(find.text(_settingsTitle), findsOneWidget);
+    expect(repository.previews, 0);
+    expect(repository.confirms, 0);
+    expect(repository.removals, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('声明式设置编辑五种控件，非法数字拦截，重建后读回保存值', (tester) async {
     final fixture = _WidgetFixture(start: (_, _) {});
     addTearDown(fixture.dispose);
@@ -343,8 +414,8 @@ void main() {
     );
     expect(tester.widget<TextField>(_textField('名称')).controller!.text, '默认');
     expect(tester.widget<TextField>(_textField('数量')).controller!.text, '2');
-    final dropdown = find.byType(DropdownButton<String>);
-    expect(tester.widget<DropdownButton<String>>(dropdown).value, '手动');
+    final dropdown = find.byType(NyxSelectField<String?>);
+    expect(tester.widget<NyxSelectField<String?>>(dropdown).value, '手动');
     final slider = find.byType(Slider);
     expect(tester.widget<Slider>(slider).value, 0.25);
 
@@ -387,7 +458,7 @@ void main() {
     );
     expect(tester.widget<TextField>(_textField('名称')).controller!.text, '已编辑');
     expect(tester.widget<TextField>(_textField('数量')).controller!.text, '4.5');
-    expect(tester.widget<DropdownButton<String>>(dropdown).value, '自动');
+    expect(tester.widget<NyxSelectField<String?>>(dropdown).value, '自动');
     expect(tester.widget<Slider>(slider).value, savedRatio);
   });
 }

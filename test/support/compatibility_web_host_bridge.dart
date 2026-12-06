@@ -14,7 +14,8 @@ typedef CompatibilityWebHostControlHandler = Future<Object?> Function(
 const _controlPrefix = 'dev.flutter.pigeon.nyx.NyxWebHostControlApi.';
 const _eventPrefix = 'dev.flutter.pigeon.nyx.NyxWebHostEventChannelApi.events.';
 const _pluginHostPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.';
-const _pluginCallbackPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.';
+const _pluginCallbackPrefix =
+    'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.';
 const _pluginHostMethods = ['start', 'event', 'generationDelta', 'stop'];
 const _pluginDocumentLeaseId = '22222222-2222-2222-2222-222222222222';
 const _controlMethods = [
@@ -64,7 +65,9 @@ final class CompatibilityWebHostBridge {
   bool autoReadyOnStart = false;
 
   final _views = <int>{};
-  final _pluginViews = <int>{};
+  final _pluginRuntimes = <String>{};
+  final runtimeCreations = <String>[];
+  final runtimeDisposals = <String>[];
   List<int> get views => List<int>.unmodifiable(_views);
   final _startsByScope = <String, Map<String, Object?>>{};
   final _scopeViews = <String, int>{};
@@ -73,6 +76,7 @@ final class CompatibilityWebHostBridge {
 
   /// 模拟 PlatformView 创建入口；真实 viewId 传给宿主，返回值仅为 textureId。
   void installPlatformViews() {
+    _installPluginRuntimeManager();
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
       call,
     ) async {
@@ -82,7 +86,18 @@ final class CompatibilityWebHostBridge {
       }
       if (call.method != 'create') return null;
       final id = args['id'] as int;
-      viewCreations.add(Map<String, Object?>.from(args));
+      final creation = Map<String, Object?>.from(args);
+      final params = args['params'];
+      if (params is ByteData) {
+        creation['decodedParams'] = const StandardMessageCodec().decodeMessage(
+          params,
+        );
+      } else if (params is Uint8List) {
+        creation['decodedParams'] = const StandardMessageCodec().decodeMessage(
+          ByteData.sublistView(params),
+        );
+      }
+      viewCreations.add(creation);
       installView(id);
       return id + 1000;
     });
@@ -101,28 +116,45 @@ final class CompatibilityWebHostBridge {
           '$_controlPrefix$method.$viewId',
           web_host.NyxWebHostControlApi.pigeonChannelCodec,
         ),
-        (message) => _control(
-          method,
-          viewId,
-          (message as List<Object?>?) ?? const [],
-        ),
+        (message) =>
+            _control(method, viewId, (message as List<Object?>?) ?? const []),
       );
     }
-    _installPluginHost(viewId);
   }
 
-  /// 插件宿主与卡片宿主共用平台视图类型，按同一绑定名注册插件控制与回调通道。
-  void _installPluginHost(int viewId) {
-    _pluginViews.add(viewId);
+  void _installPluginRuntimeManager() {
+    for (final method in ['create', 'dispose']) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.$method',
+          web_host.NyxPluginRuntimeManagerApi.pigeonChannelCodec,
+        ),
+        (message) async {
+          final runtimeId = (message as List<Object?>).single! as String;
+          if (method == 'create') {
+            runtimeCreations.add(runtimeId);
+            _installPluginHost(runtimeId);
+          } else {
+            runtimeDisposals.add(runtimeId);
+          }
+          return <Object?>[];
+        },
+      );
+    }
+  }
+
+  /// 独立执行通道不使用平台 viewId；surface 只携带既有 runtimeId。
+  void _installPluginHost(String runtimeId) {
+    _pluginRuntimes.add(runtimeId);
     for (final method in _pluginHostMethods) {
       messenger.setMockDecodedMessageHandler<Object?>(
         BasicMessageChannel<Object?>(
-          '$_pluginHostPrefix$method.$viewId',
+          '$_pluginHostPrefix$method.$runtimeId',
           web_host.NyxPluginHostApi.pigeonChannelCodec,
         ),
         (message) => _pluginHost(
           method,
-          viewId,
+          runtimeId,
           (message as List<Object?>?) ?? const [],
         ),
       );
@@ -131,14 +163,13 @@ final class CompatibilityWebHostBridge {
 
   Future<Object?> _pluginHost(
     String method,
-    int viewId,
+    String runtimeId,
     List<Object?> arguments,
   ) async {
     if (method == 'start') {
       final request = arguments.first! as web_host.WebHostPluginStartMessage;
-      startOrder.add(viewId);
       starts.add(<String, Object?>{
-        'viewId': viewId,
+        'runtimeId': runtimeId,
         'sessionId': request.sessionId,
         'instanceId': request.instanceId,
         'sessionEpoch': request.sessionEpoch,
@@ -162,13 +193,13 @@ final class CompatibilityWebHostBridge {
     return <Object?>[];
   }
 
-  /// 向最近一次插件 start 绑定的视图投递原生 ready，完成文档租约登记。
+  /// 向最近一次插件执行实例投递 ready，完成文档租约登记；不要求有 surface。
   Future<void> readyPluginLatest() async {
     final start = starts.last;
-    final viewId = start['viewId']! as int;
+    final runtimeId = start['runtimeId']! as String;
     final response = Completer<ByteData?>();
     await messenger.handlePlatformMessage(
-      '${_pluginCallbackPrefix}state.$viewId',
+      '${_pluginCallbackPrefix}state.$runtimeId',
       web_host.NyxPluginHostCallbackApi.pigeonChannelCodec.encodeMessage(
         <Object?>[
           jsonEncode({
@@ -179,7 +210,7 @@ final class CompatibilityWebHostBridge {
             'epoch': start['epoch'],
             'generation': start['generation'],
             'documentLeaseId': _pluginDocumentLeaseId,
-            'capability': 'ui.render',
+            'capability': 'runtime.lifecycle',
             'state': 'ready',
           }),
         ],
@@ -238,11 +269,7 @@ final class CompatibilityWebHostBridge {
     return <Object?>[_accepted(_scopeOf(arguments))];
   }
 
-  Object? _argumentsOf(
-    String method,
-    int viewId,
-    List<Object?> arguments,
-  ) {
+  Object? _argumentsOf(String method, int viewId, List<Object?> arguments) {
     if (method == 'start') {
       startOrder.add(viewId);
       final request = arguments.first! as web_host.WebHostStartRequest;
@@ -418,8 +445,8 @@ final class CompatibilityWebHostBridge {
     pending?.completeError(PlatformException(code: reason));
   }
 
-  Future<void> _send(web_host.WebHostEventMessage event) => messenger
-      .handlePlatformMessage(
+  Future<void> _send(web_host.WebHostEventMessage event) =>
+      messenger.handlePlatformMessage(
         '$_eventPrefix${_viewOfScope(event.scope)}',
         web_host.pigeonMethodCodec.encodeSuccessEnvelope(event),
         (_) {},
@@ -433,9 +460,7 @@ final class CompatibilityWebHostBridge {
     return viewId;
   }
 
-  web_host.WebHostDocumentIdentity _documentOf(
-    Map<String, Object?> message,
-  ) {
+  web_host.WebHostDocumentIdentity _documentOf(Map<String, Object?> message) {
     final url = message['documentUrl']! as String;
     return web_host.WebHostDocumentIdentity(
       frameId: message['id']! as String,
@@ -487,9 +512,7 @@ final class CompatibilityWebHostBridge {
       pending.complete(raw == null ? null : jsonDecode(raw));
       return;
     }
-    pending.completeError(
-      PlatformException(code: _failureCode(reply.failure)),
-    );
+    pending.completeError(PlatformException(code: _failureCode(reply.failure)));
   }
 
   void dispose() {
@@ -509,11 +532,11 @@ final class CompatibilityWebHostBridge {
         );
       }
     }
-    for (final viewId in _pluginViews) {
+    for (final runtimeId in _pluginRuntimes) {
       for (final method in _pluginHostMethods) {
         messenger.setMockDecodedMessageHandler<Object?>(
           BasicMessageChannel<Object?>(
-            '$_pluginHostPrefix$method.$viewId',
+            '$_pluginHostPrefix$method.$runtimeId',
             web_host.NyxPluginHostApi.pigeonChannelCodec,
           ),
           null,
@@ -521,7 +544,16 @@ final class CompatibilityWebHostBridge {
       }
     }
     _views.clear();
-    _pluginViews.clear();
+    _pluginRuntimes.clear();
+    for (final method in ['create', 'dispose']) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.$method',
+          web_host.NyxPluginRuntimeManagerApi.pigeonChannelCodec,
+        ),
+        null,
+      );
+    }
     _startsByScope.clear();
     _scopeViews.clear();
     _pending.clear();
@@ -530,12 +562,13 @@ final class CompatibilityWebHostBridge {
   static String _scopeKey(web_host.WebHostScopeMessage scope) =>
       '${scope.sessionId}:${scope.epoch}:${scope.generation}';
 
-  static Map<String, Object?> _scopeFields(web_host.WebHostScopeMessage scope) =>
-      <String, Object?>{
-        'sessionId': scope.sessionId,
-        'epoch': scope.epoch,
-        'generation': scope.generation,
-      };
+  static Map<String, Object?> _scopeFields(
+    web_host.WebHostScopeMessage scope,
+  ) => <String, Object?>{
+    'sessionId': scope.sessionId,
+    'epoch': scope.epoch,
+    'generation': scope.generation,
+  };
 
   static web_host.WebHostRevocationReason _revocationReason(String reason) =>
       switch (reason) {

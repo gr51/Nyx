@@ -18,13 +18,12 @@ void main() {
     await _scrollTo(tester, find.text('暂无插件'));
     expect(find.text('暂无插件'), findsOneWidget);
     expect(find.text('管理结构（未接入）'), findsNothing);
-    await tester.tap(find.text('安装 .tpg'));
-    await _settle(tester);
+    await _installLocal(tester);
     expect(repository.previews, 1);
     expect(repository.confirms, 0);
-    expect(find.text('声明权限'), findsOneWidget);
-    expect(find.textContaining('storage.local'), findsOneWidget);
-    expect(find.text('只安装文件，不会运行插件。'), findsOneWidget);
+    expect(find.text('所需权限'), findsOneWidget);
+    expect(find.text(PluginCapability.storageLocal.label), findsOneWidget);
+    expect(repository.installed, isEmpty);
     await tester.tap(find.text('取消'));
     await _settle(tester);
     expect(repository.confirms, 0);
@@ -38,16 +37,15 @@ void main() {
       tester,
       PluginsPage(repository: repository, picker: () async => Uint8List(1)),
     );
-    await tester.tap(find.text('安装 .tpg'));
-    await _settle(tester);
-    await tester.tap(find.text('同意权限并安装'));
+    await _installLocal(tester);
+    await tester.tap(find.text('确认安装'));
     await _settle(tester);
     expect(repository.confirms, 1);
     expect(repository.lastGrants, {PluginCapability.storageLocal});
     expect(repository.lastExpectedDigest, isNull);
     await _scrollTo(tester, find.text('本地插件'));
     expect(find.text('本地插件'), findsOneWidget);
-    expect(find.text('仅安装 · 未运行'), findsOneWidget);
+    expect(find.text('v${samplePluginManifest.version}'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
     await tester.tap(find.text('卸载'));
     await _settle(tester);
@@ -84,15 +82,14 @@ void main() {
       tester,
       PluginsPage(repository: repository, picker: () async => Uint8List(1)),
     );
-    await tester.tap(find.text('安装 .tpg'));
-    await _settle(tester);
+    await _installLocal(tester);
     expect(find.text('插件入口文件不存在'), findsOneWidget);
     expect(repository.confirms, 0);
-    expect(find.text('声明权限'), findsNothing);
+    expect(find.text('所需权限'), findsNothing);
     repository.failPreview = false;
     await tester.tap(find.text('重试'));
     await _settle(tester);
-    expect(find.text('声明权限'), findsOneWidget);
+    expect(find.text('所需权限'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await _settle(tester);
   });
@@ -105,10 +102,7 @@ void main() {
       width: 320,
       scale: 2,
     );
-    final install = find.text('安装 .tpg');
-    await tester.ensureVisible(install);
-    await tester.tap(install);
-    await _settle(tester);
+    await _installLocal(tester);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('取消'));
@@ -147,6 +141,13 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump();
   expect(tester.takeException(), isNull);
+}
+
+Future<void> _installLocal(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('plugins-install-menu')));
+  await _settle(tester);
+  await tester.tap(find.text('从本地文件安装'));
+  await _settle(tester);
 }
 
 /// 工坊先展示内置插件目录，已安装列表位于其下方，需要滚动到目标。

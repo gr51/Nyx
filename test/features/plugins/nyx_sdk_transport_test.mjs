@@ -46,7 +46,8 @@ function host() {
         if (operation === 'bytes.close') return blobs.delete(args.id);
         if (operation !== 'tasks.start') return null;
         if (api.onTask?.(args)) return {id: args.id};
-        const value = args.arguments, kind = args.operation === 'commands.register' ? 'command' : 'exporter';
+        const value = args.arguments, kind = args.operation === 'commands.register' ? 'command'
+          : args.operation.slice('extensions.register'.length).replace(/^./, letter => letter.toLowerCase());
         if (args.operation.endsWith('.register') || args.operation.startsWith('extensions.register')) {
           const id = value.name || value.id, registrationId = ++sequence;
           registrations.set(`${kind}/${id}`, {...value, registrationId});
@@ -138,6 +139,61 @@ test('1 MiB importer callback arguments decode before invoking script', async ()
   assert.deepEqual(received, Array.from(bytes));
   assert.equal(h.blobs.size, 0);
   assert.equal(h.calls.find(call => call.operation === 'callbacks.complete').args.ok, true);
+  sdk.dispose();
+});
+
+test('card runtime attaches and builds its optional surface through one leased callback', async () => {
+  const h = host(), sdk = createNyxSdk(h.transport), attached = [];
+  const registration = await sdk.extensions.register('cardRuntime', {
+    id: 'external-card', protocols: ['external-card-protocol'],
+    attach: request => { attached.push(request.cardId); },
+    buildSurface: request => ({type: 'html', html: `<strong>${request.cardId}</strong>`}),
+  });
+  const wire = h.calls.find(call => call.operation === 'tasks.start' &&
+    call.args.operation === 'extensions.registerCardRuntime').args.arguments;
+  assert.equal(wire.renderSurface, true);
+  assert.equal('attach' in wire, false);
+  assert.equal('buildSurface' in wire, false);
+  h.emit({type: 'callback', id: 'card-attach', callbackId: wire.callbackId,
+    arguments: {cardId: 'new-card', protocol: 'external-card-protocol'}});
+  await until(() => h.calls.some(call => call.operation === 'callbacks.complete' && call.args.id === 'card-attach'));
+  assert.deepEqual(attached, ['new-card']);
+  h.emit({type: 'callback', id: 'card-surface', callbackId: wire.callbackId,
+    arguments: {phase: 'surface', cardId: 'new-card', protocol: 'external-card-protocol'}});
+  await until(() => h.calls.some(call => call.operation === 'callbacks.complete' && call.args.id === 'card-surface'));
+  assert.deepEqual(h.calls.find(call => call.operation === 'callbacks.complete' &&
+    call.args.id === 'card-surface').args.value, {type: 'html', html: '<strong>new-card</strong>'});
+  assert.deepEqual(attached, ['new-card']);
+  await registration.dispose();
+  h.emit({type: 'callback', id: 'stale-card', callbackId: wire.callbackId,
+    arguments: {phase: 'surface', cardId: 'stale'}});
+  await until(() => h.calls.some(call => call.operation === 'callbacks.complete' && call.args.id === 'stale-card'));
+  assert.equal(h.calls.find(call => call.operation === 'callbacks.complete' &&
+    call.args.id === 'stale-card').args.ok, false);
+  sdk.dispose();
+});
+
+test('synchronous domain extension descriptors cross the public SDK without callback shims', async () => {
+  const h = host(), sdk = createNyxSdk(h.transport);
+  for (const [kind, value] of [
+    ['ReplyVariableProjection', {id: 'external-projection', directivePattern: {prefix: '<state>', suffix: '</state>'}}],
+    ['RuleImportInterpreter', {id: 'external-import', blockPattern: {prefix: '<facts>', suffix: '</facts>'}}],
+    ['StatusHudSource', {id: 'external-hud', sourcePattern: {prefix: '<hud>', suffix: '</hud>'}}],
+  ]) {
+    const register = sdk.extensions[`register${kind}`];
+    assert.equal(typeof register, 'function');
+    const first = await register(value);
+    const second = await register(value);
+    const wire = h.calls.find(call => call.operation === 'tasks.start' &&
+      call.args.operation === `extensions.register${kind}`).args.arguments;
+    assert.deepEqual(wire, value);
+    assert.equal('callbackId' in wire, false);
+    const callsBefore = h.calls.length;
+    assert.equal(await first.dispose(), false);
+    assert.equal(h.calls.length, callsBefore);
+    assert.equal(await second.dispose(), true);
+  }
+  assert.equal(h.registrations.size, 0);
   sdk.dispose();
 });
 

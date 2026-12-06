@@ -5,8 +5,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/plugins/data/repositories/builtin_plugin_preferences.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
@@ -29,7 +31,7 @@ const _session = 'session-builtin-catalog';
 
 void main() {
   test('内置目录条目清单、摘要、权限及按 ID 查询完整且不可变', () {
-    final catalog = BuiltinNativePluginCatalog();
+    final catalog = AppPluginComposition().catalog;
     const storyPermissions = {
       'chat.read',
       'chat.generate',
@@ -93,7 +95,7 @@ void main() {
     expect(() => catalog.entries.clear(), throwsUnsupportedError);
     expect(() => releases.clear(), throwsUnsupportedError);
     expect(
-      BuiltinNativePluginCatalog().buildReleases().map(
+      AppPluginComposition().catalog.buildReleases().map(
         (release) => release.digest,
       ),
       releases.map((release) => release.digest),
@@ -110,9 +112,14 @@ void main() {
       TavernHelperPluginIds.dependencies().dependencies,
     );
     expect(helper.manifest.contributions.settingsSchema, isEmpty);
-    expect(helper.cardProtocols, TavernHelperPluginIds.protocols);
+    expect(helper.cardProtocols, {
+      'nyxNative',
+      ...TavernHelperPluginIds.protocols,
+    });
     expect(helper.cardSurface, isNotNull);
-    expect(catalog.cardSurfaceFor('tavernCompatibility'), same(helper));
+    for (final protocol in helper.cardProtocols) {
+      expect(catalog.cardSurfaceFor(protocol), same(helper));
+    }
     expect(catalog.cardSurfaceFor('unknown-protocol'), isNull);
     expect(fixture.runtime.activePluginIds, isEmpty);
     const request = NyxCardRuntimeRequest(
@@ -139,7 +146,7 @@ void main() {
   });
 
   test('目录拒绝重复 ID、非法文案、ABI、设置和发布摘要', () {
-    final entry = BuiltinNativePluginCatalog().entries.first;
+    final entry = AppPluginComposition().catalog.entries.first;
     expect(
       () => BuiltinNativePluginCatalog(entries: [entry, entry]),
       throwsA(isA<PluginPackageException>()),
@@ -329,11 +336,16 @@ void main() {
 
   testWidgets('工坊列出内置原生插件并只读预览能力和声明式设置', (tester) async {
     final repository = MemoryPluginPackageRepository();
-    await _pumpApp(tester, PluginsPage(repository: repository));
+    final builtinPlugins = _builtinPlugins();
+    final enabledIds = builtinPlugins.enabledIds;
+    await _pumpApp(
+      tester,
+      PluginsPage(repository: repository, builtinPlugins: builtinPlugins),
+    );
     expect(find.text('Nyx 原生插件'), findsOneWidget);
     expect(find.text('内置能力'), findsOneWidget);
     expect(find.byType(PluginCenterOverview), findsOneWidget);
-    for (final entry in BuiltinNativePluginCatalog().entries) {
+    for (final entry in builtinPlugins.catalog.entries) {
       final button = find.byKey(ValueKey('builtin-native-preview-${entry.id}'));
       expect(
         find.descendant(
@@ -348,32 +360,61 @@ void main() {
       final dialog = find.byType(AlertDialog);
       expect(dialog, findsOneWidget);
       for (final text in [
+        entry.manifest.name,
+        'v${entry.manifest.version}',
         entry.summary,
-        '权限声明',
-        '界面槽位',
-        '设置预览',
-        '对应工作流：${entry.replacesStWorkflow}',
-        ...entry.manifest.contributions.permissions,
-        ...entry.manifest.contributions.settingsSchema.map(
-          (field) => field.label,
-        ),
+        '启用此插件',
       ]) {
         expect(
           find.descendant(of: dialog, matching: find.text(text)),
           findsOneWidget,
         );
       }
+      final settings = entry.manifest.contributions.settingsSchema;
+      expect(
+        find.descendant(of: dialog, matching: find.text('可调选项（在会话中生效）')),
+        settings.isEmpty ? findsNothing : findsOneWidget,
+      );
+      for (final field in settings) {
+        final row = find.ancestor(
+          of: find.descendant(of: dialog, matching: find.text(field.label)),
+          matching: find.byType(Row),
+        );
+        expect(row, findsOneWidget);
+        for (final text in [
+          field.label,
+          if (field.description != null) field.description!,
+          switch (field.defaultValue) {
+            true => '默认开启',
+            false => '默认关闭',
+            null => '未设置',
+            final value => value.toString(),
+          },
+        ]) {
+          expect(
+            find.descendant(of: row, matching: find.text(text)),
+            findsOneWidget,
+          );
+        }
+      }
       expect(
         find.descendant(of: dialog, matching: find.byType(TextField)),
         findsNothing,
       );
       expect(
-        find.descendant(of: dialog, matching: find.byType(Switch)),
+        find.descendant(of: dialog, matching: find.byType(Slider)),
         findsNothing,
       );
+      final enabledSwitch = find.descendant(
+        of: dialog,
+        matching: find.byType(Switch),
+      );
+      expect(enabledSwitch, findsOneWidget);
+      expect(tester.widget<Switch>(enabledSwitch).value, entry.defaultEnabled);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
     }
+    expect(builtinPlugins.enabledIds, enabledIds);
     expect(repository.previews, 0);
     expect(repository.confirms, 0);
     expect(repository.removals, 0);
@@ -382,13 +423,43 @@ void main() {
 
   testWidgets('工坊目录保留包安装、搜索、清空和卸载流程', (tester) async {
     final repository = MemoryPluginPackageRepository();
+    final builtinPlugins = _builtinPlugins();
     await _pumpApp(
       tester,
-      PluginsPage(repository: repository, picker: () async => Uint8List(1)),
+      PluginsPage(
+        repository: repository,
+        builtinPlugins: builtinPlugins,
+        picker: () async => Uint8List(1),
+      ),
     );
-    await _tapAction(tester, '安装 .tpg');
-    await _tapAction(tester, '同意权限并安装');
+    await tester.tap(find.byKey(const Key('plugins-install-menu')));
+    await tester.pumpAndSettle();
+    await _tapAction(tester, '从本地文件安装');
+    expect(repository.previews, 1);
+    expect(repository.confirms, 0);
+    expect(repository.installed, isEmpty);
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text(samplePluginManifest.name),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('所需权限')),
+      findsOneWidget,
+    );
+    for (final capability in samplePluginManifest.capabilities) {
+      expect(
+        find.descendant(of: dialog, matching: find.text(capability.label)),
+        findsOneWidget,
+      );
+    }
+    await _tapAction(tester, '确认安装');
     expect(repository.confirms, 1);
+    expect(repository.lastGrants, samplePluginManifest.capabilities);
     await tester.enterText(find.byType(TextField), 'sample');
     await tester.pumpAndSettle();
     expect(find.byType(PluginCenterOverview), findsNothing);
@@ -413,7 +484,7 @@ void main() {
       var grantChanges = 0;
       await _pumpApp(
         tester,
-        PluginsPage(repository: repository),
+        PluginsPage(repository: repository, builtinPlugins: _builtinPlugins()),
         routes: {
           '/session': (_) => ChatPluginsPage(
             repository: repository,
@@ -431,7 +502,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('会话插件'), findsOneWidget);
       expect(find.byType(PluginCenterOverview), findsNothing);
-      for (final label in ['Nyx 原生插件', '预览', '安装 .tpg', '卸载', '插件中心']) {
+      for (final label in [
+        'Nyx 原生插件',
+        '详情',
+        '安装',
+        '从本地文件安装',
+        '从链接安装 (.tpg)',
+        '卸载',
+        '插件中心',
+      ]) {
         expect(find.text(label), findsNothing);
       }
       expect(grantChanges, 0);
@@ -444,7 +523,10 @@ void main() {
   testWidgets('窄屏双倍文字可滚动预览所有内置设置', (tester) async {
     await _pumpApp(
       tester,
-      PluginsPage(repository: MemoryPluginPackageRepository()),
+      PluginsPage(
+        repository: MemoryPluginPackageRepository(),
+        builtinPlugins: _builtinPlugins(),
+      ),
       width: 320,
       textScale: 2,
     );
@@ -460,6 +542,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+}
+
+BuiltinPluginPreferencesController _builtinPlugins() {
+  final controller = BuiltinPluginPreferencesController(
+    catalog: AppPluginComposition().catalog,
+  );
+  addTearDown(controller.dispose);
+  return controller;
 }
 
 Future<void> _pumpApp(
@@ -530,7 +620,7 @@ final class _RuntimeFixture {
       startPlugin: catalog.startPlugin,
     );
   }
-  final catalog = BuiltinNativePluginCatalog();
+  final catalog = AppPluginComposition().catalog;
   late final catalogIds = {for (final entry in catalog.entries) entry.id};
   final bus = NyxEventBus();
   final states = _States();

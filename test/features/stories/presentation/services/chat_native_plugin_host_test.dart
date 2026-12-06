@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
@@ -89,7 +90,7 @@ void main() {
     expect(fixture.sessions.records[_secondSession]!.draft, '第二会话草稿');
   });
 
-  testWidgets('宿主启动后内置表格跟踪插件出现在已挂载的槽位', (tester) async {
+  testWidgets('宿主启动后显式注入的表格跟踪插件出现在已挂载槽位', (tester) async {
     final fixture = await _mountHost(tester);
     expect(find.text('表格 · 0'), findsNothing);
     expect(find.text('原生表格跟踪设置'), findsNothing);
@@ -101,7 +102,7 @@ void main() {
       fixture.host.registry.activePluginIds,
       contains(SampleTableTrackerPlugin.id),
     );
-    expect(find.widgetWithText(FilterChip, '表格 · 0'), findsOneWidget);
+    expect(find.widgetWithText(NyxOptionChip, '表格 · 0'), findsOneWidget);
     expect(find.text('提取表格'), findsOneWidget);
     expect(find.text('解析消息表格'), findsOneWidget);
     expect(find.widgetWithText(ListTile, '原生表格跟踪设置'), findsOneWidget);
@@ -150,7 +151,7 @@ void main() {
     expect(reloaded.rows.single.rowId, row.rowId);
     expect(reloaded.rows.single.cells, _cells);
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.widgetWithText(FilterChip, '表格 · 1'), findsOneWidget);
+    expect(find.widgetWithText(NyxOptionChip, '表格 · 1'), findsOneWidget);
     expect(find.text('1 条表格记录'), findsOneWidget);
   });
 
@@ -283,9 +284,15 @@ _mountHost(WidgetTester tester) async {
   late BuildContext context;
   late NyxPluginHostContext plugin;
   const permissions = {
-    'chat.write', 'tables.read', 'tables.write',
-    'variables.read', 'variables.write', 'prompt.read', 'prompt.write',
+    'chat.write',
+    'tables.read',
+    'tables.write',
+    'variables.read',
+    'variables.write',
+    'prompt.read',
+    'prompt.write',
   };
+  final trackerManifest = SampleTableTrackerPlugin.manifest();
   host = ChatNativePluginHost(
     model: model,
     sessionId: _firstSession,
@@ -294,6 +301,14 @@ _mountHost(WidgetTester tester) async {
     context: () => context,
     isCurrent: () => context.mounted,
     plugins: [
+      ChatNativePluginRegistration(
+        release: NyxPluginRelease(
+          manifest: trackerManifest,
+          digest: 'b' * 64,
+          grantedPermissions: trackerManifest.contributions.permissions,
+        ),
+        start: SampleTableTrackerPlugin.start,
+      ),
       ChatNativePluginRegistration(
         release: NyxPluginRelease(
           manifest: PluginManifestV2(

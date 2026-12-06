@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
+import 'package:nyx/core/platform/local_plugin_execution_manager.dart';
 import 'package:nyx/core/platform/generated/web_host.g.dart' as web_host;
 
-const _viewSuffix = '.17';
 const _hostPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.';
 const _callbackPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.';
 const _documentLeaseId = '11111111-1111-1111-1111-111111111111';
@@ -26,15 +26,17 @@ void main() {
   Future<Object?> Function(String method, List<Object?> arguments)?
   hostOverride;
 
-  void mockHost([
-    Future<Object?> Function(String method, List<Object?> arguments)? override,
-  ]) {
-    hostCalls = [];
-    hostOverride = override;
+  var viewSuffix = '';
+  final runtimeCreations = <String>[];
+  final runtimeDisposals = <String>[];
+  Completer<void>? allocationGate;
+  final suffixes = <String>{};
+  void installHost(String suffix) {
+    suffixes.add(suffix);
     for (final method in ['start', 'event', 'generationDelta', 'stop']) {
       messenger.setMockDecodedMessageHandler<Object?>(
         BasicMessageChannel<Object?>(
-          '$_hostPrefix$method$_viewSuffix',
+          '$_hostPrefix$method$suffix',
           web_host.NyxPluginHostApi.pigeonChannelCodec,
         ),
         (message) async {
@@ -47,24 +49,62 @@ void main() {
     }
   }
 
+  void mockHost([
+    Future<Object?> Function(String method, List<Object?> arguments)? override,
+  ]) {
+    hostCalls = [];
+    hostOverride = override;
+    if (viewSuffix.isNotEmpty) installHost(viewSuffix);
+  }
+
+  setUp(() {
+    viewSuffix = '';
+    runtimeCreations.clear();
+    runtimeDisposals.clear();
+    allocationGate = null;
+    for (final method in ['create', 'dispose']) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.$method',
+          web_host.NyxPluginRuntimeManagerApi.pigeonChannelCodec,
+        ),
+        (message) async {
+          final runtimeId = (message as List<Object?>).single! as String;
+          if (method == 'create') {
+            runtimeCreations.add(runtimeId);
+            viewSuffix = '.$runtimeId';
+            installHost(viewSuffix);
+            await allocationGate?.future;
+          } else {
+            runtimeDisposals.add(runtimeId);
+          }
+          return <Object?>[];
+        },
+      );
+    }
+  });
+
   void clearMocks() {
     hostCalls = [];
     hostOverride = null;
-    for (final method in ['start', 'event', 'generationDelta', 'stop']) {
-      messenger.setMockDecodedMessageHandler<Object?>(
-        BasicMessageChannel<Object?>(
-          '$_hostPrefix$method$_viewSuffix',
-          web_host.NyxPluginHostApi.pigeonChannelCodec,
-        ),
-        null,
-      );
+    for (final suffix in suffixes) {
+      for (final method in ['start', 'event', 'generationDelta', 'stop']) {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          BasicMessageChannel<Object?>(
+            '$_hostPrefix$method$suffix',
+            web_host.NyxPluginHostApi.pigeonChannelCodec,
+          ),
+          null,
+        );
+      }
     }
+    suffixes.clear();
   }
 
   Future<Object?> rawNative(String method, Object? message) async {
     final response = Completer<ByteData?>();
     await messenger.handlePlatformMessage(
-      '$_callbackPrefix$method$_viewSuffix',
+      '$_callbackPrefix$method$viewSuffix',
       web_host.NyxPluginHostCallbackApi.pigeonChannelCodec.encodeMessage(
         <Object?>[message],
       ),
@@ -111,6 +151,141 @@ void main() {
   tearDown(clearMocks);
 
   test(
+    'session manager runs SDK without UI and revokes pending callbacks',
+    () async {
+      mockHost();
+      final manager = LocalPluginExecutionManager();
+      addTearDown(manager.dispose);
+      final entered = Completer<PluginSdkRequest>();
+      final release = Completer<Object?>();
+      final runtime = LocalPluginRuntime(
+        configuration: configuration({'sdk.invoke'}),
+        isCurrent: () => true,
+        onStorage: (_) async => null,
+        onSdk: (request) {
+          entered.complete(request);
+          return release.future;
+        },
+      );
+      await manager.retain(runtime);
+      await manager.retain(runtime);
+      expect(runtimeCreations, hasLength(1));
+      expect(hostCalls.where((call) => call.$1 == 'start'), hasLength(1));
+      expect(runtime.surfaceCreationParams, isNull);
+      await native('state', {
+        'state': 'ready',
+        'capability': 'runtime.lifecycle',
+      });
+      expect(runtime.state.value, PluginRuntimeState.ready);
+      final pending = native('sdk', {
+        'capability': 'sdk.invoke',
+        'documentLeaseId': _documentLeaseId,
+        'operation': 'resources.list',
+        'arguments': const <String, Object?>{},
+      });
+      final request = await entered.future;
+      expect(request.isDocumentCurrent(), isTrue);
+      final rejected = expectLater(
+        pending,
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            'stale_or_denied',
+          ),
+        ),
+      );
+      manager.clear();
+      expect(request.isDocumentCurrent(), isFalse);
+      release.complete(const <Object?>[]);
+      await rejected;
+      await Future<void>.delayed(Duration.zero);
+      expect(runtimeDisposals, runtimeCreations);
+      expect(runtime.state.value, PluginRuntimeState.disposed);
+    },
+  );
+
+  test('native Activity detach invalidates an outstanding SDK lease', () async {
+    mockHost();
+    final entered = Completer<PluginSdkRequest>();
+    final release = Completer<Object?>();
+    var revocations = 0;
+    final runtime = LocalPluginRuntime(
+      configuration: configuration({'sdk.invoke'}),
+      isCurrent: () => true,
+      onStorage: (_) async => null,
+      onDocumentRevoked: () => revocations++,
+      onSdk: (request) {
+        entered.complete(request);
+        return release.future;
+      },
+    );
+    addTearDown(runtime.dispose);
+    await runtime.start();
+    await native('state', {
+      'state': 'ready',
+      'capability': 'runtime.lifecycle',
+    });
+    final pending = native('sdk', {
+      'capability': 'sdk.invoke',
+      'documentLeaseId': _documentLeaseId,
+      'operation': 'storage.set',
+      'arguments': {'key': 'late', 'value': 'rejected'},
+    });
+    final request = await entered.future;
+    final rejected = expectLater(
+      pending,
+      throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          'stale_or_denied',
+        ),
+      ),
+    );
+    final beforeDetach = revocations;
+    await native('state', {
+      'state': 'load_failed',
+      'capability': 'runtime.lifecycle',
+      'documentLeaseId': _documentLeaseId,
+    });
+    expect(request.isDocumentCurrent(), isFalse);
+    expect(revocations, beforeDetach + 1);
+    expect(runtime.state.value, PluginRuntimeState.failed);
+    release.complete(null);
+    await rejected;
+    runtime.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(runtimeDisposals, runtimeCreations);
+  });
+
+  test(
+    'late platform allocation is released after session manager closes',
+    () async {
+      mockHost();
+      allocationGate = Completer<void>();
+      final manager = LocalPluginExecutionManager();
+      final runtime = LocalPluginRuntime(
+        configuration: configuration({}),
+        isCurrent: () => true,
+        onStorage: (_) async => null,
+      );
+      final starting = manager.retain(runtime);
+      await Future<void>.delayed(Duration.zero);
+      expect(runtimeCreations, hasLength(1));
+      manager.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(runtimeDisposals, runtimeCreations);
+      allocationGate!.complete();
+      await starting;
+      await Future<void>.delayed(Duration.zero);
+      expect(runtimeDisposals, runtimeCreations);
+      expect(hostCalls.where((call) => call.$1 == 'start'), isEmpty);
+      expect(runtime.state.value, PluginRuntimeState.disposed);
+    },
+  );
+
+  test(
     'manifest CSS stays ordered, package-local and author-independent',
     () async {
       PluginRuntimeConfiguration styles(List<String> css) =>
@@ -149,7 +324,7 @@ void main() {
         isCurrent: () => true,
         onStorage: (_) async => null,
       );
-      await runtime.attach(17);
+      await runtime.start();
       expect(start.css, ['theme/base.css', 'panel.css']);
       runtime.dispose();
     },
@@ -168,10 +343,13 @@ void main() {
       isCurrent: () => true,
       onStorage: (_) async => fail('unexpected storage'),
     );
-    await runtime.attach(17);
+    await runtime.start();
     expect(start.contextJson, '{}');
     expect(start.initialState, isEmpty);
-    await native('state', {'state': 'ready', 'capability': 'ui.render'});
+    await native('state', {
+      'state': 'ready',
+      'capability': 'runtime.lifecycle',
+    });
     expect(await runtime.publish('draft.changed', {'text': 'x'}), isFalse);
     await expectLater(
       native('storage', {
@@ -203,8 +381,11 @@ void main() {
           return null;
         },
       );
-      await runtime.attach(17);
-      await native('state', {'state': 'ready', 'capability': 'ui.render'});
+      await runtime.start();
+      await native('state', {
+        'state': 'ready',
+        'capability': 'runtime.lifecycle',
+      });
       expect(await runtime.publish('draft.changed', {'text': '草稿'}), isTrue);
       final event = calls.lastWhere((call) => call.$1 == 'event');
       expect(jsonDecode(event.$2[0]! as String)['payload'], {'text': '草稿'});
@@ -245,7 +426,7 @@ void main() {
       onStorage: (_) async => null,
     );
     addTearDown(runtime.dispose);
-    await runtime.attach(17);
+    await runtime.start();
     expect(runtime.state.value, PluginRuntimeState.failed);
     expect(runtime.failure, 'start_failed');
     mockHost();
@@ -253,7 +434,7 @@ void main() {
     await native('state', {
       'run': 2,
       'state': 'ready',
-      'capability': 'ui.render',
+      'capability': 'runtime.lifecycle',
     });
     expect(runtime.state.value, PluginRuntimeState.ready);
     expect(runtime.failure, isNull);
@@ -273,8 +454,11 @@ void main() {
       onStorage: (_) async => null,
     );
     addTearDown(runtime.dispose);
-    await runtime.attach(17);
-    await native('state', {'state': 'ready', 'capability': 'ui.render'});
+    await runtime.start();
+    await native('state', {
+      'state': 'ready',
+      'capability': 'runtime.lifecycle',
+    });
     reject = true;
     expect(
       await runtime.publish('draft.changed', {'text': 'private'}),
@@ -287,7 +471,7 @@ void main() {
     await native('state', {
       'run': 2,
       'state': 'ready',
-      'capability': 'ui.render',
+      'capability': 'runtime.lifecycle',
     });
     expect(await runtime.publish('draft.changed', {'text': 'new'}), isTrue);
   });
@@ -308,15 +492,18 @@ void main() {
       onStorage: (_) async => null,
     );
     addTearDown(runtime.dispose);
-    await runtime.attach(17);
-    await native('state', {'state': 'ready', 'capability': 'ui.render'});
+    await runtime.start();
+    await native('state', {
+      'state': 'ready',
+      'capability': 'runtime.lifecycle',
+    });
     final event = runtime.publish('draft.changed', {'text': 'old'});
     await entered.future;
     await runtime.reload();
     await native('state', {
       'run': 2,
       'state': 'ready',
-      'capability': 'ui.render',
+      'capability': 'runtime.lifecycle',
     });
     oldEvent.completeError(PlatformException(code: 'unavailable'));
     expect(await event, isFalse);
@@ -334,7 +521,7 @@ void main() {
         onStorage: (_) async => null,
       );
       addTearDown(runtime.dispose);
-      await runtime.attach(17);
+      await runtime.start();
       for (final message in <Object?>[
         'null',
         '3',
@@ -352,7 +539,10 @@ void main() {
           ),
         );
       }
-      await native('state', {'state': 'ready', 'capability': 'ui.render'});
+      await native('state', {
+        'state': 'ready',
+        'capability': 'runtime.lifecycle',
+      });
       expect(runtime.state.value, PluginRuntimeState.ready);
     },
   );

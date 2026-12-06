@@ -865,7 +865,6 @@ _mount(
     tables: () => throw UnsupportedError('tables unavailable'),
     context: () => context,
     isCurrent: () => mounted,
-    includeTableTracker: false,
     plugins: [
       ChatNativePluginRegistration(
         release: NyxPluginRelease(

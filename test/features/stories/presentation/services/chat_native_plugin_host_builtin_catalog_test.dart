@@ -1,6 +1,7 @@
-// 验证内置两款原生插件经真实聊天宿主完成注册、独立推演、提示消费及租约回收。
+// 验证应用目录与显式样例经真实聊天宿主完成注册、独立推演、提示消费及租约回收。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
@@ -35,9 +36,15 @@ const _session = 'session-builtin';
 const _other = 'session-builtin-other';
 const _table = SampleTableTrackerPlugin.id;
 const _story = DynamicStoryEventsNativePlugin.id;
-final _catalogIds = {
-  for (final entry in BuiltinNativePluginCatalog().entries) entry.id,
-};
+final _catalog = AppPluginComposition().catalog;
+final _catalogIds = {for (final entry in _catalog.entries) entry.id};
+final _tableTrackerRegistration = ChatNativePluginRegistration(
+  release: NyxPluginRelease(
+    manifest: SampleTableTrackerPlugin.manifest(),
+    digest: 'a' * 64,
+  ),
+  start: SampleTableTrackerPlugin.start,
+);
 const _event = '{"title":"林间旧信","event":"旅人递来一封尚未拆开的旧信。"}';
 
 final _stale = isA<PluginStateException>().having(
@@ -48,12 +55,13 @@ final _stale = isA<PluginStateException>().having(
 
 void main() {
   test('目录工厂保留可信发布与权限，返回不可变列表且不包含已融入长期记忆的表格追踪器', () {
-    final catalog = BuiltinNativePluginCatalog();
+    final catalog = _catalog;
     final registrations = ChatNativePluginHost.builtinRegistrations(
       catalog: catalog,
     );
     final ids = registrations.map((item) => item.release.manifest.id).toList();
     expect(ids, contains(_story));
+    expect(ids, isNot(contains(_table)));
     expect(ids.toSet(), hasLength(ids.length));
     expect(ids.toSet(), _catalogIds);
     for (final item in registrations) {
@@ -71,8 +79,12 @@ void main() {
     );
   });
 
-  testWidgets('默认行为仅按需保留可选表格兼容，目录接入启动内置动态事件插件', (tester) async {
-    final fixture = await _mount(tester, includeBuiltinCatalog: false);
+  testWidgets('显式注入表格样例时仅启动该插件，不启动应用目录插件', (tester) async {
+    final fixture = await _mount(
+      tester,
+      includeBuiltinCatalog: false,
+      plugins: [_tableTrackerRegistration],
+    );
     await fixture.host.start();
     await tester.pumpAndSettle();
     expect(fixture.host.registry.activePluginIds, {_table});
@@ -83,12 +95,11 @@ void main() {
     expect(fixture.host.activePromptInjections(), isEmpty);
   });
 
-  testWidgets('显式注册工厂支持目录插件，开关可排除表格自动注册', (tester) async {
+  testWidgets('显式注册工厂支持目录插件，目录不自动注册表格样例', (tester) async {
     final fixture = await _mount(
       tester,
       includeBuiltinCatalog: false,
-      includeTableTracker: false,
-      plugins: ChatNativePluginHost.builtinRegistrations(),
+      plugins: ChatNativePluginHost.builtinRegistrations(catalog: _catalog),
     );
     await fixture.host.start();
     await fixture.host.start();
@@ -99,7 +110,7 @@ void main() {
           .map((item) => item.pluginId)
           .toSet(),
       {
-        for (final entry in BuiltinNativePluginCatalog().entries)
+        for (final entry in _catalog.entries)
           if (entry.manifest.contributions.slots.contains(
             PluginSlotId.pluginSettings,
           ))
@@ -120,7 +131,7 @@ void main() {
       isNull,
     );
 
-    final withoutTable = await _mount(tester, includeTableTracker: false);
+    final withoutTable = await _mount(tester);
     await withoutTable.host.start();
     expect(withoutTable.host.registry.activePluginIds, _catalogIds);
     // 第二个宿主显式回收，避免 MVU 撤销回调排在测试退场后的 fake 微任务里，
@@ -137,6 +148,7 @@ void main() {
       TavernFormatPluginIds.tavernHelperManifestId,
     };
     final registrations = ChatNativePluginHost.builtinRegistrations(
+      catalog: _catalog,
       enabledIds: enabled,
     );
     expect(
@@ -146,7 +158,6 @@ void main() {
     final fixture = await _mount(
       tester,
       includeBuiltinCatalog: false,
-      includeTableTracker: false,
       plugins: registrations,
     );
     await fixture.host.start();
@@ -164,7 +175,9 @@ void main() {
   });
 
   testWidgets('自动注册与显式注册以及显式列表内部的重复 ID 均被拒绝', (tester) async {
-    final registrations = ChatNativePluginHost.builtinRegistrations();
+    final registrations = ChatNativePluginHost.builtinRegistrations(
+      catalog: _catalog,
+    );
     for (final id in _catalogIds) {
       await expectLater(
         _mount(
@@ -180,12 +193,7 @@ void main() {
       _mount(
         tester,
         includeBuiltinCatalog: false,
-        plugins: [
-          ChatNativePluginRegistration(
-            release: ChatNativePluginHost.tableTrackerRelease,
-            start: SampleTableTrackerPlugin.start,
-          ),
-        ],
+        plugins: [_tableTrackerRegistration, _tableTrackerRegistration],
       ),
       throwsArgumentError,
     );
@@ -193,7 +201,6 @@ void main() {
       _mount(
         tester,
         includeBuiltinCatalog: false,
-        includeTableTracker: false,
         plugins: [registrations.last, registrations.last],
       ),
       throwsArgumentError,
@@ -352,9 +359,8 @@ void main() {
       expect(fixture.sessions.records[_other]!.draft, '另一会话草稿');
       if (cleanup == '停用') {
         await fixture.host.registry.reconcile(
-          ChatNativePluginHost.builtinRegistrations().map(
-            (item) => item.release,
-          ),
+          ChatNativePluginHost.builtinRegistrations(catalog: _catalog)
+              .map((item) => item.release),
         );
         await _completeRaw(
           fixture,
@@ -435,7 +441,6 @@ final class _Fixture {
 Future<_Fixture> _mount(
   WidgetTester? tester, {
   bool includeBuiltinCatalog = true,
-  bool includeTableTracker = true,
   List<ChatNativePluginRegistration> plugins = const [],
 }) async {
   final sessions = MemoryChatSessionRepository();
@@ -501,7 +506,7 @@ Future<_Fixture> _mount(
     context: () => context,
     isCurrent: () => mounted && (tester == null || context.mounted),
     includeBuiltinCatalog: includeBuiltinCatalog,
-    includeTableTracker: includeTableTracker,
+    builtinCatalog: _catalog,
     plugins: plugins,
   );
   if (tester != null) {

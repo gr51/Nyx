@@ -217,22 +217,38 @@ final class LocalPluginPackageRepository extends ChangeNotifier
   @override
   Future<void> setBuiltinInstalled(String id, bool installed) async {
     if (_disposed || _builtinCatalog.byId(id) == null) return;
-    _installedBuiltinIds = {..._installedBuiltinIds};
+    final previousInstalled = _installedBuiltinIds;
+    final previousEnabled = _enabledBuiltinIds;
+    final previousOverrides = _builtinOverrides;
+    _installedBuiltinIds = {...previousInstalled};
     if (installed) {
       _installedBuiltinIds.add(id);
     } else {
       _installedBuiltinIds.remove(id);
       _enabledBuiltinIds = {..._enabledBuiltinIds}..remove(id);
     }
-    await _builtinPreferences.saveInstalled(_installedBuiltinIds);
-    if (!installed) await _builtinPreferences.saveOverrides(_builtinOverrides);
+    // 先发布运行状态，让当前会话立即撤销旧注册和租约。
     notifyListeners();
+    try {
+      await _builtinPreferences.saveInstalled(_installedBuiltinIds);
+      if (!installed) {
+        await _builtinPreferences.saveOverrides(_builtinOverrides);
+      }
+    } catch (_) {
+      _installedBuiltinIds = previousInstalled;
+      _enabledBuiltinIds = previousEnabled;
+      _builtinOverrides = previousOverrides;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   @override
   Future<void> setBuiltinEnabled(String id, bool enabled) async {
     final entry = _builtinCatalog.byId(id);
     if (_disposed || entry == null || !isBuiltinInstalled(id)) return;
+    final previousOverrides = _builtinOverrides;
+    final previousEnabled = _enabledBuiltinIds;
     final next = Map<String, bool>.of(_builtinOverrides);
     if (enabled == entry.defaultEnabled) {
       next.remove(id);
@@ -241,8 +257,16 @@ final class LocalPluginPackageRepository extends ChangeNotifier
     }
     _builtinOverrides = Map.unmodifiable(next);
     _recomputeBuiltinEnabled();
+    // 先发布运行状态，让当前会话立即撤销或重建插件运行实例。
     notifyListeners();
-    await _builtinPreferences.saveOverrides(_builtinOverrides);
+    try {
+      await _builtinPreferences.saveOverrides(_builtinOverrides);
+    } catch (_) {
+      _builtinOverrides = previousOverrides;
+      _enabledBuiltinIds = previousEnabled;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   void _recomputeBuiltinEnabled() {

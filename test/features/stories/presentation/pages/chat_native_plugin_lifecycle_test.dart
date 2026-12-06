@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -88,6 +89,7 @@ Future<_Fixture> _mount(WidgetTester tester) async {
   final tables = _EmptyTables();
   final rules = _EmptyRules();
   final builtin = ChatNativePluginHost.builtinRegistrations(
+    catalog: AppPluginComposition().catalog,
     enabledIds: {DynamicStoryEventsNativePlugin.id},
   ).single;
   final registration = ChatNativePluginRegistration(

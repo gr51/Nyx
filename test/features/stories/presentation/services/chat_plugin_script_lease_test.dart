@@ -352,7 +352,6 @@ _host() async {
     tables: () => _Tables(),
     context: () => throw UnsupportedError('No UI operation'),
     isCurrent: () => true,
-    includeTableTracker: false,
     plugins: [
       ChatNativePluginRegistration(
         release: _release('runtime-owner'),

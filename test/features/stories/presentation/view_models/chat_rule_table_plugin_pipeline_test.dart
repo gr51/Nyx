@@ -413,7 +413,6 @@ Future<_Fixture> _fixture({bool withHistory = false}) async {
     tables: () => tables,
     context: () => throw StateError('此测试不打开 UI'),
     isCurrent: () => f.hostCurrent,
-    includeTableTracker: false,
     plugins: [
       ChatNativePluginRegistration(
         release: NyxPluginRelease(

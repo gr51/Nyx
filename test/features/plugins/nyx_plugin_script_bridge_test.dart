@@ -11,8 +11,235 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
+import 'package:nyx/features/smart_import/domain/services/native_status_hud_source.dart';
+import 'package:nyx/features/stories/domain/models/chat_reply.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 void main() {
+  test('外部脚本声明同步投影，按释放候选重放且旧句柄不能撤销替代者', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.start();
+    final spec = <String, Object?>{
+      'id': 'external-projection',
+      'directivePattern': {'prefix': '<external>', 'suffix': '</external>'},
+    };
+    final first = await fixture.bridge.invoke(
+      'extensions.registerReplyVariableProjection',
+      spec,
+    ) as Map;
+    final projector = ReplyVariableProjection.createProjector(
+      sessionId: 'session-script-test',
+    )!;
+    ChatReply reply(int value) {
+      final text = '<external>{"score":$value}</external>';
+      return ChatReply(
+        text: text,
+        status: ChatTurnStatus.complete,
+        variableReleaseRanges: [(start: 0, end: text.length)],
+      );
+    }
+
+    final turn = ChatTurn.withReplies(
+      id: 'external-turn',
+      userText: '',
+      replies: [reply(2), reply(8)],
+    );
+    const base = <String, Object?>{'score': 1, 'untouched': true};
+    expect(projector.project(base: base, turns: [turn])['score'], 2);
+    expect(
+      projector.project(base: base, turns: [turn.selectReply(1)])['score'],
+      8,
+    );
+    expect(projector.project(base: base, turns: [turn])['score'], 2);
+    expect(fixture.ports.commits, 0);
+    expect(base, {'score': 1, 'untouched': true});
+    final second = await fixture.bridge.invoke(
+      'extensions.registerReplyVariableProjection',
+      spec,
+    ) as Map;
+    expect(
+      await fixture.bridge.invoke('extensions.unregister', {
+        'kind': 'replyVariableProjection',
+        'id': spec['id'],
+        'registrationId': first['registrationId'],
+      }),
+      isFalse,
+    );
+    // Captured consumers from the replaced registration also become inert.
+    expect(projector.project(base: base, turns: [turn]), base);
+    expect(
+      ReplyVariableProjection.createProjector(sessionId: 'session-script-test')!
+          .project(base: base, turns: [turn])['score'],
+      2,
+    );
+    expect(
+      await fixture.bridge.invoke('extensions.unregister', {
+        'kind': 'replyVariableProjection',
+        'id': spec['id'],
+        'registrationId': second['registrationId'],
+      }),
+      isTrue,
+    );
+    expect(
+      ReplyVariableProjection.isInstalledFor('session-script-test'),
+      isFalse,
+    );
+  });
+
+  test('脚本规则解释和 HUD 来源真正发布给消费者，撤销后旧引用失效', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.start();
+    await fixture.bridge.invoke('extensions.registerRuleImportInterpreter', {
+      'id': 'external-import',
+      'blockPattern': {'prefix': '<facts>', 'suffix': '</facts>'},
+    });
+    await fixture.bridge.invoke('extensions.registerStatusHudSource', {
+      'id': 'external-hud',
+      'sourcePattern': {'prefix': '<hud>', 'suffix': '</hud>'},
+    });
+    final interpreter = RuleImportInterpreters.instance.interpreters
+        .singleWhere((value) => value.id == 'external-import');
+    const rule = '<facts>[{"key":"score","value":7}]</facts>';
+    expect(interpreter.ownsText(rule), isTrue);
+    expect(interpreter.interpret(rule).declarations.single.value, 7);
+    final hud = NativeStatusHudSources.instance.sources.singleWhere(
+      (value) => value.id == 'external-hud',
+    );
+    const source =
+        '<hud>[{"key":"score","label":"Score","kind":"value"}]</hud>';
+    expect(hud.ownsReplacement(source), isTrue);
+    expect(hud.parse(source)!.single.key, 'score');
+    fixture.runtime.revoke('script_test');
+    expect(interpreter.ownsText(rule), isFalse);
+    expect(interpreter.interpret(rule).declarations, isEmpty);
+    expect(hud.ownsReplacement(source), isFalse);
+    expect(hud.parse(source), isNull);
+    expect(
+      RuleImportInterpreters.instance.interpreters.where(
+        (value) => value.id == 'external-import',
+      ),
+      isEmpty,
+    );
+    expect(
+      NativeStatusHudSources.instance.sources.where(
+        (value) => value.id == 'external-hud',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('同步声明不接受异步回调或任意正则且失败注册不污染消费者', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.start();
+    for (final invalid in [
+      <String, Object?>{
+        'id': 'external-invalid',
+        'directivePattern': {'prefix': '<p>', 'suffix': '</p>'},
+        'callbackId': 'not-a-synchronous-projector',
+      },
+      <String, Object?>{
+        'id': 'external-invalid',
+        'directivePattern': {'regexp': r'(.+)+$'},
+      },
+    ]) {
+      await expectLater(
+        fixture.bridge.invoke(
+          'extensions.registerReplyVariableProjection',
+          invalid,
+        ),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'invalid_arguments',
+          ),
+        ),
+      );
+      expect(
+        ReplyVariableProjection.isInstalledFor('session-script-test'),
+        isFalse,
+      );
+    }
+  });
+
+  test('外部卡运行时通过同一公开登记分别交接与构建 HTML 表面', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.start();
+    final registered = await fixture.bridge.invoke(
+      'extensions.registerCardRuntime',
+      {
+        'protocols': ['external-card-protocol'],
+        'callbackId': 'external-card',
+        'renderSurface': true,
+      },
+    ) as Map;
+    const request = NyxCardRuntimeRequest(
+      cardId: 'user-card',
+      protocol: 'external-card-protocol',
+      requires: 'script_test',
+    );
+    final resolved = fixture.runtime.cardRuntimeFor(request)!;
+    expect(resolved.runtime, isA<NyxCardRuntimeSurface>());
+    final attachEvent = fixture.next('callback');
+    final attaching = resolved.runtime!.attach(request);
+    final attach = await attachEvent;
+    expect((attach['arguments'] as Map)['cardId'], 'user-card');
+    expect((attach['arguments'] as Map).containsKey('phase'), isFalse);
+    await fixture.bridge.invoke('callbacks.complete', {
+      'id': attach['id'],
+      'ok': true,
+      'value': null,
+    });
+    await attaching;
+    final surfaceEvent = fixture.next('callback');
+    final rendering = (resolved.runtime! as NyxCardRuntimeSurface).buildSurface(
+      request,
+    );
+    final event = await surfaceEvent;
+    expect((event['arguments'] as Map)['phase'], 'surface');
+    await fixture.bridge.invoke('callbacks.complete', {
+      'id': event['id'],
+      'ok': true,
+      'value': {'type': 'html', 'html': '<strong>external card</strong>'},
+    });
+    expect(
+      await rendering,
+      isA<NyxHtmlContent>().having(
+        (v) => v.html,
+        'html',
+        '<strong>external card</strong>',
+      ),
+    );
+    expect(
+      await fixture.bridge.invoke('extensions.unregister', {
+        'kind': 'cardRuntime',
+        'id': registered['id'],
+        'registrationId': registered['registrationId'],
+      }),
+      isTrue,
+    );
+    expect(fixture.runtime.cardRuntimeFor(request)!.enabled, isFalse);
+    await expectLater(
+      Future.sync(
+        () =>
+            (resolved.runtime! as NyxCardRuntimeSurface).buildSurface(request),
+      ),
+      throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          'callback_revoked',
+        ),
+      ),
+    );
+  });
+
   test('取消等待脚本的变量任务后忽略迟到结果，且不提交', () async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);

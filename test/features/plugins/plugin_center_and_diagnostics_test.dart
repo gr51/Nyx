@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/di/app_plugin_composition.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
+import 'package:nyx/features/plugins/data/repositories/builtin_plugin_preferences.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
 import 'package:nyx/features/plugins/data/services/plugin_archive_validator.dart';
 import 'package:nyx/features/plugins/data/services/plugin_backup_participant.dart';
@@ -107,7 +110,7 @@ void main() {
     expect((await open().listInstalled()).single.digest, first.digest);
   });
 
-  testWidgets('升级预览对比版本、ABI、摘要并列出声明权限', (tester) async {
+  testWidgets('升级预览对比版本、展示声明权限并要求确认', (tester) async {
     const validator = PluginArchiveValidator();
     final old = validator.validate(pluginZip());
     final next = validator.validate(
@@ -139,14 +142,12 @@ void main() {
         ),
       ),
     );
-    expect(find.text('1.0.0 → 2.0.0 · ABI 1 → 1'), findsOneWidget);
-    expect(find.text('声明权限'), findsOneWidget);
-    expect(find.text('呈现界面（ui.render）'), findsOneWidget);
-    expect(find.text('插件独立本地存储（storage.local）'), findsOneWidget);
-    expect(find.text('入口：main.mjs'), findsOneWidget);
-    expect(find.text(old.digest), findsOneWidget);
-    expect(find.text(next.digest), findsOneWidget);
-    expect(find.text('同意权限并升级'), findsOneWidget);
+    expect(find.textContaining('版本 1.0.0 → 2.0.0'), findsOneWidget);
+    expect(find.text('所需权限'), findsOneWidget);
+    for (final capability in next.manifest.capabilities) {
+      expect(find.text(capability.label), findsOneWidget);
+    }
+    expect(find.widgetWithText(FilledButton, '确认升级'), findsOneWidget);
   });
 
   testWidgets('设置五种控件均可编辑、校验、保存并恢复默认值', (tester) async {
@@ -200,9 +201,9 @@ void main() {
       ),
     );
     final number = find.byType(TextField).at(1);
-    final dropdown = find.byType(DropdownButton<String>);
+    final dropdown = find.byType(NyxSelectField<String?>);
     final slider = find.byType(Slider);
-    expect(tester.widget<DropdownButton<String>>(dropdown).value, 'A');
+    expect(tester.widget<NyxSelectField<String?>>(dropdown).value, 'A');
     expect(tester.widget<Slider>(slider).value, 3);
     await tester.tap(find.byType(SwitchListTile));
     await tester.enterText(find.byType(TextField).first, '编辑');
@@ -249,9 +250,13 @@ void main() {
   testWidgets('同一仓库的工坊显示全局入口，会话只展示包授权', (tester) async {
     final repository = MemoryPluginPackageRepository()
       ..installed.add(samplePluginInstallation());
+    final builtinPlugins = BuiltinPluginPreferencesController(
+      catalog: AppPluginComposition().catalog,
+    );
+    addTearDown(builtinPlugins.dispose);
     await _pumpApp(
       tester,
-      PluginsPage(repository: repository),
+      PluginsPage(repository: repository, builtinPlugins: builtinPlugins),
       routes: {
         '/session': (_) => ChatPluginsPage(
           repository: repository,
@@ -262,7 +267,7 @@ void main() {
       },
     );
     expect(find.text('Nyx 原生插件'), findsOneWidget);
-    expect(find.text('安装 .tpg'), findsOneWidget);
+    expect(find.byKey(const Key('plugins-install-menu')), findsOneWidget);
     await _scrollTo(tester, find.text('卸载'));
     expect(find.text('卸载'), findsOneWidget);
 
@@ -271,7 +276,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('本地插件'), findsOneWidget);
     expect(find.text('会话插件'), findsOneWidget);
-    for (final label in ['插件中心', '安装 .tpg', '卸载']) {
+    for (final label in ['插件中心', '安装', '卸载']) {
       expect(find.text(label), findsNothing);
     }
     expect(repository.previews, 0);
