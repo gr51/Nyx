@@ -75,8 +75,7 @@ final class ChatCardEventAdapter {
     Iterable<String> hostEvents = const [],
     this._customHostEvent,
     Duration ackTimeout = const Duration(seconds: 2),
-  }) :
-       _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
+  }) : _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
        _ackTimeout = ackTimeout {
     if (ackTimeout <= Duration.zero ||
         ackTimeout > const Duration(seconds: 5)) {
@@ -357,6 +356,7 @@ final class ChatCardEventAdapter {
     try {
       if (!pending.isCurrent()) _fail(ChatCardEventError.unavailable);
       try {
+        if (!pending.isCurrent()) _fail(ChatCardEventError.unavailable);
         final sent = _deliver(
           ChatCardEventTransportDelivery._(
             document: document,

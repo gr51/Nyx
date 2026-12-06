@@ -843,6 +843,7 @@ function dispatchAuthorEvent(type, args, wait = true) {
 // false; no local lifecycle event can be manufactured through this entry point.
 function eventDelivery(packet) {
   requireLive();
+  if (closed) return false;
   const delivery = record(packet);
   const eventId = delivery.eventId, event = delivery.event;
   clearChatScopedState(event);
@@ -854,16 +855,17 @@ function eventDelivery(packet) {
   const entry = (listeners.get(event) ?? []).find(item => item.id === target);
   let ok = false;
   const ack = () => { void request('event.ack', { eventId, ok }).catch(() => {}); };
-  if (!entry) { ack(); return false; }
+  if (!entry || closed) { ack(); return false; }
   if (entry.once) eventRemoveListener(event, entry.listener, false);
   try {
     const result = entry.listener(...args);
     if (result && typeof result.then === 'function') {
       return result.then(
-        () => { ok = true; ack(); return true; },
+        () => { if (closed) { ack(); return false; } ok = true; ack(); return true; },
         error => { console.error(error); ack(); return false; },
       );
     }
+    if (closed) { ack(); return false; }
     ok = true;
     ack();
     return true;
