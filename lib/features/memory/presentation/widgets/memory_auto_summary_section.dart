@@ -1,5 +1,6 @@
 // 展示当前会话的自动摘要间隔、上次自动摘要位置，以及后台生成状态与取消入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 
@@ -43,28 +44,18 @@ class MemoryAutoSummarySection extends StatelessWidget {
               style: muted,
             ),
             const SizedBox(height: 12),
-            SegmentedButton<int>(
+            NyxSegmentedControl<int>(
               key: const Key('memory-auto-summary-interval'),
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 6),
-                ),
-              ),
+              compact: true,
               segments: [
                 for (final value in controls.intervals)
-                  ButtonSegment<int>(
+                  NyxSegment<int>(
                     value: value,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(value == 0 ? '关闭' : '$value 条'),
-                    ),
+                    label: value == 0 ? '关闭' : '$value 条',
                   ),
               ],
-              selected: {interval},
-              onSelectionChanged: controls.canChange
-                  ? (selection) => controls.setInterval(selection.first)
-                  : null,
+              selected: interval,
+              onChanged: controls.canChange ? controls.setInterval : null,
             ),
             if (controls.running) ...[
               const SizedBox(height: 8),

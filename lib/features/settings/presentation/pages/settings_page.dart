@@ -1,6 +1,7 @@
 // 提供独立设置页面，切换主题模式、沉浸模式、发送键、确认项与性能选项，并协调系统栏外观。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
 /// A secondary route; returning keeps the character page and search intact.
@@ -68,43 +69,44 @@ class SettingsPage extends StatelessWidget {
   };
 
   Future<void> _pickSendKey(BuildContext context) async {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final picked = await showModalBottomSheet<ChatSendKey>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
       builder: (context) => SafeArea(
-        child: RadioGroup<ChatSendKey>(
-          groupValue: sendKey,
-          onChanged: (value) => Navigator.of(context).pop(value),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      '发送键',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                child: Semantics(
+                  header: true,
+                  child: Text('发送键', style: theme.textTheme.titleSmall),
                 ),
-                for (final option in const [
-                  (ChatSendKey.newline, '回车换行', '点按发送按钮发送'),
-                  (ChatSendKey.enter, '回车发送', '回车键直接发送消息'),
-                ])
-                  RadioListTile<ChatSendKey>(
-                    key: Key('settings-send-key-${option.$1.name}'),
-                    value: option.$1,
-                    controlAffinity: ListTileControlAffinity.trailing,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                    title: Text(option.$2),
-                    subtitle: Text(option.$3),
+              ),
+              for (final option in const [
+                (ChatSendKey.newline, '回车换行', '点按发送按钮发送'),
+                (ChatSendKey.enter, '回车发送', '回车键直接发送消息'),
+              ])
+                ListTile(
+                  key: Key('settings-send-key-${option.$1.name}'),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                const SizedBox(height: 12),
-              ],
-            ),
+                  selected: sendKey == option.$1,
+                  title: Text(option.$2),
+                  subtitle: Text(option.$3),
+                  trailing: sendKey == option.$1
+                      ? Icon(Icons.check_rounded, color: colors.primary)
+                      : null,
+                  onTap: () => Navigator.of(context).pop(option.$1),
+                ),
+            ],
           ),
         ),
       ),
@@ -151,55 +153,44 @@ class SettingsPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      RadioGroup<ThemeMode>(
-                        groupValue: themeMode,
-                        onChanged: (mode) {
-                          if (mode != null && mode != themeMode) {
-                            onThemeModeChanged(mode);
-                          }
-                        },
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final option in const [
-                              (
-                                ThemeMode.system,
-                                '跟随系统',
-                                Icons.brightness_auto_outlined,
+                            Text(
+                              '主题模式',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
                               ),
-                              (
-                                ThemeMode.light,
-                                '浅色',
-                                Icons.light_mode_outlined,
-                              ),
-                              (ThemeMode.dark, '深色', Icons.dark_mode_outlined),
-                            ])
-                              RadioListTile<ThemeMode>(
-                                value: option.$1,
-                                selected: themeMode == option.$1,
-                                activeColor: colors.primary,
-                                selectedTileColor: Colors.transparent,
-                                controlAffinity:
-                                    ListTileControlAffinity.trailing,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 4,
+                            ),
+                            const SizedBox(height: 8),
+                            NyxSegmentedControl<ThemeMode>(
+                              segments: const [
+                                NyxSegment(
+                                  value: ThemeMode.system,
+                                  label: '跟随系统',
+                                  icon: Icons.brightness_auto_outlined,
                                 ),
-                                secondary: ExcludeSemantics(
-                                  child: Icon(
-                                    option.$3,
-                                    color: themeMode == option.$1
-                                        ? colors.primary
-                                        : colors.onSurfaceVariant,
-                                  ),
+                                NyxSegment(
+                                  value: ThemeMode.light,
+                                  label: '浅色',
+                                  icon: Icons.light_mode_outlined,
                                 ),
-                                title: Text(
-                                  option.$2,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.onSurface,
-                                  ),
+                                NyxSegment(
+                                  value: ThemeMode.dark,
+                                  label: '深色',
+                                  icon: Icons.dark_mode_outlined,
                                 ),
-                              ),
+                              ],
+                              selected: themeMode,
+                              onChanged: (mode) {
+                                if (mode != themeMode) {
+                                  onThemeModeChanged(mode);
+                                }
+                              },
+                            ),
                           ],
                         ),
                       ),
@@ -432,7 +423,7 @@ class SettingsPage extends StatelessWidget {
                               vertical: 4,
                             ),
                             leading: Icon(
-                              Icons.delete_outline_rounded,
+                              Icons.restore_from_trash_outlined,
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('回收站'),
@@ -516,7 +507,7 @@ class SettingsPage extends StatelessWidget {
                               vertical: 4,
                             ),
                             leading: Icon(
-                              Icons.memory_outlined,
+                              Icons.monitor_heart_outlined,
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('内核诊断'),

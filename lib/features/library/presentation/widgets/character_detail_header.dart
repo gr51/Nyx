@@ -33,7 +33,7 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
     final card = widget.card;
     final description = previewCharacterText(card, card.description).trim();
     final width = MediaQuery.sizeOf(context).width;
-    final portraitHeight = (width * 1.1).clamp(240.0, 420.0);
+    final portraitHeight = (width * 0.62).clamp(180.0, 260.0);
     final meta = [
       if (card.creator.trim().isNotEmpty)
         (Icons.account_circle_outlined, '作者', card.creator.trim()),
@@ -44,15 +44,18 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CharacterPortrait(
-          name: card.name,
-          width: width,
-          height: portraitHeight,
-          radius: 0,
-          image: widget.image,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: CharacterPortrait(
+            name: card.name,
+            width: width - 40,
+            height: portraitHeight,
+            radius: 16,
+            image: widget.image,
+          ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
             spacing: 8,

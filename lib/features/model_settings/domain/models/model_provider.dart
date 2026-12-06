@@ -25,12 +25,16 @@ final class ModelProvider {
     this.protocol = ModelProtocol.openAiChat,
     this.reasoningEffort = ReasoningEffort.auto,
     this.thinkingMode = ThinkingMode.auto,
+    this.defaultUserAgent = DefaultUserAgent.browser,
+    this.streaming = true,
+    Map<String, bool> modelStreaming = const {},
     this.requestTimeoutSeconds,
   }) : modelIds = List.unmodifiable(modelIds),
        headers = ModelRequestParametersValidation.normalizeHeaders(headers),
        extraBody = ModelRequestParametersValidation.normalizeExtraBody(
          extraBody,
-       );
+       ),
+       modelStreaming = Map.unmodifiable(modelStreaming);
 
   final String id;
   final String name;
@@ -42,9 +46,14 @@ final class ModelProvider {
   final ModelProtocol protocol;
   final ReasoningEffort reasoningEffort;
   final ThinkingMode thinkingMode;
+  final DefaultUserAgent defaultUserAgent;
+  final bool streaming;
+  final Map<String, bool> modelStreaming;
 
   /// 为空时沿用传输层默认超时。
   final int? requestTimeoutSeconds;
+
+  bool isStreaming(String modelId) => modelStreaming[modelId] ?? streaming;
 
   ModelConnection connectionFor(String modelId) => ModelConnection(
     baseUrl: baseUrl,
@@ -55,6 +64,8 @@ final class ModelProvider {
     protocol: protocol,
     reasoningEffort: reasoningEffort,
     thinkingMode: thinkingMode,
+    defaultUserAgent: defaultUserAgent,
+    streaming: isStreaming(modelId),
     requestTimeoutSeconds: requestTimeoutSeconds,
   );
 

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
@@ -246,29 +247,28 @@ class _TrashPageState extends State<TrashPage> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-            child: Row(
-              spacing: 8,
-              children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: NyxSegmentedControl<TrashItemCategory?>(
+              scrollable: true,
+              compact: true,
+              segments: [
                 for (final category in <TrashItemCategory?>[
                   null,
                   ...TrashItemCategory.values,
                 ])
-                  ChoiceChip(
-                    key: Key('trash-filter-${category?.name ?? 'all'}'),
-                    label: Text(_categoryLabel(category)),
-                    selected: _filter == category,
-                    showCheckmark: false,
-                    onSelected: _itemActionsDisabled
-                        ? null
-                        : (_) {
-                            setState(() => _filter = category);
-                            unawaited(_load());
-                          },
+                  NyxSegment<TrashItemCategory?>(
+                    value: category,
+                    label: _categoryLabel(category),
                   ),
               ],
+              selected: _filter,
+              onChanged: _itemActionsDisabled
+                  ? null
+                  : (category) {
+                      setState(() => _filter = category);
+                      unawaited(_load());
+                    },
             ),
           ),
           Expanded(

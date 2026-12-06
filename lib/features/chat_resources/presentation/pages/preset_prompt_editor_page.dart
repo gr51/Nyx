@@ -4,6 +4,7 @@ import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
@@ -280,12 +281,12 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            ChoiceChip(
+                            NyxOptionChip(
                               key: const Key('preset-prompt-trigger-any'),
-                              label: const Text('不限'),
+                              label: '不限',
                               selected: _generationTriggers.isUnrestricted,
-                              onSelected: (selected) {
-                                if (selected) {
+                              onTap: () {
+                                if (!_generationTriggers.isUnrestricted) {
                                   setState(() {
                                     _generationTriggers =
                                         const PresetGenerationTriggers.unrestricted();
@@ -294,16 +295,18 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                               },
                             ),
                             for (final mode in PromptGenerationMode.values)
-                              FilterChip(
+                              NyxOptionChip(
                                 key: Key(
                                   'preset-prompt-trigger-${mode.externalName}',
                                 ),
-                                label: Text(presetGenerationModeLabel(mode)),
+                                label: presetGenerationModeLabel(mode),
                                 selected: _generationTriggers.modes.contains(
                                   mode,
                                 ),
-                                onSelected: (selected) =>
-                                    _toggleGenerationMode(mode, selected),
+                                onTap: () => _toggleGenerationMode(
+                                  mode,
+                                  !_generationTriggers.modes.contains(mode),
+                                ),
                               ),
                           ],
                         ),
@@ -313,29 +316,13 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                           const SizedBox(height: 16),
                         Text('位置', style: theme.textTheme.labelLarge),
                         const SizedBox(height: 8),
-                        SegmentedButton<bool>(
-                          showSelectedIcon: false,
+                        NyxSegmentedControl<bool>(
                           segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: Text(
-                                '按列表顺序',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text(
-                                '插入对话',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
+                            NyxSegment(value: false, label: '按列表顺序'),
+                            NyxSegment(value: true, label: '插入对话'),
                           ],
-                          selected: {_inChat},
-                          onSelectionChanged: (value) =>
-                              setState(() => _inChat = value.single),
+                          selected: _inChat,
+                          onChanged: (value) => setState(() => _inChat = value),
                         ),
                         RevealedFields(
                           visible: _inChat,

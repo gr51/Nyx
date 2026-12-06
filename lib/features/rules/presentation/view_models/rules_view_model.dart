@@ -112,6 +112,14 @@ final class RulesViewModel extends ChangeNotifier {
     ),
   );
 
+  Future<bool> deleteSchemaField(String key) => _updatePack(
+    _pack.copyWith(
+      variableSchema: _pack.variableSchema.copyWith(
+        fields: schemaFields.where((field) => field.key != key).toList(),
+      ),
+    ),
+  );
+
   RuleImportDetectionResult detectDraft(String rawText) {
     final result = _importDetector.detectFromText(rawText);
     if (!_disposed) {

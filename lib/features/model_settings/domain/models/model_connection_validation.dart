@@ -26,6 +26,8 @@ abstract final class ModelConnectionValidation {
         protocol: connection.protocol,
         reasoningEffort: connection.reasoningEffort,
         thinkingMode: connection.thinkingMode,
+        defaultUserAgent: connection.defaultUserAgent,
+        streaming: connection.streaming,
         requestTimeoutSeconds: connection.requestTimeoutSeconds,
       );
 

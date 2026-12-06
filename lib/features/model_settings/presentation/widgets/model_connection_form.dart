@@ -32,6 +32,8 @@ class ModelConnectionForm extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ModelProtocolSelector(viewModel: viewModel),
+      const SizedBox(height: 16),
+      ModelStreamingSelector(viewModel: viewModel),
       const SizedBox(height: 18),
       _LabeledConnectionField(
         label: '名称',

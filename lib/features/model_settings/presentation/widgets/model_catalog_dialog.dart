@@ -75,7 +75,6 @@ class _ModelPicker<T> extends StatefulWidget {
 
 class _ModelPickerState<T> extends State<_ModelPicker<T>> {
   final _search = TextEditingController();
-  final _manual = TextEditingController();
   final _selected = <T, ModelChoice<T>>{};
   final _manualChoices = <T, ModelChoice<T>>{};
   String? _error;
@@ -98,7 +97,6 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
     widget.provider?.removeListener(_changed);
     widget.provider?.cancelCatalogFetch();
     _search.dispose();
-    _manual.dispose();
     super.dispose();
   }
 
@@ -118,9 +116,10 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
   }
 
   void _addManual() {
-    if (!_current) return;
+    if (!_current || widget.manual == null) return;
     try {
-      final value = widget.manual!(_manual.text);
+      final raw = _search.text.trim();
+      final value = widget.manual!(raw);
       setState(() {
         if (widget.excluded.contains(value)) {
           _error = '此模型已添加。';
@@ -132,11 +131,11 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
         }
         final choice = ModelChoice(
           value: value,
-          label: _manual.text.trim(),
+          label: raw,
           keyValue: 'catalog-manual:$value',
         );
         _manualChoices[value] = _selected[value] = choice;
-        _manual.clear();
+        _search.clear();
         _error = null;
       });
     } on ModelConnectionFailure catch (error) {
@@ -163,6 +162,8 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
     final provider = widget.provider;
     final current = _current;
     final choices = _visibleChoices();
+    final typed = _search.text.trim();
+    final hasManual = widget.manual != null;
     return ModelPickerScaffold(
       title: widget.title,
       selectedCount: _selected.length,
@@ -173,11 +174,23 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
       search: TextField(
         key: const Key('model-picker-search'),
         controller: _search,
-        decoration: const InputDecoration(
-          labelText: '搜索模型',
-          prefixIcon: Icon(Icons.search_rounded),
+        decoration: InputDecoration(
+          labelText: hasManual ? '模型 ID / 搜索模型' : '搜索模型',
+          hintText: hasManual ? '输入关键词过滤，或手输 ID 点 + 添加' : null,
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: hasManual && typed.isNotEmpty
+              ? IconButton(
+                  key: const Key('model-picker-add-manual'),
+                  tooltip: '添加 ID',
+                  onPressed: current ? _addManual : null,
+                  icon: const Icon(Icons.add_rounded),
+                )
+              : null,
         ),
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => setState(() {
+          if (_error != null) _error = null;
+        }),
+        onSubmitted: hasManual && typed.isNotEmpty ? (_) => _addManual() : null,
         autocorrect: false,
         enableSuggestions: false,
       ),
@@ -216,28 +229,6 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                       message: provider.catalogError,
                     ),
                   ],
-                  if (widget.manual != null) ...[
-                    const SizedBox(height: 4),
-                    TextField(
-                      key: const Key('model-picker-manual'),
-                      controller: _manual,
-                      enabled: current,
-                      decoration: const InputDecoration(labelText: '模型 ID'),
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onSubmitted: (_) => _addManual(),
-                    ),
-                    const SizedBox(height: 4),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton.icon(
-                        key: const Key('model-picker-add-manual'),
-                        onPressed: current ? _addManual : null,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('添加 ID'),
-                      ),
-                    ),
-                  ],
                   ModelConnectionFailureNotice(
                     message: current ? _error : '连接已更改，请关闭后重新选择。',
                   ),
@@ -248,7 +239,9 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Text(
-                        _search.text.trim().isEmpty ? '没有可添加的模型' : '没有匹配模型',
+                        _search.text.trim().isEmpty
+                            ? '没有可添加的模型'
+                            : '没有匹配模型，可直接点上方 + 添加',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),

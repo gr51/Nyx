@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 
-import '../../data/services/character_import_files.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../view_models/character_editor_view_model.dart';
@@ -26,7 +25,7 @@ class CharacterEditorPage extends StatefulWidget {
   /// Same picker as the import preview; validated static image bytes.
   final Future<Uint8List?> Function()? pickPortrait;
 
-  /// 表情图片选择器；未提供时使用导入流程的本地图片选择。
+  /// 外层装配提供的表情图片选择器；取消选择返回 null。
   final Future<Uint8List?> Function()? pickExpression;
   final ValueChanged<CharacterCard>? onSaved;
   @override
@@ -39,8 +38,7 @@ class _CharacterEditorPageState extends State<CharacterEditorPage> {
     widget.repository,
     widget.character,
     pickPortrait: widget.pickPortrait,
-    pickExpression:
-        widget.pickExpression ?? const CharacterImportFiles().pickExpression,
+    pickExpression: widget.pickExpression,
   );
 
   @override

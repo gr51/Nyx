@@ -9,6 +9,7 @@ import 'package:nyx/core/widgets/confirm_discard.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -351,37 +352,21 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        padding: WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 10),
-                        ),
+                  child: NyxSegmentedControl<int>(
+                    segments: const [
+                      NyxSegment<int>(
+                        value: 0,
+                        icon: Icons.psychology_outlined,
+                        label: '摘要记忆',
                       ),
-                      segments: const [
-                        ButtonSegment<int>(
-                          value: 0,
-                          icon: Icon(Icons.psychology_outlined, size: 18),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text('摘要记忆'),
-                          ),
-                        ),
-                        ButtonSegment<int>(
-                          value: 1,
-                          icon: Icon(Icons.table_chart_outlined, size: 18),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text('记忆表格'),
-                          ),
-                        ),
-                      ],
-                      selected: {_tabIndex},
-                      onSelectionChanged: (selection) =>
-                          setState(() => _tabIndex = selection.first),
-                    ),
+                      NyxSegment<int>(
+                        value: 1,
+                        icon: Icons.table_chart_outlined,
+                        label: '记忆表格',
+                      ),
+                    ],
+                    selected: _tabIndex,
+                    onChanged: (value) => setState(() => _tabIndex = value),
                   ),
                 ),
                 Expanded(
@@ -490,28 +475,19 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
               ),
             ),
             const SizedBox(height: 8),
-            SegmentedButton<PromptRole>(
+            NyxSegmentedControl<PromptRole>(
               key: const Key('memory-injection-role'),
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
               segments: [
                 for (final role in PromptRole.values)
-                  ButtonSegment<PromptRole>(
+                  NyxSegment<PromptRole>(
                     value: role,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(_roleLabel(role)),
-                    ),
+                    label: _roleLabel(role),
                   ),
               ],
-              selected: {settings.injectionRole},
-              onSelectionChanged: editable
-                  ? (selection) => unawaited(model.saveSettings(
-                        model.settings.copyWith(injectionRole: selection.first),
+              selected: settings.injectionRole,
+              onChanged: editable
+                  ? (role) => unawaited(model.saveSettings(
+                        model.settings.copyWith(injectionRole: role),
                       ))
                   : null,
             ),

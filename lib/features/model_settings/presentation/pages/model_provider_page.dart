@@ -1,5 +1,6 @@
 // 组装供应商编辑页面，独立草稿、显式目录选择与连接测试只在保存后返回配置列表。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -16,6 +17,7 @@ import '../widgets/model_connection_test_panel.dart';
 import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_extra_body_field.dart';
+import '../widgets/model_id_search_field.dart';
 import '../widgets/model_protocol_controls.dart';
 import '../widgets/model_request_headers.dart';
 import '../widgets/model_request_timeout_field.dart';
@@ -59,7 +61,8 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
       _model.extraBody.text.isNotEmpty ||
       _model.requestTimeout.text.isNotEmpty ||
       _model.thinkingMode != ThinkingMode.auto ||
-      _model.reasoningEffort != ReasoningEffort.auto;
+      _model.reasoningEffort != ReasoningEffort.auto ||
+      _model.defaultUserAgent != DefaultUserAgent.browser;
   int _bodyRejections = 0;
 
   Future<void> _add() async {
@@ -124,6 +127,11 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
       baseUrl: _model.baseUrl.text,
       apiKey: _model.apiKey.text,
       modelIds: _model.modelIds.where((item) => item != id).toList(),
+      streaming: _model.streaming,
+      modelStreaming: {
+        for (final entry in _model.modelStreaming.entries)
+          if (entry.key != id) entry.key: entry.value,
+      },
     );
     final deletion = await confirmModelDeletion(
       context,
@@ -206,6 +214,8 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
               children: [
                 ModelThinkingControls(viewModel: _model),
                 const SizedBox(height: 20),
+                ModelDefaultUserAgentSelector(viewModel: _model),
+                const SizedBox(height: 20),
                 ModelRequestTimeoutField(
                   viewModel: _model,
                   focusNode: _timeoutFocus,
@@ -245,18 +255,21 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
               TextButton.icon(
                 key: const Key('provider-add-models'),
                 onPressed: _model.saving ? null : _add,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('添加模型'),
+                icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                label: const Text('从目录多选'),
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          ModelIdSearchField(viewModel: _model),
+          const SizedBox(height: 10),
           ModelConnectionFailureNotice(message: _model.modelsError),
           if (_model.modelIds.isEmpty)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
-                  '尚未添加模型，点击“添加模型”获取目录或手填。',
+                  '尚未添加模型，可在上方输入或搜索添加。',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -282,13 +295,30 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: IconButton(
-                        tooltip: '删除模型',
-                        onPressed: _model.saving ? null : () => _remove(id),
-                        icon: Icon(
-                          Icons.remove_circle_outline,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          NyxOptionChip(
+                            key: ValueKey('provider-model-streaming-$id'),
+                            label: _model.isModelStreaming(id) ? '流式' : '非流式',
+                            selected:
+                                _model.hasModelStreamingOverride(id) ||
+                                !_model.isModelStreaming(id),
+                            compact: true,
+                            onTap: _model.saving
+                                ? null
+                                : () => _model.toggleModelStreaming(id),
+                          ),
+                          const SizedBox(width: 2),
+                          IconButton(
+                            tooltip: '删除模型',
+                            onPressed: _model.saving ? null : () => _remove(id),
+                            icon: Icon(
+                              Icons.remove_circle_outline,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

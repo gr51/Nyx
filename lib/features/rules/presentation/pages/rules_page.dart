@@ -211,6 +211,8 @@ class _RulesPageState extends State<RulesPage> {
                 for (final (index, field) in _viewModel.schemaFields.indexed) ...[
                   if (index > 0) const Divider(height: 1),
                   ListTile(
+                    key: Key('rule_field_tile_${field.key}'),
+                    contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
                     title: Text(
                       '${field.label} (${field.key})',
                       maxLines: 1,
@@ -230,6 +232,17 @@ class _RulesPageState extends State<RulesPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     onTap: _canEdit ? () => _editField(field) : null,
+                    trailing: IconButton(
+                      key: Key('rule_field_delete_${field.key}'),
+                      tooltip: '删除变量',
+                      icon: Icon(
+                        Icons.delete_outline,
+                        color: theme.colorScheme.error,
+                      ),
+                      onPressed: _canEdit
+                          ? () => _viewModel.deleteSchemaField(field.key)
+                          : null,
+                    ),
                   ),
                 ],
               ],

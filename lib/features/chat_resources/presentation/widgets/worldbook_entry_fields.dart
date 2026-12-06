@@ -1,6 +1,7 @@
 // 组装词条触发、角色筛选、发送位置与进阶匹配字段。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -31,15 +32,14 @@ class WorldbookTriggerFields extends StatelessWidget {
       children: [
         Text('触发', style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
+        NyxSegmentedControl<bool>(
           segments: const [
-            ButtonSegment(value: false, label: Text('关键词')),
-            ButtonSegment(value: true, label: Text('常驻')),
+            NyxSegment(value: false, label: '关键词'),
+            NyxSegment(value: true, label: '常驻'),
           ],
-          selected: {chosen.constant},
-          onSelectionChanged: (value) =>
-              draft.choose((entry) => entry.copyWith(constant: value.single)),
+          selected: chosen.constant,
+          onChanged: (value) =>
+              draft.choose((entry) => entry.copyWith(constant: value)),
         ),
         RevealedFields(
           visible: !chosen.constant,
@@ -347,6 +347,7 @@ class WorldbookAdvancedFields extends StatelessWidget {
     Key? key,
   }) => SwitchListTile(
     key: key,
+    dense: true,
     contentPadding: EdgeInsets.zero,
     title: Text(title),
     value: value,
@@ -354,123 +355,211 @@ class WorldbookAdvancedFields extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: draft.choices,
-    builder: (context, chosen, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PromptNumberField(
-          key: const Key('worldbook-entry-scan-depth'),
-          controller: draft.scanDepth,
-          max: WorldbookEntry.maxScanDepth,
-          optional: true,
-          label: '扫描深度',
-          helper: '在最近几条消息里找关键词，留空用默认值',
-        ),
-        const SizedBox(height: 16),
-        OptionField<bool?>(
-          key: const Key('worldbook-entry-case'),
-          label: '区分大小写',
-          value: chosen.caseSensitive,
-          options: _followOptions,
-          onChanged: (value) => draft.choose(
-            (entry) => entry.copyWith(caseSensitive: () => value),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ValueListenableBuilder(
+      valueListenable: draft.choices,
+      builder: (context, chosen, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          PromptNumberField(
+            key: const Key('worldbook-entry-scan-depth'),
+            controller: draft.scanDepth,
+            max: WorldbookEntry.maxScanDepth,
+            optional: true,
+            label: '扫描深度',
+            helper: '最近几条消息内查找，留空沿用默认',
           ),
-        ),
-        const SizedBox(height: 16),
-        OptionField<bool?>(
-          key: const Key('worldbook-entry-whole-words'),
-          label: '全词匹配',
-          value: chosen.matchWholeWords,
-          options: _followOptions,
-          onChanged: (value) => draft.choose(
-            (entry) => entry.copyWith(matchWholeWords: () => value),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              Expanded(
+                child: OptionField<bool?>(
+                  key: const Key('worldbook-entry-case'),
+                  label: '区分大小写',
+                  value: chosen.caseSensitive,
+                  options: _followOptions,
+                  onChanged: (value) => draft.choose(
+                    (entry) => entry.copyWith(caseSensitive: () => value),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: OptionField<bool?>(
+                  key: const Key('worldbook-entry-whole-words'),
+                  label: '全词匹配',
+                  value: chosen.matchWholeWords,
+                  options: _followOptions,
+                  onChanged: (value) => draft.choose(
+                    (entry) => entry.copyWith(matchWholeWords: () => value),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 16),
-        Text('同时扫描', style: Theme.of(context).textTheme.labelLarge),
-        for (final source in WorldbookMatchSource.values)
-          _switch(
-            worldbookMatchSourceLabel(source),
-            chosen.compatibility.matchSources.contains(source),
-            (entry, value) => entry.copyWith(
-              compatibility: entry.compatibility.copyWith(matchSources: {
-                ...entry.compatibility.matchSources.where((item) => item != source),
-                if (value) source,
-              }),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text('同时扫描', style: theme.textTheme.labelMedium),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final source in WorldbookMatchSource.values)
+                    NyxOptionChip(
+                      key: ValueKey('worldbook-entry-match-${source.name}'),
+                      label: worldbookMatchSourceLabel(source),
+                      selected: chosen.compatibility.matchSources.contains(
+                        source,
+                      ),
+                      compact: true,
+                      onTap: () {
+                        final active = chosen.compatibility.matchSources
+                            .contains(source);
+                        draft.choose(
+                          (entry) => entry.copyWith(
+                            compatibility: entry.compatibility.copyWith(
+                              matchSources: {
+                                ...entry.compatibility.matchSources.where(
+                                  (item) => item != source,
+                                ),
+                                if (!active) source,
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text('递归与预算', style: theme.textTheme.labelMedium),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  NyxOptionChip(
+                    label: '不被其他词条触发',
+                    selected: chosen.excludeRecursion,
+                    compact: true,
+                    onTap: () => draft.choose(
+                      (e) => e.copyWith(excludeRecursion: !e.excludeRecursion),
+                    ),
+                  ),
+                  NyxOptionChip(
+                    label: '不触发其他词条',
+                    selected: chosen.preventRecursion,
+                    compact: true,
+                    onTap: () => draft.choose(
+                      (e) => e.copyWith(preventRecursion: !e.preventRecursion),
+                    ),
+                  ),
+                  NyxOptionChip(
+                    label: '仅由其他词条触发',
+                    selected: chosen.delayUntilRecursion,
+                    compact: true,
+                    onTap: () => draft.choose(
+                      (e) => e.copyWith(
+                        delayUntilRecursion: !e.delayUntilRecursion,
+                      ),
+                    ),
+                  ),
+                  NyxOptionChip(
+                    label: '不受长度预算限制',
+                    selected: chosen.ignoreBudget,
+                    compact: true,
+                    onTap: () => draft.choose(
+                      (e) => e.copyWith(ignoreBudget: !e.ignoreBudget),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stickyField = PromptNumberField(
+                key: const Key('worldbook-entry-sticky'),
+                controller: draft.sticky,
+                max: WorldbookEntry.maxTiming,
+                optional: true,
+                label: '粘滞',
+                helper: null,
+              );
+              final cooldownField = PromptNumberField(
+                key: const Key('worldbook-entry-cooldown'),
+                controller: draft.cooldown,
+                max: WorldbookEntry.maxTiming,
+                optional: true,
+                label: '冷却',
+                helper: null,
+              );
+              final delayField = PromptNumberField(
+                key: const Key('worldbook-entry-delay'),
+                controller: draft.delay,
+                max: WorldbookEntry.maxTiming,
+                optional: true,
+                label: '延迟',
+                helper: null,
+              );
+              if (constraints.maxWidth < 300) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [stickyField, cooldownField, delayField],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 10,
+                    children: [
+                      Expanded(child: stickyField),
+                      Expanded(child: cooldownField),
+                      Expanded(child: delayField),
+                    ],
+                  ),
+                  Text(
+                    '单位为消息槽（开场 1，每回合 2），留空或 0 关闭',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          TextFormField(
+            key: const Key('worldbook-entry-group'),
+            controller: draft.group,
+            maxLength: ResourceCatalogLimits.keyLength,
+            decoration: const InputDecoration(
+              labelText: '互斥分组',
+              helperText: '同组同时触发时只发送一条，逗号分隔',
+              helperMaxLines: 2,
+              errorMaxLines: 2,
             ),
-            key: ValueKey('worldbook-entry-match-${source.name}'),
+            validator: (value) =>
+                (value ?? '').contains(_controls) ? '分组包含无效字符' : null,
           ),
-        const SizedBox(height: 8),
-        _switch(
-          '不被其他词条触发',
-          chosen.excludeRecursion,
-          (entry, value) => entry.copyWith(excludeRecursion: value),
-        ),
-        _switch(
-          '不触发其他词条',
-          chosen.preventRecursion,
-          (entry, value) => entry.copyWith(preventRecursion: value),
-        ),
-        _switch(
-          '仅由其他词条触发',
-          chosen.delayUntilRecursion,
-          (entry, value) => entry.copyWith(delayUntilRecursion: value),
-        ),
-        _switch(
-          '不受长度预算限制',
-          chosen.ignoreBudget,
-          (entry, value) => entry.copyWith(ignoreBudget: value),
-        ),
-        const SizedBox(height: 16),
-        PromptNumberField(
-          key: const Key('worldbook-entry-sticky'),
-          controller: draft.sticky,
-          max: WorldbookEntry.maxTiming,
-          optional: true,
-          label: '粘滞（消息槽）',
-          helper: '开场计 1，每回合计 2（含失败）；留空或 0 关闭',
-        ),
-        const SizedBox(height: 16),
-        PromptNumberField(
-          key: const Key('worldbook-entry-cooldown'),
-          controller: draft.cooldown,
-          max: WorldbookEntry.maxTiming,
-          optional: true,
-          label: '冷却（消息槽）',
-          helper: '触发或粘滞结束后暂停，留空或 0 关闭',
-        ),
-        const SizedBox(height: 16),
-        PromptNumberField(
-          key: const Key('worldbook-entry-delay'),
-          controller: draft.delay,
-          max: WorldbookEntry.maxTiming,
-          optional: true,
-          label: '延迟（消息槽）',
-          helper: '会话达到此消息数才可触发，留空或 0 关闭',
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          key: const Key('worldbook-entry-group'),
-          controller: draft.group,
-          maxLength: ResourceCatalogLimits.keyLength,
-          decoration: const InputDecoration(
-            labelText: '互斥分组',
-            helperText: '同组词条同时触发时只发送一条，多个分组用逗号分隔',
-            helperMaxLines: 2,
-            errorMaxLines: 2,
-          ),
-          validator: (value) =>
-              (value ?? '').contains(_controls) ? '分组包含无效字符' : null,
-        ),
-        ListenableBuilder(
-          listenable: draft.group,
-          builder: (context, _) => RevealedFields(
-            visible: draft.group.text.trim().isNotEmpty,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
+          ListenableBuilder(
+            listenable: draft.group,
+            builder: (context, _) => RevealedFields(
+              visible: draft.group.text.trim().isNotEmpty,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
                 children: [
                   PromptNumberField(
                     key: const Key('worldbook-entry-group-weight'),
@@ -484,7 +573,9 @@ class WorldbookAdvancedFields extends StatelessWidget {
                     '按命中关键词计分',
                     chosen.compatibility.useGroupScoring,
                     (entry, value) => entry.copyWith(
-                      compatibility: entry.compatibility.copyWith(useGroupScoring: value),
+                      compatibility: entry.compatibility.copyWith(
+                        useGroupScoring: value,
+                      ),
                     ),
                     key: const Key('worldbook-entry-group-scoring'),
                   ),
@@ -498,8 +589,8 @@ class WorldbookAdvancedFields extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

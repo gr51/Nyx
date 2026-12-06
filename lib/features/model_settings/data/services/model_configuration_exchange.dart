@@ -53,6 +53,11 @@ abstract final class ModelConfigurationExchange {
             'protocol': provider.protocol.name,
             'reasoningEffort': provider.reasoningEffort.name,
             'thinkingMode': provider.thinkingMode.name,
+            if (provider.defaultUserAgent != DefaultUserAgent.browser)
+              'defaultUserAgent': provider.defaultUserAgent.name,
+            if (!provider.streaming) 'streaming': provider.streaming,
+            if (provider.modelStreaming.isNotEmpty)
+              'modelStreaming': provider.modelStreaming,
             if (provider.requestTimeoutSeconds != null)
               'requestTimeoutSeconds': provider.requestTimeoutSeconds,
           },
@@ -162,6 +167,18 @@ abstract final class ModelConfigurationExchange {
           version >= 4 &&
           entry is Map<String, dynamic> &&
           entry.containsKey('requestTimeoutSeconds');
+      final hasDefaultUserAgent =
+          version >= 4 &&
+          entry is Map<String, dynamic> &&
+          entry.containsKey('defaultUserAgent');
+      final hasStreaming =
+          version >= 4 &&
+          entry is Map<String, dynamic> &&
+          entry.containsKey('streaming');
+      final hasModelStreaming =
+          version >= 4 &&
+          entry is Map<String, dynamic> &&
+          entry.containsKey('modelStreaming');
       final item = _map(entry, {
         'id',
         'name',
@@ -172,12 +189,22 @@ abstract final class ModelConfigurationExchange {
         if (version >= 4) 'protocol',
         if (version >= 4) 'reasoningEffort',
         if (version >= 4) 'thinkingMode',
+        if (hasDefaultUserAgent) 'defaultUserAgent',
+        if (hasStreaming) 'streaming',
+        if (hasModelStreaming) 'modelStreaming',
         if (hasTimeout) 'requestTimeoutSeconds',
       });
       final timeout = hasTimeout ? item['requestTimeoutSeconds'] : null;
       if (timeout != null && timeout is! int) {
         _invalid();
       }
+      final streaming = hasStreaming ? item['streaming'] : true;
+      if (streaming is! bool) {
+        _invalid();
+      }
+      final modelStreaming = hasModelStreaming
+          ? _modelStreaming(item['modelStreaming'])
+          : const <String, bool>{};
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) {
         _invalid();
@@ -206,6 +233,13 @@ abstract final class ModelConfigurationExchange {
           thinkingMode: version >= 4
               ? ThinkingMode.values.byName(_string(item['thinkingMode'], 16))
               : ThinkingMode.auto,
+          defaultUserAgent: hasDefaultUserAgent
+              ? DefaultUserAgent.fromStoredName(
+                  _string(item['defaultUserAgent'], 16),
+                )
+              : DefaultUserAgent.browser,
+          streaming: streaming,
+          modelStreaming: modelStreaming,
           requestTimeoutSeconds: timeout as int?,
           modelIds: [
             for (final model in _list(item['modelIds'], 512))
@@ -385,6 +419,20 @@ abstract final class ModelConfigurationExchange {
     'bearer',
     'jwt',
   }.contains(key.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), ''));
+
+  static Map<String, bool> _modelStreaming(Object? value) {
+    if (value is! Map<String, dynamic> || value.length > 512) {
+      _invalid();
+    }
+    final result = <String, bool>{};
+    for (final entry in value.entries) {
+      if (entry.key.isEmpty || entry.key.length > 256 || entry.value is! bool) {
+        _invalid();
+      }
+      result[entry.key] = entry.value as bool;
+    }
+    return result;
+  }
 
   static Map<String, dynamic> _map(Object? value, Set<String> keys) {
     if (value is! Map<String, dynamic> ||

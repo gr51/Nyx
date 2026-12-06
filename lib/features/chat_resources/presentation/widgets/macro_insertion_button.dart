@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/editing/selection_insertion.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 
 const _tokens = <String, List<(String, String)>>{
@@ -186,12 +187,12 @@ class _MacroPickerState extends State<_MacroPicker> {
                   children: [
                     for (final category in _tokens.keys)
                       Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(category),
+                        padding: const EdgeInsets.only(right: 6),
+                        child: NyxOptionChip(
+                          label: category,
+                          compact: true,
                           selected: category == _category,
-                          onSelected: (_) =>
-                              setState(() => _category = category),
+                          onTap: () => setState(() => _category = category),
                         ),
                       ),
                   ],

@@ -1,4 +1,5 @@
 // 渲染阅读外观示例，预览背景、气泡、排版与高亮颜色效果。
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/galgame_dialogue_box.dart';
 import 'package:nyx/core/widgets/galgame_scene.dart';
 
+import '../../domain/models/appearance_defaults.dart';
 import 'appearance_backdrop.dart';
 
 class AppearancePreview extends StatelessWidget {
@@ -81,50 +83,117 @@ class AppearancePreview extends StatelessWidget {
                 : const AppearanceBackdrop(),
           ),
           Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             child: switch (layout) {
-              NyxLayoutMode.bubble => ClipRRect(
-                borderRadius: BorderRadius.circular(radius),
-                child: BackdropFilter(
-                  enabled: blur > 0,
-                  filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: nyx.bubbleAi.withValues(
-                        alpha: blur > 0 ? 0.82 : 0.94,
-                      ),
-                      borderRadius: BorderRadius.circular(radius),
-                      border: Border.all(
-                        color: nyx.border.withValues(alpha: 0.85),
-                        width: 0.8,
+              NyxLayoutMode.bubble => LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PreviewBubbleRow(
+                      isUser: true,
+                      speaker: '你',
+                      avatarLabel: '你',
+                      maxWidth: constraints.maxWidth,
+                      radius: radius,
+                      blur: blur,
+                      nyx: nyx,
+                      body: Text(
+                        '今晚月色真好。',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style?.copyWith(color: nyx.bubbleUserText),
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: sample,
+                    SizedBox(height: nyx.messageSpacing),
+                    _PreviewBubbleRow(
+                      isUser: false,
+                      speaker: '星野 · 零',
+                      avatarLabel: '零',
+                      maxWidth: constraints.maxWidth,
+                      radius: radius,
+                      blur: blur,
+                      nyx: nyx,
+                      body: sample,
                     ),
-                  ),
+                  ],
                 ),
               ),
               NyxLayoutMode.novel => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 4,
                 children: [
-                  Text(
-                    '星野 · 零',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: nyx.muted,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: nyx.surfaceAlt.withValues(alpha: 0.52),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: nyx.border.withValues(alpha: 0.65),
+                        width: 0.7,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 3,
+                        children: [
+                          if (nyx.showName)
+                            Text(
+                              '你',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: nyx.muted,
+                              ),
+                            ),
+                          Text(
+                            '今晚月色真好。',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style?.copyWith(color: nyx.text),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  sample,
+                  SizedBox(height: nyx.messageSpacing),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      if (nyx.showName)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 6,
+                          children: [
+                            Container(
+                              width: 2.5,
+                              height: 11,
+                              decoration: BoxDecoration(
+                                color: nyx.accent.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            Text(
+                              '星野 · 零',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: nyx.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      sample,
+                    ],
+                  ),
                 ],
               ),
               NyxLayoutMode.galgame => Padding(
-                padding: const EdgeInsets.only(top: 24),
+                padding: const EdgeInsets.only(top: 20),
                 child: GalgameDialogueBox(
-                  speaker: '星野 · 零',
+                  speaker: nyx.showName ? '星野 · 零' : '',
+                  speakerAvatar: nyx.showAvatar
+                      ? _PreviewAvatar(label: '零', isUser: false, nyx: nyx, size: 32)
+                      : null,
                   dialogue: sample,
-                  blur: bubbleBlur ?? nyx.blurSigma,
+                  blur: bubbleBlur ?? (nyx.bubbleBlur > 0 ? nyx.bubbleBlur : nyx.blurSigma),
                   minHeight: 0,
                 ),
               ),
@@ -134,4 +203,170 @@ class AppearancePreview extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PreviewBubbleRow extends StatelessWidget {
+  const _PreviewBubbleRow({
+    required this.isUser,
+    required this.speaker,
+    required this.avatarLabel,
+    required this.maxWidth,
+    required this.radius,
+    required this.blur,
+    required this.nyx,
+    required this.body,
+  });
+
+  final bool isUser;
+  final String speaker;
+  final String avatarLabel;
+  final double maxWidth;
+  final double radius;
+  final double blur;
+  final NyxTheme nyx;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = nyx.brightness == Brightness.dark;
+    final atEnd = switch (nyx.bubbleAlignment) {
+      BubbleAlignment.bySpeaker => isUser,
+      BubbleAlignment.start => false,
+      BubbleAlignment.end => true,
+    };
+    final tailCorner = Radius.circular(math.min(radius, 6.0));
+    final roundCorner = Radius.circular(radius);
+    final bubbleRadius = BorderRadiusDirectional.only(
+      topStart: atEnd ? roundCorner : tailCorner,
+      topEnd: atEnd ? tailCorner : roundCorner,
+      bottomStart: roundCorner,
+      bottomEnd: roundCorner,
+    );
+    final bubbleBox = DecoratedBox(
+      decoration: BoxDecoration(
+        color: (isUser ? nyx.bubbleUser : nyx.bubbleAi).withValues(
+          alpha: blur > 0
+              ? (0.86 - (blur / 24) * 0.28).clamp(0.56, 0.86)
+              : 0.96,
+        ),
+        borderRadius: bubbleRadius,
+        border: Border.all(
+          color: isUser
+              ? nyx.bubbleUser.withValues(alpha: 0.16)
+              : nyx.border.withValues(alpha: isDark ? 0.45 : 0.85),
+          width: 0.8,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        child: body,
+      ),
+    );
+    final bubbleSurface = blur > 0
+        ? ClipRRect(
+            borderRadius: bubbleRadius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: bubbleBox,
+            ),
+          )
+        : bubbleBox;
+    final avatar = _PreviewAvatar(
+      label: avatarLabel,
+      isUser: isUser,
+      nyx: nyx,
+      size: 28,
+    );
+    final clampedMaxWidth = math.min(
+      nyx.bubbleMaxWidth + (nyx.showAvatar ? 36 : 0),
+      maxWidth * 0.94,
+    );
+
+    return Align(
+      alignment: atEnd
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: clampedMaxWidth),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: nyx.showAvatar ? 8 : 0,
+          children: [
+            if (nyx.showAvatar && !atEnd)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: avatar,
+              ),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment:
+                    atEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                spacing: 3,
+                children: [
+                  if (nyx.showName)
+                    Text(
+                      speaker,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: nyx.muted,
+                      ),
+                    ),
+                  bubbleSurface,
+                ],
+              ),
+            ),
+            if (nyx.showAvatar && atEnd)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: avatar,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewAvatar extends StatelessWidget {
+  const _PreviewAvatar({
+    required this.label,
+    required this.isUser,
+    required this.nyx,
+    required this.size,
+  });
+
+  final String label;
+  final bool isUser;
+  final NyxTheme nyx;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: isUser
+          ? nyx.accent.withValues(alpha: 0.16)
+          : nyx.surfaceAlt,
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: isUser
+            ? nyx.accent.withValues(alpha: 0.35)
+            : nyx.border.withValues(alpha: 0.8),
+        width: 0.8,
+      ),
+    ),
+    alignment: Alignment.center,
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: isUser ? nyx.accent : nyx.text,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
 }

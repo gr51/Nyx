@@ -1,6 +1,7 @@
 // 工坊与会话共用的受控气泡设置，只回传用户明确选择。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/appearance_defaults.dart';
 import 'appearance_controls.dart';
@@ -31,21 +32,20 @@ class BubbleStyleControls extends StatelessWidget {
       spacing: 12,
       children: [
         const AppearanceSectionHeading('气泡对齐'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
+        NyxSegmentedControl<BubbleAlignment>(
+          segments: [
             for (final alignment in BubbleAlignment.values)
-              ChoiceChip(
-                label: Text(switch (alignment) {
+              NyxSegment(
+                value: alignment,
+                label: switch (alignment) {
                   BubbleAlignment.bySpeaker => '按发言方',
                   BubbleAlignment.start => '靠起始侧',
                   BubbleAlignment.end => '靠结束侧',
-                }),
-                selected: value.bubbleAlignment == alignment,
-                onSelected: (_) => onAlignmentChanged(alignment),
+                },
               ),
           ],
+          selected: value.bubbleAlignment,
+          onChanged: onAlignmentChanged,
         ),
         AppearanceSlider(
           label: '气泡圆角',

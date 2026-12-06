@@ -40,12 +40,15 @@ class StudioModuleNavigation extends StatelessWidget {
             : 1;
         final tileWidth =
             (constraints.maxWidth - gap * (columns - 1)) / columns;
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        // 统一所有工坊模块卡片高度，避免有无副标题时块大小参差不齐。
+        final tileHeight = (92.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (groupIndex, section) in groups.indexed) ...[
-              if (groupIndex > 0) const SizedBox(height: 22),
+              if (groupIndex > 0) const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
                 child: Semantics(
@@ -67,6 +70,7 @@ class StudioModuleNavigation extends StatelessWidget {
                   for (final module in section.items)
                     SizedBox(
                       width: tileWidth,
+                      height: tileHeight,
                       child: _StudioBentoCard(module: module),
                     ),
                 ],
@@ -98,8 +102,7 @@ class _StudioBentoCard extends StatelessWidget {
         key: ValueKey<String>(module.title),
         onTap: module.onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 74),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
@@ -110,21 +113,19 @@ class _StudioBentoCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   if (module.icon != null)
                     Container(
-                      width: 30,
-                      height: 30,
+                      width: 28,
+                      height: 28,
                       decoration: BoxDecoration(
                         color: nyx.surfaceAlt,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Icon(module.icon, size: 17, color: nyx.text),
+                      child: Icon(module.icon, size: 16, color: nyx.text),
                     )
                   else
                     const SizedBox.shrink(),
@@ -146,19 +147,16 @@ class _StudioBentoCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
-                      fontSize: 14,
                     ),
                   ),
-                  if (hasValue)
-                    Text(
-                      module.value!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: nyx.muted,
-                        fontSize: 11.5,
-                      ),
+                  Text(
+                    hasValue ? module.value! : ' ',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: hasValue ? nyx.muted : Colors.transparent,
                     ),
+                  ),
                 ],
               ),
             ],

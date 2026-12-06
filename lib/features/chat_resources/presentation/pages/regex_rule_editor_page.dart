@@ -82,6 +82,27 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
     await save(() => widget.onSave(rule));
   }
 
+  void _openPreviewSheet(RegexMatcher matcher) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final viewInsets = MediaQuery.viewInsetsOf(sheetContext).bottom;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + viewInsets),
+            child: RegexRulePreview(draft: _draft, matcher: matcher),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => DraftPageScaffold(
     title: widget.rule == null ? '新建正则' : '编辑正则',
@@ -90,6 +111,14 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
     busy: saving,
     error: saveError,
     onSave: _save,
+    actions: [
+      if (widget.matcher case final matcher?)
+        TextButton(
+          key: const Key('regex-open-preview'),
+          onPressed: () => _openPreviewSheet(matcher),
+          child: const Text('试一试'),
+        ),
+    ],
     body: Form(
       key: _form,
       autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -98,7 +127,7 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
           Card(
             margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -121,11 +150,11 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Card(
             margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -141,16 +170,6 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
               ),
             ),
           ),
-          if (widget.matcher case final matcher?) ...[
-            const SizedBox(height: 14),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: RegexRulePreview(draft: _draft, matcher: matcher),
-              ),
-            ),
-          ],
         ],
       ),
     ),

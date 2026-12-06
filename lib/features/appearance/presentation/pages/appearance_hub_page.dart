@@ -6,6 +6,7 @@ import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import '../widgets/appearance_controls.dart';
 import '../widgets/appearance_page_body.dart';
 import '../widgets/appearance_preset_section.dart';
+import '../widgets/appearance_preview.dart';
 
 class AppearanceHubPage extends StatelessWidget {
   const AppearanceHubPage({
@@ -45,6 +46,7 @@ class AppearanceHubPage extends StatelessWidget {
       title: '外观',
       body: AppearancePageBody(
         children: [
+          const AppearancePreview(),
           AppearancePresetSection(onSelect: onSelectTheme),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

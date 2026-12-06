@@ -83,23 +83,31 @@ class _BackupPageState extends State<BackupPage> {
                     busy: model.busy,
                     onExport: model.export,
                   ),
-                  const SizedBox(height: 28),
-                  const Divider(),
-                  const SizedBox(height: 20),
-                  Text('从备份恢复', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Text(
-                    '先查看内容，再选择需要替换的类别。',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  const SizedBox(height: 14),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            '从备份恢复',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('backup-pick'),
+                            onPressed: model.busy ? null : model.pickRestore,
+                            icon: const Icon(
+                              Icons.file_download_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('选择备份文件'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    key: const Key('backup-pick'),
-                    onPressed: model.busy ? null : model.pickRestore,
-                    icon: const Icon(Icons.file_download_outlined),
-                    label: const Text('选择备份'),
                   ),
                 ],
               ],

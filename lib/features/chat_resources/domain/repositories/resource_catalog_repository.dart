@@ -44,6 +44,20 @@ abstract class ResourceCatalogRepository {
     PromptGenerationMode? generationMode,
   }) => load();
 
+  /// Projects a detached session-local snapshot through the same preset owner
+  /// as [loadForCharacter]. It never reads or publishes the shared catalog.
+  /// Implementations without preset projection fail explicitly instead of
+  /// silently reusing another character's order or generation-mode prompts.
+  Future<ResourceCatalogSnapshot> projectForCharacter(
+    ResourceCatalogSnapshot snapshot, {
+    required String? characterId,
+    String? presetId,
+    bool useDefaultPreset = true,
+    PromptGenerationMode? generationMode,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
   Future<ResourceCatalogSnapshot> read() => load();
 
   /// A fresh draft has a new opaque ID and revision zero. Always use the

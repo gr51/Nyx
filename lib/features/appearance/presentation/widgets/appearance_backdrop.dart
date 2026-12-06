@@ -127,17 +127,15 @@ class CanvasBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (blur > 0 && hasArtwork)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.clamp,
-            ),
-            child: surface,
-          )
-        else
-          surface,
+        ImageFiltered(
+          enabled: blur > 0 && hasArtwork,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur > 0 ? blur : 0.01,
+            sigmaY: blur > 0 ? blur : 0.01,
+            tileMode: TileMode.clamp,
+          ),
+          child: surface,
+        ),
         if (softenForReading &&
             (background != AppearanceBackground.plain || image != null))
           ColoredBox(color: baseColor.withValues(alpha: 0.84)),

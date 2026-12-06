@@ -1,5 +1,6 @@
 // 选择人设描述进入请求的位置；选择插入对话时展开深度与发送身份。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
@@ -27,27 +28,14 @@ class PersonaPlacementFields extends StatelessWidget {
     children: [
       Text('描述的发送位置', style: Theme.of(context).textTheme.labelLarge),
       const SizedBox(height: 8),
-      SegmentedButton<PersonaPlacement>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-        ),
+      NyxSegmentedControl<PersonaPlacement>(
         segments: const [
-          ButtonSegment(
-            value: PersonaPlacement.inPrompt,
-            label: FittedBox(fit: BoxFit.scaleDown, child: Text('随角色设定')),
-          ),
-          ButtonSegment(
-            value: PersonaPlacement.atDepth,
-            label: FittedBox(fit: BoxFit.scaleDown, child: Text('插入对话')),
-          ),
-          ButtonSegment(
-            value: PersonaPlacement.none,
-            label: FittedBox(fit: BoxFit.scaleDown, child: Text('不发送')),
-          ),
+          NyxSegment(value: PersonaPlacement.inPrompt, label: '随角色设定'),
+          NyxSegment(value: PersonaPlacement.atDepth, label: '插入对话'),
+          NyxSegment(value: PersonaPlacement.none, label: '不发送'),
         ],
-        selected: {placement},
-        onSelectionChanged: (value) => onPlacementChanged(value.single),
+        selected: placement,
+        onChanged: onPlacementChanged,
       ),
       RevealedFields(
         visible: placement == PersonaPlacement.atDepth,

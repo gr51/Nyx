@@ -1,37 +1,18 @@
 // 将预设静态诊断和角色顺序映射为简短交互状态，不写共享目录或会话。
 import 'package:flutter/foundation.dart';
 
-import '../../data/services/st_preset_context.dart';
-import '../../data/services/st_preset_exporter.dart';
-import '../../data/services/st_preset_importer.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
-import '../../domain/models/st_preset_source.dart';
 import '../../domain/repositories/resource_export_repository.dart';
+import '../../domain/services/preset_compatibility.dart';
 
-/// Upgrade old normal-only editor bindings without writing the resource. If
-/// existing edits conflict with the archive, keep the draft available to fix.
-Preset preparePresetEditorDraft(Preset preset) {
-  final source = preset.stSource;
-  if (source == null ||
-      source.bindingVersion == StPresetBindingVersion.generationModes) {
-    return preset;
-  }
+/// 将原文回写校验失败映射为编辑页提示，编码与合并仍由格式用例负责。
+String? validatePresetArchiveEdits(
+  Preset draft, {
+  required PresetCompatibility compatibility,
+}) {
   try {
-    return selectStPresetCharacter(preset, characterId: source.characterId);
-  } on ResourceImportException {
-    return preset;
-  } on ResourceExportException {
-    return preset;
-  }
-}
-
-/// Reject edits that cannot be merged back into the ST archive, such as
-/// restoring a built-in over a skipped source definition.
-String? validatePresetArchiveEdits(Preset draft) {
-  if (draft.stSource == null) return null;
-  try {
-    StPresetExporter.encode(draft);
+    compatibility.validateArchiveEdits(draft);
     return null;
   } on ResourceExportException catch (error) {
     return error.issue == ResourceExportIssue.tooLarge
@@ -43,12 +24,14 @@ String? validatePresetArchiveEdits(Preset draft) {
 final class PresetCompatibilityViewModel extends ChangeNotifier {
   PresetCompatibilityViewModel(
     Preset preset, {
+    required this.compatibility,
     this.currentCharacter = false,
     this.characterId,
   }) {
     update(preset);
   }
 
+  final PresetCompatibility compatibility;
   final bool currentCharacter;
   final String? characterId;
   Preset? _preset;
@@ -71,11 +54,15 @@ final class PresetCompatibilityViewModel extends ChangeNotifier {
 
   void update(Preset preset) {
     try {
-      final contextual = currentCharacter
-          ? selectStPresetCharacter(preset, characterId: characterId) : preset;
-      final owners = stPresetOrderOwners(contextual);
+      final details = compatibility.inspect(
+        preset,
+        currentCharacter: currentCharacter,
+        characterId: characterId,
+      );
+      final contextual = details.preset;
+      final owners = details.orderOwners;
       final selected = contextual.stSource?.characterId;
-      final fields = diagnoseStPreset(contextual).map((item) => item.field).toSet();
+      final fields = details.diagnostics.map((item) => item.field).toSet();
       _preset = contextual;
       _owners = List.unmodifiable([
         null,
@@ -117,7 +104,10 @@ final class PresetCompatibilityViewModel extends ChangeNotifier {
   Preset? selectOrder(Preset draft, int index) {
     if (!canSelectOrder || index < 0 || index >= _owners.length) return null;
     try {
-      final next = selectStPresetCharacter(draft, characterId: _owners[index]);
+      final next = compatibility.selectCharacter(
+        draft,
+        characterId: _owners[index],
+      );
       update(next);
       return _error == null ? next : null;
     } catch (_) {
@@ -160,11 +150,11 @@ List<String> _compatibilityMessages(
       '仅支持列表顺序与对话深度。位置、深度或次序不受支持的提示词只保留原文。',
     if (take({'required_history'}))
       '对话记录始终保留，不受原文开关或生成时机限制。',
+    // 未映射的外部字段已静默原样保留，无需向用户展示易引起困惑的提示。
     if (take({
       'unknown_document_field', 'unknown_prompt_field',
       'unknown_order_owner_field', 'unknown_order_entry_field',
-    }))
-      '部分设置 Nyx 不使用，已原样保留。',
+    })) ...const [],
     if (take({
       'temperature', 'top_p', 'frequency_penalty', 'presence_penalty',
       'openai_max_tokens', 'top_k', 'min_p', 'repetition_penalty', 'seed',

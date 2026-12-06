@@ -1,7 +1,8 @@
-// 编辑角色头像、字段与多开场白，按导入上限校验 UTF-16 长度并保留完整输入。
+// 以分段标签页组织角色卡编辑字段（基础、开场白、立绘、高级），按导入上限校验 UTF-16 长度并保留完整输入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/character_depth_prompt.dart';
@@ -9,6 +10,8 @@ import '../../domain/models/character_import_limits.dart';
 import '../view_models/character_editor_view_model.dart';
 import 'character_expression_field.dart';
 import 'character_portrait_field.dart';
+
+enum _CharacterSectionTab { basic, greetings, expressions, advanced }
 
 class CharacterCardFields extends StatefulWidget {
   const CharacterCardFields({super.key, required this.draft});
@@ -19,21 +22,8 @@ class CharacterCardFields extends StatefulWidget {
 }
 
 class _CharacterCardFieldsState extends State<CharacterCardFields> {
+  var _tab = _CharacterSectionTab.basic;
   int _activeGreeting = 0;
-  late bool _promptsExpanded = _hasAny([
-    CharacterField.system,
-    CharacterField.postHistory,
-    CharacterField.example,
-    CharacterField.depthPrompt,
-  ]);
-  late bool _creatorExpanded = _hasAny([
-    CharacterField.notes,
-    CharacterField.creator,
-    CharacterField.version,
-  ]);
-
-  bool _hasAny(List<CharacterField> fields) =>
-      fields.any((field) => widget.draft.text(field).trim().isNotEmpty);
 
   int _compactLines(CharacterField field) => switch (field) {
     CharacterField.name ||
@@ -51,144 +41,219 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
     CharacterField.example => 3,
   };
 
+  void _selectTab(_CharacterSectionTab tab) {
+    if (_tab != tab && mounted) {
+      setState(() => _tab = tab);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = widget.draft;
+    final hasExpressions = draft.canEditExpressions;
+    final tabs = <_CharacterSectionTab>[
+      _CharacterSectionTab.basic,
+      _CharacterSectionTab.greetings,
+      if (hasExpressions) _CharacterSectionTab.expressions,
+      _CharacterSectionTab.advanced,
+    ];
+    final currentTab = tabs.contains(_tab) ? _tab : _CharacterSectionTab.basic;
+    final tabIndex = tabs.indexOf(currentTab);
     final totalGreetings = 1 + draft.greetings.length;
     final greetingsLength = draft.greetings.fold<int>(
       0,
       (length, controller) => length + controller.text.length,
     );
     final activeIndex = _activeGreeting.clamp(0, totalGreetings - 1);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
+      spacing: 12,
       children: [
-        _EditorSectionCard(
-          title: '基础设定',
-          children: [
-            if (draft.canEditPortrait) CharacterPortraitField(draft: draft),
-            if (draft.canEditExpressions)
-              CharacterExpressionField(
-                draft: draft,
-                expressions: draft.expressionLabels,
-              ),
-            _fieldWidget(CharacterField.name, requiredName: true),
-            _fieldWidget(CharacterField.description),
-            _fieldWidget(CharacterField.personality),
-            _fieldWidget(CharacterField.scenario),
-          ],
-        ),
-        _GreetingCarouselCard(
-          draft: draft,
-          activeIndex: activeIndex,
-          onSelect: (index) => setState(() => _activeGreeting = index),
-          onAdd: draft.greetings.length < maxCardAlternateGreetings
-              ? () {
-                  final nextIndex = 1 + draft.greetings.length;
-                  draft.addGreeting();
-                  setState(() => _activeGreeting = nextIndex);
-                }
-              : null,
-          onRemoveCurrent: activeIndex > 0
-              ? () {
-                  final controller = draft.greetings[activeIndex - 1];
-                  draft.removeGreeting(controller);
-                  setState(() {
-                    _activeGreeting = (activeIndex - 1).clamp(
-                      0,
-                      draft.greetings.length,
-                    );
-                  });
-                }
-              : null,
-          fieldBuilder: (controller, label, {bool allowEmpty = false}) => _text(
-            controller,
-            label,
-            3,
-            maxCardLongFieldLength,
-            allowEmptyGreeting: allowEmpty,
-            greetingTotalExceeded:
-                allowEmpty && greetingsLength > maxCardGreetingsLength,
-            onInvalid: (tabIndex) {
-              if (_activeGreeting != tabIndex) {
-                setState(() => _activeGreeting = tabIndex);
-              }
-            },
-            tabIndex: activeIndex,
-          ),
-        ),
-        _CollapsibleSectionCard(
-          title: '提示词与高级设定',
-          subtitle: _promptsExpanded
-              ? null
-              : draft.supportsDepthPrompt
-                  ? '系统提示词、示例对话、深度注入（可选）'
-                  : '系统提示词、示例对话（可选）',
-          expanded: _promptsExpanded,
-          onToggle: () => setState(() => _promptsExpanded = !_promptsExpanded),
-          children: [
-            _fieldWidget(CharacterField.system, onInvalidSection: _expandPrompts),
-            _fieldWidget(
-              CharacterField.postHistory,
-              onInvalidSection: _expandPrompts,
+        NyxSegmentedControl<_CharacterSectionTab>(
+          compact: true,
+          segments: [
+            const NyxSegment(
+              value: _CharacterSectionTab.basic,
+              label: '基础',
             ),
-            _fieldWidget(CharacterField.example, onInvalidSection: _expandPrompts),
-            if (draft.supportsDepthPrompt) ...[
-              _fieldWidget(
-                CharacterField.depthPrompt,
-                onInvalidSection: _expandPrompts,
+            NyxSegment(
+              value: _CharacterSectionTab.greetings,
+              label: totalGreetings > 1 ? '开场白($totalGreetings)' : '开场白',
+            ),
+            if (hasExpressions)
+              const NyxSegment(
+                value: _CharacterSectionTab.expressions,
+                label: '立绘',
               ),
-              PromptNumberField(
-                controller: draft.fields[CharacterField.depth]!,
-                max: CharacterDepthPrompt.maxDepth,
-                optional: draft.text(CharacterField.depthPrompt).trim().isEmpty,
-              ),
-              PromptRoleSelector(role: draft.role, onChanged: draft.changeRole),
-            ],
+            const NyxSegment(
+              value: _CharacterSectionTab.advanced,
+              label: '高级',
+            ),
           ],
+          selected: currentTab,
+          onChanged: (next) => setState(() => _tab = next),
         ),
-        _CollapsibleSectionCard(
-          title: '创作者信息',
-          subtitle: _creatorExpanded ? null : '创作者、版本与备注（可选）',
-          expanded: _creatorExpanded,
-          onToggle: () => setState(() => _creatorExpanded = !_creatorExpanded),
+        IndexedStack(
+          index: tabIndex,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 12,
+            _EditorSectionCard(
+              title: '基础设定',
               children: [
-                Expanded(
-                  child: _fieldWidget(
-                    CharacterField.creator,
-                    onInvalidSection: _expandCreator,
-                  ),
+                if (draft.canEditPortrait) CharacterPortraitField(draft: draft),
+                _fieldWidget(
+                  CharacterField.name,
+                  requiredName: true,
+                  onInvalidSection: () =>
+                      _selectTab(_CharacterSectionTab.basic),
                 ),
-                Expanded(
-                  child: _fieldWidget(
-                    CharacterField.version,
-                    onInvalidSection: _expandCreator,
-                  ),
+                _fieldWidget(
+                  CharacterField.description,
+                  onInvalidSection: () =>
+                      _selectTab(_CharacterSectionTab.basic),
+                ),
+                _fieldWidget(
+                  CharacterField.personality,
+                  onInvalidSection: () =>
+                      _selectTab(_CharacterSectionTab.basic),
+                ),
+                _fieldWidget(
+                  CharacterField.scenario,
+                  onInvalidSection: () =>
+                      _selectTab(_CharacterSectionTab.basic),
                 ),
               ],
             ),
-            _fieldWidget(CharacterField.notes, onInvalidSection: _expandCreator),
+            _GreetingCarouselCard(
+              draft: draft,
+              activeIndex: activeIndex,
+              onSelect: (index) => setState(() => _activeGreeting = index),
+              onAdd: draft.greetings.length < maxCardAlternateGreetings
+                  ? () {
+                      final nextIndex = 1 + draft.greetings.length;
+                      draft.addGreeting();
+                      setState(() => _activeGreeting = nextIndex);
+                    }
+                  : null,
+              onRemoveCurrent: activeIndex > 0
+                  ? () {
+                      final controller = draft.greetings[activeIndex - 1];
+                      draft.removeGreeting(controller);
+                      setState(() {
+                        _activeGreeting = (activeIndex - 1).clamp(
+                          0,
+                          draft.greetings.length,
+                        );
+                      });
+                    }
+                  : null,
+              fieldBuilder: (controller, label, {bool allowEmpty = false}) =>
+                  _text(
+                    controller,
+                    label,
+                    4,
+                    maxCardLongFieldLength,
+                    allowEmptyGreeting: allowEmpty,
+                    greetingTotalExceeded:
+                        allowEmpty && greetingsLength > maxCardGreetingsLength,
+                    onInvalid: (greetingIdx) {
+                      setState(() {
+                        _tab = _CharacterSectionTab.greetings;
+                        _activeGreeting = greetingIdx;
+                      });
+                    },
+                    tabIndex: activeIndex,
+                  ),
+            ),
+            if (hasExpressions)
+              _EditorSectionCard(
+                title: '立绘与表情',
+                children: [
+                  CharacterExpressionField(
+                    draft: draft,
+                    expressions: draft.expressionLabels,
+                  ),
+                ],
+              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                _EditorSectionCard(
+                  title: '提示词与深度注入',
+                  children: [
+                    _fieldWidget(
+                      CharacterField.system,
+                      onInvalidSection: () =>
+                          _selectTab(_CharacterSectionTab.advanced),
+                    ),
+                    _fieldWidget(
+                      CharacterField.postHistory,
+                      onInvalidSection: () =>
+                          _selectTab(_CharacterSectionTab.advanced),
+                    ),
+                    _fieldWidget(
+                      CharacterField.example,
+                      onInvalidSection: () =>
+                          _selectTab(_CharacterSectionTab.advanced),
+                    ),
+                    if (draft.supportsDepthPrompt) ...[
+                      _fieldWidget(
+                        CharacterField.depthPrompt,
+                        onInvalidSection: () =>
+                            _selectTab(_CharacterSectionTab.advanced),
+                      ),
+                      PromptNumberField(
+                        controller: draft.fields[CharacterField.depth]!,
+                        max: CharacterDepthPrompt.maxDepth,
+                        optional: draft
+                            .text(CharacterField.depthPrompt)
+                            .trim()
+                            .isEmpty,
+                      ),
+                      PromptRoleSelector(
+                        role: draft.role,
+                        onChanged: draft.changeRole,
+                      ),
+                    ],
+                  ],
+                ),
+                _EditorSectionCard(
+                  title: '创作者信息',
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        Expanded(
+                          child: _fieldWidget(
+                            CharacterField.creator,
+                            onInvalidSection: () =>
+                                _selectTab(_CharacterSectionTab.advanced),
+                          ),
+                        ),
+                        Expanded(
+                          child: _fieldWidget(
+                            CharacterField.version,
+                            onInvalidSection: () =>
+                                _selectTab(_CharacterSectionTab.advanced),
+                          ),
+                        ),
+                      ],
+                    ),
+                    _fieldWidget(
+                      CharacterField.notes,
+                      onInvalidSection: () =>
+                          _selectTab(_CharacterSectionTab.advanced),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ],
         ),
       ],
     );
-  }
-
-  void _expandPrompts() {
-    if (!_promptsExpanded && mounted) {
-      setState(() => _promptsExpanded = true);
-    }
-  }
-
-  void _expandCreator() {
-    if (!_creatorExpanded && mounted) {
-      setState(() => _creatorExpanded = true);
-    }
   }
 
   Widget _fieldWidget(
@@ -256,10 +321,8 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
             decoration: InputDecoration(
               hintText: '填写$label…',
               errorMaxLines: 3,
-              helperText: requiredName ? '去除首尾空白后计数' : null,
-              helperMaxLines: 2,
               counter: Text(
-                '$length / $limit UTF-16 代码单元',
+                '$length / $limit',
                 semanticsLabel: '已输入 $length，最多 $limit 个 UTF-16 代码单元',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: length > limit
@@ -337,89 +400,6 @@ class _EditorSectionCard extends StatelessWidget {
   }
 }
 
-class _CollapsibleSectionCard extends StatelessWidget {
-  const _CollapsibleSectionCard({
-    required this.title,
-    required this.expanded,
-    required this.onToggle,
-    required this.children,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final bool expanded;
-  final VoidCallback onToggle;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final nyx = context.nyx;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: nyx.border, width: 0.9),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(title, style: theme.textTheme.titleSmall),
-                        if (subtitle case final text?) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            text,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: nyx.muted,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: nyx.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Visibility(
-            visible: expanded,
-            maintainState: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: children,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _GreetingCarouselCard extends StatelessWidget {
   const _GreetingCarouselCard({
     required this.draft,
@@ -439,7 +419,8 @@ class _GreetingCarouselCard extends StatelessWidget {
     TextEditingController controller,
     String label, {
     bool allowEmpty,
-  }) fieldBuilder;
+  })
+  fieldBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -500,8 +481,8 @@ class _GreetingCarouselCard extends StatelessWidget {
                       ? () => onSelect(activeIndex - 1)
                       : null,
                   constraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 40,
+                    minWidth: 36,
+                    minHeight: 36,
                   ),
                   padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_left_rounded, size: 20),
@@ -512,8 +493,8 @@ class _GreetingCarouselCard extends StatelessWidget {
                       ? () => onSelect(activeIndex + 1)
                       : null,
                   constraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 40,
+                    minWidth: 36,
+                    minHeight: 36,
                   ),
                   padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -532,14 +513,12 @@ class _GreetingCarouselCard extends StatelessWidget {
                       duration: duration,
                       onTap: () => onSelect(i),
                     ),
-                  ActionChip(
-                    avatar: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('添加开场白'),
-                    onPressed: onAdd,
-                    visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+                  NyxOptionChip(
+                    icon: Icons.add_rounded,
+                    label: '添加开场白',
+                    selected: false,
+                    compact: true,
+                    onTap: onAdd,
                   ),
                 ],
               ),
@@ -603,16 +582,16 @@ class _GreetingTabPill extends StatelessWidget {
         curve: NyxMotion.curve,
         decoration: BoxDecoration(
           color: selected ? nyx.accent : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(10),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
               child: Text(
                 label,
                 style: theme.textTheme.labelMedium?.copyWith(

@@ -2,35 +2,81 @@
 import 'package:material_ui/material_ui.dart';
 
 class AppearanceSectionHeading extends StatelessWidget {
-  const AppearanceSectionHeading(this.title, {super.key, this.detail});
+  const AppearanceSectionHeading(
+    this.title, {
+    super.key,
+    this.detail,
+    this.trailing,
+  });
   final String title;
   final String? detail;
+  final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 12,
-    runSpacing: 4,
-    children: [
-      Semantics(
-        header: true,
-        child: Text(
-          title,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final content = Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
+        if (detail case final value?)
+          Text(
+            value,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+    if (trailing == null) return content;
+    return Row(
+      children: [
+        Expanded(child: content),
+        trailing!,
+      ],
+    );
+  }
+}
+
+class AppearanceResetButton extends StatelessWidget {
+  const AppearanceResetButton({
+    super.key,
+    required this.onPressed,
+    this.tooltip = '重置为默认',
+  });
+
+  final VoidCallback? onPressed;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        foregroundColor: colors.onSurfaceVariant,
+        disabledForegroundColor: colors.onSurfaceVariant.withValues(alpha: 0.35),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
-      if (detail case final value?)
-        Text(
-          value,
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-    ],
-  );
+      icon: const Icon(Icons.restart_alt_rounded, size: 17),
+    );
+  }
 }
 
 class AppearanceControlPanel extends StatelessWidget {

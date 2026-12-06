@@ -44,45 +44,60 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final enabled = !widget.busy && !_exporting;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('导出副本', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Text(
-          'API Key 不会导出。备份包含聊天内容，请妥善保管。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          title: const Text('导出范围'),
-          subtitle: Text(
-            _selected.length == BackupSection.values.length
-                ? '全部类别'
-                : '已选 ${_selected.length} 类',
-          ),
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            BackupSectionPicker(
-              sections: BackupSection.values.toSet(),
-              selected: _selected,
-              usage: widget.usage,
-              enabled: enabled,
-              onChanged: (next) => setState(() => _selected = next),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('导出备份', style: theme.textTheme.titleSmall),
+                ),
+                Text(
+                  '不含 API Key',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                visualDensity: VisualDensity.compact,
+                title: const Text('导出范围'),
+                subtitle: Text(
+                  _selected.length == BackupSection.values.length
+                      ? '全部类别'
+                      : '已选 ${_selected.length} 类',
+                ),
+                children: [
+                  BackupSectionPicker(
+                    sections: BackupSection.values.toSet(),
+                    selected: _selected,
+                    usage: widget.usage,
+                    enabled: enabled,
+                    onChanged: (next) => setState(() => _selected = next),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              key: const Key('backup-export'),
+              onPressed: enabled && _selected.isNotEmpty ? _export : null,
+              icon: const Icon(Icons.file_upload_outlined, size: 18),
+              label: const Text('导出备份'),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const Key('backup-export'),
-          onPressed: enabled && _selected.isNotEmpty ? _export : null,
-          icon: const Icon(Icons.file_upload_outlined),
-          label: const Text('导出备份'),
-        ),
-      ],
+      ),
     );
   }
 }

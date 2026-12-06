@@ -1,6 +1,7 @@
 // 正则规则编辑页的字段：查找与替换、作用的文本与改写范围、进阶的深度、剔除与宏选项。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/regex_rule_options.dart';
@@ -121,12 +122,15 @@ class RegexTargetFields extends StatelessWidget {
                 runSpacing: 6,
                 children: [
                   for (final (placement, label) in regexPlacementOptions)
-                    FilterChip(
+                    NyxOptionChip(
                       key: Key('regex-placement-${placement.name}'),
-                      label: Text(label),
+                      label: label,
                       selected: chosen.placements.contains(placement),
-                      onSelected: (selected) {
-                        _toggle(placement, selected);
+                      onTap: () {
+                        _toggle(
+                          placement,
+                          !chosen.placements.contains(placement),
+                        );
                         field.didChange(null);
                       },
                     ),

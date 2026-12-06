@@ -1,5 +1,6 @@
-// 为摘要、翻译、后台决策和记忆向量分别指定模型或路由；记忆向量未指定时关闭。
+// 为摘要、翻译、后台决策和记忆向量通过底部面板快速分配模型或路由；记忆向量未指定时关闭。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -21,9 +22,8 @@ String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
   ModelUsagePurpose.chat => '',
   ModelUsagePurpose.summary => '生成长期记忆摘要',
   ModelUsagePurpose.translate => '翻译消息和输入',
-  ModelUsagePurpose.decision => '插件辅助、条件判断等后台请求',
-  ModelUsagePurpose.embedding =>
-    '为长期记忆计算向量，仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
+  ModelUsagePurpose.decision => '插件辅助与条件判断',
+  ModelUsagePurpose.embedding => '仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
 };
 
 String unassignedPurposeLabel(ModelUsagePurpose purpose, String? main) =>
@@ -48,13 +48,15 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
     if (_model.busy) return;
     final configuration = _model.configuration;
     final current = configuration.purposeTargets[purpose];
-    final picked = await Navigator.of(context).push<_PurposeChoice>(
-      MaterialPageRoute(
-        builder: (_) => _PurposeTargetPicker(
-          purpose: purpose,
-          configuration: configuration,
-          selected: current,
-        ),
+    final picked = await showModalBottomSheet<_PurposeChoice>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _PurposeTargetSheet(
+        purpose: purpose,
+        configuration: configuration,
+        selected: current,
       ),
     );
     if (!mounted || picked == null || picked.target == current) return;
@@ -66,6 +68,8 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
+      final theme = Theme.of(context);
+      final nyx = context.nyx;
       final configuration = _model.configuration;
       final main = configuration.label(configuration.currentTarget);
       return PopScope<void>(
@@ -73,7 +77,7 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
         child: NyxPageScaffold(
           title: '按用途分配模型',
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
               if (_model.busy)
                 const LinearProgressIndicator(semanticsLabel: '正在保存'),
@@ -85,21 +89,73 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
                   children: [
                     for (final (i, purpose)
                         in ModelUsagePurpose.assignable.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          indent: 16,
+                          color: nyx.border.withValues(alpha: 0.45),
+                        ),
                       ListTile(
                         key: ValueKey('model-purpose:${purpose.name}'),
-                        title: Text(modelPurposeLabel(purpose)),
+                        title: Text(
+                          modelPurposeLabel(purpose),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                         subtitle: Text(
-                          configuration.purposeTargets[purpose] == null
-                              ? unassignedPurposeLabel(purpose, main)
-                              : configuration.label(
-                                      configuration.purposeTargets[purpose],
-                                    ) ??
-                                    unassignedPurposeLabel(purpose, null),
+                          _purposeHint(purpose),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: nyx.muted,
+                          ),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: (MediaQuery.sizeOf(context).width * 0.42)
+                                .clamp(100.0, 200.0),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  configuration.purposeTargets[purpose] == null
+                                      ? unassignedPurposeLabel(purpose, main)
+                                      : configuration.label(
+                                              configuration
+                                                  .purposeTargets[purpose],
+                                            ) ??
+                                            unassignedPurposeLabel(
+                                              purpose,
+                                              null,
+                                            ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color:
+                                        configuration.purposeTargets[purpose] !=
+                                            null
+                                        ? nyx.accent
+                                        : nyx.muted,
+                                    fontWeight:
+                                        configuration.purposeTargets[purpose] !=
+                                            null
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.unfold_more_rounded,
+                                size: 18,
+                                color: nyx.muted,
+                              ),
+                            ],
+                          ),
+                        ),
                         onTap: _model.busy ? null : () => _pick(purpose),
                       ),
                     ],
@@ -120,8 +176,8 @@ final class _PurposeChoice {
   final ModelTarget? target;
 }
 
-class _PurposeTargetPicker extends StatelessWidget {
-  const _PurposeTargetPicker({
+class _PurposeTargetSheet extends StatelessWidget {
+  const _PurposeTargetSheet({
     required this.purpose,
     required this.configuration,
     required this.selected,
@@ -133,26 +189,48 @@ class _PurposeTargetPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
     final choices = configuredTargets(configuration);
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.65;
     void pop(ModelTarget? target) =>
         Navigator.of(context).pop(_PurposeChoice(target));
-    return NyxPageScaffold(
-      title: modelPurposeLabel(purpose),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-            child: Text(
-              _purposeHint(purpose),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 3,
+              children: [
+                Text(
+                  modelPurposeLabel(purpose),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  _purposeHint(purpose),
+                  style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
+                ),
+              ],
             ),
           ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
+          Divider(height: 1, color: nyx.border.withValues(alpha: 0.5)),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.fromLTRB(
+                12,
+                6,
+                12,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
                 ModelChoiceTile<ModelTarget?>(
                   choice: ModelChoice<ModelTarget?>(
@@ -164,7 +242,11 @@ class _PurposeTargetPicker extends StatelessWidget {
                   onTap: () => pop(null),
                 ),
                 for (final choice in choices) ...[
-                  const Divider(height: 1),
+                  Divider(
+                    height: 1,
+                    indent: 16,
+                    color: nyx.border.withValues(alpha: 0.4),
+                  ),
                   ModelChoiceTile<ModelTarget>(
                     choice: choice,
                     selected: choice.value == selected,

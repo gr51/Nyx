@@ -40,16 +40,20 @@ class _TypographySettingsControlsState
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final fontSize = context.nyx.readingSize;
-    return AppearancePageBody(
+    return AppearanceStickyPreviewLayout(
+      preview: AppearancePreview(
+        quoteColor: _quote.resolve(colors),
+        actionColor: _action.resolve(colors),
+      ),
       children: [
-        AppearancePreview(
-          quoteColor: _quote.resolve(colors),
-          actionColor: _action.resolve(colors),
-        ),
         if (widget.error != null)
           AppearanceErrorBanner(message: widget.error!, onRetry: widget.onRetry),
         AppearanceControlPanel(
           children: [
+            ReadingFontSelector(
+              selected: context.nyx.readingFont,
+              onChanged: widget.onReadingFontChanged,
+            ),
             AppearanceSlider(
               label: '正文字号',
               value: fontSize.clamp(nyxMinReadingSize, nyxMaxReadingSize),
@@ -77,10 +81,10 @@ class _TypographySettingsControlsState
                   child: const Text('恢复排版默认行高'),
                 ),
               ),
-            ReadingFontSelector(
-              selected: context.nyx.readingFont,
-              onChanged: widget.onReadingFontChanged,
-            ),
+          ],
+        ),
+        AppearanceControlPanel(
+          children: [
             const AppearanceSectionHeading('预览配色', detail: '仅影响本页预览'),
             PreviewColorControl(
               label: '引号对话高亮色 (“…”)',

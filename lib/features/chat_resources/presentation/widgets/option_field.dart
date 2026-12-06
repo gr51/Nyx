@@ -1,5 +1,6 @@
-// 在几个固定选项中选一个的下拉字段，选项的值可以为空。
+// 在几个固定选项中选一个的现代底部弹窗选择字段，选项的值可以为空。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 class OptionField<T> extends StatelessWidget {
   const OptionField({
@@ -20,42 +21,13 @@ class OptionField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    // Chosen by position, so that a null value is a choice like any other.
     final selected = options.indexWhere((option) => option.$1 == value);
-    return DropdownButtonFormField<int>(
-      key: ValueKey((selected, value)),
-      initialValue: selected < 0 ? null : selected,
-      isExpanded: true,
-      borderRadius: BorderRadius.circular(14),
-      dropdownColor: colors.surface,
-      iconEnabledColor: colors.onSurfaceVariant,
-      iconDisabledColor: colors.onSurfaceVariant.withValues(alpha: 0.38),
-      style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-      decoration: InputDecoration(labelText: label),
-      selectedItemBuilder: (context) => [
-        for (final option in options)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              option.$2,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      items: [
+    return NyxSelectField<int?>(
+      label: label,
+      value: selected < 0 ? null : selected,
+      options: [
         for (final (index, option) in options.indexed)
-          DropdownMenuItem(
-            value: index,
-            child: Text(
-              option.$2,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          NyxSelectOption<int?>(value: index, label: option.$2),
       ],
       onChanged: (index) {
         if (index != null) onChanged(options[index].$1);

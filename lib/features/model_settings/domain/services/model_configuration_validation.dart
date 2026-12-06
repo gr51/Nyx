@@ -79,6 +79,9 @@ abstract final class ModelConfigurationValidation {
           invalid();
         }
       }
+      if (p.modelStreaming.keys.any((id) => !ids.contains(id))) {
+        invalid();
+      }
     }
     for (final g in value.groups) {
       if (!validId(g.id) ||

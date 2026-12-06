@@ -1,5 +1,6 @@
 // 组装工坊路由编辑表单，说明选路策略并提供成员选择与排序。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_routing_group.dart';
@@ -135,61 +136,40 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  DropdownButtonFormField<ModelRoutingStrategy>(
+                  NyxSelectField<ModelRoutingStrategy>(
                     key: const Key('routing-strategy'),
-                    initialValue: _model.strategy,
-                    isDense: false,
-                    isExpanded: true,
-                    borderRadius: BorderRadius.circular(14),
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                    decoration: InputDecoration(
-                      labelText: '路由策略',
-                      helperText: switch (_model.strategy) {
-                        ModelRoutingStrategy.manual => '点选下方要使用的模型。',
-                        ModelRoutingStrategy.roundRobin => '新回合按列表顺序轮换模型。',
-                        ModelRoutingStrategy.ordered =>
-                          '从首位开始，遇到限流或部分服务错误时依次尝试备用模型。',
-                      },
-                      helperMaxLines: 4,
-                    ),
-                    items: [
+                    label: '路由策略',
+                    value: _model.strategy,
+                    enabled: !_model.saving,
+                    helperText: switch (_model.strategy) {
+                      ModelRoutingStrategy.manual => '点选下方要使用的模型。',
+                      ModelRoutingStrategy.roundRobin => '新回合按列表顺序轮换模型。',
+                      ModelRoutingStrategy.ordered =>
+                        '从首位开始，遇到限流或部分服务错误时依次尝试备用模型。',
+                    },
+                    options: [
                       for (final strategy in ModelRoutingStrategy.values)
-                        DropdownMenuItem(
+                        NyxSelectOption<ModelRoutingStrategy>(
                           value: strategy,
-                          child: Text(routingStrategyLabel(strategy)),
+                          label: routingStrategyLabel(strategy),
                         ),
                     ],
-                    onChanged: _model.saving
-                        ? null
-                        : (value) {
-                            if (value != null) _model.setStrategy(value);
-                          },
+                    onChanged: _model.saving ? null : _model.setStrategy,
                   ),
                   if (_model.strategy == ModelRoutingStrategy.ordered) ...[
                     const SizedBox(height: 20),
-                    DropdownButtonFormField<int>(
+                    NyxSelectField<int>(
                       key: const Key('routing-attempts'),
-                      initialValue: _model.maxAttempts,
-                      isDense: false,
-                      isExpanded: true,
-                      borderRadius: BorderRadius.circular(14),
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                      decoration: const InputDecoration(
-                        labelText: '最多请求次数',
-                        helperText: '含首次请求，备用请求也可能计费。',
-                        helperMaxLines: 4,
-                        errorMaxLines: 4,
-                      ),
-                      forceErrorText: _model.attemptsError,
-                      items: [
+                      label: '最多请求次数',
+                      value: _model.maxAttempts,
+                      enabled: !_model.saving,
+                      helperText: '含首次请求，备用请求也可能计费。',
+                      errorText: _model.attemptsError,
+                      options: [
                         for (var i = 1; i <= _model.attemptsLimit; i++)
-                          DropdownMenuItem(value: i, child: Text('$i')),
+                          NyxSelectOption<int>(value: i, label: '$i'),
                       ],
-                      onChanged: _model.saving
-                          ? null
-                          : (value) {
-                              if (value != null) _model.setMaxAttempts(value);
-                            },
+                      onChanged: _model.saving ? null : _model.setMaxAttempts,
                     ),
                   ],
                   const SizedBox(height: 24),

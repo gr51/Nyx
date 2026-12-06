@@ -1,6 +1,7 @@
 // 组装工坊气泡预览及受控设置，保存由应用级外观控制器串行处理。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/appearance_defaults.dart';
 import 'appearance_controls.dart';
@@ -15,9 +16,9 @@ class BubbleLayoutControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([appearance, appearance.failure]),
-    builder: (context, child) => AppearancePageBody(
+    builder: (context, child) => AppearanceStickyPreviewLayout(
+      preview: const AppearancePreview(),
       children: [
-        const AppearancePreview(),
         if (appearance.failure.value != null)
           AppearanceErrorBanner(
             message: '外观设置未能保存，请重试',
@@ -25,7 +26,15 @@ class BubbleLayoutControls extends StatelessWidget {
           ),
         AppearanceControlPanel(
           children: [
-            const AppearanceSectionHeading('阅读排版'),
+            AppearanceSectionHeading(
+              '阅读排版',
+              trailing: AppearanceResetButton(
+                tooltip: '重置阅读排版',
+                onPressed: appearance.hasCustomBubbleLayout
+                    ? appearance.resetBubbleLayout
+                    : null,
+              ),
+            ),
             ReadingLayoutSelector(onChanged: appearance.setLayout),
             BubbleStyleControls(
               onRadiusChanged: appearance.setBubbleRadius,
@@ -74,30 +83,14 @@ class ComposerAppearanceControls extends StatelessWidget {
     spacing: 12,
     children: [
       const AppearanceSectionHeading('输入区样式'),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final vertical =
-              constraints.maxWidth <
-              3 * (MediaQuery.textScalerOf(context).scale(14) * 5 + 32);
-          return SegmentedButton<ComposerStyle>(
-            direction: vertical ? Axis.vertical : Axis.horizontal,
-            expandedInsets: vertical ? null : EdgeInsets.zero,
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
-            segments: const [
-              ButtonSegment(value: ComposerStyle.floating, label: Text('悬浮胶囊')),
-              ButtonSegment(value: ComposerStyle.standard, label: Text('常规贴底')),
-              ButtonSegment(value: ComposerStyle.toolbar, label: Text('独立工具带')),
-            ],
-            selected: {composerStyle},
-            onSelectionChanged: onComposerStyleChanged == null
-                ? null
-                : (selection) => onComposerStyleChanged!(selection.single),
-          );
-        },
+      NyxSegmentedControl<ComposerStyle>(
+        segments: const [
+          NyxSegment(value: ComposerStyle.floating, label: '悬浮胶囊'),
+          NyxSegment(value: ComposerStyle.standard, label: '常规贴底'),
+          NyxSegment(value: ComposerStyle.toolbar, label: '独立工具带'),
+        ],
+        selected: composerStyle,
+        onChanged: onComposerStyleChanged,
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,

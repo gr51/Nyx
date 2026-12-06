@@ -58,6 +58,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _protocol = provider.protocol;
       _reasoningEffort = provider.reasoningEffort;
       _thinkingMode = provider.thinkingMode;
+      _defaultUserAgent = provider.defaultUserAgent;
+      _streaming = provider.streaming;
+      _modelStreaming = Map.of(provider.modelStreaming);
       final bodyText = _formatExtraBody(_extraBody);
       extraBody.text = bodyText;
       _originalExtraBodyText = bodyText;
@@ -105,6 +108,12 @@ final class ModelProviderViewModel extends ChangeNotifier {
   ReasoningEffort _originalReasoningEffort = ReasoningEffort.auto;
   ThinkingMode _thinkingMode = ThinkingMode.auto;
   ThinkingMode _originalThinkingMode = ThinkingMode.auto;
+  DefaultUserAgent _defaultUserAgent = DefaultUserAgent.browser;
+  DefaultUserAgent _originalDefaultUserAgent = DefaultUserAgent.browser;
+  bool _streaming = true;
+  bool _originalStreaming = true;
+  Map<String, bool> _modelStreaming = {};
+  Map<String, bool> _originalModelStreaming = const {};
   ModelRequestParametersFailureKind? _headerErrorKind;
   ModelRequestParametersFailureKind? _extraBodyErrorKind;
   int _endpointRevision = 0;
@@ -129,6 +138,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
   ModelProtocol get protocol => _protocol;
   ReasoningEffort get reasoningEffort => _reasoningEffort;
   ThinkingMode get thinkingMode => _thinkingMode;
+  DefaultUserAgent get defaultUserAgent => _defaultUserAgent;
+  bool get streaming => _streaming;
+  Map<String, bool> get modelStreaming => Map.unmodifiable(_modelStreaming);
+  bool isModelStreaming(String modelId) =>
+      _modelStreaming[modelId] ?? _streaming;
+  bool hasModelStreamingOverride(String modelId) =>
+      _modelStreaming.containsKey(modelId);
 
   /// Values are credentials. Never log or include them in diagnostics.
   Map<String, String> get headers => _headers;
@@ -155,6 +171,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _protocol != _originalProtocol ||
       _reasoningEffort != _originalReasoningEffort ||
       _thinkingMode != _originalThinkingMode ||
+      _defaultUserAgent != _originalDefaultUserAgent ||
+      _streaming != _originalStreaming ||
+      !mapEquals(_modelStreaming, _originalModelStreaming) ||
       requestTimeout.text != _originalRequestTimeoutText ||
       _headerErrorKind != null ||
       _extraBodyErrorKind != null ||
@@ -175,6 +194,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
     _originalReasoningEffort = _reasoningEffort;
     _thinkingMode = provider?.thinkingMode ?? ThinkingMode.auto;
     _originalThinkingMode = _thinkingMode;
+    _defaultUserAgent =
+        provider?.defaultUserAgent ?? DefaultUserAgent.browser;
+    _originalDefaultUserAgent = _defaultUserAgent;
+    _streaming = provider?.streaming ?? true;
+    _originalStreaming = _streaming;
+    _modelStreaming = Map.of(provider?.modelStreaming ?? const {});
+    _originalModelStreaming = Map.unmodifiable(_modelStreaming);
     final bodyText = _formatExtraBody(_extraBody);
     extraBody.text = bodyText;
     _originalExtraBodyText = bodyText;
@@ -267,6 +293,33 @@ final class ModelProviderViewModel extends ChangeNotifier {
   void setThinkingMode(ThinkingMode value) {
     if (_disposed || saving || _thinkingMode == value) return;
     _thinkingMode = value;
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setDefaultUserAgent(DefaultUserAgent value) {
+    if (_disposed || saving || _defaultUserAgent == value) return;
+    _defaultUserAgent = value;
+    _invalidateCatalog();
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setStreaming(bool value) {
+    if (_disposed || saving || _streaming == value) return;
+    _streaming = value;
+    saveError = null;
+    notifyListeners();
+  }
+
+  void toggleModelStreaming(String modelId) {
+    if (_disposed || saving || !_modelIds.contains(modelId)) return;
+    final next = !isModelStreaming(modelId);
+    if (next == _streaming) {
+      _modelStreaming.remove(modelId);
+    } else {
+      _modelStreaming[modelId] = next;
+    }
     saveError = null;
     notifyListeners();
   }
@@ -424,6 +477,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _target = replacement;
     }
     _modelIds.remove(modelId);
+    _modelStreaming.remove(modelId);
     modelsError = saveError = null;
     notifyListeners();
     return true;
@@ -525,7 +579,16 @@ final class ModelProviderViewModel extends ChangeNotifier {
     }
     final revision = _endpointRevision;
     final protocol = _protocol;
-    final headers = Map<String, String>.of(_headers);
+    final customKeys = {
+      for (final entry in _headers.entries)
+        if (entry.value.isNotEmpty) entry.key.toLowerCase(),
+    };
+    final headers = <String, String>{
+      for (final entry in _defaultUserAgent.defaultHeaders.entries)
+        if (!customKeys.contains(entry.key.toLowerCase()))
+          entry.key: entry.value,
+      ..._headers,
+    };
     final catalog = repository;
     final token = Object();
     _catalogFetchToken = token;
@@ -627,6 +690,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       protocol: _protocol,
       reasoningEffort: _reasoningEffort,
       thinkingMode: _thinkingMode,
+      defaultUserAgent: _defaultUserAgent,
+      streaming: _streaming,
+      modelStreaming: _modelStreaming,
       requestTimeoutSeconds: timeoutSeconds,
     );
     final updated = _base.putProvider(provider);
@@ -638,6 +704,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
     final savedProtocol = _protocol;
     final savedEffort = _reasoningEffort;
     final savedThinking = _thinkingMode;
+    final savedDefaultUserAgent = _defaultUserAgent;
+    final savedStreaming = _streaming;
+    final savedModelStreaming = Map<String, bool>.of(_modelStreaming);
     final timeoutText = requestTimeout.text;
     _saving = true;
     notifyListeners();
@@ -657,6 +726,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalProtocol = provider.protocol;
       _originalReasoningEffort = provider.reasoningEffort;
       _originalThinkingMode = provider.thinkingMode;
+      _originalDefaultUserAgent = provider.defaultUserAgent;
+      _originalStreaming = provider.streaming;
+      _originalModelStreaming = Map.unmodifiable(provider.modelStreaming);
       _originalRequestTimeoutText =
           provider.requestTimeoutSeconds?.toString() ?? '';
       if (_input == input &&
@@ -665,7 +737,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
           extraBody.text == bodyText &&
           _protocol == savedProtocol &&
           _reasoningEffort == savedEffort &&
-          _thinkingMode == savedThinking) {
+          _thinkingMode == savedThinking &&
+          _defaultUserAgent == savedDefaultUserAgent &&
+          _streaming == savedStreaming &&
+          mapEquals(_modelStreaming, savedModelStreaming)) {
         _assign(provider);
       }
       conflict = false;
@@ -786,6 +861,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
         protocol: _protocol,
         reasoningEffort: _reasoningEffort,
         thinkingMode: _thinkingMode,
+        defaultUserAgent: _defaultUserAgent,
+        streaming: isModelStreaming(model),
         requestTimeoutSeconds: timeoutSeconds,
       ),
     );

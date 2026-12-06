@@ -96,6 +96,21 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     generationMode: generationMode,
   );
 
+  @override
+  Future<ResourceCatalogSnapshot> projectForCharacter(
+    ResourceCatalogSnapshot snapshot, {
+    required String? characterId,
+    String? presetId,
+    bool useDefaultPreset = true,
+    PromptGenerationMode? generationMode,
+  }) => projectResourceCatalog(
+    snapshot,
+    characterId: characterId,
+    presetId: presetId,
+    useDefaultPreset: useDefaultPreset,
+    generationMode: generationMode,
+  );
+
   String _cacheKey(Directory directory) =>
       Platform.isWindows ? directory.path.toLowerCase() : directory.path;
 

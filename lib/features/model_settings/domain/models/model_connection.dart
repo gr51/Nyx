@@ -12,6 +12,8 @@ class ModelConnection {
     this.protocol = ModelProtocol.openAiChat,
     this.reasoningEffort = ReasoningEffort.auto,
     this.thinkingMode = ThinkingMode.auto,
+    this.defaultUserAgent = DefaultUserAgent.browser,
+    this.streaming = true,
     this.requestTimeoutSeconds,
   });
 
@@ -32,6 +34,8 @@ class ModelConnection {
   final ModelProtocol protocol;
   final ReasoningEffort reasoningEffort;
   final ThinkingMode thinkingMode;
+  final DefaultUserAgent defaultUserAgent;
+  final bool streaming;
 
   /// 单次请求从发出到完整收完响应的最长时间；为空时使用传输层默认值。
   final int? requestTimeoutSeconds;

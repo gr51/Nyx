@@ -1,31 +1,10 @@
-// 提供供应商快捷预设芯片条、原生协议选择器与思考/推理参数控件。
+// 提供供应商快捷预设选项条、原生协议选择器与思考/推理参数控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/model_protocol.dart';
 import '../../domain/models/provider_presets.dart';
 import '../view_models/model_provider_view_model.dart';
-
-// 等宽分段按最长标签的实际缩放宽度决定排列，避免压缩或隐藏协议名称。
-Axis _segmentDirection(
-  BuildContext context,
-  double width,
-  Iterable<String> labels,
-) {
-  final style = Theme.of(context).textTheme.labelLarge;
-  var longest = 0.0;
-  for (final label in labels) {
-    final painter = TextPainter(
-      text: TextSpan(text: label, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    if (painter.width > longest) longest = painter.width;
-    painter.dispose();
-  }
-  return width < (longest + 32) * labels.length
-      ? Axis.vertical
-      : Axis.horizontal;
-}
 
 String protocolDisplayName(ModelProtocol protocol) => switch (protocol) {
   ModelProtocol.openAiChat => 'OpenAI 兼容',
@@ -84,14 +63,13 @@ class ModelProviderPresetStrip extends StatelessWidget {
                         preset.baseUrl.isNotEmpty &&
                         currentUrl == preset.baseUrl &&
                         viewModel.protocol == preset.protocol;
-                    return ChoiceChip(
+                    return NyxOptionChip(
                       key: Key('provider-preset-${preset.name}'),
-                      label: Text(preset.name),
+                      label: preset.name,
                       selected: selected,
-                      showCheckmark: false,
-                      onSelected: viewModel.saving
+                      onTap: viewModel.saving
                           ? null
-                          : (_) => viewModel.applyPreset(preset),
+                          : () => viewModel.applyPreset(preset),
                     );
                   },
                 ),
@@ -123,30 +101,121 @@ class ModelProtocolSelector extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) => SegmentedButton<ModelProtocol>(
-            key: const Key('provider-protocol-selector'),
-            direction: _segmentDirection(
-              context,
-              constraints.maxWidth,
-              ModelProtocol.values.map(protocolDisplayName),
-            ),
-            showSelectedIcon: false,
-            segments: [
-              for (final protocol in ModelProtocol.values)
-                ButtonSegment<ModelProtocol>(
-                  value: protocol,
-                  label: Text(
-                    protocolDisplayName(protocol),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-            ],
-            selected: {viewModel.protocol},
-            onSelectionChanged: viewModel.saving
-                ? null
-                : (selection) => viewModel.setProtocol(selection.first),
+        NyxSegmentedControl<ModelProtocol>(
+          key: const Key('provider-protocol-selector'),
+          segments: [
+            for (final protocol in ModelProtocol.values)
+              NyxSegment<ModelProtocol>(
+                value: protocol,
+                label: protocolDisplayName(protocol),
+              ),
+          ],
+          selected: viewModel.protocol,
+          onChanged: viewModel.saving ? null : viewModel.setProtocol,
+        ),
+      ],
+    );
+  }
+}
+
+String defaultUserAgentDisplayName(DefaultUserAgent ua) => switch (ua) {
+  DefaultUserAgent.browser => '浏览器',
+  DefaultUserAgent.codex => 'Codex',
+  DefaultUserAgent.claude => 'Claude',
+  DefaultUserAgent.agy => 'Agy',
+};
+
+class ModelStreamingSelector extends StatelessWidget {
+  const ModelStreamingSelector({super.key, required this.viewModel});
+
+  final ModelProviderViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '默认传输方式',
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        NyxSegmentedControl<bool>(
+          key: const Key('provider-streaming-selector'),
+          segments: const [
+            NyxSegment<bool>(value: true, label: '流式'),
+            NyxSegment<bool>(value: false, label: '非流式'),
+          ],
+          selected: viewModel.streaming,
+          compact: true,
+          onChanged: viewModel.saving ? null : viewModel.setStreaming,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '所有已添加模型默认沿用此设置，也可在下方模型行单独切换。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ModelDefaultUserAgentSelector extends StatelessWidget {
+  const ModelDefaultUserAgentSelector({super.key, required this.viewModel});
+
+  final ModelProviderViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ua = viewModel.defaultUserAgent;
+    final companion = ua.companionHeaders.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join(' · ');
+    final preview = companion.isEmpty
+        ? 'UA: ${ua.headerValue}'
+        : 'UA: ${ua.headerValue}\n伴随 Header: $companion';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '默认 User-Agent',
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          key: const Key('provider-default-ua'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in DefaultUserAgent.values)
+              NyxOptionChip(
+                key: Key('provider-default-ua-${item.name}'),
+                label: defaultUserAgentDisplayName(item),
+                selected: ua == item,
+                compact: true,
+                onTap: viewModel.saving
+                    ? null
+                    : () => viewModel.setDefaultUserAgent(item),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          preview,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
         ),
       ],
@@ -173,27 +242,17 @@ class ModelThinkingControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) => SegmentedButton<ThinkingMode>(
-            key: const Key('provider-thinking-mode'),
-            direction: _segmentDirection(
-              context,
-              constraints.maxWidth,
-              ThinkingMode.values.map(thinkingModeDisplayName),
-            ),
-            showSelectedIcon: false,
-            segments: [
-              for (final mode in ThinkingMode.values)
-                ButtonSegment<ThinkingMode>(
-                  value: mode,
-                  label: Text(thinkingModeDisplayName(mode)),
-                ),
-            ],
-            selected: {viewModel.thinkingMode},
-            onSelectionChanged: viewModel.saving
-                ? null
-                : (selection) => viewModel.setThinkingMode(selection.first),
-          ),
+        NyxSegmentedControl<ThinkingMode>(
+          key: const Key('provider-thinking-mode'),
+          segments: [
+            for (final mode in ThinkingMode.values)
+              NyxSegment<ThinkingMode>(
+                value: mode,
+                label: thinkingModeDisplayName(mode),
+              ),
+          ],
+          selected: viewModel.thinkingMode,
+          onChanged: viewModel.saving ? null : viewModel.setThinkingMode,
         ),
         const SizedBox(height: 16),
         Text(
@@ -203,22 +262,17 @@ class ModelThinkingControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
+        NyxSegmentedControl<ReasoningEffort>(
+          segments: [
             for (final effort in ReasoningEffort.values)
-              ChoiceChip(
-                key: Key('provider-reasoning-${effort.name}'),
-                label: Text(reasoningEffortDisplayName(effort)),
-                selected: viewModel.reasoningEffort == effort,
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                onSelected: viewModel.saving
-                    ? null
-                    : (_) => viewModel.setReasoningEffort(effort),
+              NyxSegment<ReasoningEffort>(
+                value: effort,
+                label: reasoningEffortDisplayName(effort),
               ),
           ],
+          selected: viewModel.reasoningEffort,
+          compact: true,
+          onChanged: viewModel.saving ? null : viewModel.setReasoningEffort,
         ),
       ],
     );

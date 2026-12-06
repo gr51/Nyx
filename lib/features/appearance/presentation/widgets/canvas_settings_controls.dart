@@ -1,6 +1,7 @@
 // 展示持久化画布设置并只回传显式编辑，不在页面保留预览副本。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/appearance_defaults.dart';
 import 'appearance_controls.dart';
@@ -24,9 +25,9 @@ class CanvasSettingsControls extends StatelessWidget {
   final String? error;
   final VoidCallback? onRetry;
   @override
-  Widget build(BuildContext context) => AppearancePageBody(
+  Widget build(BuildContext context) => AppearanceStickyPreviewLayout(
+    preview: const AppearancePreview(),
     children: [
-      const AppearancePreview(),
       const BackgroundImageControls(),
       if (error != null)
         AppearanceErrorBanner(message: error!, onRetry: onRetry),
@@ -53,17 +54,13 @@ class CanvasControlPanel extends StatelessWidget {
   Widget build(BuildContext context) => AppearanceControlPanel(
     children: [
       const AppearanceSectionHeading('背景预设'),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
+      NyxSegmentedControl<AppearanceBackground>(
+        segments: [
           for (final background in AppearanceBackground.values)
-            ChoiceChip(
-              label: Text(background.label),
-              selected: context.nyx.background == background,
-              onSelected: (_) => onBackgroundChanged(background),
-            ),
+            NyxSegment(value: background, label: background.label),
         ],
+        selected: context.nyx.background,
+        onChanged: onBackgroundChanged,
       ),
       AppearanceSlider(
         label: '背景暗化遮罩',

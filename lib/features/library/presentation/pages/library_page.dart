@@ -33,6 +33,7 @@ class LibraryPage extends StatefulWidget {
     this.testCatalog,
     this.hasConversation,
     this.pickPortrait,
+    this.pickExpression,
   });
 
   final Future<SavedCharacter?> Function() onImport;
@@ -46,6 +47,9 @@ class LibraryPage extends StatefulWidget {
 
   /// Portrait picker shared with the import preview.
   final Future<Uint8List?> Function()? pickPortrait;
+
+  /// 外层提供的表情立绘选择器，独立保留头像与表情的格式校验。
+  final Future<Uint8List?> Function()? pickExpression;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -106,6 +110,7 @@ class _LibraryPageState extends State<LibraryPage> {
           repository: repository,
           character: card,
           pickPortrait: widget.pickPortrait,
+          pickExpression: widget.pickExpression,
           onSaved: (card) => result = card,
         ),
       ));

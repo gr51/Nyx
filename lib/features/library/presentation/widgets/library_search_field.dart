@@ -75,17 +75,17 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
       curve: NyxMotion.curve,
       decoration: BoxDecoration(
         color: _focused ? nyx.surface : colors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: _focused ? nyx.accent : colors.outline,
-          width: _focused ? 1.6 : 0.9,
+          color: _focused ? nyx.accent : colors.outline.withValues(alpha: 0.7),
+          width: _focused ? 1.3 : 0.85,
         ),
         boxShadow: _focused
             ? [
                 BoxShadow(
-                  color: nyx.accent.withValues(alpha: 0.12),
-                  blurRadius: 10,
-                  spreadRadius: 1,
+                  color: nyx.accent.withValues(alpha: 0.08),
+                  blurRadius: 8,
+                  spreadRadius: 0.5,
                 ),
               ]
             : const [],
@@ -106,9 +106,18 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
           decoration: InputDecoration(
             hintText: '搜索角色',
             filled: false,
+            isDense: true,
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
+              horizontal: 12,
+              vertical: 8,
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 36,
+              minHeight: 36,
+            ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 34,
+              minHeight: 34,
             ),
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
@@ -116,7 +125,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
             prefixIcon: ExcludeSemantics(
               child: Icon(
                 Icons.search_rounded,
-                size: 20,
+                size: 18,
                 color: _focused ? nyx.accent : colors.onSurfaceVariant,
               ),
             ),
@@ -124,8 +133,10 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
                 ? null
                 : IconButton(
                     tooltip: '清空搜索',
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
                     onPressed: _clear,
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    icon: const Icon(Icons.close_rounded, size: 17),
                   ),
           ),
         ),

@@ -10,6 +10,7 @@ import '../models/character_card.dart';
 /// `{{description}}`. [persona] is the user's own description.
 MacroContext characterMacros(
   CharacterCard card, {
+  String? charName,
   String userName = MacroContext.defaultUserName,
   String persona = '',
   DateTime Function() now = DateTime.now,
@@ -17,7 +18,7 @@ MacroContext characterMacros(
   String stableSeed = '',
   bool repeatable = false,
 }) => MacroContext(
-  charName: card.name,
+  charName: (charName?.trim().isNotEmpty ?? false) ? charName!.trim() : card.name,
   userName: userName,
   now: now,
   random: random,

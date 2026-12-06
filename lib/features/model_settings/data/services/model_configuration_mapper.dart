@@ -124,6 +124,10 @@ abstract final class ModelConfigurationMapper {
             'protocol': p.protocol.name,
             'reasoningEffort': p.reasoningEffort.name,
             'thinkingMode': p.thinkingMode.name,
+            if (p.defaultUserAgent != DefaultUserAgent.browser)
+              'defaultUserAgent': p.defaultUserAgent.name,
+            if (!p.streaming) 'streaming': p.streaming,
+            if (p.modelStreaming.isNotEmpty) 'modelStreaming': p.modelStreaming,
             if (p.requestTimeoutSeconds != null)
               'requestTimeoutSeconds': p.requestTimeoutSeconds,
           },
@@ -158,6 +162,18 @@ abstract final class ModelConfigurationMapper {
         version >= 5 &&
         value is Map<String, dynamic> &&
         value.containsKey('requestTimeoutSeconds');
+    final hasDefaultUserAgent =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('defaultUserAgent');
+    final hasStreaming =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('streaming');
+    final hasModelStreaming =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('modelStreaming');
     final map = ModelReferenceMapper.object(value, {
       'id',
       'name',
@@ -169,11 +185,16 @@ abstract final class ModelConfigurationMapper {
       if (version >= 5) 'protocol',
       if (version >= 5) 'reasoningEffort',
       if (version >= 5) 'thinkingMode',
+      if (hasDefaultUserAgent) 'defaultUserAgent',
+      if (hasStreaming) 'streaming',
+      if (hasModelStreaming) 'modelStreaming',
       if (hasTimeout) 'requestTimeoutSeconds',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
     final timeout = hasTimeout ? map['requestTimeoutSeconds'] : null;
     if (timeout != null && timeout is! int) throw const FormatException();
+    final streaming = hasStreaming ? map['streaming'] : true;
+    if (streaming is! bool) throw const FormatException();
     if (ids.any((v) => v is! String)) throw const FormatException();
     return ModelProvider(
       id: ModelReferenceMapper.string(map, 'id'),
@@ -198,8 +219,25 @@ abstract final class ModelConfigurationMapper {
               ModelReferenceMapper.string(map, 'thinkingMode'),
             )
           : ThinkingMode.auto,
+      defaultUserAgent: hasDefaultUserAgent
+          ? DefaultUserAgent.fromStoredName(
+              ModelReferenceMapper.string(map, 'defaultUserAgent'),
+            )
+          : DefaultUserAgent.browser,
+      streaming: streaming,
+      modelStreaming: hasModelStreaming
+          ? _readModelStreaming(map['modelStreaming'])
+          : const {},
       requestTimeoutSeconds: timeout as int?,
     );
+  }
+
+  static Map<String, bool> _readModelStreaming(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value.values.any((item) => item is! bool)) {
+      throw const FormatException();
+    }
+    return value.cast<String, bool>();
   }
 
   static Map<String, String> _readHeaders(Object? value) {

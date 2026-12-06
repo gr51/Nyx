@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 
@@ -176,58 +177,33 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
       children: [
         Text('试一试', style: theme.textTheme.titleSmall),
         const SizedBox(height: 12),
-        SegmentedButton<_RegexPreviewMode>(
+        NyxSegmentedControl<_RegexPreviewMode>(
           key: const Key('regex-preview-mode'),
-          showSelectedIcon: false,
           segments: const [
-            ButtonSegment(
-              value: _RegexPreviewMode.normal,
-              label: Text(
-                '正常运行',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            ButtonSegment(
-              value: _RegexPreviewMode.edit,
-              label: Text(
-                '手动编辑',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            NyxSegment(value: _RegexPreviewMode.normal, label: '正常运行'),
+            NyxSegment(value: _RegexPreviewMode.edit, label: '手动编辑'),
           ],
-          selected: {_mode},
-          onSelectionChanged: (value) {
-            if (value.single == _RegexPreviewMode.edit &&
+          selected: _mode,
+          onChanged: (value) {
+            if (value == _RegexPreviewMode.edit &&
                 _placement == RegexPlacement.worldInfo) {
               setState(() => _placement = RegexPlacement.aiOutput);
             }
-            _chooseMode(value.single);
+            _chooseMode(value);
           },
         ),
         if (_mode == _RegexPreviewMode.normal) ...[
           const SizedBox(height: 12),
-          SegmentedButton<RegexStage>(
+          NyxSegmentedControl<RegexStage>(
             key: const Key('regex-preview-stage'),
-            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(
-                value: RegexStage.message,
-                label: Text('消息', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-              ButtonSegment(
-                value: RegexStage.display,
-                label: Text('显示', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-              ButtonSegment(
-                value: RegexStage.prompt,
-                label: Text('发送', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
+              NyxSegment(value: RegexStage.message, label: '消息'),
+              NyxSegment(value: RegexStage.display, label: '显示'),
+              NyxSegment(value: RegexStage.prompt, label: '发送'),
             ],
-            selected: {_stage},
-            onSelectionChanged: (value) {
-              setState(() => _stage = value.single);
+            selected: _stage,
+            onChanged: (value) {
+              setState(() => _stage = value);
               _schedule();
             },
           ),
