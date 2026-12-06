@@ -23,6 +23,7 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/memory/data/repositories/local_memory_repository.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
+import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -77,7 +78,7 @@ final class AppRepositoryGeneration {
   final StorageStatsRepository storageStats;
   final ChatHistoryRepository history;
   final ResourceExportRepository resourceExports;
-  final PluginPackageRepository plugins;
+  final PluginInstallationRepository plugins;
   final PluginSessionStateRepository pluginStates;
   final MemoryRepository memory;
   final TrashRepository trash;
@@ -191,9 +192,13 @@ final class AppDependencies {
         const UnsupportedChatWorldbookTokenizerProvider(),
   }) {
     final ownedRegex = regex == null ? IsolateRegexMatcher() : null;
-    final ownedPlugins = plugins == null
-        ? LocalPluginPackageRepository()
-        : null;
+    final composition = AppPluginComposition();
+    final PluginInstallationRepository ownedPlugins = plugins == null
+        ? LocalPluginPackageRepository(builtinCatalog: composition.catalog)
+        : PluginInstallationRepositoryAdapter(
+            plugins,
+            builtinCatalog: composition.catalog,
+          );
     AppRepositoryGeneration createRepositories({bool replacement = false}) {
       if (replacement &&
           (generation != null ||
@@ -226,7 +231,7 @@ final class AppDependencies {
         storageStats: storageStats ?? LocalStorageStatsRepository(),
         history: history ?? LocalChatHistoryRepository(),
         resourceExports: resourceExports ?? LocalResourceExportRepository(),
-        plugins: plugins ?? ownedPlugins!,
+        plugins: ownedPlugins,
         pluginStates: pluginStates ?? LocalPluginSessionStateRepository(),
         memory: memory ?? const LocalMemoryRepository(),
         trash: trashRepository,
@@ -237,10 +242,18 @@ final class AppDependencies {
           replacement
               ? HttpChatGenerationRepository(
                   usageStatsRepository: usageRepository,
+                  headerTimeout: const Duration(seconds: 30),
+                  startTimeout: const Duration(seconds: 90),
+                  idleTimeout: const Duration(seconds: 45),
+                  totalTimeout: const Duration(minutes: 5),
                 )
               : generation ??
                     HttpChatGenerationRepository(
                       usageStatsRepository: usageRepository,
+                      headerTimeout: const Duration(seconds: 30),
+                      startTimeout: const Duration(seconds: 90),
+                      idleTimeout: const Duration(seconds: 45),
+                      totalTimeout: const Duration(minutes: 5),
                     ),
         ),
         seedDefaults: resources == null,
@@ -250,6 +263,7 @@ final class AppDependencies {
     final repositories = createRepositories();
     return AppDependencies._(
       reloadApplication: reloadApplication,
+      pluginComposition: composition,
       backup: backup ?? LocalBackupRepository(),
       tokenizerProvider: tokenizerProvider,
       repositories: repositories,
@@ -263,6 +277,7 @@ final class AppDependencies {
 
   AppDependencies._({
     required Future<void> Function() reloadApplication,
+    required this.pluginComposition,
     required BackupRepository backup,
     required this._repositories,
     required this._createRepositories,
@@ -292,12 +307,13 @@ final class AppDependencies {
   final AppRepositoryGeneration Function({bool replacement})
   _createRepositories;
   final ChatWorldbookTokenizerProvider tokenizerProvider;
+  final AppPluginComposition pluginComposition;
   final List<AppRepositoryGeneration> _retiredRepositories = [];
   final List<void Function()> _unregisterWriters = [];
   final Map<AppRepositoryGeneration, List<void Function()>>
   _pendingGenerationWriters = Map.identity();
   final IsolateRegexMatcher? _ownedRegex;
-  final LocalPluginPackageRepository? _ownedPlugins;
+  final PluginInstallationRepository? _ownedPlugins;
   late final BackupLifecycleCoordinator backupLifecycle;
   late final BackupViewModel backupViewModel;
   Future<void>? _initialResourceSeed;
@@ -311,7 +327,7 @@ final class AppDependencies {
   ResourceCatalogRepository get resources => _repositories.resources;
   ResourceBackupService get resourceBackup => _repositories.resourceBackup;
   final RegexMatcher regex;
-  PluginPackageRepository get plugins => _repositories.plugins;
+  PluginInstallationRepository get plugins => _repositories.plugins;
   ChatHistoryRepository get history => _repositories.history;
   ResourceExportRepository get resourceExports => _repositories.resourceExports;
   PluginSessionStateRepository get pluginStates => _repositories.pluginStates;
@@ -511,7 +527,9 @@ final class AppDependencies {
   void invalidateAfterRestore() {
     LocalResourceCatalogRepository.invalidateAfterRestore();
     LocalCharacterRepository.invalidateAfterRestore();
-    _ownedPlugins?.invalidatePending();
+    if (_ownedPlugins case final LocalPluginPackageRepository plugins) {
+      plugins.invalidatePending();
+    }
   }
 
   Future<void> dispose() async {
@@ -526,7 +544,9 @@ final class AppDependencies {
     try {
       await closeRepositories();
     } finally {
-      _ownedPlugins?.invalidatePending();
+      if (_ownedPlugins case final LocalPluginPackageRepository plugins) {
+        plugins.invalidatePending();
+      }
       _ownedRegex?.close();
     }
   }

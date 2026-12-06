@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
@@ -213,15 +214,21 @@ class PluginSlotHost extends StatelessWidget {
           onPressed: onPressed,
         );
       case PluginSlotId.composerToolbar:
-        final selectedHandler = onPressed;
-        return FilterChip(
-          avatar: icon,
-          label: label,
+        return NyxOptionChip(
+          icon: pluginSlotIcon(item.iconName),
+          label: item.label,
+          compact: true,
           selected: item.selected,
-          onSelected: selectedHandler == null ? null : (_) => selectedHandler(),
+          onTap: onPressed,
         );
       case PluginSlotId.composerSuggestions:
-        return ActionChip(avatar: icon, label: label, onPressed: onPressed);
+        return NyxOptionChip(
+          icon: pluginSlotIcon(item.iconName),
+          label: item.label,
+          compact: true,
+          selected: false,
+          onTap: onPressed,
+        );
       case PluginSlotId.chatStatusHud:
         return StatusHudContribution(
           item: item,

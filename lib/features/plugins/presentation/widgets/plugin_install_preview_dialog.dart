@@ -1,5 +1,6 @@
-// 以原生确认对话框展示插件清单、声明权限和版本指纹，确认前不发布任何文件。
+// 以简洁原生确认对话框展示插件名称、版本变更、体积与声明权限，确认前不发布任何文件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/plugin_package.dart';
 
@@ -10,12 +11,15 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
     this.previous,
     this.supportsUpgrade = false,
   });
+
   final PluginInstallPreview preview;
   final PluginInstallation? previous;
   final bool supportsUpgrade;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
     final manifest = preview.manifest;
     final replacing =
         preview.previousDigest != null &&
@@ -23,56 +27,77 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
     final old = previous;
     final comparable = replacing && old?.digest == preview.previousDigest;
     final canUpgrade = comparable && supportsUpgrade;
+    final sizeKb = (preview.uncompressedBytes / 1024).toStringAsFixed(1);
+
     return AlertDialog(
       title: Text(replacing ? '升级插件' : '安装插件'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(manifest.name, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text('${manifest.id} · ${manifest.version}'),
-            if (comparable)
-              Text(
-                '${old!.manifest.version} → ${manifest.version}'
-                ' · ABI ${old.manifest.abiVersion} → ${manifest.abiVersion}',
-              ),
+            Text(manifest.name, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
             Text(
-              'ABI ${manifest.abiVersion} · ${preview.fileCount} 个文件 · ${(preview.uncompressedBytes / 1024).toStringAsFixed(1)} KiB',
+              comparable
+                  ? '版本 ${old!.manifest.version} → ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)'
+                  : '版本 ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)',
+              style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
             ),
-            if (manifest.minAppVersion != null)
-              Text('最低应用版本 ${manifest.minAppVersion}'),
-            const SizedBox(height: 16),
-            Text('声明权限', style: Theme.of(context).textTheme.titleSmall),
-            if (manifest.capabilities.isEmpty) const Text('无'),
-            for (final capability in manifest.capabilities)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('${capability.label}（${capability.id}）'),
+            if (manifest.minAppVersion != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '最低应用版本 ${manifest.minAppVersion}',
+                style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               ),
-            const SizedBox(height: 16),
-            const Text('只安装文件，不会运行插件。'),
-            if (replacing)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  canUpgrade ? '保留上一版。' : '当前无法升级，请重新预览。',
+            ],
+            if (manifest.capabilities.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                '所需权限',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: nyx.muted,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            const SizedBox(height: 12),
-            Text('入口：${manifest.entry}'),
-            const Text('SHA-256'),
-            SelectableText(
-              preview.digest,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (comparable) ...[
               const SizedBox(height: 8),
-              const Text('当前版本 SHA-256'),
-              SelectableText(
-                old!.digest,
-                style: Theme.of(context).textTheme.bodySmall,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final capability in manifest.capabilities)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: nyx.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: nyx.border.withValues(alpha: 0.7),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          capability.label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: nyx.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (replacing && !canUpgrade) ...[
+              const SizedBox(height: 12),
+              Text(
+                '当前无法直接升级，请重新预览后再试。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
               ),
             ],
           ],
@@ -86,11 +111,7 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
         if (!replacing || canUpgrade)
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              replacing
-                  ? (manifest.capabilities.isEmpty ? '确认升级' : '同意权限并升级')
-                  : (manifest.capabilities.isEmpty ? '确认安装' : '同意权限并安装'),
-            ),
+            child: Text(replacing ? '确认升级' : '确认安装'),
           ),
       ],
     );

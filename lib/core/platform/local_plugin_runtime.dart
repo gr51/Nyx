@@ -83,7 +83,6 @@ class PluginRuntimeConfiguration {
               !files.containsKey(path),
         ) ||
         css.toSet().length != css.length ||
-        !capabilities.contains('ui.render') ||
         !localPluginCapabilities.containsAll(capabilities)) {
       throw ArgumentError('Invalid plugin configuration or capability');
     }
@@ -149,7 +148,13 @@ class LocalPluginRuntime
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
   _PluginHostBinding? _channel;
-  int? _viewId;
+  // 执行标识不取决于 AndroidView；热重启后也不复用仍在原生释放中的绑定。
+  static int _nextRuntimeId = 0;
+  final String runtimeId =
+      'plugin-${DateTime.now().microsecondsSinceEpoch}-${_nextRuntimeId++}';
+  bool _allocated = false;
+  int _allocationAttempt = 0;
+  Future<void>? _starting;
   _PluginHostRun? _hostRun;
   int _run = 0;
   bool _documentRevoked = false;
@@ -165,7 +170,7 @@ class LocalPluginRuntime
       epoch: configuration.epoch,
       generation: run,
     ),
-    instanceId: 'plugin-$_viewId-${configuration.instanceId}',
+    instanceId: '$runtimeId-${configuration.instanceId}',
   );
 
   bool _ownsRun(_PluginHostRun hostRun) =>
@@ -264,7 +269,7 @@ class LocalPluginRuntime
   ) {
     // Native state carries the document lease; this opaque URI names the host
     // document internally and is never used as an author-frame origin grant.
-    final hostOrigin = 'nyx-plugin://view-$_viewId';
+    final hostOrigin = 'nyx-plugin://$runtimeId';
     return WebHostDocumentIdentity(
       instance: instance,
       revision: instance.scope.generation,
@@ -361,31 +366,52 @@ class LocalPluginRuntime
     );
   }
 
-  /// 平台视图创建本身失败；原生 start 失败则由 reload 处理。
-  void reportViewFailure() {
-    if (_disposed || _channel != null) return;
-    _revokeDocument();
-    if (_disposed || _channel != null) return;
-    failure = 'view_unavailable';
-    _state.value = PluginRuntimeState.failed;
+  /// 可见 surface 只能引用已分配的执行实例，挂载不启动或重新加载脚本。
+  Map<String, Object?>? get surfaceCreationParams =>
+      _allocated &&
+          !_disposed &&
+          configuration.capabilities.contains('ui.render')
+      ? {...localPluginCreationParams, 'runtimeId': _channel!._suffix}
+      : null;
+
+  /// 由会话执行管理器启动，不要求存在任何 AndroidView。
+  Future<void> start() {
+    if (_disposed || !isCurrent()) return Future<void>.value();
+    return _starting ??= _startExecution();
   }
 
-  /// 仅由可见 AndroidView 的创建回调调用。
-  Future<void> attach(int viewId) async {
-    if (_disposed || _channel != null || viewId < 0 || !isCurrent()) {
-      throw StateError('Plugin view is unavailable');
-    }
-    final channel = _PluginHostBinding('$viewId');
+  Future<void> _startExecution() async {
+    final channel = _PluginHostBinding('$runtimeId-${++_allocationAttempt}');
     _channel = channel;
-    _viewId = viewId;
     channel.listen(_receive);
-    await reload();
+    try {
+      await channel.allocate().timeout(const Duration(seconds: 15));
+      if (_disposed || !identical(_channel, channel) || !isCurrent()) {
+        channel.close();
+        return;
+      }
+      _allocated = true;
+      await reload();
+    } on Exception {
+      if (!_disposed && identical(_channel, channel)) {
+        _revokeDocument();
+        failure = 'runtime_unavailable';
+        _state.value = PluginRuntimeState.failed;
+      }
+      channel.close();
+    }
   }
 
-  /// 在现有可见宿主内新建 WebView；旧 run 的异步结果立即失效。
+  /// 在同一执行绑定内替换 WebView；旧 run 的异步结果立即失效。
   Future<void> reload() async {
+    if (_disposed || !isCurrent()) return;
+    if (!_allocated) {
+      _starting = null;
+      await start();
+      return;
+    }
     final channel = _channel;
-    if (channel == null || _disposed || !isCurrent()) return;
+    if (channel == null) return;
     final previous = _hostRun;
     if (previous != null) {
       _terminateRun(previous, lifecycle: WebHostLifecycleState.disposed);
@@ -476,8 +502,9 @@ class LocalPluginRuntime
       throw PlatformException(code: 'invalid_parameters');
     }
     final cap = m['capability'];
+    final lifecycleMessage = method == 'state' && cap == 'runtime.lifecycle';
     if (!_live(run) ||
-        !configuration.capabilities.contains(cap) ||
+        (!lifecycleMessage && !configuration.capabilities.contains(cap)) ||
         !configuration._scope(run).entries.every((e) => m[e.key] == e.value)) {
       throw PlatformException(code: 'stale_or_denied');
     }
@@ -534,7 +561,7 @@ class LocalPluginRuntime
         }
       }
     }
-    if (method == 'state' && cap == 'ui.render') {
+    if (lifecycleMessage) {
       final status = m['state'];
       if (status == 'ready') {
         final hostRun = _hostRun;
@@ -797,7 +824,7 @@ class LocalPluginRuntime
     }
   }
 
-  void detach() {
+  void _releaseExecution() {
     final channel = _channel;
     final hostRun = _hostRun;
     if (channel == null && hostRun == null) {
@@ -814,7 +841,7 @@ class LocalPluginRuntime
     }
     _run++;
     _channel = null;
-    _viewId = null;
+    _allocated = false;
     _hostRun = null;
     channel?.close();
     hostRun?.adapter.close();
@@ -826,7 +853,7 @@ class LocalPluginRuntime
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    detach();
+    _releaseExecution();
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
   }
@@ -843,14 +870,19 @@ final class _PluginHostRun {
   Future<void>? stopping;
 }
 
-/// 同一宿主视图绑定名上的插件 Pigeon 控制端与原生回调接收端。
+/// 执行实例独占的 Pigeon 控制端；分配与释放由平台管理器完成。
 final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
   _PluginHostBinding(this._suffix)
     : host = web_host.NyxPluginHostApi(messageChannelSuffix: _suffix);
 
+  static final _manager = web_host.NyxPluginRuntimeManagerApi();
   final String _suffix;
   final web_host.NyxPluginHostApi host;
+  Future<void>? _allocation;
+  bool _closed = false;
   Future<Object?> Function(String method, String arguments)? _receive;
+
+  Future<void> allocate() => _allocation ??= _manager.create(_suffix);
 
   void listen(
     Future<Object?> Function(String method, String arguments) receive,
@@ -863,11 +895,15 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
   }
 
   void close() {
+    if (_closed) return;
+    _closed = true;
     _receive = null;
     web_host.NyxPluginHostCallbackApi.setUp(
       null,
       messageChannelSuffix: _suffix,
     );
+    // 原生 create/dispose 同在主线程串行提交；回收不等待可能丢失的 create 回执。
+    unawaited(_manager.dispose(_suffix).catchError((Object _) {}));
   }
 
   Future<Object?> _dispatch(String method, String arguments) {

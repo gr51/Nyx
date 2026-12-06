@@ -30,17 +30,19 @@ export function createNyxSdk(transport, legacyGeneration) {
       const control = controlQueue.length > 0;
       const job = (control ? controlQueue : normalQueue).shift();
       active++; if (!control) normalActive++;
-      Promise.resolve().then(() => { check(); return transport.call(job.operation, job.args); })
+      Promise.resolve().then(() => {
+        check(); job.beforeSend?.(); return transport.call(job.operation, job.args);
+      })
         .then(job.resolve, job.reject).finally(() => {
           active--; if (!control) normalActive--; drain();
         });
     }
   }
-  const wire = (operation, args = {}, control = false) => new Promise((resolve, reject) => {
+  const wire = (operation, args = {}, control = false, beforeSend) => new Promise((resolve, reject) => {
     if (closed) { reject(makeError('stale_context')); return; }
     const queue = control ? controlQueue : normalQueue;
     if (queue.length >= 128) { reject(makeError('pending_limit')); return; }
-    queue.push({operation, args, resolve, reject}); drain();
+    queue.push({operation, args, resolve, reject, beforeSend}); drain();
   });
   // 任意领域API均以异步任务执行，避免IO、用户确认或脚本回调占满短请求槽。
   const call = (operation, args = {}) => operation === 'callbacks.complete' || operation === 'tasks.cancel' || operation === 'generation.stop'
@@ -84,7 +86,8 @@ export function createNyxSdk(transport, legacyGeneration) {
     }
     if (value && typeof value === 'object') {
       const result = {};
-      for (const [key, item] of Object.entries(value)) result[key] = await decodeBytes(item, guard, depth + 1);
+      for (const [key, item] of Object.entries(value)) Object.defineProperty(result, key,
+        {value: await decodeBytes(item, guard, depth + 1), enumerable: true, configurable: true, writable: true});
       return result;
     }
     return value;
@@ -118,7 +121,8 @@ export function createNyxSdk(transport, legacyGeneration) {
     }
     if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
       const result = {};
-      for (const [key, item] of Object.entries(value)) result[key] = await encodeBytes(item, owned, guard, depth + 1);
+      for (const [key, item] of Object.entries(value)) Object.defineProperty(result, key,
+        {value: await encodeBytes(item, owned, guard, depth + 1), enumerable: true, configurable: true, writable: true});
       return result;
     }
     return value;
@@ -150,6 +154,14 @@ export function createNyxSdk(transport, legacyGeneration) {
         }
       }
     }
+    if (event.type === 'generation.reasoning') {
+      const task = tasks.get(event.id);
+      if (task?.onReasoning) {
+        try { task.onReasoning(event.delta); } catch (error) {
+          tasks.delete(event.id); task.reject(error); cancel(event.id).catch(() => {});
+        }
+      }
+    }
     if (event.type === 'subscription.error' || event.type === 'subscription.done') subscriptions.delete(event.id);
     if (event.type === 'event' && event.id && subscriptions.has(event.id)) {
       const handler = subscriptions.get(event.id);
@@ -159,10 +171,13 @@ export function createNyxSdk(transport, legacyGeneration) {
       const handler = subscriptions.get(event.id);
       try { handler(event.key); } catch (_) {}
     }
-    if (event.type === 'callback.cancel') runningCallbacks.delete(event.id);
+    if (event.type === 'callback.cancel') {
+      runningCallbacks.get(event.id)?.controller?.abort();
+      runningCallbacks.delete(event.id);
+    }
     if (event.type === 'callback') {
       const callback = callbacks.get(event.callbackId);
-      const identity = {}, owned = [];
+      const identity = {controller: typeof AbortController === 'function' ? new AbortController() : null}, owned = [];
       const guard = () => {
         check();
         if (runningCallbacks.get(event.id) !== identity) throw makeError('cancelled');
@@ -173,7 +188,7 @@ export function createNyxSdk(transport, legacyGeneration) {
         if (!callback) throw makeError('callback_unavailable');
         const args = await decodeBytes(event.arguments || {}, guard);
         guard();
-        const value = await callback(args);
+        const value = await callback(args, guard, identity.controller?.signal);
         guard();
         return encodeBytes(value ?? null, owned, guard);
       }).then(value => ({id: event.id, ok: true, value}),
@@ -182,6 +197,7 @@ export function createNyxSdk(transport, legacyGeneration) {
           if (closed || runningCallbacks.get(event.id) !== identity) return;
           return wire('callbacks.complete', reply, true);
         }).catch(() => {}).finally(async () => {
+          identity.controller?.abort();
           if (runningCallbacks.get(event.id) === identity) runningCallbacks.delete(event.id);
           for (const id of owned) await wire('bytes.close', {id}, true).catch(() => {});
         });
@@ -198,19 +214,41 @@ export function createNyxSdk(transport, legacyGeneration) {
     let resolve, reject;
     const result = new Promise((yes, no) => { resolve = yes; reject = no; });
     result.catch(() => {});
-    const task = {resolve, reject, onDelta: options.onDelta, promise: result};
+    const task = {resolve, reject, onDelta: options.onDelta, onReasoning: options.onReasoning, promise: result, started: false};
     tasks.set(taskId, task);
-    const direct = operation.startsWith('generation.');
-    wire(direct ? operation : 'tasks.start', direct
-      ? {...argumentsValue, taskId} : {id: taskId, operation, arguments: argumentsValue})
-      .catch(error => {
-        if (tasks.get(taskId) !== task) return;
-        tasks.delete(taskId); reject(error);
-      });
+    const direct = operation.startsWith('generation.'), owned = [];
+    let prepared = false, settled = false;
+    const release = () => {
+      if (!prepared || !settled) return;
+      for (const id of owned.splice(0)) wire('bytes.close', {id}, true).catch(() => {});
+    };
+    const guard = () => {
+      check();
+      if (tasks.get(taskId) !== task) throw makeError('cancelled');
+    };
+    result.then(() => { settled = true; release(); }, () => { settled = true; release(); });
+    Promise.resolve().then(() => encodeBytes(argumentsValue, owned, guard)).then(encoded => {
+      guard();
+      task.accepted = wire(direct ? operation : 'tasks.start', direct
+        ? {...encoded, taskId} : {id: taskId, operation, arguments: encoded}, false,
+        () => { guard(); task.started = true; });
+      return task.accepted;
+    }).catch(error => {
+      if (tasks.get(taskId) !== task) return;
+      tasks.delete(taskId); reject(error);
+    }).finally(() => { prepared = true; release(); });
     Object.defineProperties(result, {id: {value: taskId}, cancel: {value: () => cancel(taskId)}});
     return result;
   };
-  const cancel = id => wire('tasks.cancel', {id}, true);
+  const cancel = id => {
+    const task = tasks.get(id);
+    if (task && !task.started) {
+      tasks.delete(id); task.reject(makeError('cancelled'));
+      return Promise.resolve(true);
+    }
+    // 已发送的启动请求先取到确认，再取消，避免控制消息抢先于启动抵达宿主。
+    return Promise.resolve(task?.accepted).catch(() => {}).then(() => wire('tasks.cancel', {id}, true));
+  };
   const registerCallback = (callback, prefix = 'callback') => {
     check();
     if (typeof callback !== 'function') throw makeError('invalid_arguments');
@@ -245,11 +283,23 @@ export function createNyxSdk(transport, legacyGeneration) {
   const register = (operation, value) => {
     const copy = {...value};
     let ownedCallback;
-    const fn = copy.callback || copy.callbackId || copy.action || copy.onAction;
+    let fn = copy.callback || copy.callbackId || copy.action || copy.onAction;
+    if (operation === 'extensions.registerCardRuntime') {
+      fn = copy.attach || fn;
+      if (typeof copy.buildSurface === 'function') {
+        const buildSurface = copy.buildSurface;
+        const attach = typeof fn === 'function' ? fn : callbacks.get(fn);
+        fn = args => args.phase === 'surface' ? buildSurface(args) : attach?.(args);
+        copy.renderSurface = true;
+      }
+      delete copy.attach; delete copy.buildSurface;
+    }
     delete copy.callback; delete copy.action; delete copy.onAction;
     if (typeof fn === 'function') copy.callbackId = ownedCallback = registerCallback(fn);
     return call(operation, copy).then(result => {
       const kind = operation === 'commands.register' ? 'command' : operation === 'ui.register' ? 'ui'
+        : operation === 'tools.register' ? 'tool'
+        : operation === 'plugins.registerService' ? 'service' : operation === 'macros.register' ? 'macro'
         : operation.slice('extensions.register'.length).replace(/^./, letter => letter.toLowerCase());
       const key = `${kind}/${result.id}`;
       const previous = registrations.get(key);
@@ -261,9 +311,68 @@ export function createNyxSdk(transport, legacyGeneration) {
         registrations.set(key, identity);
       }
       return {...result, dispose: () => unregister(operation === 'commands.register' ? 'commands.unregister'
-        : operation === 'ui.register' ? 'ui.unregister' : 'extensions.unregister', key,
+        : operation === 'ui.register' ? 'ui.unregister' : operation === 'tools.register' ? 'tools.unregister' : operation === 'plugins.registerService'
+          ? 'plugins.unregisterService' : operation === 'macros.register' ? 'macros.unregister' : 'extensions.unregister', key,
         kind === 'command' ? {name: result.id} : {kind, id: result.id}, identity)};
     }, error => { if (ownedCallback) callbacks.delete(ownedCallback); throw error; });
+  };
+
+  // 文档走 UTF-8 字节通道；保留任务身份与取消，不让包装 Promise 丢失控制能力。
+  const mapTask = (task, convert) => {
+    const mapped = task.then(convert);
+    mapped.catch(() => {});
+    Object.defineProperties(mapped, {id: {value: task.id}, cancel: {value: task.cancel}});
+    return mapped;
+  };
+  const documentBytes = value => {
+    check();
+    let json;
+    try { json = JSON.stringify(value); } catch (_) { throw makeError('invalid_arguments'); }
+    if (typeof json !== 'string') throw makeError('invalid_arguments');
+    const bytes = new TextEncoder().encode(json);
+    if (bytes.length > maxByteLength) throw makeError('response_too_large');
+    return bytes;
+  };
+  const readDocument = value => {
+    if (value === null || !Array.isArray(value)) return value;
+    try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); }
+    catch (_) { throw makeError('invalid_response'); }
+  };
+
+  // 文本流与结构化终态共享有界消费队列；工具调用只在 done 中交付，不伪装成文字。
+  const streamGeneration = (operation, request, taskId, onDelta, onReasoning) => {
+    const chunks = [];
+    let units = 0, ended = false, streamError, wake, iterating = false, handler = onDelta;
+    const notify = () => { const resolve = wake; wake = null; if (resolve) resolve(); };
+    const receive = delta => {
+      if (typeof handler === 'function') { handler(delta); return; }
+      if (chunks.length >= 128 || units + delta.length > 1048576) throw makeError('consumer_too_slow');
+      chunks.push(delta); units += delta.length; notify();
+    };
+    const done = startTask(operation, {request}, taskId, {onDelta: receive, onReasoning});
+    done.then(() => { ended = true; notify(); }, error => { streamError = error; ended = true; notify(); });
+    return Object.freeze({
+      id: taskId, done, cancel: () => cancel(taskId),
+      onDelta(fn) {
+        if (iterating || typeof fn !== 'function') throw makeError('invalid_arguments');
+        handler = fn;
+        while (chunks.length) { const delta = chunks.shift(); units -= delta.length; fn(delta); }
+      },
+      [Symbol.asyncIterator]() {
+        if (iterating || handler) throw makeError('stream_already_consumed');
+        iterating = true;
+        return {
+          async next() {
+            while (!chunks.length && !ended) await new Promise(resolve => { wake = resolve; });
+            if (streamError) throw streamError;
+            if (!chunks.length) return {done: true};
+            const value = chunks.shift(); units -= value.length;
+            return {value, done: false};
+          },
+          async return() { if (!ended) await cancel(taskId); ended = true; chunks.length = 0; notify(); return {done: true}; },
+        };
+      },
+    });
   };
 
   const api = {
@@ -324,9 +433,39 @@ export function createNyxSdk(transport, legacyGeneration) {
     resources: {
       read() { return call('resources.read'); },
       requestOverrides(overrides) { return call('resources.requestOverrides', {overrides}); },
+      catalog(options = {}) { return call('resources.catalog', options); },
+      list(kind, options = {}) { return call('resources.list', {...options, kind}); },
+      get(kind, id, options = {}) {
+        return mapTask(call('resources.get', {...options, kind, id}), readDocument);
+      },
+      create(kind, content, options = {}) {
+        return mapTask(call('resources.create', {...options, kind, contentBytes: documentBytes(content)}), readDocument);
+      },
+      update(kind, id, content, options = {}) {
+        return mapTask(call('resources.update', {...options, kind, id, contentBytes: documentBytes(content)}), readDocument);
+      },
+      delete(kind, id, options = {}) { return call('resources.delete', {...options, kind, id}); },
+      currentPreset() { return mapTask(call('resources.currentPreset'), readDocument); },
+      currentPersona() { return mapTask(call('resources.currentPersona'), readDocument); },
+      currentModel() { return mapTask(call('resources.currentModel'), readDocument); },
+      currentCharacter() { return mapTask(call('character.read'), readDocument); },
     },
     files: {readAsset(path) { return call('files.readAsset', {path});}},
-    network: {request(value) { return call('network.request', value);}},
+    network: {
+      request(value) {
+        const request = {...value};
+        if (typeof request.body === 'string' && request.body.length > 32 * 1024) {
+          request.bodyBytes = new TextEncoder().encode(request.body);
+          delete request.body;
+        }
+        return mapTask(call('network.request', request), response => {
+          if (!response || !Object.prototype.hasOwnProperty.call(response, 'bodyBytes')) return response;
+          const {bodyBytes, ...metadata} = response;
+          try { return {...metadata, body: new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(bodyBytes))}; }
+          catch (_) { throw makeError('invalid_response'); }
+        });
+      },
+    },
     tables: {
       read(table) { return call('tables.read', {table}); },
       replace(table, rows) { return call('tables.replace', {table, rows}); },
@@ -338,42 +477,98 @@ export function createNyxSdk(transport, legacyGeneration) {
       request(prompt, taskId) { return startTask('generation.request', {prompt}, taskId); },
       requestRaw(request, taskId) { return startTask('generation.requestRaw', {request}, taskId); },
       requestRawDetailed(request, taskId) { return startTask('generation.requestRawDetailed', {request}, taskId); },
+      runTools(request, options = {}) {
+        return mapTask(startTask('generation.runTools', {request,
+          selectedTools: options.tools, limits: options.limits,
+          stream: !!(options.onDelta || options.onReasoning)}, options.taskId,
+          {onDelta: options.onDelta, onReasoning: options.onReasoning}), readDocument);
+      },
       streamRaw(request, taskId = fresh('generation'), onDelta) {
-        const chunks = [];
-        let units = 0, ended = false, streamError, wake, iterating = false, handler = onDelta;
-        const notify = () => { const resolve = wake; wake = null; if (resolve) resolve(); };
-        const receive = delta => {
-          if (typeof handler === 'function') { handler(delta); return; }
-          if (chunks.length >= 128 || units + delta.length > 1048576) throw makeError('consumer_too_slow');
-          chunks.push(delta); units += delta.length; notify();
-        };
-        const done = startTask('generation.streamRaw', {request}, taskId, {onDelta: receive});
-        done.then(() => { ended = true; notify(); }, error => { streamError = error; ended = true; notify(); });
-        return Object.freeze({
-          id: taskId, done, cancel: () => cancel(taskId),
-          onDelta(fn) {
-            if (iterating || typeof fn !== 'function') throw makeError('invalid_arguments');
-            handler = fn;
-            while (chunks.length) { const delta = chunks.shift(); units -= delta.length; fn(delta); }
-          },
-          [Symbol.asyncIterator]() {
-            if (iterating || handler) throw makeError('stream_already_consumed');
-            iterating = true;
-            return {
-              async next() {
-                while (!chunks.length && !ended) await new Promise(resolve => { wake = resolve; });
-                if (streamError) throw streamError;
-                if (!chunks.length) return {done: true};
-                const value = chunks.shift(); units -= value.length;
-                return {value, done: false};
-              },
-              async return() { if (!ended) await cancel(taskId); ended = true; chunks.length = 0; notify(); return {done: true}; },
-            };
-          },
-        });
+        return streamGeneration('generation.streamRaw', request, taskId, onDelta);
+      },
+      streamRawDetailed(request, options = {}) {
+        return streamGeneration('generation.streamRawDetailed', request,
+          options.taskId || fresh('generation'), options.onDelta, options.onReasoning);
       },
       stop(taskId) { return cancel(taskId); },
       legacy: legacyGeneration,
+    },
+    tools: {
+      register(value) {
+        const action = value?.execute || value?.action;
+        if (typeof action !== 'function') throw makeError('invalid_arguments');
+        const {execute, action: ignoredAction, ...descriptor} = value;
+        return register('tools.register', {...descriptor, callback: (args, guard, signal) =>
+          action(args.arguments, Object.freeze({...args.context, checkCurrent: guard, signal}))});
+      },
+      unregister(name) { return unregister('tools.unregister', `tool/${name}`, {id: name}); },
+      list(options = {}) { return call('tools.list', {includePeers: !!options.includePeers}); },
+      invoke(tool, argumentsValue = {}, options = {}) {
+        return startTask('tools.invoke', {pluginId: tool.pluginId, serviceId: tool.serviceId,
+          registrationId: tool.registrationId, arguments: argumentsValue,
+          timeoutMs: options.timeoutMs, parentRequestId: options.parentRequestId}, options.taskId);
+      },
+    },
+    macros: {
+      register(value) {
+        if (!value || typeof value.expand !== 'function') throw makeError('invalid_arguments');
+        const {expand, ...descriptor} = value;
+        return register('macros.register', {...descriptor, callback: (args, guard, signal) =>
+          expand(args.argument, Object.freeze({...args.context, checkCurrent: guard, signal}))});
+      },
+      unregister(name) { return unregister('macros.unregister', `macro/${name}`, {id: name}); },
+      expand(text) { return call('macros.expand', {text}); },
+    },
+    records: {
+      read(collection) { return call('records.read', {collection}); },
+      get(collection, id) { return call('records.get', {collection, id}); },
+      put(collection, id, value, options = {}) {
+        return call('records.put', {collection, id, value, expectedRevision: options.expectedRevision});
+      },
+      remove(collection, id, options = {}) {
+        return call('records.remove', {collection, id, expectedRevision: options.expectedRevision});
+      },
+    },
+    plugins: {
+      list(options = {}) { return call('plugins.list', options); },
+      get(pluginId) { return call('plugins.get', {pluginId}); },
+      waitFor(pluginId, options = {}) {
+        return startTask('plugins.waitFor', {...options, pluginId}, options.taskId);
+      },
+      call(pluginId, serviceId, method, argumentsValue = null, options = {}) {
+        return startTask('plugins.call', {...options, pluginId, serviceId, method,
+          arguments: argumentsValue}, options.taskId);
+      },
+      async connect(pluginId, serviceId) {
+        const peer = await call('plugins.get', {pluginId});
+        if (!peer) throw makeError('peer_unavailable');
+        const service = peer.services.find(value => value.id === serviceId);
+        if (!service) throw makeError('service_unavailable');
+        const invoke = (method, argumentsValue = null, options = {}) =>
+          startTask('plugins.call', {...options, pluginId, serviceId, method,
+            arguments: argumentsValue, registrationId: service.registrationId}, options.taskId);
+        return Object.freeze({...service, pluginId, call: invoke,
+          methods: Object.freeze(Object.fromEntries(service.methods.map(method =>
+            [method, (argumentsValue, options) => invoke(method, argumentsValue, options)])))});
+      },
+      registerService(value) {
+        if (!value || !value.methods || typeof value.methods !== 'object') throw makeError('invalid_arguments');
+        const methods = Object.freeze({...value.methods});
+        if (!Object.values(methods).every(method => typeof method === 'function')) throw makeError('invalid_arguments');
+        return register('plugins.registerService', {...value, methods: Object.keys(methods),
+          callback: async (payload, guard, signal) => {
+            guard();
+            if (!Object.prototype.hasOwnProperty.call(methods, payload.method)) throw makeError('method_unavailable');
+            const context = Object.freeze({...payload.context, signal, checkCurrent: guard,
+              call(pluginId, serviceId, method, argumentsValue = null, options = {}) {
+                guard();
+                return startTask('plugins.call', {...options, pluginId, serviceId, method,
+                  arguments: argumentsValue, parentRequestId: payload.context.requestId}, options.taskId);
+              }});
+            return methods[payload.method](payload.arguments, context);
+          }});
+      },
+      unregisterService(id) { return unregister('plugins.unregisterService', `service/${id}`, {id}); },
     },
     commands: {
       register(value) { return register('commands.register', value); },
@@ -386,6 +581,9 @@ export function createNyxSdk(transport, legacyGeneration) {
       unregister(id) { return unregister('ui.unregister', `ui/${id}`, {id}); },
       showOverlay(id) { return call('ui.showOverlay', {id}); },
       dismissOverlay(id) { return call('ui.dismissOverlay', {id}); },
+      popup(request, taskId) { return startTask('ui.popup', request, taskId); },
+      notify(request) { return call('ui.notify', request); },
+      clearNotices(id) { return call('ui.clearNotices', {id}); },
     },
     extensions: {
       register(kind, value) { return register(`extensions.register${kind[0].toUpperCase()}${kind.slice(1)}`, value); },
@@ -399,11 +597,14 @@ export function createNyxSdk(transport, legacyGeneration) {
     for (const task of tasks.values()) task.reject(makeError('stale_context'));
     for (const job of [...controlQueue, ...normalQueue]) job.reject(makeError('stale_context'));
     controlQueue.length = 0; normalQueue.length = 0;
-    tasks.clear(); callbacks.clear(); runningCallbacks.clear(); registrations.clear(); subscriptions.clear(); listeners.clear();
+    tasks.clear(); callbacks.clear();
+    for (const callback of runningCallbacks.values()) callback.controller?.abort();
+    runningCallbacks.clear(); registrations.clear(); subscriptions.clear(); listeners.clear();
     try { unsubscribeTransport?.(); } catch (_) {}
     globalThis.removeEventListener?.('pagehide', close);
   };
-  for (const kind of ['PromptProcessor', 'ReplyProcessor', 'MessageRenderer', 'SessionLayer', 'Importer', 'Exporter', 'CardRuntime']) {
+  for (const kind of ['PromptProcessor', 'ReplyProcessor', 'MessageRenderer', 'SessionLayer', 'Importer', 'Exporter', 'CardRuntime',
+    'ReplyVariableProjection', 'RuleImportInterpreter', 'StatusHudSource']) {
     api.extensions[`register${kind}`] = value => register(`extensions.register${kind}`, value);
   }
   Object.defineProperty(api, 'dispose', {value: close});

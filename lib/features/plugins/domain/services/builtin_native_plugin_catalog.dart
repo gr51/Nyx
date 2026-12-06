@@ -38,6 +38,17 @@ final class BuiltinNativePluginEntry {
   final Object? cardSurface;
   final Set<String> cardProtocols;
 
+  /// 随应用提供的插件仍使用统一安装身份；原生入口由此目录作为来源适配器解析。
+  PluginInstallationRecord get installation => PluginInstallationRecord(
+    id: manifest.id,
+    name: manifest.name,
+    version: manifest.version,
+    digest: release.digest,
+    source: PluginSource.appProvided,
+    installedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    capabilityIds: manifest.contributions.permissions,
+  );
+
   void validate() {
     manifest.validate();
     for (final (value, limit) in [(summary, 240), (replacesStWorkflow, 160)]) {
@@ -45,7 +56,7 @@ final class BuiltinNativePluginEntry {
           value != value.trim() ||
           value.length > limit ||
           RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)) {
-        throw const PluginPackageException('builtin_catalog', '内置插件摘要无效');
+        throw const PluginPackageException('builtin_catalog', '随应用提供的插件摘要无效');
       }
     }
   }
@@ -61,7 +72,7 @@ final class BuiltinNativePluginCatalog {
       if (_byId.containsKey(entry.id)) {
         throw PluginPackageException(
           'builtin_catalog',
-          '内置插件 ID 重复：${entry.id}',
+          '随应用提供的插件 ID 重复：${entry.id}',
         );
       }
       _byId[entry.id] = entry;
@@ -99,7 +110,7 @@ final class BuiltinNativePluginCatalog {
         release.digest != entry.release.digest ||
         jsonEncode(release.manifest.toJson()) !=
             jsonEncode(entry.manifest.toJson())) {
-      throw const PluginPackageException('builtin_catalog', '内置插件发布标识不匹配');
+      throw const PluginPackageException('builtin_catalog', '随应用提供的插件发布标识不匹配');
     }
     await entry.entrypoint(release, host);
   }

@@ -1,4 +1,4 @@
-// MVU 第一方插件的清单标识、版本与依赖声明：依赖酒馆格式插件，功能不进入核心。
+// MVU 插件的清单标识、版本与依赖声明：依赖酒馆格式插件，功能不进入核心。
 import 'package:nyx/features/tavern_format_plugin/domain/tavern_format_plugin_ids.dart';
 
 abstract final class MvuPluginIds {

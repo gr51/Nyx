@@ -31,7 +31,7 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     val epoch = scope.getLong("sessionEpoch")
     val generation = scope.getLong("run")
     val capabilities = (config["capabilities"] as List<*>).toSet().also {
-        require("ui.render" in it && supported.containsAll(it))
+        require(supported.containsAll(it))
     }
     val methods = setOf("plugin.request")
     @Volatile private var hostCurrent: (() -> Boolean)? = null
@@ -103,6 +103,7 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
                 put("generationId", generation)
                 put("documentLeaseId", documentLeaseId)
                 put("entry", "${PluginAssetPolicy.ASSET_PREFIX}pkg/$entry")
+                put("ui", "ui.render" in capabilities)
                 put("chat", "chat.read" in capabilities)
                 put("storage", "storage.local" in capabilities)
                 put("generation", "chat.generate" in capabilities)

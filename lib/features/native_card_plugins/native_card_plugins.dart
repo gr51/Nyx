@@ -1,4 +1,4 @@
-// 原生卡 L4 第一方插件统一导出：开场选择、角色编队、增强状态栏的清单、启动入口与配置绑定。
+// 原生卡 L4 插件统一导出：开场选择、角色编队、增强状态栏的清单、启动入口与配置绑定。
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -11,8 +11,11 @@ import 'presentation/services/status_hud_plugin.dart';
 
 export 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart'
     show NativeCardPluginConfigs, nativeCardPluginsVariable;
-export 'presentation/services/opening_selector_plugin.dart' show OpeningSelectorPlugin;
-export 'presentation/services/roster_selector_plugin.dart' show RosterSelectorPlugin;
+
+export 'presentation/services/opening_selector_plugin.dart'
+    show OpeningSelectorPlugin;
+export 'presentation/services/roster_selector_plugin.dart'
+    show RosterSelectorPlugin;
 export 'presentation/services/status_hud_plugin.dart' show StatusHudPlugin;
 export 'presentation/widgets/nyx_interactive_primitives.dart';
 

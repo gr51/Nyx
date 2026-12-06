@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/plugin_abi_v2.dart';
 
@@ -66,10 +67,32 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
     });
   }
 
-  void _reset() {
+  Future<void> _reset() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('恢复默认值？'),
+        content: const Text('当前插件的所有选项将恢复默认值。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('恢复默认值'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
     setState(() => _resetRevision++);
     for (final field in widget.fields) {
-      _save(field, field.defaultValue, retry: _edits[field.key]?.failed == true);
+      _save(
+        field,
+        field.defaultValue,
+        retry: _edits[field.key]?.failed == true,
+      );
     }
   }
 
@@ -87,10 +110,7 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
       if (widget.fields.isNotEmpty)
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
-            onPressed: _reset,
-            child: const Text('恢复默认值'),
-          ),
+          child: TextButton(onPressed: _reset, child: const Text('恢复默认值')),
         ),
     ],
   );
@@ -124,58 +144,127 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
           resetRevision: _resetRevision,
         );
       case PluginSettingFieldType.select:
-        control = InputDecorator(
-          decoration: InputDecoration(
-            labelText: field.label,
-            helperText: description,
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: value is String && field.options.contains(value)
-                  ? value
-                  : null,
-              items: [
-                for (final option in field.options)
-                  DropdownMenuItem(
-                    value: option,
-                    child: Text(option, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: field.options.isEmpty ? null : onChanged,
-            ),
-          ),
+        control = NyxSelectField<String?>(
+          label: field.label,
+          helperText: description,
+          value: value is String && field.options.contains(value)
+              ? value
+              : null,
+          enabled: field.options.isNotEmpty,
+          options: [
+            for (final option in field.options)
+              NyxSelectOption<String?>(value: option, label: option),
+          ],
+          onChanged: field.options.isEmpty ? null : onChanged,
         );
       case PluginSettingFieldType.slider:
-        final min = field.min ?? 0.0;
-        final max = field.max ?? 1.0;
-        final position = value is num && value.isFinite
-            ? value.toDouble().clamp(min, max).toDouble()
-            : min;
-        control = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(field.label, style: Theme.of(context).textTheme.titleSmall),
-            if (description != null) Text(description),
-            Slider(
-              min: min,
-              max: max,
-              value: position,
-              semanticFormatterCallback: (current) =>
-                  '${field.label} ${current.toStringAsPrecision(4)}',
-              onChanged: onChanged,
-            ),
-          ],
+        control = _SettingSlider(
+          field: field,
+          value: value,
+          onChanged: onChanged,
+          resetRevision: _resetRevision,
         );
     }
     if (edit?.failed != true) return control;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         control,
-        TextButton(
-          onPressed: () => _save(field, edit!.value, retry: true),
-          child: const Text('保存失败，重试'),
+        Semantics(
+          liveRegion: true,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '保存失败',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              TextButton.icon(
+                onPressed: () => _save(field, edit!.value, retry: true),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text('重试保存${field.label}'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingSlider extends StatefulWidget {
+  const _SettingSlider({
+    required this.field,
+    required this.value,
+    required this.onChanged,
+    required this.resetRevision,
+  });
+
+  final PluginSettingField field;
+  final Object? value;
+  final ValueChanged<Object?> onChanged;
+  final int resetRevision;
+
+  @override
+  State<_SettingSlider> createState() => _SettingSliderState();
+}
+
+class _SettingSliderState extends State<_SettingSlider> {
+  double? _draft;
+
+  @override
+  void didUpdateWidget(covariant _SettingSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value ||
+        oldWidget.resetRevision != widget.resetRevision) {
+      _draft = null;
+    }
+  }
+
+  String _label(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsPrecision(4);
+
+  @override
+  Widget build(BuildContext context) {
+    final field = widget.field;
+    final min = field.min ?? 0.0;
+    final max = field.max ?? 1.0;
+    final value = widget.value;
+    final position =
+        (_draft ?? (value is num && value.isFinite ? value.toDouble() : min))
+            .clamp(min, max)
+            .toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Text(field.label, style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              _label(position),
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ],
+        ),
+        if (field.description != null) ...[
+          const SizedBox(height: 4),
+          Text(field.description!),
+        ],
+        Slider(
+          min: min,
+          max: max,
+          value: position,
+          label: _label(position),
+          semanticFormatterCallback: (current) =>
+              '${field.label} ${_label(current)}',
+          onChanged: (next) => setState(() => _draft = next),
+          onChangeEnd: widget.onChanged,
         ),
       ],
     );
@@ -258,8 +347,11 @@ class _SettingTextFieldState extends State<_SettingTextField> {
     decoration: InputDecoration(
       labelText: widget.field.label,
       helperText: widget.field.description,
+      helperMaxLines: 4,
       errorText: _error,
     ),
+    textInputAction: TextInputAction.done,
+    onSubmitted: (_) => _focus.unfocus(),
     onChanged: _change,
   );
 }

@@ -26,6 +26,7 @@ abstract final class PluginInstallationReceiptCodec {
       'manifest': PluginManifestCodec.encode(installation.manifest),
       'digest': installation.digest,
       'installedAt': installation.installedAt.toIso8601String(),
+      'source': installation.source.id,
       'grants': installation.grantedCapabilities
           .map((item) => item.id)
           .toList(),
@@ -40,7 +41,7 @@ abstract final class PluginInstallationReceiptCodec {
       if (bytes.length > maxBytes) _fail('插件安装记录过大');
       final value = jsonDecode(utf8.decode(bytes));
       if (value is! Map<String, dynamic> ||
-          value.length != 5 ||
+          (value.length != 5 && value.length != 6) ||
           !value.keys.toSet().containsAll({
             'manifest',
             'digest',
@@ -48,14 +49,22 @@ abstract final class PluginInstallationReceiptCodec {
             'grants',
             'files',
           }) ||
+          (value.length == 6 && !value.containsKey('source')) ||
           value['digest'] is! String ||
           value['installedAt'] is! String ||
+          (value.containsKey('source') && value['source'] is! String) ||
           value['grants'] is! List ||
           value['files'] is! Map<String, dynamic>) {
         _fail('插件安装记录无效');
       }
       final digest = value['digest'] as String;
       if (!PluginManifestCodec.validDigest(digest)) _fail('插件安装指纹无效');
+      final source = PluginSource.tryParse(
+        value['source'] as String? ?? PluginSource.externalPackage.id,
+      );
+      if (source != PluginSource.externalPackage) {
+        _fail('插件安装来源无效');
+      }
       final manifest = PluginManifestCodec.decode(
         utf8.encode(jsonEncode(value['manifest'])),
       );
@@ -105,6 +114,7 @@ abstract final class PluginInstallationReceiptCodec {
           digest: digest,
           installedAt: DateTime.parse(value['installedAt'] as String),
           grantedCapabilities: manifest.capabilities,
+          source: source!,
         ),
         hashes,
       );

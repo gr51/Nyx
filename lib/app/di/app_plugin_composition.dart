@@ -1,4 +1,4 @@
-// 在应用组合根登记第一方插件，并为工坊与聊天提供同一目录的稳定运行配置。
+// 在应用组合根登记随应用提供的插件，并为工坊与聊天提供稳定运行配置。
 import 'package:nyx/features/mvu_plugin/mvu_native_plugin.dart';
 import 'package:nyx/features/native_card_plugins/native_card_plugins.dart';
 import 'package:nyx/features/phone_plugin/phone_native_plugin.dart';
@@ -11,8 +11,9 @@ import 'package:nyx/features/tavern_helper_plugin/tavern_helper_native_plugin.da
 import 'package:nyx/features/tavern_helper_plugin/presentation/widgets/tavern_helper_card_surface.dart';
 
 final class AppPluginComposition {
-  AppPluginComposition()
-    : catalog = BuiltinNativePluginCatalog(entries: _builtinEntries());
+  AppPluginComposition({BuiltinNativePluginCatalog? catalog})
+    : catalog =
+          catalog ?? BuiltinNativePluginCatalog(entries: _builtinEntries());
 
   final BuiltinNativePluginCatalog catalog;
   final _configurations = <String, AppSessionPluginConfiguration>{};
@@ -43,19 +44,6 @@ final class AppPluginComposition {
 
   static List<BuiltinNativePluginEntry> _builtinEntries() => [
     BuiltinNativePluginEntry(
-      manifest: DynamicStoryEventsNativePlugin.manifest(),
-      entrypoint: DynamicStoryEventsNativePlugin.start,
-      summary: '在关键回合独立推演剧情事件与分支转折，支持冷却与单轮提示注入。',
-      replacesStWorkflow: 'JSR / TSE 动态事件推演与提示注入',
-      defaultEnabled: false,
-    ),
-    BuiltinNativePluginEntry(
-      manifest: PhoneNativePlugin.manifest(),
-      entrypoint: PhoneNativePlugin.start,
-      summary: '会话内的原生小手机：消息、联系人、动态与备忘，模型的结构化手机事件写入手机，手机聊天注入提示词。',
-      replacesStWorkflow: '小手机 / 手机聊天类前端卡片',
-    ),
-    BuiltinNativePluginEntry(
       manifest: TavernFormatNativePlugin.manifest(),
       entrypoint: TavernFormatNativePlugin.start,
       summary: '导入酒馆预设、世界书与正则，并把当前会话导出为酒馆 JSONL 聊天记录。酒馆助手与 MVU 插件依赖它。',
@@ -82,10 +70,24 @@ final class AppPluginComposition {
         summary: plugin.summary,
         replacesStWorkflow: plugin.replacesStWorkflow,
       ),
+    BuiltinNativePluginEntry(
+      manifest: PhoneNativePlugin.manifest(),
+      entrypoint: PhoneNativePlugin.start,
+      summary: '会话内的原生小手机：消息、联系人、动态与备忘，模型的结构化手机事件写入手机，手机聊天注入提示词。',
+      replacesStWorkflow: '小手机 / 手机聊天类前端卡片',
+      defaultEnabled: false,
+    ),
+    BuiltinNativePluginEntry(
+      manifest: DynamicStoryEventsNativePlugin.manifest(),
+      entrypoint: DynamicStoryEventsNativePlugin.start,
+      summary: '在关键回合独立推演剧情事件与分支转折，支持冷却与单轮提示注入。',
+      replacesStWorkflow: 'JSR / TSE 动态事件推演与提示注入',
+      defaultEnabled: false,
+    ),
   ];
 }
 
-/// 聊天只接收入口与展示契约，不负责选择或构造具体第一方插件。
+/// 聊天只接收入口与展示契约，不负责选择或构造具体插件。
 final class AppSessionPluginConfiguration {
   const AppSessionPluginConfiguration({
     required this.registrations,

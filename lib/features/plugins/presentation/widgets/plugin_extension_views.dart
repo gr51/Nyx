@@ -5,10 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/extensions/nyx_plugin_extensions.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
+import 'plugin_sandbox_html.dart';
 import 'plugin_session_routes.dart';
 import 'plugin_slot_host.dart';
 
-/// 由聊天页提供的正文渲染器，Markdown 与 HTML 片段都交给它展示。
+/// 由聊天页提供的 Markdown 正文渲染器；HTML 使用独立的只读沙箱展示。
 typedef PluginMarkdownBuilder = Widget Function(
   BuildContext context,
   String text,
@@ -20,7 +21,7 @@ Widget buildPluginContent(
   PluginMarkdownBuilder markdown,
 ) => switch (content) {
   NyxMarkdownContent(markdown: final text) => markdown(context, text),
-  NyxHtmlContent(:final html) => markdown(context, html),
+  NyxHtmlContent(:final html) => PluginSandboxHtml(html: html),
   NyxWidgetContent(:final build) => switch (build(context)) {
     final Widget widget => widget,
     _ => const SizedBox.shrink(),

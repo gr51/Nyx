@@ -1,5 +1,6 @@
 // 小手机内的文字输入弹窗：发动态、写评论、新建备忘共用，返回去除空白后的文字，取消时返回 null。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/phone_state.dart';
 
@@ -70,13 +71,22 @@ class _PhoneTextDialogState extends State<_PhoneTextDialog> {
       spacing: 12,
       children: [
         if (widget.withTitle) ...[
-          SegmentedButton<bool>(
+          NyxSegmentedControl<bool>(
+            compact: true,
             segments: const [
-              ButtonSegment(value: false, label: Text('备忘录'), icon: Icon(Icons.sticky_note_2_outlined)),
-              ButtonSegment(value: true, label: Text('相册卡片'), icon: Icon(Icons.photo_outlined)),
+              NyxSegment(
+                value: false,
+                label: '备忘录',
+                icon: Icons.sticky_note_2_outlined,
+              ),
+              NyxSegment(
+                value: true,
+                label: '相册卡片',
+                icon: Icons.photo_outlined,
+              ),
             ],
-            selected: {_photo},
-            onSelectionChanged: (value) => setState(() => _photo = value.first),
+            selected: _photo,
+            onChanged: (value) => setState(() => _photo = value),
           ),
           TextField(
             controller: _title,

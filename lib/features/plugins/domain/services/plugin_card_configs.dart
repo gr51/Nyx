@@ -5,7 +5,7 @@ import 'dart:async';
 const nativeCardPluginsVariable = 'nativeCardPlugins';
 
 /// 会话级配置目录。宿主绑定当前卡片的 `card.native`，插件按会话读取。
-/// 放在插件领域层而非某个第一方插件内，核心因此不必依赖具体插件实现。
+/// 放在插件领域层而非某个具体插件内，核心因此不必依赖具体插件实现。
 final class NativeCardPluginConfigs {
   NativeCardPluginConfigs._();
 

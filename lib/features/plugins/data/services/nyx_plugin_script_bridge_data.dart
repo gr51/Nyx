@@ -152,6 +152,10 @@ extension _ScriptData on NyxPluginScriptBridge {
     }
     final data = a['request'] == null ? a : _map(a['request']);
     final token = NyxPluginCancellationToken();
+    final detailedStream =
+        operation == 'generation.streamRawDetailed' ||
+        operation == 'generation.runTools' && _boolean(a, 'stream', false);
+    final streamId = detailedStream ? _string(a, 'taskId') : null;
     final request = NyxRawGenerationRequest(
       systemPrompt: _nullableString(data, 'systemPrompt'),
       messages: [
@@ -173,8 +177,26 @@ extension _ScriptData on NyxPluginScriptBridge {
       ],
       toolChoice: data['toolChoice'] ?? data['tool_choice'],
       cancellationToken: token,
+      onTextDelta: detailedStream
+          ? (delta) => _send({
+              'type': 'generation.delta',
+              'id': streamId,
+              'delta': delta,
+            })
+          : null,
+      onReasoningDelta: detailedStream
+          ? (delta) => _send({
+              'type': 'generation.reasoning',
+              'id': streamId,
+              'delta': delta,
+            })
+          : null,
     );
-    if (operation == 'generation.requestRawDetailed') {
+    if (operation == 'generation.runTools') {
+      return _runToolGeneration(a, request);
+    }
+    if (operation == 'generation.requestRawDetailed' ||
+        operation == 'generation.streamRawDetailed') {
       return _longOperation(
         a,
         () async =>
@@ -272,16 +294,34 @@ extension _ScriptData on NyxPluginScriptBridge {
         _check();
         return _bytes.encode(bytes);
       case 'network.request':
+        final headers = _optionalMap(a, 'headers');
+        if (headers.values.any((value) => value is! String) ||
+            (a['body'] != null && a['bodyBytes'] != null)) {
+          throw _failure('invalid_arguments');
+        }
         final r = await _host.network.request(
           NyxPluginNetworkRequest(
             uri: Uri.parse(_string(a, 'uri')),
             method: NyxPluginHttpMethod.values.byName(
               (_nullableString(a, 'method') ?? 'get').toLowerCase(),
             ),
-            body: _nullableString(a, 'body'),
+            headers: headers.cast<String, String>(),
+            body: a['bodyBytes'] == null
+                ? _nullableString(a, 'body')
+                : utf8.decode(_scriptBytes(a['bodyBytes'])),
+            cancellationToken:
+                (Zone.current[_scriptTaskZone] as _ScriptTask?)?.cancellation,
           ),
         );
-        return {'statusCode': r.statusCode, 'body': r.body};
+        _check();
+        return {
+          'statusCode': r.statusCode,
+          if (r.body.length <= 32 * 1024)
+            'body': r.body
+          else
+            'bodyBytes': _bytes.encode(utf8.encode(r.body)),
+          'headers': r.headers,
+        };
       default:
         return _tables(operation, a);
     }
@@ -299,6 +339,14 @@ NyxPluginMessage _message(Object? value) {
     swipeIndex: _integer(a, 'swipeIndex') ?? 0,
     hidden: _boolean(a, 'hidden', false),
     swipes: a['swipes'] == null ? const [] : _list(a, 'swipes').cast<String>(),
+    toolCalls: a['toolCalls'] == null
+        ? const []
+        : [for (final call in _list(a, 'toolCalls')) _map(call)],
+    toolCallId: _nullableString(a, 'toolCallId'),
+    toolName: _nullableString(a, 'toolName'),
+    providerParts: a['providerParts'] == null
+        ? const []
+        : [for (final part in _list(a, 'providerParts')) _map(part)],
   );
 }
 
@@ -309,6 +357,10 @@ Map<String, Object?> _messageJson(NyxPluginMessage m) => {
   'swipeIndex': m.swipeIndex,
   'hidden': m.hidden,
   'swipes': m.swipes,
+  if (m.toolCalls.isNotEmpty) 'toolCalls': m.toolCalls,
+  if (m.toolCallId != null) 'toolCallId': m.toolCallId,
+  if (m.toolName != null) 'toolName': m.toolName,
+  if (m.providerParts.isNotEmpty) 'providerParts': m.providerParts,
 };
 
 Map<String, Object?>? _tableJson(TableDocument? table) {

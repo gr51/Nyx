@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 
 import '../../../chat_resources/data/services/resource_catalog_mapper.dart';
 import '../../../chat_resources/domain/models/resource_catalog_snapshot.dart';
+import '../../../chat_resources/domain/repositories/resource_catalog_repository.dart';
 import '../../../tables/domain/models/table_batch.dart';
 import '../../../tables/domain/models/table_row.dart';
 import '../../domain/extensions/nyx_plugin_extensions.dart';
+import 'nyx_declarative_extensions.dart';
 import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
@@ -18,6 +20,10 @@ import '../../domain/services/nyx_plugin_sdk.dart';
 part 'nyx_plugin_script_bridge_bytes.dart';
 part 'nyx_plugin_script_bridge_data.dart';
 part 'nyx_plugin_script_bridge_extensions.dart';
+part 'nyx_plugin_script_bridge_peers.dart';
+part 'nyx_plugin_script_bridge_utilities.dart';
+part 'nyx_plugin_script_bridge_resources.dart';
+part 'nyx_plugin_script_bridge_tools.dart';
 
 /// 每个脚本文档持有独立桥；dispose 不负责撤销调用方拥有的宿主。
 final class NyxPluginScriptBridge {
@@ -45,6 +51,7 @@ final class NyxPluginScriptBridge {
   final _bytes = _ScriptByteTransfers();
   final _subscriptions = <String, StreamSubscription<Object?>>{};
   final _tasks = <String, _ScriptTask>{};
+  final _interactionCancellation = NyxPluginCancellationToken();
   bool _disposed = false;
   int _sequence = 0;
   int _queuedEvents = 0;
@@ -82,7 +89,9 @@ final class NyxPluginScriptBridge {
       _calls.add(call);
       final active = call;
       unawaited(
-        Future<Object?>.sync(() => _dispatch(operation, args)).then(
+        Future<Object?>.sync(
+          () => _dispatch(operation, _map(_bytes.resolve(args))),
+        ).then(
           (value) {
             if (active.isCompleted) return;
             try {
@@ -146,8 +155,10 @@ final class NyxPluginScriptBridge {
         );
       case 'generation.requestRaw':
       case 'generation.requestRawDetailed':
+      case 'generation.runTools':
       case 'generation.request':
       case 'generation.streamRaw':
+      case 'generation.streamRawDetailed':
         return _generation(operation, args);
       case 'commands.register':
         return _registerCommand(args);
@@ -174,6 +185,25 @@ final class NyxPluginScriptBridge {
           );
           return null;
         });
+      case 'ui.popup':
+        return _longOperation(args, () async {
+          final result = await _host.ui.popup(
+            PluginPopupRequest.fromJson(args),
+            cancellationToken:
+                (Zone.current[_scriptTaskZone] as _ScriptTask?)?.cancellation ??
+                _interactionCancellation,
+          );
+          _check();
+          return result.toJson();
+        });
+      case 'ui.notify':
+        return _host.ui.notify(
+          PluginNoticeRequest.fromJson(args),
+          cancellationToken: _interactionCancellation,
+        );
+      case 'ui.clearNotices':
+        await _host.ui.clearNotices(id: _nullableString(args, 'id'));
+        return null;
       case 'ui.register':
         return _registerUi(args);
       case 'ui.unregister':
@@ -187,8 +217,20 @@ final class NyxPluginScriptBridge {
       case 'ui.dismissOverlay':
         return _host.ui.dismissOverlay(_nullableString(args, 'id'));
       default:
+        if (operation.startsWith('tools.')) {
+          return _toolOperation(operation, args);
+        }
+        if (operation.startsWith('plugins.')) return _peers(operation, args);
+        if (operation.startsWith('records.')) return _records(operation, args);
+        if (operation.startsWith('macros.')) return _macros(operation, args);
         if (operation.startsWith('extensions.')) {
           return _extension(operation, args);
+        }
+        if (operation == 'character.read' ||
+            operation.startsWith('resources.') &&
+                operation != 'resources.read' &&
+                operation != 'resources.requestOverrides') {
+          return _resourceOperation(operation, args);
         }
         return _data(operation, args);
     }
@@ -306,6 +348,7 @@ final class NyxPluginScriptBridge {
     final task = _tasks.remove(id);
     if (task == null) return false;
     task.cancelled = true;
+    task.cancellation.cancel();
     for (final entry in _callbackCalls.entries.toList()) {
       if (!identical(entry.value.task, task)) continue;
       _callbackCalls.remove(entry.key);
@@ -363,8 +406,10 @@ final class NyxPluginScriptBridge {
 
   Future<Object?> _callback(
     String callbackId,
-    Map<String, Object?> arguments,
-  ) async {
+    Map<String, Object?> arguments, {
+    Future<void>? revoked,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
     _check();
     if (!_callbacks.contains(callbackId)) throw _failure('callback_revoked');
     if (_pending >= _maxPending) throw _failure('pending_limit');
@@ -374,12 +419,25 @@ final class NyxPluginScriptBridge {
       Zone.current[_scriptTaskZone] as _ScriptTask?,
     );
     _callbackCalls[id] = pending;
-    pending.timer = Timer(const Duration(seconds: 30), () {
+    pending.timer = Timer(timeout, () {
       if (_callbackCalls.remove(id) == pending && !pending.result.isCompleted) {
         pending.result.completeError(_failure('callback_timeout'));
         _sendQuiet({'type': 'callback.cancel', 'id': id});
       }
     });
+    if (revoked != null) {
+      unawaited(
+        revoked.then((_) {
+          if (!identical(_callbackCalls[id], pending)) return;
+          _callbackCalls.remove(id);
+          pending.timer?.cancel();
+          if (!pending.result.isCompleted) {
+            pending.result.completeError(_failure('cancelled'));
+          }
+          _sendQuiet({'type': 'callback.cancel', 'id': id});
+        }),
+      );
+    }
     // 不等待发送完成才监听结果；发送挂起仍受回调时限和销毁守卫约束。
     unawaited(
       _send({
@@ -450,6 +508,7 @@ final class NyxPluginScriptBridge {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _interactionCancellation.cancel();
     final error = _failure('stale_context');
     for (final waiter in _eventCapacityWaiters) {
       waiter.completeError(error);
@@ -471,6 +530,7 @@ final class NyxPluginScriptBridge {
     _subscriptions.clear();
     for (final task in _tasks.values) {
       task.cancelled = true;
+      task.cancellation.cancel();
       task.cancel?.call();
       final sub = task.subscription;
       if (sub != null) unawaited(sub.cancel());
@@ -485,6 +545,18 @@ final class NyxPluginScriptBridge {
             _host.commands.unregister(id);
           } else if (kind == 'ui') {
             _host.ui.unregister(id);
+          } else if (kind == 'macro') {
+            _host.macros.unregister(id);
+          } else if (kind == 'tool') {
+            _host.tools.unregister(
+              id,
+              registrationId: _registrationVersions[key],
+            );
+          } else if (kind == 'service') {
+            _host.plugins.unregisterService(
+              id,
+              registrationId: _registrationVersions[key],
+            );
           } else {
             _host.extensions.unregister(kind, id);
           }
@@ -504,6 +576,7 @@ final _scriptTaskZone = Object();
 final class _ScriptTask {
   _ScriptTask(this.cancel);
   final void Function()? cancel;
+  final cancellation = NyxPluginCancellationToken();
   StreamSubscription<String>? subscription;
   bool streaming = false;
   bool cancelled = false;
@@ -548,9 +621,39 @@ const _safeCodes = {
   'callback_failed',
   'transport_unavailable',
   'invalid_state',
+  'resource_conflict',
   'operation_failed',
+  'peer_unavailable',
+  'service_unavailable',
+  'method_unavailable',
+  'service_revoked',
+  'peer_failed',
+  'rpc_timeout',
+  'rpc_limit',
+  'rpc_cycle',
+  'revision_conflict',
+  'tool_denied',
+  'tool_unavailable',
+  'invalid_tool_call',
+  'agent_timeout',
+  'agent_history_limit',
 };
 PlatformException _sanitize(Object error) {
+  if (error is ResourceCatalogException) {
+    return _failure(switch (error.issue) {
+      ResourceCatalogIssue.conflict => 'resource_conflict',
+      ResourceCatalogIssue.invalid => 'invalid_arguments',
+      ResourceCatalogIssue.tooLarge => 'response_too_large',
+      ResourceCatalogIssue.unsupported => 'unsupported',
+      ResourceCatalogIssue.corrupt => 'invalid_state',
+      ResourceCatalogIssue.load ||
+      ResourceCatalogIssue.save => 'operation_failed',
+    });
+  }
+  if (error is PluginInteractionCancelled) return _failure('cancelled');
+  if (error is NyxPluginRpcException && _safeCodes.contains(error.code)) {
+    return _failure(error.code);
+  }
   if (error is PlatformException && _safeCodes.contains(error.code)) {
     return _failure(error.code);
   }

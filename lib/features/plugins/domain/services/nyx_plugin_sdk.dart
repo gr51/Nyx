@@ -14,6 +14,19 @@ import '../models/plugin_package.dart';
 import '../repositories/plugin_session_state_repository.dart';
 import 'nyx_event_bus.dart';
 import 'plugin_prompt_injection_ledger.dart';
+import 'plugin_domain_extension_bindings.dart';
+import 'plugin_interaction_service.dart';
+import 'nyx_tool_schema.dart';
+export 'plugin_interaction_service.dart';
+
+part 'nyx_plugin_interactions.dart';
+part '../models/nyx_plugin_peer.dart';
+part 'nyx_plugin_peers.dart';
+part 'nyx_plugin_macros.dart';
+part 'nyx_plugin_records.dart';
+part 'nyx_plugin_resources.dart';
+part 'nyx_plugin_tools.dart';
+part 'nyx_plugin_agent.dart';
 
 /// 已通过宿主校验的包标识。安装即授予清单声明的全部权限，网络不按源限制。
 final class NyxPluginRelease {
@@ -281,6 +294,9 @@ final class NyxRawGenerationRequest {
     Iterable<NyxPluginMessage> messages = const [],
     this.stream = false,
     this.cancellationToken,
+    this.conversationIdentity,
+    this.onTextDelta,
+    this.onReasoningDelta,
     this.maxTokens,
     Map<String, Object?>? jsonSchema,
     Iterable<Map<String, Object?>> tools = const [],
@@ -299,6 +315,16 @@ final class NyxRawGenerationRequest {
              swipeIndex: message.swipeIndex,
              hidden: message.hidden,
              swipes: List.unmodifiable(message.swipes),
+             toolCalls: List.unmodifiable([
+               for (final call in message.toolCalls)
+                 _freezeGenerationValue(call) as Map<String, Object?>,
+             ]),
+             toolCallId: message.toolCallId,
+             toolName: message.toolName,
+             providerParts: List.unmodifiable([
+               for (final part in message.providerParts)
+                 _freezeGenerationValue(part) as Map<String, Object?>,
+             ]),
            ),
        ]) {
     final tokenLimit = maxTokens;
@@ -321,32 +347,48 @@ final class NyxRawGenerationRequest {
   final List<NyxPluginMessage> messages;
   final bool stream;
   final NyxPluginCancellationToken? cancellationToken;
+
+  /// 可信宿主用作弱引用连接锚点，不经脚本序列化或持久化。
+  final Object? conversationIdentity;
+
+  /// 详细生成的可等待增量观察器；等待期间仍受宿主租约与取消约束。
+  final FutureOr<void> Function(String delta)? onTextDelta;
+  final FutureOr<void> Function(String delta)? onReasoningDelta;
   final int? maxTokens;
   final NyxGenerationOptions options;
 }
 
-/// 详情接口保留正文、推理、工具调用及结束原因；工具参数保持服务商返回的 JSON 字符串。
+/// 详情接口保留正文、推理、工具调用、原始响应块及结束原因。
 final class NyxGenerationResult {
   NyxGenerationResult({
     required this.text,
     this.reasoning = '',
     Iterable<Map<String, Object?>> toolCalls = const [],
+    Iterable<Map<String, Object?>> providerParts = const [],
     this.finishReason,
     Object? json,
   }) : toolCalls = List.unmodifiable([
          for (final call in toolCalls)
            _freezeGenerationValue(call) as Map<String, Object?>,
        ]),
+       providerParts = List.unmodifiable([
+         for (final part in providerParts)
+           _freezeGenerationValue(part) as Map<String, Object?>,
+       ]),
        json = _freezeGenerationValue(json);
   final String text;
   final String reasoning;
   final List<Map<String, Object?>> toolCalls;
+
+  /// 原样回填到同一服务商的 assistant 消息，保留签名及响应块顺序。
+  final List<Map<String, Object?>> providerParts;
   final String? finishReason;
   final Object? json;
   Map<String, Object?> toJson() => {
     'text': text,
     'reasoning': reasoning,
     'tool_calls': toolCalls,
+    'provider_parts': providerParts,
     'finish_reason': finishReason,
     'json': json,
   };
@@ -461,6 +503,10 @@ final class NyxPluginMessage {
     this.swipeIndex = 0,
     this.hidden = false,
     this.swipes = const [],
+    this.toolCalls = const [],
+    this.toolCallId,
+    this.toolName,
+    this.providerParts = const [],
   });
 
   final String id;
@@ -469,30 +515,42 @@ final class NyxPluginMessage {
   final int swipeIndex;
   final bool hidden;
   final List<String> swipes;
+  final List<Map<String, Object?>> toolCalls;
+  final String? toolCallId;
+  final String? toolName;
+  final List<Map<String, Object?>> providerParts;
 }
 
-enum NyxPluginHttpMethod { get, post }
+enum NyxPluginHttpMethod { get, post, put, patch, delete, head, options }
 
 final class NyxPluginNetworkRequest {
   const NyxPluginNetworkRequest({
     required this.uri,
     this.method = NyxPluginHttpMethod.get,
+    this.headers = const {},
     this.body,
+    this.cancellationToken,
   });
 
   final Uri uri;
   final NyxPluginHttpMethod method;
+
+  /// 显式插件凭据；宿主不会补入应用模型连接的密钥或 Cookie。
+  final Map<String, String> headers;
   final String? body;
+  final NyxPluginCancellationToken? cancellationToken;
 }
 
 final class NyxPluginNetworkResponse {
   const NyxPluginNetworkResponse({
     required this.statusCode,
     required this.body,
+    this.headers = const {},
   });
 
   final int statusCode;
   final String body;
+  final Map<String, String> headers;
 }
 
 Uri _httpsOrigin(Uri uri) {
@@ -585,6 +643,7 @@ final class NyxPluginHostContext {
     );
     storage = NyxPluginStorage._(this, runtime._stateRepository);
     generation = NyxPluginGeneration._(
+      this,
       access,
       ports,
       (text) => _write('chat.generate', () => ports.generate(access, text)),
@@ -602,14 +661,25 @@ final class NyxPluginHostContext {
       ),
     );
     network = NyxPluginNetwork._(
-      (request) => _write('network.request', () {
+      (request) => _write('network.request', () async {
         _httpsOrigin(request.uri);
-        return ports.sendNetwork(access, request);
+        if (request.cancellationToken?.isCancelled ?? false) {
+          throw const NyxPluginRpcException('cancelled');
+        }
+        final result = await ports.sendNetwork(access, request);
+        if (request.cancellationToken?.isCancelled ?? false) {
+          throw const NyxPluginRpcException('cancelled');
+        }
+        return result;
       }),
     );
     settings = NyxPluginSettings._(this, runtime._stateRepository);
     ui = NyxPluginUi._(this, runtime, entry);
     extensions = NyxPluginExtensionPoints._(this, runtime, entry);
+    macros = NyxPluginMacros._(this);
+    records = NyxPluginRecords._(this, runtime._stateRepository);
+    plugins = NyxPluginPeers._(this, runtime, entry);
+    tools = NyxPluginTools._(this);
   }
 
   static const abiVersion = PluginManifestV2.currentAbiVersion;
@@ -635,6 +705,10 @@ final class NyxPluginHostContext {
   late final NyxPluginResources resources;
   late final NyxPluginCommands commands;
   late final NyxPluginExtensionPoints extensions;
+  late final NyxPluginPeers plugins;
+  late final NyxPluginMacros macros;
+  late final NyxPluginRecords records;
+  late final NyxPluginTools tools;
 
   /// 权限全开后只校验会话租约，[permission] 保留为调用点标注。
   void _require(String permission) => _access._check();
@@ -1267,7 +1341,9 @@ final class NyxPluginTables {
 }
 
 final class NyxPluginGeneration {
-  NyxPluginGeneration._(this._access, this._ports, this.request);
+  NyxPluginGeneration._(this._host, this._access, this._ports, this.request);
+
+  final NyxPluginHostContext _host;
   final NyxPluginAccess _access;
   final NyxPluginHostPorts _ports;
   final Future<String?> Function(String prompt) request;
@@ -1402,6 +1478,9 @@ final class _RawGenerationOperation {
       messages: source.messages,
       stream: stream,
       cancellationToken: token,
+      conversationIdentity: source.conversationIdentity,
+      onTextDelta: source.onTextDelta,
+      onReasoningDelta: source.onReasoningDelta,
       maxTokens: source.maxTokens,
       jsonSchema: source.options.jsonSchema,
       tools: source.options.tools,
@@ -1500,6 +1579,140 @@ final class NyxPluginResources {
     );
   }
 
+  NyxPluginResourceDocumentPorts get _documents =>
+      _ports is NyxPluginResourceDocumentPorts
+      ? _ports as NyxPluginResourceDocumentPorts
+      : throw UnsupportedError('宿主尚未提供资源文档能力');
+
+  /// 即使目录为空也能取得 CAS 所需目录修订，scope 默认为当前会话。
+  Future<Map<String, Object?>> catalog({
+    NyxResourceScope scope = NyxResourceScope.session,
+  }) => _readDocument(
+    () async =>
+        _resourceMap(await _documents.readResourceCatalog(_access, scope)),
+  );
+
+  Future<List<Map<String, Object?>>> list(
+    NyxResourceKind kind, {
+    NyxResourceScope scope = NyxResourceScope.session,
+  }) => _readDocument(
+    () async => [
+      for (final item in await _documents.listResourceDocuments(
+        _access,
+        kind,
+        scope,
+      ))
+        _resourceMap(item),
+    ],
+  );
+
+  Future<NyxPluginResourceDocument?> get(
+    NyxResourceKind kind,
+    String id, {
+    NyxResourceScope scope = NyxResourceScope.session,
+  }) => _readDocument(
+    () => _documents.readResourceDocument(_access, kind, id, scope),
+  );
+
+  Future<NyxPluginResourceDocument?> currentPreset() =>
+      _readDocument(() => _documents.readCurrentPreset(_access));
+  Future<Map<String, Object?>?> currentPersona() =>
+      _readDocument(() => _documents.readCurrentPersona(_access));
+  Future<Map<String, Object?>?> currentModel() =>
+      _readDocument(() => _documents.readCurrentModel(_access));
+  Future<T> _readDocument<T>(Future<T> Function() read) {
+    _require('resources.read');
+    return _access._call(read);
+  }
+
+  Future<Map<String, Object?>> currentCharacter() {
+    _require('character.read');
+    return _access._call(() async {
+      final port = _ports;
+      if (port is! NyxPluginCharacterReadPorts) {
+        throw UnsupportedError('宿主尚未提供当前角色只读能力');
+      }
+      return _resourceMap(
+        await (port as NyxPluginCharacterReadPorts).readCurrentCharacter(
+          _access,
+        ),
+      );
+    });
+  }
+
+  /// 默认随会话持久化正文隔离；显式 global 才能修改共享工坊目录。
+  Future<NyxPluginResourceDocument> create(
+    NyxResourceKind kind,
+    Map<String, Object?> content, {
+    NyxResourceScope scope = NyxResourceScope.session,
+    required int expectedCatalogRevision,
+  }) {
+    final copy = _resourceMap(content);
+    return _writeDocument(
+      scope,
+      () => _documents.createResourceDocument(
+        _access,
+        kind,
+        copy,
+        scope,
+        expectedCatalogRevision: expectedCatalogRevision,
+      ),
+    );
+  }
+
+  Future<NyxPluginResourceDocument> update(
+    NyxResourceKind kind,
+    String id,
+    Map<String, Object?> content, {
+    NyxResourceScope scope = NyxResourceScope.session,
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+  }) {
+    final copy = _resourceMap(content);
+    return _writeDocument(
+      scope,
+      () => _documents.updateResourceDocument(
+        _access,
+        kind,
+        id,
+        copy,
+        scope,
+        expectedRevision: expectedRevision,
+        expectedCatalogRevision: expectedCatalogRevision,
+      ),
+    );
+  }
+
+  Future<void> delete(
+    NyxResourceKind kind,
+    String id, {
+    NyxResourceScope scope = NyxResourceScope.session,
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+  }) => _writeDocument(
+    scope,
+    () => _documents.deleteResourceDocument(
+      _access,
+      kind,
+      id,
+      scope,
+      expectedRevision: expectedRevision,
+      expectedCatalogRevision: expectedCatalogRevision,
+    ),
+  );
+
+  Future<T> _writeDocument<T>(
+    NyxResourceScope scope,
+    Future<T> Function() write,
+  ) {
+    _requireActiveAccess(_access);
+    _access._check();
+    return (_resourceQueues[_ports] ??= _SdkMutationQueue()).run(() {
+      _requireActiveAccess(_access);
+      return _access._call(write);
+    });
+  }
+
   void _require(String permission) {
     _access._check();
   }
@@ -1582,6 +1795,10 @@ NyxPluginMessage _copyMessage(NyxPluginMessage message) => NyxPluginMessage(
   swipeIndex: message.swipeIndex,
   hidden: message.hidden,
   swipes: List.unmodifiable(message.swipes),
+  toolCalls: List.unmodifiable(message.toolCalls.map(_copyMap)),
+  toolCallId: message.toolCallId,
+  toolName: message.toolName,
+  providerParts: List.unmodifiable(message.providerParts.map(_copyMap)),
 );
 
 void _requireActiveAccess(NyxPluginAccess access) {
@@ -1821,6 +2038,17 @@ final class NyxPluginExtensionPoints {
   void registerPromptProcessor(NyxPromptProcessor value) =>
       _put(_entry.promptProcessors, value.id, value);
 
+  /// 首次启动只暂存，整个依赖组成功激活后才对回复读取器可见。
+  void registerReplyVariableProjection(NyxReplyVariableProjection value) =>
+      _put(_entry.variableProjections, value.id, value);
+
+  /// 格式解释由插件提供；SDK 负责注册所有权与同步撤销。
+  void registerRuleImportInterpreter(RuleImportBlockInterpreter value) =>
+      _put(_entry.ruleInterpreters, value.id, value);
+
+  void registerStatusHudSource(NativeStatusHudSource value) =>
+      _put(_entry.hudSources, value.id, value);
+
   void registerReplyProcessor(NyxReplyProcessor value) =>
       _put(_entry.replyProcessors, value.id, value);
 
@@ -1863,6 +2091,12 @@ final class NyxPluginExtensionPoints {
     switch (kind) {
       case 'promptProcessor':
         removed = _entry.promptProcessors.remove(id) != null;
+      case 'replyVariableProjection':
+        removed = _entry.variableProjections.remove(id) != null;
+      case 'ruleImportInterpreter':
+        removed = _entry.ruleInterpreters.remove(id) != null;
+      case 'statusHudSource':
+        removed = _entry.hudSources.remove(id) != null;
       case 'replyProcessor':
         removed = _entry.replyProcessors.remove(id) != null;
       case 'messageRenderer':
@@ -1918,9 +2152,23 @@ final class _RuntimePlugin {
   final NyxPluginAccess access;
   final slots = <String, PluginSlotContribution>{};
   final commands = <String, NyxPluginCommand>{};
+  final peerServices = <String, _PeerServiceRegistration>{};
   final runningCommands = <String>{};
   late final NyxPluginHostContext host;
   final promptProcessors = <String, NyxPromptProcessor>{};
+  final variableProjections = <String, NyxReplyVariableProjection>{};
+  final ruleInterpreters = <String, RuleImportBlockInterpreter>{};
+  final hudSources = <String, NativeStatusHudSource>{};
+  late final _domainExtensions = PluginDomainExtensionBindings(
+    sessionId: access.sessionId,
+    isCurrent: () => access.isCurrent && access._active,
+  );
+
+  void publishDomainExtensions() => _domainExtensions.synchronize(
+    projections: variableProjections,
+    interpreters: ruleInterpreters,
+    hudSources: hudSources,
+  );
   final replyProcessors = <String, NyxReplyProcessor>{};
   final messageRenderers = <String, NyxMessageRenderer>{};
   final sessionLayers = <String, NyxSessionLayer>{};
@@ -1930,9 +2178,17 @@ final class _RuntimePlugin {
   final importers = <String>{};
 
   void revoke() {
+    _domainExtensions.dispose();
+    variableProjections.clear();
+    ruleInterpreters.clear();
+    hudSources.clear();
     host.prompt._revoke();
     access._revoke();
     host.events._revoke();
+    for (final service in peerServices.values) {
+      service.revoke();
+    }
+    peerServices.clear();
     slots.clear();
     commands.clear();
     promptProcessors.clear();
@@ -1975,6 +2231,9 @@ final class NyxPluginRuntimeRegistry {
   int _revision = 0;
   NyxPluginOverlay? _overlay;
   final _runningActions = <PluginSlotContribution>{};
+  final _peerCalls = <String, NyxPluginCallContext>{};
+  int _peerServiceSequence = 0;
+  int _peerRequestSequence = 0;
 
   Stream<int> get changes => _changes.stream;
   int get revision => _revision;
@@ -2185,6 +2444,7 @@ final class NyxPluginRuntimeRegistry {
         }
         for (final entry in next.values) {
           entry.access._activate();
+          entry.publishDomainExtensions();
         }
         _clearStaleOverlay();
         _notify();
@@ -2308,6 +2568,7 @@ final class NyxPluginRuntimeRegistry {
 
   void _slotsChanged(_RuntimePlugin entry) {
     if (!_isActive(entry)) return;
+    entry.publishDomainExtensions();
     _clearStaleOverlay();
     _notify();
   }

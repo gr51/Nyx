@@ -1,4 +1,4 @@
-// 小手机第一方原生插件：声明清单与设置，按会话装配状态并注册会话层、回复处理、提示处理与卡运行时四个扩展点。
+// 小手机原生插件：声明清单与设置，按会话装配状态并注册会话层、回复处理、提示处理与卡运行时四个扩展点。
 import 'dart:async';
 
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -53,7 +53,10 @@ abstract final class PhoneNativePlugin {
     ),
   );
 
-  static Future<void> start(NyxPluginRelease release, NyxPluginHostContext nyx) async {
+  static Future<void> start(
+    NyxPluginRelease release,
+    NyxPluginHostContext nyx,
+  ) async {
     final session = PhoneSession(
       repository: PluginPhoneStateRepository(nyx.storage),
       readVariables: () => nyx.variables.readScope(NyxVariableScope.chat),
@@ -73,47 +76,61 @@ abstract final class PhoneNativePlugin {
       );
     }
 
-    nyx.ui.register(PluginSlotContribution(
-      contributionId: 'settings',
-      pluginId: nyx.pluginId,
-      slot: PluginSlotId.pluginSettings,
-      label: '小手机设置',
-      iconName: 'settings',
-    ));
+    nyx.ui.register(
+      PluginSlotContribution(
+        contributionId: 'settings',
+        pluginId: nyx.pluginId,
+        slot: PluginSlotId.pluginSettings,
+        label: '小手机设置',
+        iconName: 'settings',
+      ),
+    );
 
     final ext = nyx.extensions;
-    ext.registerSessionLayer(PhoneSessionLayer(session, NyxSessionLayerKind.floating));
-    ext.registerSessionLayer(PhoneSessionLayer(session, NyxSessionLayerKind.fullscreen));
+    ext.registerSessionLayer(
+      PhoneSessionLayer(session, NyxSessionLayerKind.floating),
+    );
+    ext.registerSessionLayer(
+      PhoneSessionLayer(session, NyxSessionLayerKind.fullscreen),
+    );
     ext.registerReplyProcessor(PhoneReplyProcessor(session));
     ext.registerPromptProcessor(PhonePromptProcessor(session));
-    ext.registerCardRuntime(PhoneCardRuntime(
-      pluginId: nyx.pluginId,
-      onAttach: (_) => reloadConfig(),
-    ));
+    ext.registerCardRuntime(
+      PhoneCardRuntime(pluginId: nyx.pluginId, onAttach: (_) => reloadConfig()),
+    );
 
     void quietly(Future<void> Function() work) =>
         unawaited(Future(work).catchError((Object _) {}));
 
     final subscriptions = <StreamSubscription<Object?>>[
       // 本轮请求已装配手机片段，用户发出的手机内容记为已同步。
-      nyx.events.subscribe('chat.message.accepted').listen((_) => quietly(session.markSynced)),
+      nyx.events
+          .subscribe('chat.message.accepted')
+          .listen((_) => quietly(session.markSynced)),
       // 回复可能改写好感等绑定变量，刷新联系人页展示值。
-      nyx.events.subscribe('chat.reply.completed').listen((_) => quietly(session.refreshVariables)),
+      nyx.events
+          .subscribe('chat.reply.completed')
+          .listen((_) => quietly(session.refreshVariables)),
       nyx.settings.changes.listen((_) => quietly(reloadSettings)),
     ];
-    unawaited(nyx.revoked.then((_) async {
-      session.dispose();
-      for (final subscription in subscriptions) {
-        await subscription.cancel();
-      }
-    }));
+    unawaited(
+      nyx.revoked.then((_) async {
+        session.dispose();
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+      }),
+    );
 
     // 启动只读取状态与配置，不写私有状态、不注入提示。
     await reloadSettings();
     await reloadConfig();
   }
 
-  static Future<Map<String, Object?>> _scope(NyxPluginHostContext nyx, NyxVariableScope scope) async {
+  static Future<Map<String, Object?>> _scope(
+    NyxPluginHostContext nyx,
+    NyxVariableScope scope,
+  ) async {
     try {
       return await nyx.variables.readScope(scope);
     } on Object {

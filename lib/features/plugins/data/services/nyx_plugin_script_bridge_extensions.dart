@@ -76,6 +76,37 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       final id = _scriptIdentifier(args, 'layerId');
       return _longOperation(args, () => _host.extensions.requestPresent(id));
     }
+    final declarativeKind = switch (operation) {
+      'extensions.registerReplyVariableProjection' => 'replyVariableProjection',
+      'extensions.registerRuleImportInterpreter' => 'ruleImportInterpreter',
+      'extensions.registerStatusHudSource' => 'statusHudSource',
+      _ => null,
+    };
+    if (declarativeKind != null) {
+      final id = _scriptIdentifier(args, 'id');
+      // These consumers are synchronous. Compile a bounded JSON descriptor,
+      // never an asynchronous callback or an eagerly committed variable patch.
+      final void Function() install;
+      switch (declarativeKind) {
+        case 'replyVariableProjection':
+          final item = NyxDeclarativeExtensions.replyVariableProjection(args);
+          install = () => _host.extensions.registerReplyVariableProjection(item);
+        case 'ruleImportInterpreter':
+          final item = NyxDeclarativeExtensions.ruleImportInterpreter(args);
+          install = () => _host.extensions.registerRuleImportInterpreter(item);
+        case 'statusHudSource':
+          final item = NyxDeclarativeExtensions.statusHudSource(args);
+          install = () => _host.extensions.registerStatusHudSource(item);
+        default:
+          throw _failure('unsupported');
+      }
+      final registrationId = _installScriptRegistration(
+        '$declarativeKind/$id',
+        null,
+        install,
+      );
+      return {'id': id, 'registrationId': registrationId};
+    }
     final kind = switch (operation) {
       'extensions.registerPromptProcessor' => 'promptProcessor',
       'extensions.registerReplyProcessor' => 'replyProcessor',
@@ -153,7 +184,12 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
             protocols.any((value) => value.isEmpty || value.length > 128)) {
           throw _failure('invalid_arguments');
         }
-        final item = _ScriptCardRuntime(id, protocols.toSet(), callback);
+        final item = _ScriptCardRuntime(
+          id,
+          protocols.toSet(),
+          callback,
+          renderSurface: _boolean(args, 'renderSurface', false),
+        );
         install = () => _host.extensions.registerCardRuntime(item);
       default:
         throw _failure('unsupported');
@@ -373,14 +409,33 @@ final class _ScriptExporter implements NyxExporter {
   Future<List<int>> export() async => _scriptBytes(await callback(const {}));
 }
 
-final class _ScriptCardRuntime implements NyxCardRuntime {
-  _ScriptCardRuntime(this.pluginId, Set<String> protocols, this.callback)
-    : protocols = Set<String>.unmodifiable(protocols);
+final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
+  _ScriptCardRuntime(
+    this.pluginId,
+    Set<String> protocols,
+    this.callback, {
+    this.renderSurface = false,
+  }) : protocols = Set<String>.unmodifiable(protocols);
   @override
   final String pluginId;
   @override
   final Set<String> protocols;
   final _ScriptExtensionCallback callback;
+  final bool renderSurface;
+
+  @override
+  Future<NyxRenderedContent?> buildSurface(
+    NyxCardRuntimeRequest request,
+  ) async {
+    if (!renderSurface) return null;
+    final result = await callback({
+      'phase': 'surface',
+      'cardId': request.cardId,
+      'protocol': request.protocol,
+      'requires': request.requires,
+    });
+    return result == null ? null : _scriptContent(result);
+  }
 
   @override
   Future<void> attach(NyxCardRuntimeRequest request) async {

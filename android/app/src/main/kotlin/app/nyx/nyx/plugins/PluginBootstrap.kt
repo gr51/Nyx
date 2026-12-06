@@ -127,7 +127,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
       const label = generation.label;
       for (const fn of [...deltaListeners]) {
         Promise.resolve().then(() => { if (!closed) return fn(msg.text, label); })
-          .catch(() => { if (!closed) send('failed','ui.render'); });
+          .catch(() => { if (!closed) send('failed','runtime.lifecycle'); });
       }
     } else if (msg.kind === 'reply') {
       completeHostReply(msg);
@@ -139,13 +139,13 @@ internal fun pluginBootstrap(config: JSONObject) = """
         if (payloadJson.length > 262144 || new TextEncoder().encode(payloadJson).length > 245760) return;
         for (const fn of [...sdkListeners]) {
           Promise.resolve().then(() => { if (!closed && sdkListeners.has(fn)) return fn(msg.payload); })
-            .catch(() => { if (!closed) send('failed','ui.render'); });
+            .catch(() => { if (!closed) send('failed','runtime.lifecycle'); });
         }
         return;
       }
       for (const fn of [...(listeners.get(msg.name) || [])]) {
         Promise.resolve().then(() => { if (!closed) return fn(msg.payload); })
-          .catch(() => { if (!closed) send('failed','ui.render'); });
+          .catch(() => { if (!closed) send('failed','runtime.lifecycle'); });
       }
     }
   }});
@@ -205,7 +205,8 @@ internal fun pluginBootstrap(config: JSONObject) = """
   };
   Object.defineProperty(window, '__nyxDispose', {value: dispose});
   addEventListener('pagehide', dispose);
-  const ctx = {root: document.getElementById('panel')};
+  const ctx = {};
+  if (cfg.ui) ctx.root = document.getElementById('panel');
   if (cfg.sdk) ctx.sdk = sdk;
   if (cfg.chat) {
     ctx.context = cfg.context;
@@ -249,7 +250,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
     const module = await import(cfg.entry);
     if (closed) return;
     await module.activate(Object.freeze(ctx));
-    if (!closed) send('ready','ui.render');
-  })().catch(() => { if (!closed) send('failed','ui.render'); });
+    if (!closed) send('ready','runtime.lifecycle');
+  })().catch(() => { if (!closed) send('failed','runtime.lifecycle'); });
 })();
 """.trimIndent()

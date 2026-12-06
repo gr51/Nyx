@@ -1,26 +1,17 @@
-// 组装工坊内置原生插件预览、包管理、权限确认和版本卸载。
+// 组装统一插件目录、随应用提供的原生插件预览、包管理与版本卸载。
 import 'package:material_ui/material_ui.dart';
 
-import '../../data/repositories/builtin_plugin_preferences.dart';
 import '../../data/services/plugin_package_picker.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_package_repository.dart';
 import '../view_models/plugins_view_model.dart';
-import '../widgets/plugin_center_overview.dart';
 import '../widgets/plugin_install_preview_dialog.dart';
 import '../widgets/plugin_registry_list.dart';
 import '../widgets/plugin_registry_scaffold.dart';
-import '../widgets/plugins_search_field.dart';
 
 class PluginsPage extends StatefulWidget {
-  const PluginsPage({
-    super.key,
-    required this.repository,
-    this.builtinPlugins,
-    this.picker,
-  });
-  final PluginPackageRepository repository;
-  final BuiltinPluginPreferencesController? builtinPlugins;
+  const PluginsPage({super.key, required this.repository, this.picker});
+  final PluginInstallationRepository repository;
   final PickPluginPackage? picker;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
@@ -55,8 +46,18 @@ class _PluginsPageState extends State<PluginsPage> {
     _searchFocus.requestFocus();
   }
 
-  Future<void> _import() async {
-    await _viewModel.prepareImport();
+  void _clearFilters() {
+    _searchController.clear();
+    _viewModel.clearFilters();
+    _searchFocus.requestFocus();
+  }
+
+  Future<void> _retry() async {
+    await _viewModel.retry();
+    await _confirmPreview();
+  }
+
+  Future<void> _confirmPreview() async {
     if (!mounted || _viewModel.preview == null) return;
     final preview = _viewModel.preview!;
     final confirmed = await showDialog<bool>(
@@ -75,12 +76,58 @@ class _PluginsPageState extends State<PluginsPage> {
     }
   }
 
-  Future<void> _remove(PluginInstallation installation) async {
+  Future<void> _import() async {
+    await _viewModel.prepareImport();
+    await _confirmPreview();
+  }
+
+  Future<void> _importFromUrl() async {
+    final controller = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('从链接安装插件'),
+        content: TextField(
+          key: const Key('plugin-install-url-input'),
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            hintText: 'https://example.com/plugin.tpg',
+            labelText: '插件包链接 (.tpg)',
+          ),
+          onSubmitted: (value) => Navigator.pop(context, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('下载并预览'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || url == null || url.isEmpty) return;
+    await _viewModel.prepareImportFromUrl(url);
+    await _confirmPreview();
+  }
+
+  Future<void> _remove(PluginRegistryEntry entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('卸载插件'),
-        content: Text('卸载「${installation.manifest.name}」？安装新版本后，需要在会话中重新授权。'),
+        title: Text('卸载「${entry.record.name}」？'),
+        content: Text(
+          entry.isAppProvided
+              ? '卸载后插件不会参与新会话运行；重新安装即可恢复。'
+              : '卸载后需要重新安装，并在会话中重新授权。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -93,7 +140,7 @@ class _PluginsPageState extends State<PluginsPage> {
         ],
       ),
     );
-    if (mounted && confirmed == true) await _viewModel.remove(installation);
+    if (mounted && confirmed == true) await _viewModel.remove(entry);
   }
 
   @override
@@ -101,33 +148,85 @@ class _PluginsPageState extends State<PluginsPage> {
     listenable: _viewModel,
     builder: (context, _) => PluginRegistryScaffold(
       onImport: _import,
+      onImportFromUrl: _importFromUrl,
       busy: _viewModel.busy,
       error: _viewModel.error,
       onDismissError: _viewModel.clearError,
-      onRetry: () {
-        if (_viewModel.retryImport) {
-          _import();
-        } else {
-          _viewModel.reload();
-        }
-      },
-      searchField: PluginsSearchField(
-        controller: _searchController,
-        focusNode: _searchFocus,
-        onChanged: _viewModel.updateQuery,
-        onClear: _clearSearch,
-        onSubmit: _searchFocus.unfocus,
-        hasQuery: _viewModel.hasQuery,
+      onRetry: _retry,
+      searchField: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('plugins-search-input'),
+            controller: _searchController,
+            focusNode: _searchFocus,
+            textInputAction: TextInputAction.search,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: _viewModel.updateQuery,
+            onSubmitted: (_) => _searchFocus.unfocus(),
+            decoration: InputDecoration(
+              labelText: '搜索插件名称或 ID',
+              prefixIcon: const ExcludeSemantics(
+                child: Icon(Icons.search_rounded),
+              ),
+              suffixIcon: _searchController.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: '清空搜索',
+                      onPressed: _clearSearch,
+                      icon: const Icon(Icons.close_rounded),
+                    )
+                  : null,
+            ),
+          ),
+          if (_viewModel
+              .pluginRepository
+              .builtinCatalog
+              .entries
+              .isNotEmpty) ...[
+            const SizedBox(height: 10),
+            PluginRegistryFilters(
+              filter: _viewModel.filter,
+              hasFailures: _viewModel.hasBuiltinFailures,
+              onChanged: _viewModel.updateFilter,
+            ),
+          ],
+        ],
       ),
       body: PluginRegistryList(
         hasQuery: _viewModel.hasQuery,
-        installations: _viewModel.installed,
+        filter: _viewModel.filter,
+        entries: _viewModel.entries,
         busy: _viewModel.busy,
+        loading: _viewModel.loadingPackages,
+        packageError: _viewModel.packageLoadError,
+        onReload: _viewModel.reload,
+        onClearFilters: _clearFilters,
+        onImport: _import,
         onRemove: _remove,
-        // 工坊专属目录不接入会话授权页；搜索时沿用包列表的匹配结果。
-        overview: _viewModel.hasQuery
-            ? null
-            : PluginCenterOverview(builtinPlugins: widget.builtinPlugins),
+        onToggle: (entry, enabled) =>
+            _viewModel.setBuiltinEnabled(entry.record.id, enabled),
+        onPreview: (entry) {
+          final builtin = _viewModel.pluginRepository.builtinCatalog.byId(
+            entry.record.id,
+          );
+          if (builtin == null) return null;
+          return () => showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(builtin.manifest.name),
+              content: Text(builtin.summary),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('关闭'),
+                ),
+              ],
+            ),
+          );
+        },
+        onInstall: (entry) =>
+            _viewModel.setBuiltinInstalled(entry.record.id, true),
       ),
     ),
   );

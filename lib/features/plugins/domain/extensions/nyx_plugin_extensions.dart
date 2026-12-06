@@ -2,8 +2,37 @@
 import 'dart:async';
 
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
+
+export 'package:nyx/features/rules/domain/services/rule_import_detector.dart'
+    show
+        RuleImportBlockInterpreter,
+        RuleImportBlockResult,
+        RuleImportNodeResult,
+        RuleImportDeclaration;
+export 'package:nyx/features/smart_import/domain/services/native_status_hud_source.dart'
+    show NativeStatusHudSource;
+export 'package:nyx/features/stories/domain/services/reply_variable_projection.dart'
+    show
+        ReplyVariableProjector,
+        ReplyVariableProjectorFactory,
+        ReplyDirectiveStripper;
 
 import '../models/plugin_abi_v2.dart';
+
+/// 回复回放投影扩展。纯同步投影不访问平台，注册只在整个插件启动成功后发布。
+/// 脚本桥必须提供等价的可重放实现，不能用异步事件后的变量快照冒充投影。
+final class NyxReplyVariableProjection {
+  const NyxReplyVariableProjection({
+    required this.id,
+    required this.create,
+    required this.stripDirectives,
+  });
+
+  final String id;
+  final ReplyVariableProjectorFactory create;
+  final ReplyDirectiveStripper stripDirectives;
+}
 
 /// 插件提供的展示内容。领域层不依赖 Flutter，原生控件以不透明构建函数传递，
 /// 由展示层把参数当作 BuildContext、把返回值当作 Widget 使用。
@@ -63,6 +92,12 @@ abstract interface class NyxCardRuntime {
 
   /// 宿主确认插件已启用后交出卡片，插件接管其脚本与界面。
   FutureOr<void> attach(NyxCardRuntimeRequest request);
+}
+
+/// 可选的卡片界面扩展；与执行实例分离，未提供时保留宿主会话界面。
+/// 内容由通用卡片承载链展示，插件无需在应用组合根另登记私有展示实现。
+abstract interface class NyxCardRuntimeSurface implements NyxCardRuntime {
+  FutureOr<NyxRenderedContent?> buildSurface(NyxCardRuntimeRequest request);
 }
 
 /// 角色卡对运行时的描述，`requires` 为显式指定的插件 ID。
