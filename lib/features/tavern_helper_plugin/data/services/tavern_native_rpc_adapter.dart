@@ -23,6 +23,7 @@ final class TavernNativeRpcAdapter {
     'stale',
     'storage_needs_reset',
     'unavailable',
+    'unsupported',
     'not_found',
   };
 
@@ -131,7 +132,9 @@ final class TavernNativeRpcAdapter {
 
     // Generation owners control admission to their potentially long jobs.
     // Cancellation must reach them without waiting for generation or writes.
-    if (cancel || _generationMethods.contains(method)) {
+    if (cancel ||
+        _generationMethods.contains(method) ||
+        method.startsWith('ui.')) {
       return Future<Object?>.microtask(run);
     }
     final response = _tail.then((_) => run());

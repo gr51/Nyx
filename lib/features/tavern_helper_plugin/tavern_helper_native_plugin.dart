@@ -1,4 +1,4 @@
-// 酒馆助手第一方插件入口：声明依赖并注册卡片运行协议，展示实现由应用装配层注入。
+// 酒馆助手插件入口：声明依赖并注册卡片运行协议，展示实现由应用装配层注入。
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 

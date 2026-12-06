@@ -88,7 +88,7 @@ final class ChatCardWorldbookPatch {
     // Freeze untrusted input before the first asynchronous gap.
     final payload = TavernProtocol.copyJson(entries);
     if (payload is! List<Object?>) TavernProtocol.fail(TavernError.invalid);
-    final snapshot = await repository.read();
+    final snapshot = selection.effectiveCatalog(await repository.read());
     check();
     if (snapshot.revision != expectedCatalogRevision) _conflict();
     final books = snapshot.worldbooks.where((book) => book.id == bookId);
@@ -104,6 +104,47 @@ final class ChatCardWorldbookPatch {
       snapshot.revision,
       before,
       after,
+      requestCurrent,
+    );
+  }
+
+  /// 已由世界书导入器验证的完整文档仍须与当前会话冻结书及目录修订一致。
+  Future<ChatCardWorldbookPreparedEdit> prepareDocument({
+    required Object contextIdentity,
+    required ChatResourceSelection selection,
+    required Worldbook baseline,
+    required Worldbook draft,
+    required int expectedCatalogRevision,
+    required bool Function() requestCurrent,
+  }) async {
+    void check() => _check(contextIdentity, selection, requestCurrent);
+    check();
+    if (selection.characterWorldbookId != baseline.id &&
+        !selection.worldbookIds.contains(baseline.id) &&
+        !approvedCatalogBookIds.contains(baseline.id)) {
+      TavernProtocol.fail(TavernError.denied);
+    }
+    if (draft.id != baseline.id ||
+        draft.name != baseline.name ||
+        draft.revision != baseline.revision) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
+    final current = selection.effectiveCatalog(await repository.read());
+    check();
+    if (current.revision != expectedCatalogRevision ||
+        current.worldbooks
+                .where((book) => book.id == baseline.id)
+                .singleOrNull !=
+            baseline) {
+      _conflict();
+    }
+    return ChatCardWorldbookPreparedEdit._(
+      this,
+      contextIdentity,
+      selection,
+      expectedCatalogRevision,
+      baseline,
+      draft,
       requestCurrent,
     );
   }
@@ -159,7 +200,7 @@ final class ChatCardWorldbookPatch {
       TavernProtocol.fail(TavernError.denied);
     }
     final payload = freezeSparse(patches);
-    final snapshot = await repository.read();
+    final snapshot = selection.effectiveCatalog(await repository.read());
     check();
     final books = snapshot.worldbooks.where((book) => book.id == baseline.id);
     if (snapshot.revision != expectedCatalogRevision ||
@@ -199,7 +240,7 @@ final class ChatCardWorldbookPatch {
       TavernProtocol.fail(TavernError.invalid);
     }
     final payload = freezeSparse(entries);
-    final current = await repository.read();
+    final current = selection.effectiveCatalog(await repository.read());
     check();
     if (current.revision != baseline.revision ||
         (original != null &&
@@ -303,6 +344,11 @@ final class ChatCardWorldbookPatch {
     )?
     publishBinding,
     void Function(ResourceCatalogSnapshot snapshot)? onCatalogPublished,
+    Future<void> Function(
+      ChatResourceSelection selection,
+      void Function() checkCurrent,
+    )?
+    publishSession,
   }) async {
     _checkEdit(edit);
     if (!identical(approval._edit, edit) || approval._revoked) {
@@ -317,13 +363,53 @@ final class ChatCardWorldbookPatch {
     }
 
     check();
-    final current = await repository.read();
+    final current = edit.selection.effectiveCatalog(await repository.read());
     check();
     final original = edit.originalBook;
     final books = current.worldbooks.where((book) => book.id == original?.id);
     if (current.revision != edit.catalogRevision ||
         (original != null && (books.length != 1 || books.single != original))) {
       _conflict();
+    }
+    if (publishSession != null) {
+      if (!edit.hasChanges) return current;
+      var selection = edit.nextSelection ?? edit.selection;
+      if (edit.action != ChatCardWorldbookAction.rebind) {
+        final bodies = edit.selection.bodyOverrides;
+        final hidden = edit.selection.hiddenResourceIds.toSet();
+        final targetId = edit.resultBook?.id ?? edit.before.id;
+        final saved = edit.resultBook?.withRevision(
+          (original?.revision ?? 0) + 1,
+        );
+        if (saved == null) {
+          hidden.add(targetId);
+          selection = selection.withIds(
+            ResourceKind.worldbook,
+            selection.worldbookIds.where((id) => id != targetId),
+          );
+          if (selection.characterWorldbookId == targetId) {
+            selection = selection.withCharacterWorldbook(null);
+          }
+        } else {
+          hidden.remove(targetId);
+        }
+        selection = selection.withBodies(
+          ResourceCatalogSnapshot(
+            revision: current.revision + 1,
+            presets: bodies?.presets ?? const [],
+            worldbooks: [
+              for (final book in bodies?.worldbooks ?? const <Worldbook>[])
+                if (book.id != targetId) book,
+              ?saved,
+            ],
+            regexRules: bodies?.regexRules ?? const [],
+          ),
+          hiddenResourceIds: hidden,
+        );
+      }
+      // 正文、隐藏与绑定由同一会话 CAS 一次落盘，不调用共享目录写入。
+      await publishSession(selection, check);
+      return selection.effectiveCatalog(current);
     }
     if (edit.nextSelection != null && publishBinding == null) {
       TavernProtocol.fail(TavernError.unavailable);

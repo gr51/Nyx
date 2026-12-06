@@ -22,6 +22,7 @@ import 'package:nyx/features/library/domain/services/character_script_inventory.
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_module_assets.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
@@ -1035,6 +1036,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     return ChatCardScriptHost(
       chat: chat,
       characters: widget.characters,
+      interactionService: PluginInteractionScope.maybeOf(context),
       onSystemUiChanged: (active) {
         if (mounted && _activation == activation) {
           _systemUiChanged(active, native: false);
@@ -1060,8 +1062,8 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         final action = switch (proposal.action) {
           ChatCardWorldbookAction.create => '创建世界书（不绑定）',
           ChatCardWorldbookAction.createAndBind => '创建并绑定当前聊天',
-          ChatCardWorldbookAction.update => '替换共享世界书内容',
-          ChatCardWorldbookAction.delete => '删除共享世界书',
+          ChatCardWorldbookAction.update => '替换当前会话世界书内容',
+          ChatCardWorldbookAction.delete => '在当前会话删除世界书',
           ChatCardWorldbookAction.rebind => '更改当前聊天的世界书绑定',
         };
         final book = proposal.resultBook ?? proposal.originalBook!;
@@ -1076,7 +1078,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
                 '条目：${proposal.originalBook?.entries.length ?? 0} → '
                 '${proposal.resultBook?.entries.length ?? 0}\n\n'
                 '${proposal.nextSelection != null ? '将替换当前聊天的世界书绑定。不会改变角色或全局绑定。\n\n' : ''}'
-                '${proposal.action == ChatCardWorldbookAction.create ? '创建后不会自动绑定；仅本次卡片激活可继续读写此书。' : '共享目录变更可能影响使用此书的其他聊天。删除不会悄悄改写其他聊天绑定。'}',
+                '${proposal.action == ChatCardWorldbookAction.create ? '创建后不会自动绑定。' : '仅更新当前会话，不改变工坊资源或其他会话。'}',
               ),
             ),
             actions: [

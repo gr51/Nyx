@@ -1,7 +1,6 @@
 // 将获准的角色卡脚本连接到当前会话，按真实消息候选归属校验并持久化有界写入。
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_document_transfer.dart';
@@ -11,8 +10,11 @@ import 'package:nyx/features/stories/data/models/st_chat_document.dart';
 import 'package:nyx/features/stories/data/services/st_chat_stream_mapper.dart';
 import 'package:nyx/features/stories/data/services/st_chat_snapshot_adapter.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_method_catalog.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -21,6 +23,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxPromptInjection, NyxPromptPosition;
+import 'package:nyx/features/plugins/domain/services/plugin_interaction_service.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_host_bridge.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_rpc_adapter.dart';
@@ -59,6 +62,8 @@ part 'chat_card_script_buttons.dart';
 part 'chat_card_script_composer.dart';
 part 'chat_card_script_documents.dart';
 part 'chat_card_script_generation.dart';
+part 'chat_card_script_interactions.dart';
+part 'chat_card_script_session_settings.dart';
 part 'chat_card_script_messages.dart';
 part 'chat_card_script_slash.dart';
 part 'chat_card_script_variables.dart';
@@ -190,6 +195,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   ChatCardScriptHost({
     required this.chat,
     this.characters,
+    this.interactionService,
     this.onSystemUiChanged,
     required this._isCurrent,
     required this._isAuthorized,
@@ -212,6 +218,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
 
   final ChatCardSessionHost chat;
   final CharacterRepository? characters;
+  final PluginInteractionService? interactionService;
+  final _interactionLifetime = Completer<void>();
+  final _interactionOwners = <String, Object>{};
   final void Function(bool)? onSystemUiChanged;
   final _documentTransfer = TavernDocumentTransfer();
   late final _documentDownloads = TavernDocumentDownloads(
@@ -282,6 +291,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   /// Availability only; every call still checks the session, source and lease.
   Map<String, Object> get nativeCapabilities => Map.unmodifiable({
     'state.persist': true,
+    'ui.popup': interactionService != null,
+    'ui.notice': interactionService != null,
+    'ui.notice.clear': interactionService != null,
     'chat.messages.get': 'partial',
     'chat.draft.get': true,
     'chat.draft.set': true,
@@ -350,7 +362,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'persona.get': chat.currentSession?.persona != null ? 'partial' : false,
     'preset.get': chat.resources != null ? 'partial' : false,
     'session.resources': true,
-    'resource.document': characters is CharacterDocumentRepository,
+    'resource.document': _token != null ? 'partial' : false,
+    'settings.session.sampling': 'partial',
     for (final name in ['get', 'entries', 'character'])
       'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
     'resource.worldbook.document': chat.resources != null ? 'partial' : false,
@@ -614,6 +627,11 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   void dispose() {
     if (_revoked) return;
     _revoked = true;
+    _interactionLifetime.complete();
+    for (final owner in _interactionOwners.values) {
+      unawaited(interactionService?.clearNotices(owner: owner));
+    }
+    _interactionOwners.clear();
     _nativeHostInstance?.dispose();
     _documentTransfer.close();
     _documentDownloads.close();
@@ -868,6 +886,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         scopeCurrent: () =>
             _current() &&
             (transaction.published ||
+                transaction.committing && _worldbookBindingInFlight ||
                 _worldbookScopeCurrent?.call() == true &&
                     identical(_worldbookReader, reader) &&
                     reader.catalogRevision == catalogRevision) &&
@@ -1008,11 +1027,15 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         expectedRevision ?? reader.revisionForName(name),
       );
       final catalogRevision = reader.catalogRevision;
+      final sessionRevision = session.revision;
+      final observedChanges = _worldbookChangeCount;
+      var committed = false;
       bool current() =>
           requestCurrent() &&
-          _worldbookScopeCurrent?.call() == true &&
-          identical(_worldbookReader, reader) &&
-          reader.catalogRevision == catalogRevision;
+          (committed ||
+              _worldbookScopeCurrent?.call() == true &&
+                  identical(_worldbookReader, reader) &&
+                  reader.catalogRevision == catalogRevision);
       final patch = ChatCardWorldbookPatch(
         repository: repository,
         approvedCatalogBookIds: _approvedCatalogBookIds,
@@ -1050,62 +1073,53 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         revoked: revoked,
       );
       final approval = patch.approve(edit, confirmedSharedMutation: confirmed);
-      final observedChanges = _worldbookChangeCount;
-      var published = false;
       _worldbookUpdatesInFlight++;
+      _worldbookBindingInFlight = true;
       try {
-        final result = await patch.commit(edit, approval: approval);
-        published = true;
+        final result = await patch.commit(
+          edit,
+          approval: approval,
+          publishSession: (value, checkCurrent) async {
+            await chat.commitCardResourceSelection(
+              token,
+              value,
+              expectedRevision: sessionRevision,
+              isCurrent: () {
+                checkCurrent();
+                return current();
+              },
+            );
+          },
+        );
+        committed = true;
+        _check(requestCurrent);
+        await _reloadManagedWorldbookReader(requestCurrent);
         final saved = result.worldbooks
             .where((item) => item.id == book.id)
             .single;
-        var readerUpdated = false;
-        final mayNotify = current();
-        if (_worldbookScopeCurrent?.call() == true &&
-            identical(_worldbookReader, reader)) {
-          reader.replaceCachedBook(
+        final exported = TavernResourceDtoMapper.worldbookEntries(saved);
+        final entries = <String, Object?>{};
+        for (final (index, entry) in saved.entries.indexed) {
+          final uid = exported[index]['uid'];
+          if (uid is int) {
+            entries['$uid'] = projectStWorldInfoEntry(
+              entry,
+              uid: uid,
+              displayIndex: index,
+            );
+          }
+        }
+        unawaited(
+          dispatchHostEvent('worldinfo_updated', [
             name,
-            saved,
-            catalogRevision: result.revision,
-          );
-          readerUpdated = true;
-          for (final pending in _worldbookTransactions.values.toList()) {
-            if (!pending.isCurrent()) _closeWorldbookTransaction(pending);
-          }
-        }
-        // Notify listeners only after durable publication and reader replacement.
-        // They can reload the committed book through the scoped read API.
-        if (mayNotify &&
-            readerUpdated &&
-            _current() &&
-            _worldbookScopeCurrent?.call() == true &&
-            identical(_worldbookReader, reader)) {
-          final exported = TavernResourceDtoMapper.worldbookEntries(saved);
-          final entries = <String, Object?>{};
-          for (final (index, entry) in saved.entries.indexed) {
-            final uid = exported[index]['uid'];
-            if (uid is int) {
-              entries['$uid'] = projectStWorldInfoEntry(
-                entry,
-                uid: uid,
-                displayIndex: index,
-              );
-            }
-          }
-          unawaited(
-            dispatchHostEvent('worldinfo_updated', [
-              name,
-              {'entries': entries},
-            ]).then<void>((_) {}, onError: (Object _) {}),
-          );
-        }
-        // A stale transport may drop this ACK; the resource is already committed.
+            {'entries': entries},
+          ]).then<void>((_) {}, onError: (Object _) {}),
+        );
         return {'updated': true};
       } finally {
-        await Future<void>(() {});
+        _worldbookBindingInFlight = false;
         _worldbookUpdatesInFlight--;
-        // Suppress at most our own catalog notice, not a second writer's.
-        if (_worldbookChangeCount - observedChanges > (published ? 1 : 0)) {
+        if (_worldbookChangeCount != observedChanges) {
           _invalidateWorldbooks(force: true);
         }
       }
@@ -1202,6 +1216,10 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       );
       late final Future<Object?> work;
       switch (method) {
+        case 'ui.popup':
+        case 'ui.notice':
+        case 'ui.notice.clear':
+          work = _dispatchInteraction(method, params, scoped);
         case 'chat.create':
         case 'chat.delete':
         case 'chat.rotate':
@@ -1361,6 +1379,10 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   }
 
   void revokeEventDocument(ChatCardEventDocumentIdentity identity) {
+    final owner = _interactionOwners.remove(identity.documentLeaseId);
+    if (owner != null) {
+      unawaited(interactionService?.clearNotices(owner: owner));
+    }
     for (final transaction in _worldbookTransactions.values.toList()) {
       if (transaction.document == identity) {
         _closeWorldbookTransaction(transaction);
@@ -1410,6 +1432,14 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       case 'resource.document':
         if (requestCurrent == null || nativeLease == null) {
           throw StateError('unavailable');
+        }
+        if (params['op'] == 'sessionSettings.set') {
+          return _writeSessionSampling(
+            params,
+            documentId,
+            requestCurrent,
+            requestRevoked ?? _neverRevoked,
+          );
         }
         return _resourceDocument(params, documentId, requestCurrent);
       case 'chat.draft.get':
@@ -1532,7 +1562,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         return _readWorldbooks(method, _safe(params), requestCurrent);
       case 'character.get':
         _keys(params, const {});
-        return TavernResourceDtoMapper.character(_session.character);
+        return _currentCharacterData;
       case 'persona.get':
         _keys(params, const {});
         final persona = _session.persona;
@@ -1546,17 +1576,19 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         final session = _session;
         final repository = chat.resources;
         if (repository == null) throw StateError('unavailable');
-        final catalog = await repository.loadForCharacter(
+        final selection = session.resources;
+        final global = await repository.loadForCharacter(
           characterId: session.character.id,
-          presetId: session.resources.presetId,
-          useDefaultPreset:
-              session.resources.presetMode == ChatPresetMode.inherit,
+          presetId: selection.presetId,
+          useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
         );
         _check(requestCurrent);
-        final presetId = session.resources.presetMode == ChatPresetMode.none
+        if (session.resources != selection) throw StateError('stale');
+        final catalog = selection.effectiveCatalog(global);
+        final presetId = selection.presetMode == ChatPresetMode.none
             ? null
-            : session.resources.presetMode == ChatPresetMode.selected
-            ? session.resources.presetId
+            : selection.presetMode == ChatPresetMode.selected
+            ? selection.presetId
             : catalog.defaultPresetId;
         final preset = presetId == null
             ? null
@@ -1589,8 +1621,11 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           throw StateError('unavailable');
         }
         _check(requestCurrent);
-        final catalog = await repository.load();
+        final selection = _session.resources;
+        final global = await repository.load();
         _check(requestCurrent);
+        if (_session.resources != selection) throw StateError('stale');
+        final catalog = selection.effectiveCatalog(global);
         if (!chat.isSettingsCurrent(token) ||
             !identical(chat.currentSession, _session)) {
           throw StateError('stale');
@@ -2038,11 +2073,12 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           return ChatCardWorldbookReader.copyEntries(entries);
         }
       }
-      final catalog = await repository.loadForCharacter(
+      final global = await repository.loadForCharacter(
         characterId: session.character.id,
         presetId: selection.presetId,
         useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
       );
+      final catalog = selection.effectiveCatalog(global);
       await Future<void>(() {});
       _check(requestCurrent);
       if (_worldbooksInvalidated ||

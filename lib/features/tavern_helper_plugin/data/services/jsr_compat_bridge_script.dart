@@ -164,11 +164,12 @@ const capabilityNames = [
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
   'worldbook.entries','worldbook.settings','worldbook.settings.set','worldbook.character','worldbook.get','worldbook.document','worldbook.replace',
   'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
-  'character.get','persona.get','preset.get','session.resources','resource.document','helper.version','macro.substitute',
+  'character.get','persona.get','preset.get','session.resources','resource.document','settings.session.sampling','helper.version','macro.substitute',
   'compat.version','compat.diagnostics','compat.globals','compat.frameName','compat.errors',
   'context.characterName','context.characterId','context.message_id','context.script_id',
   'context.version.frontend','context.version.tavern',
   'storage.set','storage.remove','storage.clear','storage.reset',
+  'ui.popup','ui.notice','ui.notice.clear',
   ...['global','character','preset','chat','message','script','extension'].flatMap(scope => ['vars.read.' + scope,'vars.write.' + scope]),
   ...Object.keys(publicCapabilityAliases),
 ];
@@ -264,6 +265,7 @@ const partialNotes = {
   'vars.read.message': 'Any existing message and swipe, read from the persisted candidate table.',
   'vars.write.message': 'Any existing message and swipe, written through the durable record owner with a revision CAS receipt.',
   'character.get': 'Current character public projection only, not the complete character library.',
+  'settings.session.sampling': 'Current-session sparse sampling overrides only: temp_openai, top_p_openai, freq_pen_openai, pres_pen_openai, openai_max_tokens. Omitted fields inherit; null omits the parameter. extensionSettings remains script/extension-private session data; other host settings are unsupported.',
   'events.local': 'Local listener registration, ordering and cleanup; native subscriptions require their separate capability.',
   'macro.substitute': 'Snapshot user/character/message and authorized variable macros only; unknown macro syntax is preserved.',
   'worldbook.entries': 'Selected session books only; frozen paged legacy DTO and host equality filters; outlet entries unavailable; complete results limited to 1000 entries/8 MiB.',
@@ -2134,7 +2136,7 @@ if (!state.context.worldbookSettings &&
 // 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
 const nyxMethods = Object.freeze(new Set([
-  'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
+  'state.persist','ui.popup','ui.notice','ui.notice.clear','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
   'vars.replace','resource.document','resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries',
   'resource.worldbook.settings','resource.worldbook.character','resource.worldbook.names',
   'resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
@@ -2161,9 +2163,40 @@ const nyx = Object.freeze({
   ),
 });
 window.Nyx = nyx;
+const interactionText = value => {
+  if (typeof value !== 'string') return String(value?.textContent ?? value ?? '');
+  if (!value.includes('<')) return value;
+  const template = document.createElement('template');
+  template.innerHTML = value;
+  template.content.querySelectorAll('script,style').forEach(node => node.remove());
+  template.content.querySelectorAll('br').forEach(node => node.replaceWith('\n'));
+  return template.content.textContent ?? '';
+};
 if (!window.toastr) {
-  const logToast = () => {};
-  window.toastr = { info: logToast, success: logToast, warning: logToast, error: logToast, clear: logToast, remove: logToast };
+  let noticeSequence = 0;
+  const pendingNotices = new WeakMap();
+  const toast = kind => (message, title = '', options = {}) => {
+    requireLive(); options = record(options ?? {});
+    const id = 'card-notice-' + (++noticeSequence);
+    const token = Object.freeze({nyxNoticeId: id});
+    const duration = Number(options.timeOut ?? 3000);
+    if (!Number.isFinite(duration)) fail('invalid');
+    const pending = request('ui.notice', {id, kind, message: interactionText(message),
+      title: interactionText(title), durationMs: Math.max(500, Math.min(30000, Math.round(duration)))});
+    pendingNotices.set(token, pending);
+    pending.catch(error => console.error('[Nyx notice]', error.code ?? 'unavailable'));
+    return token;
+  };
+  const clear = token => {
+    requireLive();
+    const pending = token && typeof token === 'object' ? pendingNotices.get(token) : null;
+    const id = token?.nyxNoticeId;
+    const done = Promise.resolve(pending).then(() => request('ui.notice.clear', id ? {id} : {}));
+    done.catch(error => console.error('[Nyx notice]', error.code ?? 'unavailable'));
+    return done;
+  };
+  window.toastr = {info: toast('info'), success: toast('success'), warning: toast('warning'),
+    error: toast('error'), clear, remove: clear};
 }
 // 宿主先在已授权文档中预加载清单；在作者脚本执行前同步发布加载成功的库。
 const offlineLibraries = bridge.offlineLibraries ?? {};
@@ -2626,6 +2659,84 @@ if (!window.SillyTavern) {
   };
   // ST 活镜像保持数组与楼层引用；完整行仅通过分页文档读取，不向通用快照加入大聊天文件。
   const stChat = [], chatMetadata = {}, extensionSettings = {}, chatCompletionSettings = {};
+  const settingsKey = 'nyxExtensionSettings';
+  const settingsTarget = () => {
+    const extensionId = state.context.extension_id;
+    if (typeof extensionId === 'string' && extensionId) return {type: 'extension', extension_id: extensionId};
+    return {type: 'script', script_id: frameScriptId ?? state.context.script_id};
+  };
+  let settingsBase = {};
+  const syncExtensionSettings = () => {
+    if (!sameJson(extensionSettings, settingsBase)) return;
+    const scope = settingsTarget();
+    if (![true, 'partial'].includes(capabilities['vars.read.' + scope.type]) ||
+        typeof scope[scope.type + '_id'] !== 'string') return;
+    const value = getVariables(scope)[settingsKey] ?? {};
+    if (sameJson(settingsBase, value)) return;
+    const next = record(value);
+    for (const key of Object.keys(extensionSettings)) delete extensionSettings[key];
+    Object.assign(extensionSettings, next); settingsBase = clone(next);
+  };
+  const settingsSource = () => {
+    const value = state.context.chatCompletionSettings;
+    return value && typeof value === 'object' && !Array.isArray(value) ? record(value) : null;
+  };
+  const samplingFields = new Set(['temp_openai', 'top_p_openai', 'freq_pen_openai', 'pres_pen_openai', 'openai_max_tokens']);
+  let samplingBase = {};
+  const syncSamplingSettings = () => {
+    if (!sameJson(chatCompletionSettings, samplingBase)) return;
+    const next = settingsSource() ?? {};
+    for (const key of Object.keys(chatCompletionSettings)) delete chatCompletionSettings[key];
+    Object.assign(chatCompletionSettings, next); samplingBase = clone(next);
+  };
+  const saveSettingsDebounced = ({signal} = {}) => {
+    requireLive();
+    const pending = (async () => {
+      if (signal?.aborted) fail('cancelled');
+      // extensionSettings 是当前脚本/扩展的会话私有数据，经既有变量 owner 保存。
+      const privateSettings = record(extensionSettings);
+      const privateChanged = !sameJson(privateSettings, settingsBase);
+      let privateScope, privateVariables;
+      if (privateChanged) {
+        privateScope = target(settingsTarget());
+        requireCapability('vars.set');
+        privateVariables = getVariables(privateScope);
+        if (!sameJson(privateVariables[settingsKey] ?? {}, settingsBase)) fail('stale');
+      }
+      const settings = record(chatCompletionSettings), source = settingsSource();
+      let samplingSaved;
+      if (!sameJson(settings, samplingBase)) {
+        requireCapability('settings.session.sampling');
+        if (!source) fail('unsupported');
+        if (!sameJson(source, samplingBase)) fail('stale');
+        const changed = Object.keys(settings).filter(key => !own(samplingBase, key) || !sameJson(settings[key], samplingBase[key]));
+        const reset = Object.keys(samplingBase).filter(key => !own(settings, key));
+        if ([...changed, ...reset].some(key => !samplingFields.has(key))) fail('unsupported');
+        for (const key of changed) {
+          const value = settings[key];
+          if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) ||
+              (key === 'openai_max_tokens' && !Number.isSafeInteger(value)))) fail('invalid');
+        }
+        if (signal?.aborted) fail('cancelled');
+        const patch = Object.fromEntries(changed.map(key => [key, settings[key]]));
+        // 使用既有跨帧写队列、快照和修订屏障，不创建第二套设置 owner。
+        const after = clone(state); after.context.chatCompletionSettings = settings;
+        const opId = 'sampling-' + (++sequence);
+        samplingSaved = writeCoordinator.write(snapshot(after), expectedRevision =>
+          request('resource.document', {op: 'sessionSettings.set', settings: patch, reset, opId, expectedRevision}, {signal}), false);
+        samplingBase = clone(settings);
+      }
+      if (privateChanged) {
+        replaceAt({...privateVariables, [settingsKey]: privateSettings}, privateScope);
+        settingsBase = clone(privateSettings);
+      }
+      if (samplingSaved) await samplingSaved;
+      await flush({signal});
+    })();
+    pending.catch(error => console.error('[Nyx settings]', error.code ?? 'save_failed'));
+    return pending;
+  };
+  syncExtensionSettings(); syncSamplingSettings();
   const stBases = new WeakMap(), stEditBases = new WeakMap(), stVariableBases = new WeakMap(), stSourceIndices = new WeakMap();
   let stMutation = -1, stMetadataBase = null, stMetadataDocumentBase = null, stMetadataVariableBase = null;
   let stDocumentRevision = -1, stAutoAttemptRevision = -1, stDocumentPending = null, stHydrationSequence = 0, stRefreshQueued = false;
@@ -2647,6 +2758,7 @@ if (!window.SillyTavern) {
     };
   };
   const syncStMirror = () => {
+    syncSamplingSettings();
     const indices = stIndices();
     if (stMutation === mutation) return;
     stMutation = mutation;
@@ -2675,9 +2787,6 @@ if (!window.SillyTavern) {
       stMetadataDocumentBase = stMetadataDocumentBase === null ? withoutVariables(chatMetadata) :
         {...stMetadataDocumentBase, world_info: chatMetadata.world_info};
     }
-    const sampling = state.context.chatCompletionSettings ?? state.context.sampling;
-    for (const key of Object.keys(chatCompletionSettings)) delete chatCompletionSettings[key];
-    if (sampling && typeof sampling === 'object' && !Array.isArray(sampling)) Object.assign(chatCompletionSettings, clone(sampling));
   };
   const stMirrorDirty = () => {
     const indices = stIndices();
@@ -2773,14 +2882,22 @@ if (!window.SillyTavern) {
   const POPUP_RESULT = Object.freeze({ AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null,
     CUSTOM1: 1001, CUSTOM2: 1002, CUSTOM3: 1003, CUSTOM4: 1004, CUSTOM5: 1005,
     CUSTOM6: 1006, CUSTOM7: 1007, CUSTOM8: 1008, CUSTOM9: 1009 });
-  // 宿主未提供对话框：文本走通知并记录；确认按否定、输入按取消解析，避免替用户做决定。
-  const callGenericPopup = (content, type = POPUP_TYPE.TEXT, inputValue, options = {}) => {
-    const text = typeof content === 'string' ? content : String(content?.textContent ?? content ?? '');
-    console.info('[Nyx popup]', type, text.slice(0, 500));
-    try { window.toastr?.info?.(text); } catch (_) {}
-    if (type === POPUP_TYPE.CONFIRM) return Promise.resolve(POPUP_RESULT.NEGATIVE);
-    if (type === POPUP_TYPE.INPUT || type === POPUP_TYPE.CROP) return Promise.resolve(POPUP_RESULT.CANCELLED);
-    return Promise.resolve(POPUP_RESULT.AFFIRMATIVE);
+  // 确认、输入和关闭均取自当前原生对话框；CROP 无法由文本交互表达，明确拒绝。
+  const callGenericPopup = async (content, type = POPUP_TYPE.TEXT, inputValue, options = {}) => {
+    requireLive(); options = record(options ?? {});
+    const kind = ({1: 'text', 2: 'confirm', 3: 'input', 4: 'display'})[type];
+    if (!kind) fail('unsupported');
+    const buttons = options.customButtons ?? [];
+    if (!Array.isArray(buttons) || buttons.length > 5) fail('invalid');
+    const result = await request('ui.popup', {
+      kind, message: interactionText(content), title: interactionText(options.title ?? ''),
+      defaultValue: String(inputValue ?? ''),
+      confirmLabel: typeof options.okButton === 'string' ? options.okButton : '确定',
+      cancelLabel: typeof options.cancelButton === 'string' ? options.cancelButton : '取消',
+      multiline: !!(options.rows > 1 || options.multiline),
+      customButtons: buttons.map(value => typeof value === 'string' ? value : String(value?.text ?? value?.label ?? '')),
+    }, {signal: options.signal});
+    return kind === 'input' ? (result.code === 1 ? result.value : null) : result.code;
   };
   // 绝不暴露凭据；脚本拿到的是可自由修改的新空对象。
   const getRequestHeaders = () => ({});
@@ -2811,11 +2928,15 @@ if (!window.SillyTavern) {
     return {
       name: source.name ?? data.name ?? state.context.characterName ?? '',
       avatar: source.avatar ?? state.context.avatar ?? state.context.characterAvatar,
-      chat: source.chat ?? currentChatId(), data,
+      chat: source.chat ?? currentChatId(),
+      description: data.description,
+      personality: data.personality,
+      scenario: data.scenario,
+      data,
     };
   };
   const getContext = () => {
-    syncStMirror(); refreshStDocument();
+    syncStMirror(); syncExtensionSettings(); refreshStDocument();
     const generating = state.context.generation?.generatingMessageIndex;
     return {
       chatId: currentChatId(),
@@ -2829,6 +2950,7 @@ if (!window.SillyTavern) {
       chat: stChat,
       chatMetadata,
       extensionSettings,
+      saveSettingsDebounced,
       chatCompletionSettings,
       eventSource,
       eventTypes: tavern_events,
@@ -2853,8 +2975,8 @@ if (!window.SillyTavern) {
     get name2() { return state.context.characterName ?? ''; },
     get chat() { syncStMirror(); return stChat; },
     get chatMetadata() { syncStMirror(); return chatMetadata; },
-    extensionSettings,
-    saveSettingsDebounced: () => {},
+    get extensionSettings() { syncExtensionSettings(); return extensionSettings; },
+    saveSettingsDebounced,
     get chatCompletionSettings() { syncStMirror(); return chatCompletionSettings; },
     getCurrentChatId: currentChatId,
     getCharacterId: () => 0,

@@ -124,7 +124,7 @@ final class ChatCardWorldbookReader {
     check();
     final ResourceCatalogSnapshot catalog;
     try {
-      catalog = await repository.read();
+      catalog = selection.effectiveCatalog(await repository.read());
     } on Object {
       check();
       TavernProtocol.fail(TavernError.unavailable);

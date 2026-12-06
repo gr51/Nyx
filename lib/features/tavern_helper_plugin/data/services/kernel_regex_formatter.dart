@@ -1,7 +1,10 @@
 // 将显式正则格式化请求限制在当前会话绑定规则内，复用有界异步执行器并检查撤销租约。
 import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+
 import 'tavern_native_host_bridge.dart';
 import 'tavern_protocol.dart';
+
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -17,6 +20,7 @@ final class KernelRegexFormatter {
     required this._ruleIds,
     required this._macros,
     required this._isCurrent,
+    required this._selection,
   }) : _rewriter = RegexRewriter(
          matcher,
          order: RegexExecutionOrder.globalPresetScoped,
@@ -29,6 +33,7 @@ final class KernelRegexFormatter {
   final List<String> Function() _ruleIds;
   final MacroContext Function() _macros;
   final bool Function() _isCurrent;
+  final ChatResourceSelection Function() _selection;
 
   /// Internal asynchronous transport for the public formatter's arguments.
   /// It is not a synchronous JS bridge and must not be advertised as one.
@@ -77,6 +82,7 @@ final class KernelRegexFormatter {
       TavernProtocol.fail(TavernError.invalid);
     }
 
+    final selection = _selection();
     final ids = List<String>.unmodifiable(_ruleIds());
     var macros = _macros();
     if (characterName is String) {
@@ -93,8 +99,10 @@ final class KernelRegexFormatter {
     try {
       final rules = <RegexRule>[];
       if (ids.isNotEmpty) {
-        final catalog = await _resources.read();
+        final global = await _resources.read();
         _check(lease, ids);
+        if (_selection() != selection) TavernProtocol.fail(TavernError.stale);
+        final catalog = selection.effectiveCatalog(global);
         final byId = {for (final rule in catalog.regexRules) rule.id: rule};
         for (final id in ids) {
           final rule = byId[id];
@@ -110,6 +118,7 @@ final class KernelRegexFormatter {
         macros: macros,
       );
       _check(lease, ids);
+      if (_selection() != selection) TavernProtocol.fail(TavernError.stale);
       return TavernProtocol.object({'text': result});
     } on ResourceCatalogException {
       TavernProtocol.fail(TavernError.unavailable);
@@ -128,9 +137,8 @@ final class KernelRegexFormatter {
     if (expectedIds != null) {
       final current = _ruleIds();
       if (expectedIds.length != current.length ||
-          Iterable<int>.generate(current.length).any(
-            (index) => expectedIds[index] != current[index],
-          )) {
+          Iterable<int>.generate(current.length)
+              .any((index) => expectedIds[index] != current[index])) {
         TavernProtocol.fail(TavernError.stale);
       }
     }

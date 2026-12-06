@@ -1778,7 +1778,62 @@ class NyxWebHostControlApi {
   }
 }
 
-/// 本地插件在共享宿主视图上的控制命令；与卡片共用视图绑定名作 messageChannelSuffix。
+/// 引擎级执行管理器拥有插件实例；runtimeId 独立于可选的平台视图编号。
+/// create 后使用 runtimeId 作为 NyxPluginHostApi/CallbackApi 的通道后缀。
+/// dispose 关闭通道并释放执行文档，surface 的挂载或移除不调用它。
+class NyxPluginRuntimeManagerApi {
+  /// Constructor for [NyxPluginRuntimeManagerApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NyxPluginRuntimeManagerApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<void> create(String runtimeId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.create$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[runtimeId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> dispose(String runtimeId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.dispose$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[runtimeId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+}
+
+/// 本地插件执行实例上的控制命令；与可见 surface 的生命周期无关。
 /// event、generationDelta、stop 的参数为含完整插件 scope 的有界 JSON 对象。
 /// 原生拒绝时以固定错误码失败，不回传原始异常。
 class NyxPluginHostApi {

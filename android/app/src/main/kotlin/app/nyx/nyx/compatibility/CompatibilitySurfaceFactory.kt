@@ -53,7 +53,7 @@ import org.json.JSONTokener
 class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
         if (app.nyx.nyx.plugins.LocalPluginView.matches(args)) {
-            app.nyx.nyx.plugins.LocalPluginView(context, messenger, viewId.toString())
+            app.nyx.nyx.plugins.LocalPluginView(context, messenger, args)
         } else {
             CompatibilityPlatformView(context, messenger, viewId.toString())
         }

@@ -2,7 +2,19 @@
 part of 'chat_card_script_host.dart';
 
 extension ChatCardScriptDocuments on ChatCardScriptHost {
-  String get _characterAvatar => '${_session!.character.id}.png';
+  String get _characterAvatar => '${_session!.promptCharacter.id}.png';
+
+  Map<String, Object?> get _currentCharacterData {
+    final session = _session!;
+    final character = session.promptCharacter;
+    final effective = session.macros.values;
+    return {
+      ...TavernResourceDtoMapper.character(character),
+      'description': effective[MacroValue.description]!,
+      'personality': effective[MacroValue.personality]!,
+      'scenario': effective[MacroValue.scenario]!,
+    };
+  }
 
   Future<Object?> _resourceDocument(
     Map<String, Object?> params,
@@ -45,7 +57,7 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
   }
 
   void _checkDocumentAvatar(String id) {
-    if (id != _characterAvatar && id != _session!.character.id) {
+    if (id != _characterAvatar && id != _session!.promptCharacter.id) {
       throw StateError('not_found');
     }
   }
@@ -63,13 +75,32 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
         if (repository is! CharacterDocumentRepository) {
           throw StateError('unavailable');
         }
+        final session = _session!;
+        final character = session.promptCharacter;
+        final projectedCharacter = _currentCharacterData;
+        final overrides = session.characterOverrides;
         final bytes = await (repository as CharacterDocumentRepository)
-            .readCardDocument(_session!.character.id);
+            .readCardDocument(character.id);
         _check(current);
+        final live = session.promptCharacter;
+        if (live.id != character.id ||
+            live.description != character.description ||
+            live.personality != character.personality ||
+            live.scenario != character.scenario ||
+            session.characterOverrides != overrides) {
+          throw StateError('stale');
+        }
         if (bytes == null) throw StateError('not_found');
         final raw = jsonDecode(utf8.decode(bytes));
         if (raw is! Map<String, dynamic>) throw StateError('invalid');
         final data = raw['data'];
+        // V1 根字段与 V2 data 使用同一会话投影，保留两种读取路径的一致性。
+        final fields = {
+          for (final key in ['description', 'personality', 'scenario'])
+            key: projectedCharacter[key],
+        };
+        raw.addAll(fields);
+        if (data is Map<String, dynamic>) data.addAll(fields);
         if (data is Map<String, dynamic>) {
           final extensions = Map<String, dynamic>.of(
             data['extensions'] as Map<String, dynamic>? ?? const {},
@@ -80,20 +111,32 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
           if (primary is String) extensions['world'] = primary;
           data['extensions'] = extensions;
         }
-        return TavernDocumentSnapshot({
+        final projected = <String, dynamic>{
           ...raw,
           'avatar': _characterAvatar,
-          'chat': _session.id,
-        }, baseline: bytes);
+          'chat': session.id,
+        };
+        return TavernDocumentSnapshot(
+          projected,
+          baseline: (
+            document: jsonDecode(jsonEncode(projected)) as Map<String, dynamic>,
+            overrides: overrides,
+            characterId: character.id,
+          ),
+        );
       case 'portrait':
         _checkDocumentAvatar(id);
         final repository = characters;
         if (repository is! CharacterDocumentRepository) {
           throw StateError('unavailable');
         }
+        final characterId = _session!.promptCharacter.id;
         final bytes = await (repository as CharacterDocumentRepository)
-            .readCardPortrait(_session!.character.id);
+            .readCardPortrait(characterId);
         _check(current);
+        if (_session.promptCharacter.id != characterId) {
+          throw StateError('stale');
+        }
         if (bytes == null) throw StateError('not_found');
         return TavernDocumentSnapshot(base64Encode(bytes));
       case 'worldbook':
@@ -177,35 +220,82 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
         );
       case 'character':
         _checkDocumentAvatar(id);
-        final repository = characters;
-        if (repository is! CharacterDocumentRepository ||
-            baseline is! Uint8List ||
-            document is! Map<String, dynamic>) {
+        if (baseline
+                is! ({
+                  Map<String, dynamic> document,
+                  ChatCharacterOverrides overrides,
+                  String characterId,
+                }) ||
+            document is! Map<String, dynamic> ||
+            value['portrait'] != null) {
           throw StateError('invalid');
         }
-        final portrait = value['portrait'];
-        try {
-          final updated = await chat.updateSessionCharacterSnapshot((
-            isCurrent,
-          ) async {
-            final saved = await (repository as CharacterDocumentRepository)
-                .replaceCardDocument(
-                  _session!.character.id,
-                  Uint8List.fromList(utf8.encode(jsonEncode(document))),
-                  expected: baseline,
-                  portrait: portrait is String ? base64Decode(portrait) : null,
-                  isCurrent: isCurrent,
-                );
-            return saved.card;
-          }, isCurrent: () => _current(current));
-          if (!updated) throw StateError('save_failed');
-        } on CharacterSaveException catch (error) {
-          throw StateError(switch (error.issue) {
-            CharacterSaveIssue.conflict => 'conflict',
-            CharacterSaveIssue.invalidDraft => 'invalid',
-            CharacterSaveIssue.readOnly => 'denied',
-            CharacterSaveIssue.unavailable => 'unavailable',
-          });
+        final token = _token;
+        final session = _session!;
+        if (token == null ||
+            session.characterOverrides != baseline.overrides ||
+            session.promptCharacter.id != baseline.characterId) {
+          throw StateError('conflict');
+        }
+        if (baseline.characterId != session.character.id) {
+          throw StateError('unsupported');
+        }
+        final before = baseline.document;
+        Map<String, dynamic> structural(Map<String, dynamic> value) {
+          final copy = jsonDecode(jsonEncode(value)) as Map<String, dynamic>;
+          for (final key in ['description', 'personality', 'scenario']) {
+            copy.remove(key);
+            if (copy['data'] is Map<String, dynamic>) {
+              (copy['data'] as Map<String, dynamic>).remove(key);
+            }
+          }
+          return copy;
+        }
+        if (jsonEncode(ChatCardScriptHost._canonical(structural(document))) !=
+            jsonEncode(ChatCardScriptHost._canonical(structural(before)))) {
+          throw StateError('invalid');
+        }
+        String field(String key) {
+          final oldData = before['data'];
+          final nextData = document['data'];
+          final oldValue = oldData is Map<String, dynamic>
+              ? oldData[key]
+              : before[key];
+          final nested = nextData is Map<String, dynamic>
+              ? nextData[key]
+              : document[key];
+          final rootChanged = document[key] != before[key];
+          final nestedChanged = nested != oldValue;
+          if (rootChanged && nestedChanged && document[key] != nested) {
+            throw StateError('invalid');
+          }
+          final result = rootChanged ? document[key] : nested;
+          if (result is! String) throw StateError('invalid');
+          return result;
+        }
+        String? override(String key, String? original) {
+          final fields = before['data'] is Map<String, dynamic>
+              ? before['data'] as Map<String, dynamic>
+              : before;
+          final result = field(key);
+          return result == fields[key] ? original : result;
+        }
+        final next = ChatCharacterOverrides(
+          description: override('description', baseline.overrides.description),
+          personality: override('personality', baseline.overrides.personality),
+          scenario: override('scenario', baseline.overrides.scenario),
+        );
+        if (!next.isValid) throw StateError('invalid');
+        if (next != session.characterOverrides) {
+          await chat.commitCardCharacterOverrides(
+            token,
+            next,
+            expectedRevision: session.revision,
+            isCurrent: () =>
+                _current(current) &&
+                session.promptCharacter.id == baseline.characterId &&
+                session.characterOverrides == baseline.overrides,
+          );
         }
       case 'worldbook':
         if (document is! Map<String, dynamic> ||
@@ -240,24 +330,54 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
               ),
           ],
         );
-        _worldbookUpdatesInFlight++;
+        final token = _token;
+        final confirm = confirmWorldbookReplace;
+        if (token == null || confirm == null) throw StateError('unavailable');
+        final selection = _session!.resources;
+        final sessionRevision = _session.revision;
         final observed = _worldbookChangeCount;
-        var published = false;
+        bool scopeCurrent() => current() && _session.resources == selection;
+        final patch = ChatCardWorldbookPatch(
+          repository: repository,
+          approvedCatalogBookIds: _approvedCatalogBookIds,
+          currentContextIdentity: () => _token,
+          currentSelection: () => _session.resources,
+          isCurrent: () => _current(),
+        );
+        final edit = await patch.prepareDocument(
+          contextIdentity: token,
+          selection: selection,
+          baseline: before,
+          draft: next,
+          expectedCatalogRevision: baseline.catalogRevision,
+          requestCurrent: scopeCurrent,
+        );
+        final accepted = await confirm(
+          edit,
+          isCurrent: scopeCurrent,
+          revoked: _interactionLifetime.future,
+        );
+        final approval = patch.approve(edit, confirmedSharedMutation: accepted);
+        _worldbookUpdatesInFlight++;
+        _worldbookBindingInFlight = true;
         try {
-          final catalog = await repository.updateGuarded(
-            next,
-            expectedRevision: baseline.catalogRevision,
-            checkCurrent: () => _check(current),
+          await patch.commit(
+            edit,
+            approval: approval,
+            publishSession: (value, checkCurrent) async {
+              await chat.commitCardResourceSelection(
+                token,
+                value,
+                expectedRevision: sessionRevision,
+                isCurrent: () {
+                  checkCurrent();
+                  return scopeCurrent();
+                },
+              );
+            },
           );
-          published = true;
-          final saved = catalog.worldbooks
-              .where((book) => book.id == before.id)
-              .single;
-          reader.replaceCachedBook(
-            id,
-            saved,
-            catalogRevision: catalog.revision,
-          );
+          _check(current);
+          await _reloadManagedWorldbookReader(current);
           unawaited(
             dispatchHostEvent('worldinfo_updated', [
               id,
@@ -265,9 +385,9 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
             ]).then<void>((_) {}, onError: (Object _) {}),
           );
         } finally {
-          await Future<void>(() {});
+          _worldbookBindingInFlight = false;
           _worldbookUpdatesInFlight--;
-          if (_worldbookChangeCount - observed > (published ? 1 : 0)) {
+          if (_worldbookChangeCount != observed) {
             _invalidateWorldbooks(force: true);
           }
         }

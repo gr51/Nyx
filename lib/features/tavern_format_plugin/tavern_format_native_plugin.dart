@@ -1,4 +1,4 @@
-// 酒馆格式第一方原生插件：注册酒馆预设、世界书、正则导入器与 ST 聊天记录导出器，并声明导出署名设置。
+// 酒馆格式原生插件：注册酒馆预设、世界书、正则导入器与 ST 聊天记录导出器，并声明导出署名设置。
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
@@ -41,13 +41,15 @@ abstract final class TavernFormatNativePlugin {
     NyxPluginRelease release,
     NyxPluginHostContext nyx,
   ) async {
-    nyx.ui.register(PluginSlotContribution(
-      contributionId: 'settings',
-      pluginId: nyx.pluginId,
-      slot: PluginSlotId.pluginSettings,
-      label: '酒馆格式设置',
-      iconName: 'settings',
-    ));
+    nyx.ui.register(
+      PluginSlotContribution(
+        contributionId: 'settings',
+        pluginId: nyx.pluginId,
+        slot: PluginSlotId.pluginSettings,
+        label: '酒馆格式设置',
+        iconName: 'settings',
+      ),
+    );
     nyx.extensions
       ..registerImporter(const TavernResourceImporter())
       ..registerExporter(

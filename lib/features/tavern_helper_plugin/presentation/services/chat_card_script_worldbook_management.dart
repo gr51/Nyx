@@ -1,4 +1,4 @@
-// 原生确认的目录管理与真实当前会话世界书绑定；不扩展全局或角色绑定。
+// 管理当前会话的世界书正文、隐藏与绑定，以单次会话 CAS 持久化，不改共享目录。
 part of 'chat_card_script_host.dart';
 
 extension _CardWorldbookManagement on ChatCardScriptHost {
@@ -52,7 +52,7 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
             final bound = existingReader.getChatWorldbookName('current');
             if (bound != null) return {'name': bound};
           }
-          final catalog = await repository.read();
+          final catalog = selection.effectiveCatalog(await repository.read());
           _check(current);
           final name = rawName as String? ?? '聊天世界书 ${newOpaqueId()}';
           final matches = catalog.worldbooks
@@ -126,66 +126,31 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
             confirmedSharedMutation: accepted,
           );
           final notices = _worldbookChangeCount;
-          var published = false;
           _worldbookUpdatesInFlight++;
-          _worldbookBindingInFlight = edit.nextSelection != null;
+          _worldbookBindingInFlight = true;
           try {
-            ResourceCatalogSnapshot? catalogPublished;
-            void rememberPublication(ResourceCatalogSnapshot snapshot) {
-              catalogPublished = snapshot;
-              published = true;
-              didPublish?.call();
-              if (action == ChatCardWorldbookAction.delete) {
-                _approvedCatalogBookIds.remove(original!.id);
-              } else if (edit.resultBook != null) {
-                _approvedCatalogBookIds.add(edit.resultBook!.id);
-              }
-            }
-
-            late final ResourceCatalogSnapshot result;
-            try {
-              result = await patch.commit(
-                edit,
-                approval: approval,
-                onCatalogPublished: rememberPublication,
-                publishBinding: (value, checkCurrent) async {
-                  // Catalog and session publication both invoke this revocable gate
-                  // immediately before their existing durable write owner publishes.
-                  await chat.commitCardResourceSelection(
-                    token,
-                    value,
-                    expectedRevision: sessionRevision,
-                    isCurrent: () {
-                      checkCurrent();
-                      return current();
-                    },
-                  );
-                },
-              );
-            } on Object {
-              // Never claim a cross-owner rollback. A failed session publication
-              // leaves the confirmed catalog creation real and discoverable.
-              if (catalogPublished == null ||
-                  action != ChatCardWorldbookAction.createAndBind) {
-                rethrow;
-              }
-              if (!_current(currentRequest)) rethrow;
-              await _reloadManagedWorldbookReader(currentRequest);
-              return {
-                'name': edit.after.name,
-                'bindingApplied': false,
-                'snapshot': _worldbookSnapshot(),
-              };
-            }
+            final result = await patch.commit(
+              edit,
+              approval: approval,
+              publishSession: (value, checkCurrent) async {
+                await chat.commitCardResourceSelection(
+                  token,
+                  value,
+                  expectedRevision: sessionRevision,
+                  isCurrent: () {
+                    checkCurrent();
+                    return current();
+                  },
+                );
+              },
+            );
             didPublish?.call();
             if (action == ChatCardWorldbookAction.delete) {
               _approvedCatalogBookIds.remove(original!.id);
             } else if (edit.resultBook != null) {
-              // Creation does not bind. The exact confirmed book remains usable
-              // within this activation, without exposing the rest of the catalog.
               _approvedCatalogBookIds.add(edit.resultBook!.id);
             }
-            if (!_current(currentRequest)) throw StateError('stale');
+            _check(currentRequest);
             await _reloadManagedWorldbookReader(currentRequest);
             if (_worldbookReader?.catalogRevision != result.revision) {
               throw StateError('conflict');
@@ -203,10 +168,9 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
             };
             return {...response, 'snapshot': _worldbookSnapshot()};
           } finally {
-            await Future<void>(() {});
             _worldbookBindingInFlight = false;
             _worldbookUpdatesInFlight--;
-            if (_worldbookChangeCount - notices > (published ? 1 : 0)) {
+            if (_worldbookChangeCount != notices) {
               _invalidateWorldbooks(force: true);
             }
           }

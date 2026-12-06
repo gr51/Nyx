@@ -49,6 +49,9 @@ abstract final class CompatibilityMethodCatalog {
       operation: 'chat.get',
       bridgePassthrough: true,
     ),
+    CompatibilityMethodDefinition('ui.popup', androidOperation: true),
+    CompatibilityMethodDefinition('ui.notice', androidOperation: true),
+    CompatibilityMethodDefinition('ui.notice.clear', androidOperation: true),
     CompatibilityMethodDefinition('chat.draft.get'),
     CompatibilityMethodDefinition('chat.draft.set'),
     CompatibilityMethodDefinition(
