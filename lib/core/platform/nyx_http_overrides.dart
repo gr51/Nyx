@@ -1,4 +1,4 @@
-// 为 Dart HTTP 客户端同步 Android 系统代理并设定通用 User-Agent，避免直连或默认头被上游限流。
+// 为 Dart HTTP 客户端同步 Android 系统代理；User-Agent 由各请求按模型配置决定。
 import 'dart:async';
 import 'dart:io';
 
@@ -9,9 +9,6 @@ class NyxHttpOverrides extends HttpOverrides {
   NyxHttpOverrides._();
 
   static const _channel = MethodChannel('app.nyx/network_proxy');
-  static const _defaultUserAgent =
-      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
   static String? _systemProxy;
   static bool _installed = false;
   static bool _loggedSync = false;
@@ -70,7 +67,8 @@ class NyxHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     final client = super.createHttpClient(context);
-    client.userAgent = _defaultUserAgent;
+    // 不强制写死全局 UA，避免覆盖“不附带”策略；请求头由模型连接按策略显式注入。
+    client.userAgent = null;
     client.findProxy = (url) => findProxyFromEnvironment(url, Platform.environment);
     return client;
   }

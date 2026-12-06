@@ -234,6 +234,9 @@ class _NyxEntranceState extends State<NyxEntrance>
         : 0.5 * (1 + math.cos(math.pi * exhale));
     final dissolve = _phase(elapsed, dissolveStart, end);
 
+    final isDarkBg = widget.backgroundColor.computeLuminance() < 0.5;
+    final haloColor = isDarkBg ? Colors.white : const Color(0xFF18181D);
+
     // The waiting portrait and this first frame share the same circle, size
     // and center as the system splash; breath starts from that exact state.
     final frame = AbsorbPointer(
@@ -252,6 +255,7 @@ class _NyxEntranceState extends State<NyxEntrance>
                       painter: _StarlightHaloPainter(
                         breath: breath,
                         ringPhase: _phase(elapsed, 45, end),
+                        tint: haloColor,
                       ),
                     ),
                   ),
@@ -264,8 +268,8 @@ class _NyxEntranceState extends State<NyxEntrance>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.white.withValues(
-                                alpha: 0.12 * breath,
+                              color: haloColor.withValues(
+                                alpha: (isDarkBg ? 0.12 : 0.10) * breath,
                               ),
                               blurRadius: 20 + 14 * breath,
                             ),
@@ -297,10 +301,15 @@ class _NyxEntranceState extends State<NyxEntrance>
 }
 
 class _StarlightHaloPainter extends CustomPainter {
-  _StarlightHaloPainter({required this.breath, required this.ringPhase});
+  _StarlightHaloPainter({
+    required this.breath,
+    required this.ringPhase,
+    required this.tint,
+  });
 
   final double breath;
   final double ringPhase;
+  final Color tint;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -311,7 +320,7 @@ class _StarlightHaloPainter extends CustomPainter {
     for (var i = 0; i < 2; i++) {
       final p = (ringPhase - 0.28 * i).clamp(0.0, 1.0).toDouble();
       final appear = Curves.easeOut.transform(math.min(1.0, p / 0.22));
-      ring.color = Colors.white.withValues(alpha: 0.28 * appear * (1 - p));
+      ring.color = tint.withValues(alpha: 0.28 * appear * (1 - p));
       canvas.drawCircle(center, 104 + 44 * p, ring);
     }
 
@@ -347,13 +356,15 @@ class _StarlightHaloPainter extends CustomPainter {
       ..close();
     canvas.drawPath(
       path,
-      Paint()..color = Colors.white.withValues(alpha: 0.85 * breath),
+      Paint()..color = tint.withValues(alpha: 0.85 * breath),
     );
   }
 
   @override
   bool shouldRepaint(_StarlightHaloPainter oldDelegate) =>
-      oldDelegate.breath != breath || oldDelegate.ringPhase != ringPhase;
+      oldDelegate.breath != breath ||
+      oldDelegate.ringPhase != ringPhase ||
+      oldDelegate.tint != tint;
 }
 
 class _DiagonalBlockDissolveClipper extends CustomClipper<Path> {

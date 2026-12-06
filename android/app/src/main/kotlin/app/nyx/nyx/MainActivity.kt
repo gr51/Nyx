@@ -1,10 +1,10 @@
 // 承载 Flutter 主界面，注册独立平台能力并通知 Android 启动画面退出完成。
 package app.nyx.nyx
 
-import android.os.Build
-import android.os.Bundle
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
@@ -46,6 +46,9 @@ class MainActivity : FlutterActivity() {
         }
         if (!flutterEngine.plugins.has(app.nyx.nyx.webview.NyxWebFilePicker::class.java)) {
             flutterEngine.plugins.add(app.nyx.nyx.webview.NyxWebFilePicker())
+        }
+        if (!flutterEngine.plugins.has(app.nyx.nyx.plugins.LocalPluginRuntimeManager::class.java)) {
+            flutterEngine.plugins.add(app.nyx.nyx.plugins.LocalPluginRuntimeManager())
         }
         if (!flutterEngine.plugins.has(ActivityPlatformViews::class.java)) {
             flutterEngine.plugins.add(ActivityPlatformViews())
@@ -134,6 +137,8 @@ private class ActivityPlatformViews : FlutterPlugin, ActivityAware {
         val messenger = binding.binaryMessenger
         register(binding, app.nyx.nyx.compatibility.CompatibilitySurfaceFactory.TYPE,
             app.nyx.nyx.compatibility.CompatibilitySurfaceFactory(messenger))
+        register(binding, app.nyx.nyx.plugins.SandboxHtmlViewFactory.TYPE,
+            app.nyx.nyx.plugins.SandboxHtmlViewFactory(messenger))
     }
 
     private fun register(binding: FlutterPlugin.FlutterPluginBinding, type: String,

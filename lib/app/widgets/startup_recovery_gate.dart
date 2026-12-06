@@ -1,6 +1,7 @@
-// 在业务外壳挂载前等待备份恢复，并独立显示恢复进度与重试入口。
+// 在业务外壳挂载前等待备份恢复，统一使用浅色启动底色并独立显示恢复进度与重试入口。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 class StartupRecoveryGate extends StatefulWidget {
   const StartupRecoveryGate({
@@ -52,70 +53,75 @@ class _RecoveryScreen extends StatelessWidget {
   final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Nyx',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData.dark(),
-    home: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        // 与 Android 启动画面使用相同背景和居中的圆形头像。
-        backgroundColor: const Color(0xFF0C1628),
-        body: onRetry == null
-            ? Stack(
-                fit: StackFit.expand,
-                children: [
-                  Center(
-                    child: ClipOval(
-                      child: Image.asset(
-                        'assets/brand/nyx_static_icon.png',
-                        width: 192,
-                        height: 192,
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: SafeArea(
-                      minimum: const EdgeInsets.all(24),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: const Text(
-                          '正在检查备份恢复状态',
-                          textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    final overlay = SystemUiOverlayStyle.dark.copyWith(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+    );
+    return MaterialApp(
+      title: 'Nyx',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.light(),
+      home: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlay,
+        child: Scaffold(
+          backgroundColor: NyxBasePalette.paperInkBg,
+          body: onRetry == null
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/brand/nyx_static_icon.png',
+                          width: 192,
+                          height: 192,
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
                         ),
                       ),
                     ),
-                  ),
-                ],
-              )
-            : Center(
-                child: SafeArea(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Semantics(
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SafeArea(
+                        minimum: const EdgeInsets.all(24),
+                        child: Semantics(
                           liveRegion: true,
                           child: const Text(
-                            '无法完成备份恢复',
+                            '正在检查备份恢复状态',
                             textAlign: TextAlign.center,
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: onRetry,
-                          child: const Text('重试'),
-                        ),
-                      ],
+                      ),
+                    ),
+                  ],
+                )
+              : Center(
+                  child: SafeArea(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: const Text(
+                              '无法完成备份恢复',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: onRetry,
+                            child: const Text('重试'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -1949,7 +1949,66 @@ interface NyxWebHostControlApi {
   }
 }
 /**
- * 本地插件在共享宿主视图上的控制命令；与卡片共用视图绑定名作 messageChannelSuffix。
+ * 引擎级执行管理器拥有插件实例；runtimeId 独立于可选的平台视图编号。
+ * create 后使用 runtimeId 作为 NyxPluginHostApi/CallbackApi 的通道后缀。
+ * dispose 关闭通道并释放执行文档，surface 的挂载或移除不调用它。
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NyxPluginRuntimeManagerApi {
+  fun create(runtimeId: String)
+  fun dispose(runtimeId: String)
+
+  companion object {
+    /** The codec used by NyxPluginRuntimeManagerApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      WebHostApiPigeonCodec()
+    }
+    /** Sets up an instance of `NyxPluginRuntimeManagerApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NyxPluginRuntimeManagerApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.create$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val runtimeIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.create(runtimeIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginRuntimeManagerApi.dispose$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val runtimeIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.dispose(runtimeIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * 本地插件执行实例上的控制命令；与可见 surface 的生命周期无关。
  * event、generationDelta、stop 的参数为含完整插件 scope 的有界 JSON 对象。
  * 原生拒绝时以固定错误码失败，不回传原始异常。
  *

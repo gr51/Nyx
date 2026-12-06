@@ -43,9 +43,9 @@ extension NyxAppearanceThemes on NyxAppearance {
       fontScale: readingSize / nyxDefaultReadingSize,
       background: background,
       backgroundDim: backgroundDim,
-      backgroundBlur: smoothPriority ? 0.0 : backgroundBlur,
+      backgroundBlur: backgroundBlur,
       bubbleRadius: bubbleRadius,
-      bubbleBlur: smoothPriority ? 0.0 : bubbleBlur,
+      bubbleBlur: bubbleBlur,
       bubbleMaxWidth: bubbleMaxWidth,
       messageSpacing: messageSpacing,
       bubbleAlignment: bubbleAlignment,
@@ -139,13 +139,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         background: AppearanceBackground.plain,
         backgroundDim: 0.0,
         backgroundBlur: 0.0,
-        bubbleRadius: 18.0,
-        bubbleBlur: 0.0,
-        bubbleMaxWidth: 380.0,
-        messageSpacing: 12.0,
-        bubbleAlignment: BubbleAlignment.bySpeaker,
-        showAvatar: true,
-        showName: true,
+        bubbleRadius: defaultBubbleRadius,
+        bubbleBlur: defaultBubbleBlur,
+        bubbleMaxWidth: defaultBubbleMaxWidth,
+        messageSpacing: defaultMessageSpacing,
+        bubbleAlignment: defaultBubbleAlignment,
+        showAvatar: defaultShowAvatar,
+        showName: defaultShowName,
         lineHeight: null,
         readingFont: ReadingFont.system,
       )) {
@@ -443,6 +443,27 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
       _update(bubbleAlignment: value);
   void setShowAvatar(bool value) => _update(showAvatar: value);
   void setShowName(bool value) => _update(showName: value);
+
+  bool get hasCustomBubbleLayout =>
+      value.layout != NyxLayoutMode.bubble ||
+      value.bubbleRadius != defaultBubbleRadius ||
+      value.bubbleBlur != defaultBubbleBlur ||
+      value.bubbleMaxWidth != defaultBubbleMaxWidth ||
+      value.messageSpacing != defaultMessageSpacing ||
+      value.bubbleAlignment != defaultBubbleAlignment ||
+      value.showAvatar != defaultShowAvatar ||
+      value.showName != defaultShowName;
+
+  void resetBubbleLayout() => _update(
+    layout: NyxLayoutMode.bubble,
+    bubbleRadius: defaultBubbleRadius,
+    bubbleBlur: defaultBubbleBlur,
+    bubbleMaxWidth: defaultBubbleMaxWidth,
+    messageSpacing: defaultMessageSpacing,
+    bubbleAlignment: defaultBubbleAlignment,
+    showAvatar: defaultShowAvatar,
+    showName: defaultShowName,
+  );
 
   void setLineHeight(double height) {
     if (!height.isFinite || height < 1.35 || height > 2.1) {

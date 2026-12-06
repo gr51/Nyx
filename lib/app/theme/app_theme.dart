@@ -154,7 +154,16 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
               TargetPlatform.fuchsia: _NoPageTransitionsBuilder(),
             },
           )
-        : null,
+        : const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: _NyxSlidePageTransitionsBuilder(),
+              TargetPlatform.iOS: _NyxSlidePageTransitionsBuilder(),
+              TargetPlatform.linux: _NyxSlidePageTransitionsBuilder(),
+              TargetPlatform.macOS: _NyxSlidePageTransitionsBuilder(),
+              TargetPlatform.windows: _NyxSlidePageTransitionsBuilder(),
+              TargetPlatform.fuchsia: _NyxSlidePageTransitionsBuilder(),
+            },
+          ),
     applyElevationOverlayColor: false,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     fontFamilyFallback: _systemFontFallback,
@@ -266,53 +275,97 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
 
 const _readingTextTheme = TextTheme(
   displayLarge: TextStyle(
-    fontSize: 40,
+    fontSize: 32,
     height: 1.2,
     fontWeight: FontWeight.w600,
   ),
   displayMedium: TextStyle(
-    fontSize: 36,
+    fontSize: 28,
     height: 1.25,
     fontWeight: FontWeight.w600,
   ),
   displaySmall: TextStyle(
-    fontSize: 32,
+    fontSize: 24,
     height: 1.3,
     fontWeight: FontWeight.w600,
   ),
   headlineLarge: TextStyle(
-    fontSize: 28,
-    height: 1.35,
+    fontSize: 22,
+    height: 1.32,
     fontWeight: FontWeight.w600,
   ),
   headlineMedium: TextStyle(
-    fontSize: 24,
-    height: 1.4,
+    fontSize: 20,
+    height: 1.35,
     fontWeight: FontWeight.w600,
   ),
   headlineSmall: TextStyle(
-    fontSize: 22,
-    height: 1.4,
+    fontSize: 18,
+    height: 1.38,
     fontWeight: FontWeight.w600,
   ),
-  titleLarge: TextStyle(fontSize: 20, height: 1.4, fontWeight: FontWeight.w600),
+  titleLarge: TextStyle(fontSize: 17, height: 1.38, fontWeight: FontWeight.w600),
   titleMedium: TextStyle(
-    fontSize: 17,
-    height: 1.5,
+    fontSize: 15,
+    height: 1.42,
     fontWeight: FontWeight.w600,
   ),
-  titleSmall: TextStyle(fontSize: 15, height: 1.5, fontWeight: FontWeight.w600),
-  bodyLarge: TextStyle(fontSize: 17, height: 1.7),
-  bodyMedium: TextStyle(fontSize: 14, height: 1.45),
-  bodySmall: TextStyle(fontSize: 12, height: 1.5),
-  labelLarge: TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w600),
+  titleSmall: TextStyle(fontSize: 13.5, height: 1.42, fontWeight: FontWeight.w600),
+  bodyLarge: TextStyle(fontSize: 14.5, height: 1.6),
+  bodyMedium: TextStyle(fontSize: 13, height: 1.45),
+  bodySmall: TextStyle(fontSize: 11.5, height: 1.45),
+  labelLarge: TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600),
   labelMedium: TextStyle(
-    fontSize: 12,
-    height: 1.4,
+    fontSize: 11.5,
+    height: 1.35,
     fontWeight: FontWeight.w500,
   ),
-  labelSmall: TextStyle(fontSize: 10, height: 1.4, fontWeight: FontWeight.w500),
+  labelSmall: TextStyle(fontSize: 10, height: 1.35, fontWeight: FontWeight.w500),
 );
+
+/// 轻量 GPU 水平滑入过渡，避免 Material 3 默认缩放快照带来的卡顿与闪动。
+class _NyxSlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _NyxSlidePageTransitionsBuilder();
+
+  static final _primaryTween = Tween<Offset>(
+    begin: const Offset(1.0, 0.0),
+    end: Offset.zero,
+  );
+  static final _secondaryTween = Tween<Offset>(
+    begin: Offset.zero,
+    end: const Offset(-0.22, 0.0),
+  );
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) == true) {
+      return child;
+    }
+    final primary = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    final secondary = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return SlideTransition(
+      position: _secondaryTween.animate(secondary),
+      child: SlideTransition(
+        position: _primaryTween.animate(primary),
+        child: child,
+      ),
+    );
+  }
+}
 
 /// 流畅优先模式下跳过路由过渡动画，直接呈现目标页面。
 class _NoPageTransitionsBuilder extends PageTransitionsBuilder {
