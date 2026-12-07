@@ -8,6 +8,10 @@ import {backgroundScripts} from './scripts.js';
 import {createWorldbookPromptProcessor} from './worldbook-prompt.js';
 import {createRegexRewriter} from './regex-rewrite.js';
 
+console.log('[nyx-plugin] module loaded');
+globalThis.addEventListener?.('error', event => console.error('[nyx-plugin] uncaught', event.message));
+globalThis.addEventListener?.('unhandledrejection', event => console.error('[nyx-plugin] rejection', event.reason));
+
 const protocols = Object.freeze(['tavernCompatibility']);
 
 export async function activate({sdk: nyx, root}) {
