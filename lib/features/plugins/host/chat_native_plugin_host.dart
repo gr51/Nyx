@@ -3322,6 +3322,56 @@ final class ChatNativePluginHost
   /// 同一注册、运行时与请求只挂载一次；迟到注册、替换或失败后允许重新挂载。
   _ChatNativeCardRuntimeAttachment? _cardRuntimeAttachment;
 
+  bool get cardRuntimeHandlesWorldbooksAndRegex {
+    final attachment = _cardRuntimeAttachment;
+    final character = model.currentSession?.character;
+    if (!isCurrent ||
+        character == null ||
+        attachment == null ||
+        !attachment.attached ||
+        attachment.registrationToken == null ||
+        attachment.requestIsCurrent?.call() == false) {
+      return false;
+    }
+    const prefix = 'requires:';
+    final requires = character.tags
+        .where((tag) => tag.startsWith(prefix))
+        .map((tag) => tag.substring(prefix.length).trim())
+        .where((id) => id.isNotEmpty)
+        .firstOrNull;
+    if (attachment.request !=
+        (
+          cardId: character.id,
+          protocol: character.runtimeProtocolId,
+          requires: requires,
+        )) {
+      return false;
+    }
+    final resolution = registry.cardRuntimeFor(
+      NyxCardRuntimeRequest(
+        cardId: character.id,
+        protocol: character.runtimeProtocolId,
+        requires: requires,
+      ),
+    );
+    if (resolution == null ||
+        !resolution.handlesWorldbooksAndRegex ||
+        !identical(resolution.runtime, attachment.runtime) ||
+        !identical(
+          resolution.registrationToken,
+          attachment.registrationToken,
+        )) {
+      return false;
+    }
+    final context = registry.contextFor(resolution.pluginId);
+    return context != null &&
+        context.isCurrent &&
+        context.sessionId == sessionId &&
+        _registrationFor(resolution.pluginId)?.release.digest ==
+            context.release.digest &&
+        (_scriptBindings[resolution.pluginId]?.isDocumentCurrent() ?? true);
+  }
+
   /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
   Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) {
     if (!isCurrent) {
@@ -3351,6 +3401,7 @@ final class ChatNativePluginHost
       runtime,
       registrationToken,
       key,
+      requestIsCurrent: request.isCurrent,
     );
     _cardRuntimeAttachment = attachment;
     unawaited(() async {
@@ -3377,6 +3428,7 @@ final class ChatNativePluginHost
             isCurrent: requestCurrent,
           ),
         );
+        attachment.attached = true;
         final current = isCurrent ? registry.cardRuntimeFor(request) : null;
         if (identical(_cardRuntimeAttachment, attachment) &&
             (!identical(current?.runtime, runtime) ||
@@ -3506,13 +3558,16 @@ final class _ChatNativeCardRuntimeAttachment {
   _ChatNativeCardRuntimeAttachment(
     this.runtime,
     this.registrationToken,
-    this.request,
-  );
+    this.request, {
+    this.requestIsCurrent,
+  });
 
   final NyxCardRuntime runtime;
   final Object? registrationToken;
   final ({String cardId, String protocol, String? requires}) request;
+  final bool Function()? requestIsCurrent;
   final result = Completer<String?>();
+  bool attached = false;
 }
 
 final class _ChatNativeGenerationLease {

@@ -102,6 +102,7 @@ final class ChatTurnPlanner {
     List<ChatResourcePin>? retryPins,
     bool? rewriteUserMessage,
     bool hasCurrentUserMessage = true,
+    bool handlesWorldbooksAndRegex = false,
     MacroContext? macros,
     CharacterCard? character,
     ChatPromptVariables? promptVariables,
@@ -127,13 +128,16 @@ final class ChatTurnPlanner {
       characterId: character?.id,
       retryPins: retryPins,
     );
-    final rules = ChatResourceCompiler.rulesOf(resources);
+    final rules = handlesWorldbooksAndRegex
+        ? const <RegexRule>[]
+        : ChatResourceCompiler.rulesOf(resources);
     final worldbookCharacter = character == null
         ? null
         : _worldbookCharacter(character);
     try {
       var kept = messages;
-      if (hasCurrentUserMessage &&
+      if (!handlesWorldbooksAndRegex &&
+          hasCurrentUserMessage &&
           (rewriteUserMessage ?? retryPins == null) &&
           messages.isNotEmpty) {
         final written = messages.last.content;
@@ -169,9 +173,22 @@ final class ChatTurnPlanner {
         generationMode: generationMode,
         tokenizer: tokenizer,
         hasCurrentUserMessage: hasCurrentUserMessage,
+        handlesWorldbooksAndRegex: handlesWorldbooksAndRegex,
         regexMatcher: _matcher,
         messageCount: messageCount,
       );
+      if (handlesWorldbooksAndRegex) {
+        return ChatTurnPlan(
+          messages: kept,
+          userText: hasCurrentUserMessage ? kept.last.content : '',
+          pins: compiled.pins,
+          timing: compiled.timing,
+          unappliedTokenBudgetBookIds: compiled.unappliedTokenBudgetBookIds,
+          preset: compiled.preset,
+          lore: compiled.lore,
+          rules: compiled.rules,
+        );
+      }
       final lore = compiled.lore;
       final sent = await _rewriter.rewrite(
         [

@@ -325,6 +325,8 @@ final class _ChatPromptInputLoader {
     required ChatPromptVariables promptVariables,
     required bool includeUserInput,
   }) async {
+    final handlesWorldbooksAndRegex =
+        model._cardRuntimeHandlesWorldbooksAndRegex?.call() ?? false;
     final messageBoundary = ChatTurn(
       id: previous?.id ?? '__pending-resources__',
       userText: attempt.text,
@@ -427,6 +429,7 @@ final class _ChatPromptInputLoader {
       generationMode: attempt.promptMode,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
       hasCurrentUserMessage: includeUserInput,
+      handlesWorldbooksAndRegex: handlesWorldbooksAndRegex,
       character: session.promptCharacter,
       timing: timing,
       messageCount: messageCount,

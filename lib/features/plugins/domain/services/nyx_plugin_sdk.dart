@@ -2496,11 +2496,17 @@ final class NyxPluginExtensionPoints {
   void registerExporter(NyxExporter value) =>
       _put(_entry.exporters, value.id, value);
 
-  void registerCardRuntime(NyxCardRuntime value) {
+  void registerCardRuntime(
+    NyxCardRuntime value, {
+    bool handlesWorldbooksAndRegex = false,
+  }) {
     _host._access._check();
     final id = value.pluginId;
     _entry.cardRuntimes[id] = value;
-    _entry.cardRuntimeRegistrations[id] = Object();
+    _entry.cardRuntimeRegistrations[id] = (
+      token: Object(),
+      handlesWorldbooksAndRegex: handlesWorldbooksAndRegex,
+    );
     _runtime._slotsChanged(_entry);
   }
 
@@ -2823,7 +2829,8 @@ final class _RuntimePlugin {
   final sessionLayers = <String, NyxSessionLayer>{};
   final exporters = <String, NyxExporter>{};
   final cardRuntimes = <String, NyxCardRuntime>{};
-  final cardRuntimeRegistrations = <String, Object>{};
+  final cardRuntimeRegistrations =
+      <String, ({Object token, bool handlesWorldbooksAndRegex})>{};
   final scriptSandboxes = <String, _ScriptSandboxRegistration>{};
   final importers = <String, NyxImporter>{};
 
@@ -3009,11 +3016,14 @@ final class NyxPluginRuntimeRegistry {
       if (required != null && required.isNotEmpty
           ? item.pluginId == required
           : item.value.protocols.contains(request.protocol)) {
+        final registration = _active[item.pluginId]
+            ?.cardRuntimeRegistrations[item.value.pluginId];
         return NyxCardRuntimeResolution(
           item.pluginId,
           item.value,
-          registrationToken: _active[item.pluginId]
-              ?.cardRuntimeRegistrations[item.value.pluginId],
+          registrationToken: registration?.token,
+          handlesWorldbooksAndRegex:
+              registration?.handlesWorldbooksAndRegex ?? false,
         );
       }
     }

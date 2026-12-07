@@ -191,6 +191,11 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
         );
         install = () => _host.extensions.registerExporter(item);
       case 'cardRuntime':
+        final handlesWorldbooksAndRegex = _boolean(
+          args,
+          'handlesWorldbooksAndRegex',
+          false,
+        );
         final item = _ScriptCardRuntime(
           id,
           _scriptProtocols(args),
@@ -202,7 +207,10 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           ),
           renderSurface: _boolean(args, 'renderSurface', false),
         );
-        install = () => _host.extensions.registerCardRuntime(item);
+        install = () => _host.extensions.registerCardRuntime(
+          item,
+          handlesWorldbooksAndRegex: handlesWorldbooksAndRegex,
+        );
       case 'scriptSandbox':
         final item = _ScriptSandboxRuntime(
           id,
