@@ -8,7 +8,7 @@
 - 公共 SDK 向插件开放本体能力。酒馆接口解释、MVU 协议和兼容行为留在插件侧。
 - 制卡助手是后续确定要实现的功能；人工编辑器和助手操作同一份可校验、可预览的原生卡文档。
 - 主会话负责提交协调、旧实现清理和原生游玩；插件会话负责插件及公共 SDK 后续。共享文件先交接，不并行覆盖。
-- 不新增、修改或运行测试。涉及旧测试依赖的影响交给用户处理；本清单中的游玩验收由用户执行。
+- 仓库不保留自动化测试；不新增、修改或运行测试，验收由用户人工完成。
 
 ## 0. 当前交付与提交
 
@@ -28,11 +28,11 @@
 ### 本轮执行结果（2026-12-08）
 
 - 分支：自 `main` 建立 `feat/plugin-sdk-delivery`，未推送。
-- 提交：`656c18d` 文档 CAS 与严格 JSON 存储；`ae62b26` 公共插件 SDK、沙箱与预装工件；`ab49deb` 会话宿主、资源与角色导入接线；本条记录与源码架构图随后单独提交。
+- 提交：`656c18d` 文档 CAS 与严格 JSON 存储；`ae62b26` 公共插件 SDK、沙箱与预装工件；`ab49deb` 会话宿主、资源与角色导入接线；本条记录随后单独提交。
 - 检查：`flutter analyze lib` 0 错误 0 警告 6 条 info（均为既有单行守卫与一条可读性建议）；63 个 JS 文件经 `node --check` 通过；各组提交的 `git diff --cached --check` 无空白错误；插件侧 69 个调用名均能在插件派发或宿主 Dart 侧找到处理。
-- 工件：`tool/pack_bundled_plugins.py` 连跑两次产物 0 字节差异；8 个 TPG 的成员与源码一致、摘要与生成目录一致，当前摘要未出现在历史摘要中；`tool/source_architecture/build.py` 刷新源码图，修正 1 条失效锚点。
+- 工件：`tool/pack_bundled_plugins.py` 连跑两次产物 0 字节差异；8 个 TPG 的成员与源码一致、摘要与生成目录一致，当前摘要未出现在历史摘要中。
 - 撤销：误新增的 `test/features/plugins/tavern_preset_variables_test.mjs`（sha256 `8193d95d…`）已删除且未入库；临时分析输出 `analyze.txt` 已删除。
-- 保留：`test/` 下 6 个修改文件与 3 个新增测试按"不新增、修改或运行测试"交用户处理，`test/features/tavern_helper_plugin/data/services/compatibility_method_aliases.generated.json` 随测试一并保留。
+- 测试：按用户要求删除全部自动化测试（`test/`、`android/app/src/test/`、`scripts/test.ps1`），后续只做人工验收，不再新增测试。
 - 未做：设备验收（P5）、退役实现清理（C1—C5）与原生游玩主线（N1—N6）。
 
 ### 本轮插件源码的交接状态
@@ -57,7 +57,7 @@
 | C1 | 删除没有现役调用者的四个旧 Dart 插件目录 | 核对新旧未提交差异后，清理 `tavern_helper_plugin`、`tavern_format_plugin`、`mvu_plugin`、`phone_plugin` 的退役入口及私有依赖；现役源码无失效引用 |
 | C2 | 清理目录外重复实现和未装配 owner | 分别核对动态事件 Dart 实现与旧 Slash 执行器；Slash 未迁移的命令、pipe 和 `/send | /trigger` 原子语义留在能力说明中；不把旧目录内部调用当作生产装配 |
 | C3 | 保留现役业务与历史数据读取 | 保留 `NativeCardSessionContribution`、规则授权、脚本面板、原生蓝图、存档迁移、启停偏好和卸载墓碑 |
-| C4 | 同步文档和源码图 | 移除已删源码对应的旧说明、verified links 和失效锚点，用既有工具刷新源码图；不将尚未删除写成已删除 |
+| C4 | 同步文档 | 移除已删源码对应的旧说明与失效链接；不将尚未删除写成已删除 |
 | C5 | 交接旧测试依赖影响 | 逐项列出仍导入退役实现的测试路径及原因；不修改测试、不加 analyzer 排除项掩盖 |
 
 ## 2. 原生游玩主线

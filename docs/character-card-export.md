@@ -58,14 +58,7 @@ Presentation:
 - `lib/features/library/presentation/widgets/library_character_tile.dart`
 - `lib/features/library/presentation/widgets/character_export_feedback.dart`
 
-Test coverage:
-
-- `test/core/platform/local_document_save_test.dart`
-- `test/features/library/data/services/character_card_encoder_test.dart`
-- `test/features/library/data/repositories/character_export_test.dart`
-- `test/features/library/presentation/view_models/character_export_view_model_test.dart`
-- `test/features/library/presentation/pages/character_export_page_test.dart`
-- `test/support/memory_character_repository.dart`
+Validation is manual: the repository no longer keeps automated tests, and the former test files listed here are removed.
 
 Documentation:
 

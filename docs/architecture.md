@@ -141,4 +141,4 @@ SDK 的 `nyx.characters.documents.presentation()` 返回当前 `characterId`、�
 
 停止运行时先关闭业务准入、撤销 SDK 与文档租约、取消生成并清理事件，再异步停止原生实例。原生停止回执绑定所属运行，终态由该运行独立持有。
 
-完整文件、声明、依赖和调度链见 [源码架构图](source-architecture/index.html)。插件公开接口及具体限额见 [公开扩展契约](native-plugin-public-extensions.md)。
+插件公开接口及具体限额见 [公开扩展契约](native-plugin-public-extensions.md)。

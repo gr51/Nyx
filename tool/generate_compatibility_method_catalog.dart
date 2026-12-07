@@ -1,5 +1,4 @@
 // 从 Dart 权威方法词表生成 Android 传输目录，避免跨语言手写白名单漂移。
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:nyx/core/platform/compatibility/compatibility_method_catalog.dart';
@@ -22,17 +21,7 @@ ${methods.map((method) => '        "$method",').join('\n')}
     )
 }
 ''';
-  // Node 测试直接提取 raw runtime；同步生产 generate() 注入的同一配置，不能另写别名表。
-  final aliases = File(
-    '${root.path}/test/features/tavern_helper_plugin/data/services/compatibility_method_aliases.generated.json',
-  );
-  final includeAliases = !arguments.contains('--production-only');
-  final outputs = <File, String>{
-    target: source,
-    if (includeAliases)
-      aliases:
-          '${const JsonEncoder.withIndent('  ').convert(CompatibilityMethodCatalog.capabilityAliases)}\n',
-  };
+  final outputs = <File, String>{target: source};
   for (final output in outputs.entries) {
     if (arguments.contains('--check')) {
       if (!output.key.existsSync() ||
@@ -48,9 +37,6 @@ ${methods.map((method) => '        "$method",').join('\n')}
     }
   }
   if (!arguments.contains('--check')) {
-    stdout.writeln(
-      'Generated ${methods.length} Android methods'
-      '${includeAliases ? ' and the Node runtime alias fixture' : ''}.',
-    );
+    stdout.writeln('Generated ${methods.length} Android methods.');
   }
 }

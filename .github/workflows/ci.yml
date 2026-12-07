@@ -1,4 +1,4 @@
-# 在 Linux CI 上固定 Flutter 与 Java 版本，复现本地静态分析和测试门禁。
+# 在 Linux CI 上固定 Flutter 与 Java 版本，复现本地静态分析、APK 编译与 Pigeon 产物门禁。
 name: CI
 
 on:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   flutter:
-    name: Flutter analyze and test
+    name: Flutter analyze
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -46,60 +46,6 @@ jobs:
 
       - name: Analyze
         run: flutter analyze
-
-      - name: Test
-        run: flutter test
-
-  node:
-    name: Node compatibility checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Run compatibility tests
-        shell: bash
-        run: |
-          mapfile -t tests < <(find test android/app/src/test -type f \( -name '*.cjs' -o -name '*.mjs' \) | sort)
-          if [ "${#tests[@]}" -eq 0 ]; then
-            echo 'No Node compatibility tests found.'
-            exit 1
-          fi
-          for test in "${tests[@]}"; do
-            node --test "$test"
-          done
-
-  kotlin:
-    name: Kotlin JVM checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.1'
-          channel: stable
-          cache: true
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.5.0'
-      - name: Run Kotlin JVM checks
-        working-directory: android
-        run: gradle :app:runKotlinJvmChecks
 
   android:
     name: Android APK compile

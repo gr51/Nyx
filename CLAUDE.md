@@ -44,7 +44,8 @@ lib/
 - feature 私有数据放 feature 内；两个以上 feature 共用才上移到顶层 `data/`、`domain/`。
 - 空层用 `.gitkeep` 预留；第一份实现进入后删除对应 `.gitkeep`，不保留空占位。
 - 文件 snake_case，类 PascalCase；入口文件 `*_page.dart`，页面状态文件 `*_view_model.dart`。
-- `test/` 镜像 `lib/` 的路径；页面交互用 widget test。
+- 本项目不保留自动化测试；不新增、不修改、不运行测试文件，验收由用户人工完成。
+- 不生成架构图、源码图或其它自动生成文档，也不运行 `tool/source_architecture/`；`docs/` 只保留人工维护的说明。
 
 ## 功能开发与文件说明
 
