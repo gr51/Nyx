@@ -60,11 +60,7 @@ class ChatHistoryDrawer extends StatelessWidget {
       borderRadius: BorderRadius.circular(9),
     );
     final characterStyle = OutlinedButton.styleFrom(
-      backgroundColor: Color.lerp(
-        nyx.surface,
-        nyx.accent,
-        isDark ? 0.14 : 0.07,
-      ),
+      backgroundColor: nyx.surface,
       foregroundColor: nyx.text,
       side: BorderSide(
         color: nyx.accent.withValues(alpha: isDark ? 0.34 : 0.25),

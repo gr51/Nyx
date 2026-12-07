@@ -1,0 +1,438 @@
+// 公开真实会话快照与原子提交，协调插件租约、独立变量所有者和幂等回执。
+part of 'chat_native_plugin_host.dart';
+
+final _conversationStates = Expando<_PluginConversationState>();
+
+final class _PluginConversationState {
+  final receipts = <String, ({String digest, Map<String, Object?>? receipt})>{};
+}
+
+extension ChatNativePluginConversation on ChatNativePluginHost {
+  void _conversationRequire(NyxPluginAccess access, String permission) {
+    _require(access, permission);
+    final registration = _registrationFor(access.pluginId);
+    if (registration == null ||
+        !registration.release.manifest.contributions.permissions.contains(
+          permission,
+        )) {
+      throw const NyxPluginRpcException('permission_denied');
+    }
+  }
+
+  _PluginConversationState _conversationState(NyxPluginAccess access) {
+    final found = _conversationStates[access];
+    if (found != null) return found;
+    final state = _PluginConversationState();
+    _conversationStates[access] = state;
+    unawaited(
+      access.revoked.then((_) {
+        state.receipts.clear();
+        _conversationStates[access] = null;
+      }),
+    );
+    return state;
+  }
+
+  /// 主类只需把同名 interface 方法转交本扩展，所有校验在每次请求内重做。
+  Future<Map<String, Object?>> readPluginConversation(NyxPluginAccess access) {
+    _conversationRequire(access, 'chat.read');
+    _conversationRequire(access, 'variables.read');
+    final session = model.currentSession!;
+    return _sessionVariableWriter.serialize(
+      session,
+      () => _conversationSnapshot(access),
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+      revoked: access.revoked,
+    );
+  }
+
+  Future<Map<String, Object?>> _conversationSnapshot(
+    NyxPluginAccess access,
+  ) async {
+    _conversationRequire(access, 'chat.read');
+    _conversationRequire(access, 'variables.read');
+    final session = model.currentSession!;
+    final revision = session.revision;
+    final characterId = session.promptCharacter.id;
+    void check() {
+      _conversationRequire(access, 'chat.read');
+      _conversationRequire(access, 'variables.read');
+      if (!identical(model.currentSession, session) ||
+          session.revision != revision ||
+          session.promptCharacter.id != characterId) {
+        throw StateError('stale');
+      }
+    }
+
+    final isolatedOwner = conversationScopes;
+    Future<Map<String, NyxPluginConversationScopeSnapshot>> collect() async {
+      final shared = await model.capturePluginConversationScopes(
+        checkCurrent: check,
+      );
+      check();
+      final isolated = isolatedOwner == null
+          ? <String, NyxPluginConversationScopeSnapshot>{}
+          : await isolatedOwner.readConversationScopes(access);
+      check();
+      if (isolated.length > 64) throw StateError('limit');
+      for (final key in isolated.keys) {
+        if (!RegExp(
+          r'^(?:preset|(?:script|extension):[^\x00-\x1f\x7f]{1,128})$',
+        ).hasMatch(key)) {
+          throw StateError('invalid');
+        }
+      }
+      return {...shared, ...isolated};
+    }
+
+    // 两轮单调修订相同，证明各 owner 值在两次采集之间有共同线性化时点。
+    final first = await collect();
+    final second = await collect();
+    if (first.length != second.length ||
+        first.entries.any(
+          (entry) =>
+              second[entry.key]?.revision != entry.value.revision ||
+              !PluginConversationMutation.same(
+                second[entry.key]?.values,
+                entry.value.values,
+              ),
+        )) {
+      throw StateError('conflict');
+    }
+    check();
+    final characterData = await _resourceService.readCurrentCharacter(access);
+    check();
+    final stream = session.messageStream;
+    final settings = session.worldbookSettings;
+    final effective = settings.effective;
+    final completedLink = stream.turnLinks
+        .where((link) => link.state.id == model.completedReplyTurnId)
+        .firstOrNull;
+    final generatingLink = stream.turnLinks
+        .where((link) => link.state.status == ChatTurnStatus.generating)
+        .lastOrNull;
+    return {
+      'revision': revision,
+      'messages': [
+        for (final record in stream.messages) _conversationMessage(record),
+      ],
+      'variables': {
+        'chat': stream.chatVariables,
+        for (final entry in first.entries) entry.key: entry.value.values,
+      },
+      'scopeRevisions': {
+        'chat': revision,
+        for (final entry in first.entries) entry.key: entry.value.revision,
+      },
+      'settings': {
+        'worldbook': {
+          'overrides': {
+            if (settings.scanDepth != null) 'scanDepth': settings.scanDepth,
+            if (settings.characterBudget != null)
+              'characterBudget': settings.characterBudget,
+            if (settings.includeNames != null)
+              'includeNames': settings.includeNames,
+          },
+          'effective': {
+            'scanDepth': effective.scanDepth,
+            'characterBudget': effective.budget,
+            'includeNames': effective.includeNames,
+            'minimumActivations': effective.minimumActivations,
+            'minimumDepthMax': effective.minimumDepthMax,
+            'recursive': effective.recursive,
+            'caseSensitive': effective.caseSensitive,
+            'matchWholeWords': effective.matchWholeWords,
+          },
+        },
+      },
+      'context': {
+        'sessionId': session.id,
+        'chatId': session.id,
+        'characterId': characterId,
+        'sessionCharacterId': session.character.id,
+        'characterName': session.promptCharacter.name,
+        'userName': session.macros.userName,
+        'characterData': characterData,
+        'characterAvatar': session.promptCharacter.portraitPath == null
+            ? null
+            : 'character/portrait.png',
+        'personaId': session.persona?.id,
+        'personaName': session.persona?.name,
+        'personaAvatar': session.persona?.avatarId,
+        'composer': {
+          'text': model.draft,
+          'draftRevision': session.draftRevision,
+        },
+        'generation': {
+          'busy': model.busy,
+          'completedSerial': model.completedReplySerial,
+          'completedMessageId': completedLink?.assistantMessageId,
+          'generatingMessageId': generatingLink?.assistantMessageId,
+          'completedMessageIndex': completedLink == null
+              ? null
+              : stream.indexOfId(completedLink.assistantMessageId),
+          'generatingMessageIndex': generatingLink == null
+              ? null
+              : stream.indexOfId(generatingLink.assistantMessageId),
+        },
+        'chatHistory': [
+          for (final item in model.sessions.where(
+            (item) => item.character.id == session.character.id,
+          ))
+            {
+              'id': item.id,
+              'title': item.customTitle ?? item.id,
+              'characterId': item.character.id,
+              'characterName': item.character.name,
+              'createdAt': item.createdAt.toUtc().toIso8601String(),
+              'updatedAt': item.updatedAt.toUtc().toIso8601String(),
+            },
+        ],
+      },
+      'eventCursor': eventBus.latestCursor,
+    };
+  }
+
+  Future<Map<String, Object?>> commitPluginConversation(
+    NyxPluginAccess access, {
+    required int expectedRevision,
+    required String operationId,
+    required Map<String, Object?> change,
+  }) async {
+    _conversationRequire(access, 'chat.read');
+    _conversationRequire(access, 'variables.read');
+    if (operationId.isEmpty ||
+        operationId.length > 128 ||
+        operationId.contains(RegExp(r'[\x00-\x1f\x7f]')) ||
+        expectedRevision < 0 ||
+        expectedRevision >= PluginConversationMutation.maxRevision) {
+      throw StateError('invalid');
+    }
+    final frozen = PluginConversationMutation.freeze(change);
+    final type = PluginConversationMutation.string(frozen, 'type');
+    void check() {
+      _conversationRequire(access, 'chat.read');
+      _conversationRequire(access, 'variables.read');
+      if (type == 'variables.replace') {
+        _conversationRequire(access, 'variables.write');
+      } else if (const {
+        'messages.patch',
+        'messages.create',
+        'messages.delete',
+        'messages.rotate',
+        'settings.worldbook',
+      }.contains(type)) {
+        _conversationRequire(access, 'chat.write');
+        final rows = frozen[type == 'messages.create' ? 'messages' : 'patches'];
+        if (rows is List &&
+            rows.any(
+              (row) =>
+                  row is Map &&
+                  (row.containsKey('data') || row.containsKey('variables')),
+            )) {
+          _conversationRequire(access, 'variables.write');
+        }
+      } else {
+        throw StateError('invalid');
+      }
+    }
+
+    check();
+    final key = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([access.pluginId, access.digest, operationId]),
+          ),
+        )
+        .toString();
+    final digest = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              expectedRevision,
+              PluginConversationMutation.canonical(frozen),
+            ]),
+          ),
+        )
+        .toString();
+    final state = _conversationState(access);
+    final session = model.currentSession!;
+    final characterId = session.promptCharacter.id;
+    final captured = session.messageStream;
+    final String? messageId =
+        type == 'variables.replace' && frozen['scope'] == 'message'
+        ? PluginConversationMutation.string(frozen, 'messageId')
+        : null;
+    final record = messageId == null
+        ? null
+        : captured.messageAt(captured.indexOfId(messageId));
+    final int? swipe = record == null
+        ? null
+        : frozen.containsKey('swipeIndex')
+        ? PluginConversationMutation.integer(frozen['swipeIndex'])
+        : record.swipeId;
+    final candidateId = swipe == null ? null : record!.candidateIdAt(swipe);
+    if (messageId != null && candidateId == null) throw StateError('stale');
+    var targetRevision = expectedRevision;
+    void checkTarget({bool revision = true}) {
+      check();
+      if (!identical(model.currentSession, session) ||
+          session.promptCharacter.id != characterId ||
+          revision && session.revision != targetRevision) {
+        throw StateError('stale');
+      }
+      if (messageId != null && revision) {
+        final live = session.messageStream.messageAt(
+          session.messageStream.indexOfId(messageId),
+        );
+        if (live?.candidateIdAt(swipe!) != candidateId) {
+          throw StateError('stale');
+        }
+      }
+    }
+
+    return _sessionVariableWriter.serialize(
+      session,
+      () async {
+        check();
+        final previous = state.receipts[key];
+        final durable = model.readPluginConversationReceipt(key);
+        if (previous != null && previous.digest != digest ||
+            durable != null && durable['digest'] != digest) {
+          throw StateError('invalid');
+        }
+        if (previous?.receipt case final receipt?) return receipt;
+        if (previous != null || durable != null) {
+          checkTarget(revision: false);
+          final snapshot = await _conversationSnapshot(access);
+          final receipt = <String, Object?>{
+            'revision': snapshot['revision'],
+            'snapshot': snapshot,
+          };
+          state.receipts[key] = (digest: digest, receipt: receipt);
+          return receipt;
+        }
+        checkTarget();
+        if (state.receipts.length >= 256) throw StateError('limit');
+        var committed = false;
+        void didCommit({int? sessionRevision}) {
+          if (sessionRevision != null) {
+            targetRevision = PluginConversationMutation.revision(
+              sessionRevision,
+            );
+          }
+          committed = true;
+          state.receipts[key] = (digest: digest, receipt: null);
+        }
+
+        if (type == 'variables.replace') {
+          PluginConversationMutation.validateVariableChange(frozen);
+          final scope = PluginConversationMutation.scopeKey(frozen);
+          if (scope == 'global' ||
+              scope == 'character' &&
+                  session.promptCharacter.isLibraryManaged) {
+            final expectedScopeRevision = frozen['expectedScopeRevision'];
+            if (expectedScopeRevision == null) throw StateError('conflict');
+            await model.commitPluginConversationSharedScope(
+              scope: scope,
+              expectedSessionRevision: expectedRevision,
+              expectedScopeRevision: PluginConversationMutation.revision(
+                expectedScopeRevision,
+              ),
+              operationIdentity: key.substring(0, 32),
+              values: PluginConversationMutation.object(frozen['values']),
+              checkCurrent: checkTarget,
+              onCommitted: didCommit,
+            );
+          } else if (scope == 'preset' ||
+              scope.startsWith('script:') ||
+              scope.startsWith('extension:')) {
+            final owner = conversationScopes;
+            if (owner == null) throw StateError('unavailable');
+            final expectedScopeRevision = frozen['expectedScopeRevision'];
+            if (expectedScopeRevision == null) throw StateError('conflict');
+            await owner.commitConversationScope(
+              access,
+              scope: frozen['scope']! as String,
+              scopeId: frozen['scopeId'] as String?,
+              expectedRevision: PluginConversationMutation.revision(
+                expectedScopeRevision,
+              ),
+              operationId: operationId,
+              requestDigest: digest,
+              values: VariableValues(
+                PluginConversationMutation.object(frozen['values']),
+              ).entries,
+              checkCurrent: checkTarget,
+              onCommitted: didCommit,
+            );
+            checkTarget();
+          } else {
+            await model.commitPluginConversation(
+              expectedRevision: expectedRevision,
+              change: frozen,
+              receiptKey: key,
+              requestDigest: digest,
+              checkCurrent: checkTarget,
+              onCommitted: didCommit,
+            );
+          }
+        } else {
+          await model.commitPluginConversation(
+            expectedRevision: expectedRevision,
+            change: frozen,
+            receiptKey: key,
+            requestDigest: digest,
+            checkCurrent: checkTarget,
+            onCommitted: didCommit,
+          );
+        }
+        if (!committed) throw StateError('save_failed');
+        checkTarget();
+        eventBus.publish('conversation.changed', sessionId, {
+          'revision': session.revision,
+          'type': type,
+        });
+        final snapshot = await _conversationSnapshot(access);
+        checkTarget();
+        final receipt = <String, Object?>{
+          'revision': snapshot['revision'],
+          'snapshot': snapshot,
+        };
+        state.receipts[key] = (digest: digest, receipt: receipt);
+        return receipt;
+      },
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+      revoked: access.revoked,
+    );
+  }
+
+  Future<Map<String, Object?>> readPluginConversationHistory(
+    NyxPluginAccess access,
+    String id,
+  ) async {
+    _conversationRequire(access, 'chat.read');
+    _conversationRequire(access, 'variables.read');
+    return model.readPluginConversationHistory(id);
+  }
+}
+
+Map<String, Object?> _conversationMessage(ChatMessageRecord record) => {
+  'id': record.id,
+  'role': record.role.value,
+  'name': record.name,
+  'hidden': record.hidden,
+  'text': record.mes,
+  'swipes': record.swipes,
+  'swipeIndex': record.swipeId,
+  'variables': record.variables,
+  'swipeInfo': record.swipeInfo,
+  'candidateIds': record.candidateIds,
+  'createdAt': record.createdAt.toUtc().toIso8601String(),
+};

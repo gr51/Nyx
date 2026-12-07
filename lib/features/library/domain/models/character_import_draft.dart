@@ -1,5 +1,7 @@
-// 定义角色导入草稿的原文、头像、被动素材、独立原生脚本文件及错误类型。
+// 定义角色导入草稿的原文、头像、附带资源、被动素材及独立原生脚本文件。
 import 'dart:typed_data';
+
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
 import 'character_card.dart';
 
@@ -11,10 +13,13 @@ final class CharacterImportDraft {
     this.portraitError,
     this.portraitNeedsNormalization = false,
     this.portraitIsOptional = false,
+    this.importerIsCurrent,
+    List<CatalogResource> importedResources = const [],
     Map<String, Uint8List> offlineAssets = const {},
     Map<String, List<int>> nativeScriptFiles = const {},
   }) : sourceDocument = sourceDocument.asUnmodifiableView(),
        portraitBytes = portraitBytes?.asUnmodifiableView(),
+       importedResources = List.unmodifiable(importedResources),
        offlineAssets = Map.unmodifiable({
          for (final asset in offlineAssets.entries)
            asset.key: asset.value.asUnmodifiableView(),
@@ -30,6 +35,8 @@ final class CharacterImportDraft {
   final CharacterImportIssue? portraitError;
   final bool portraitNeedsNormalization;
   final bool portraitIsOptional;
+  final bool Function()? importerIsCurrent;
+  final List<CatalogResource> importedResources;
   final Map<String, Uint8List> offlineAssets;
   final Map<String, List<int>> nativeScriptFiles;
 
@@ -38,6 +45,34 @@ final class CharacterImportDraft {
 
   CharacterImportDraft withoutPortrait() => _withPreparedPortrait(null);
 
+  CharacterImportDraft withImportLease(bool Function() isCurrent) =>
+      CharacterImportDraft(
+        card: card,
+        sourceDocument: sourceDocument,
+        portraitBytes: portraitBytes,
+        portraitError: portraitError,
+        portraitNeedsNormalization: portraitNeedsNormalization,
+        portraitIsOptional: portraitIsOptional,
+        offlineAssets: offlineAssets,
+        nativeScriptFiles: nativeScriptFiles,
+        importerIsCurrent: isCurrent,
+        importedResources: importedResources,
+      );
+
+  CharacterImportDraft withImportedResources(List<CatalogResource> resources) =>
+      CharacterImportDraft(
+        card: card,
+        sourceDocument: sourceDocument,
+        portraitBytes: portraitBytes,
+        portraitError: portraitError,
+        portraitNeedsNormalization: portraitNeedsNormalization,
+        portraitIsOptional: portraitIsOptional,
+        offlineAssets: offlineAssets,
+        nativeScriptFiles: nativeScriptFiles,
+        importerIsCurrent: importerIsCurrent,
+        importedResources: resources,
+      );
+
   CharacterImportDraft _withPreparedPortrait(Uint8List? bytes) =>
       CharacterImportDraft(
         card: card,
@@ -45,6 +80,8 @@ final class CharacterImportDraft {
         portraitBytes: bytes,
         offlineAssets: offlineAssets,
         nativeScriptFiles: nativeScriptFiles,
+        importerIsCurrent: importerIsCurrent,
+        importedResources: importedResources,
       );
 }
 

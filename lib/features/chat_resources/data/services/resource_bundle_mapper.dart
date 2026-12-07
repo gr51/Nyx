@@ -37,9 +37,6 @@ abstract final class ResourceBundleMapper {
         for (final key in resourceKeys) key: native[key],
       }),
     );
-    if (bytes.length > maxBytes) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
     return Uint8List.fromList(bytes);
   }
 

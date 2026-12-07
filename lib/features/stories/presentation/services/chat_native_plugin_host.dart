@@ -3,15 +3,44 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/domain/models/persona_limits.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/smart_import/data/services/smart_import_json_probe.dart';
+import 'package:nyx/features/smart_import/data/services/smart_import_resource_preparer.dart';
+import 'package:nyx/features/library/data/services/character_card_decoder.dart';
+import 'package:nyx/features/library/data/services/character_portrait_validator.dart';
+import 'package:nyx/features/library/data/services/nyx_character_import.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
+import 'package:nyx/features/plugins/data/repositories/local_plugin_file_repository.dart';
+import 'package:nyx/features/plugins/data/repositories/local_plugin_shared_document_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_file_repository.dart';
+import 'package:nyx/features/plugins/data/services/plugin_package_manager.dart';
+import 'package:nyx/features/plugins/data/services/plugin_package_downloader.dart';
 import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_version.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/builtin_native_plugin_catalog.dart';
@@ -19,24 +48,37 @@ import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_prompt_injection_ledger.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
-import 'package:nyx/features/chat_resources/data/services/st_preset_context.dart';
+import 'package:nyx/features/chat_resources/domain/services/preset_order_projection.dart';
+import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
+import 'package:nyx/features/chat_resources/data/services/imported_character_resources.dart';
+import 'package:nyx/features/chat_resources/data/services/native_character_resources.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/services/table_plugin_service.dart';
 
+import '../../data/services/chat_export_document.dart';
+import '../../data/services/chat_import_draft_codec.dart';
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_import_draft.dart';
 import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/services/session_variable_writer.dart';
+import '../../domain/services/plugin_conversation_mutation.dart';
+import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/models/variable_values.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
 import 'chat_plugin_resource_service.dart';
+
+part 'chat_native_plugin_conversation.dart';
+part 'chat_native_plugin_imports.dart';
+part 'chat_native_plugin_shared_documents.dart';
 
 /// 应用所有者按当前会话提供已校验、已授权的原生 release 和可信 Dart 入口。
 /// 不从包内脚本创建原生入口，也不将 v1 WebView 授权自动升级为 v2 权限。
@@ -56,12 +98,14 @@ final class ChatNativePluginScriptBinding {
     required this.isDocumentCurrent,
     required this.readAsset,
     required this.owner,
+    this.explicitPermissions,
   });
 
   final NyxPluginRelease release;
   final bool Function() isDocumentCurrent;
   final Future<List<int>> Function(String path) readAsset;
   final Object owner;
+  final Set<String>? explicitPermissions;
 }
 
 /// 按应用注入的目录或入口启动插件，业务端口不构造或识别具体插件。
@@ -71,9 +115,14 @@ final class ChatNativePluginHost
         NyxPluginActionContextPorts,
         NyxPluginTableReviewPorts,
         NyxPluginScopedVariablePorts,
+        NyxPluginMessageVariablePorts,
         NyxPluginChatVariableMutationPort,
         NyxPluginScopedVariableMutationPort,
         NyxPluginVariableTransactionPorts,
+        NyxPluginConversationPorts,
+        NyxPluginSharedDocumentPorts,
+        NyxPluginConversationRevisionPorts,
+        NyxPluginConversationHistoryPorts,
         NyxPluginExtendedChatPorts,
         NyxPluginPromptPorts,
         NyxPluginPromptLedgerPorts,
@@ -81,8 +130,25 @@ final class ChatNativePluginHost
         NyxPluginDetailedGenerationPorts,
         NyxPluginInteractionPorts,
         NyxPluginResourcePorts,
+        NyxPluginResourceAvailabilityPorts,
         NyxPluginResourceDocumentPorts,
-        NyxPluginCharacterReadPorts {
+        NyxPluginResourceCollectionPorts,
+        NyxPluginResourceSelectionPorts,
+        NyxPluginCharacterReadPorts,
+        NyxPluginPersonaPorts,
+        NyxPluginCharacterPorts,
+        NyxPluginCharacterDocumentPorts,
+        NyxPluginCharacterPresentationPorts,
+        NyxPluginModelPorts,
+        NyxPluginDisplayPorts,
+        NyxPluginDisplayOperationPorts,
+        NyxPluginImportPorts,
+        NyxPluginScriptPorts,
+        NyxPluginScriptMetadataPorts,
+        NyxPluginModelCatalogPorts,
+        NyxPluginResourceBindingPorts,
+        NyxPluginUserFilePorts,
+        NyxPluginPackagePorts {
   ChatNativePluginHost({
     required this.model,
     required this.sessionId,
@@ -92,12 +158,25 @@ final class ChatNativePluginHost
     required this._isCurrent,
     this.packages,
     this.characters,
+    required this.connections,
+    this.display,
+    this.regexMatcher,
+    this.scriptPorts,
+    this.sharedDocuments = const LocalPluginSharedDocumentRepository(),
+    NyxPluginConversationScopePorts? conversationScopes,
+    NyxPluginConversationScopePorts Function(ChatNativePluginHost host)?
+    conversationScopeOwnerFactory,
+    PluginFileRepository? userFiles,
+    DownloadPluginPackage? packageDownload,
     List<ChatNativePluginRegistration> plugins = const [],
     bool includeBuiltinCatalog = false,
     BuiltinNativePluginCatalog? builtinCatalog,
     PluginNetworkTransport? networkTransport,
     this.interactionService,
   }) : plugins = List.unmodifiable(plugins),
+       _userFiles = userFiles ?? LocalPluginFileRepository.instance,
+       _states = states,
+       _packageDownload = packageDownload ?? downloadPluginPackage,
        _networkTransport =
            networkTransport ?? const HttpPluginNetworkTransport(),
        _session = model.currentSession {
@@ -116,6 +195,8 @@ final class ChatNativePluginHost
       }
       _registrations[id] = registration;
     }
+    this.conversationScopes =
+        conversationScopes ?? conversationScopeOwnerFactory?.call(this);
     registry = NyxPluginRuntimeRegistry(
       sessionId: sessionId,
       eventBus: eventBus,
@@ -129,8 +210,19 @@ final class ChatNativePluginHost
     );
     _accepted = model.acceptedTurnSerial;
     _completed = model.completedReplySerial;
+    _observedSessionRevision = model.currentSession!.revision;
+    _observedVariableContentRevision = model.variableContentRevision;
     _snapshotSelectedSwipes();
     model.addListener(_onChatChanged);
+    // 真实资源 owner 的变更通过普通插件事件公开，兼容插件无需旁路订阅仓库。
+    _resourceCatalogChanges = model.resources?.changes.listen(
+      (_) => _publishResourceChange(),
+      onError: (Object _) => _publishResourceChange(),
+      onDone: _publishResourceChange,
+    );
+    _sharedDocumentChanges = sharedDocuments.changes.listen((_) {
+      if (isCurrent) eventBus.publish('variables.changed', sessionId, const {});
+    });
   }
 
   /// 从应用注入的目录构造入口；没有目录时返回空集合，不隐式加载具体插件。
@@ -153,6 +245,167 @@ final class ChatNativePluginHost
 
   static const maxDraftLength = 100000;
 
+  @override
+  bool get resourceOwnerAvailable => model.resources != null && isCurrent;
+
+  @override
+  bool get personaOwnerAvailable =>
+      model.personaRepository != null && isCurrent;
+
+  @override
+  bool get characterOwnerAvailable => characters != null && isCurrent;
+
+  @override
+  bool get characterDocumentsAvailable =>
+      characters is CharacterDocumentRepository && isCurrent;
+
+  @override
+  bool get characterPresentationAvailable =>
+      characters is CharacterNativeBlueprintRepository && isCurrent;
+
+  @override
+  bool get scriptOwnerAvailable => scriptPorts != null && isCurrent;
+
+  final PluginSessionStateRepository _states;
+  final DownloadPluginPackage _packageDownload;
+  late final PluginPackageManager _packageManager = PluginPackageManager(
+    packages as PluginInstallationRepository,
+    _states,
+    _packageDownload,
+  );
+
+  @override
+  bool get packageManagementAvailable =>
+      packages is PluginInstallationRepository && isCurrent;
+
+  @override
+  Future<List<Map<String, Object?>>> listPluginPackages(
+    NyxPluginAccess access,
+  ) async {
+    _check(access);
+    if (!packageManagementAvailable) throw UnsupportedError('宿主未提供安装仓库');
+    final result = await _packageManager.list();
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<Map<String, Object?>> installPluginPackage(
+    NyxPluginAccess access,
+    String url, {
+    String? expectedId,
+  }) async {
+    _check(access);
+    if (!packageManagementAvailable) throw UnsupportedError('宿主未提供安装仓库');
+    final result = await _packageManager.install(
+      url,
+      expectedId: expectedId,
+      checkCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<Map<String, Object?>> updatePluginPackage(
+    NyxPluginAccess access,
+    String id, {
+    required bool reinstall,
+  }) async {
+    _check(access);
+    if (!packageManagementAvailable) throw UnsupportedError('宿主未提供安装仓库');
+    final result = await _packageManager.update(
+      id,
+      reinstall: reinstall,
+      checkCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<bool> removePluginPackage(NyxPluginAccess access, String id) async {
+    _check(access);
+    if (!packageManagementAvailable) throw UnsupportedError('宿主未提供安装仓库');
+    final result = await _packageManager.remove(
+      id,
+      checkCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return result;
+  }
+
+  final PluginFileRepository _userFiles;
+
+  @override
+  bool get userFilesAvailable => isCurrent;
+
+  @override
+  Future<Map<String, Object?>?> readUserFile(
+    NyxPluginAccess access,
+    String path,
+  ) async {
+    _check(access);
+    final value = await _userFiles.read(pluginId: access.pluginId, path: path);
+    _check(access);
+    if (value == null) return null;
+    return {
+      'path': value.metadata.path,
+      'mimeType': value.metadata.mimeType,
+      'bytes': value.bytes,
+    };
+  }
+
+  @override
+  Future<Map<String, Object?>> writeUserFile(
+    NyxPluginAccess access,
+    String path,
+    List<int> bytes, {
+    required String mimeType,
+  }) async {
+    _check(access);
+    final value = await _userFiles.write(
+      pluginId: access.pluginId,
+      path: path,
+      bytes: Uint8List.fromList(bytes),
+      mimeType: mimeType,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return {
+      'path': value.path,
+      'mimeType': value.mimeType,
+      'byteLength': value.byteLength,
+    };
+  }
+
+  @override
+  Future<bool> deleteUserFile(NyxPluginAccess access, String path) async {
+    _check(access);
+    final deleted = await _userFiles.delete(
+      pluginId: access.pluginId,
+      path: path,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return deleted;
+  }
+
   final ChatViewModel model;
   final String sessionId;
   final PluginPackageRepository? packages;
@@ -162,6 +415,86 @@ final class ChatNativePluginHost
   /// 提供原生卡 `card.native`；未传时取应用依赖中的角色仓库，
   /// 两者都没有或不支持读取蓝图时插件回落到会话变量配置。
   final CharacterRepository? characters;
+  final ModelConnectionRepository connections;
+  final ChatDisplayText? display;
+  final RegexMatcher? regexMatcher;
+
+  @override
+  bool canImportRaw(NyxPluginImportKind kind) =>
+      isCurrent && switch (kind) {
+        NyxPluginImportKind.character => characters != null,
+        NyxPluginImportKind.chat => model.guardedChatImportAvailable,
+        NyxPluginImportKind.preset ||
+        NyxPluginImportKind.worldbook ||
+        NyxPluginImportKind.regex => model.resources != null,
+      };
+
+  @override
+  Future<Map<String, Object?>> importRaw(
+    NyxPluginAccess access,
+    String name,
+    List<int> bytes, {
+    required NyxPluginImportKind kind,
+    required NyxResourceScope scope,
+    String? mimeType,
+  }) => importPluginRaw(
+    access,
+    name,
+    bytes,
+    kind: kind,
+    scope: scope,
+    mimeType: mimeType,
+  );
+
+  @override
+  bool get displayFormattingAvailable => isCurrent && regexMatcher != null;
+
+  @override
+  bool get displayRefreshAvailable =>
+      isCurrent && (display?.canProject ?? false);
+
+  @override
+  Future<String> formatDisplayedText(
+    NyxPluginAccess access,
+    String text, {
+    required String source,
+    required String destination,
+    num? depth,
+    String? characterName,
+  }) => formatPluginDisplayedText(
+    access,
+    text,
+    source: source,
+    destination: destination,
+    depth: depth,
+    characterName: characterName,
+  );
+
+  @override
+  Future<Map<String, Object?>> refreshDisplayedMessage(
+    NyxPluginAccess access,
+    int messageIndex,
+  ) => refreshPluginDisplayedMessage(access, messageIndex);
+
+  /// 应用注入的脚本格式 owner；通用宿主不解析任何第三方脚本树结构。
+  final NyxPluginScriptPorts? scriptPorts;
+  final LocalPluginSharedDocumentRepository sharedDocuments;
+
+  @override
+  Future<List<Map<String, Object?>>> listSharedDocuments(NyxPluginAccess access, String namespace) =>
+      listPluginSharedDocuments(access, namespace);
+
+  @override
+  Future<Map<String, Object?>> replaceSharedDocument(NyxPluginAccess access, {
+    required String namespace, required String id, required int expectedRevision,
+    required String operationId, required String requestDigest, required Map<String, Object?> values,
+    int? expectedSessionRevision,
+  }) => replacePluginSharedDocument(access, namespace: namespace, id: id,
+      expectedRevision: expectedRevision, operationId: operationId, requestDigest: requestDigest,
+      values: values, expectedSessionRevision: expectedSessionRevision);
+
+  /// 可选的隔离变量 owner；不把缺失的 preset/script/extension 作用域伪装成 chat。
+  late final NyxPluginConversationScopePorts? conversationScopes;
   Object? _cardPluginConfigs;
   final List<ChatNativePluginRegistration> plugins;
   final TableRepository? Function() _tables;
@@ -172,9 +505,7 @@ final class ChatNativePluginHost
   late final NyxPluginRuntimeRegistry registry;
   final _registrations = <String, ChatNativePluginRegistration>{};
   final _scriptRegistrations = <String, ChatNativePluginRegistration>{};
-  final _scriptCurrents = <String, bool Function()>{};
-  final _scriptOwners = <String, Object>{};
-  final _scriptAssets = <String, Future<List<int>> Function(String)>{};
+  final _scriptBindings = <String, ChatNativePluginScriptBinding>{};
   final _scriptContexts = <String, NyxPluginHostContext>{};
   Future<void> _registrationTail = Future<void>.value();
   final _closeRoutes = <void Function()>{};
@@ -190,10 +521,19 @@ final class ChatNativePluginHost
     onChanged: (data) => eventBus.publish('tables.changed', sessionId, data),
   );
   Future<void>? _starting;
+  StreamSubscription<void>? _resourceCatalogChanges;
+  StreamSubscription<void>? _sharedDocumentChanges;
+
+  void _publishResourceChange() {
+    if (isCurrent) eventBus.publish('resources.changed', sessionId, const {});
+  }
+
   bool _disposed = false;
   _ChatNativeGenerationLease? _generationLease;
   int _accepted = 0;
   int _completed = 0;
+  int _observedSessionRevision = 0;
+  int _observedVariableContentRevision = 0;
   ChatMessageStream? _observedSwipeStream;
   final _selectedSwipes = <String, ({int index, int count, String? turnId})>{};
 
@@ -218,16 +558,20 @@ final class ChatNativePluginHost
   Future<void> _reconcileRegistrations() {
     final operation = _registrationTail.then((_) async {
       if (!isCurrent) return;
-      await registry.reconcile(
-        runnableReleases([
-          ..._registrations.values.map((item) => item.release),
-          ..._scriptRegistrations.values.map((item) => item.release),
-        ]),
-      );
+      await registry.reconcile(_runnableRegistrations());
     });
     _registrationTail = operation.then<void>((_) {}, onError: (Object _) {});
     return operation;
   }
+
+  List<NyxPluginRelease> _runnableRegistrations() => runnableReleases([
+    ..._registrations.values.map((item) => item.release),
+    for (final binding in _scriptBindings.values)
+      if (binding.isDocumentCurrent()) binding.release,
+  ]);
+
+  Set<String> get runnablePluginIds =>
+      _runnableRegistrations().map((release) => release.manifest.id).toSet();
 
   /// 在文档开始运行前登记全部已启用脚本，依赖不受首个 SDK 调用顺序影响。
   void registerScript(ChatNativePluginScriptBinding binding) {
@@ -237,7 +581,7 @@ final class ChatNativePluginHost
         _registrations.containsKey(id)) {
       throw StateError('脚本宿主不可用或插件 ID 已被占用');
     }
-    if (identical(_scriptOwners[id], binding.owner) &&
+    if (identical(_scriptBindings[id]?.owner, binding.owner) &&
         identical(_scriptRegistrations[id]?.release, binding.release)) {
       return;
     }
@@ -254,9 +598,7 @@ final class ChatNativePluginHost
       },
     );
     _scriptRegistrations[id] = registration;
-    _scriptCurrents[id] = binding.isDocumentCurrent;
-    _scriptOwners[id] = binding.owner;
-    _scriptAssets[id] = binding.readAsset;
+    _scriptBindings[id] = binding;
   }
 
   /// 可安装脚本与原生卡共用当前聊天注册表；文档撤销时立即释放其 SDK 租约。
@@ -265,6 +607,7 @@ final class ChatNativePluginHost
     required bool Function() isDocumentCurrent,
     required Future<List<int>> Function(String path) readAsset,
     required Object owner,
+    Set<String>? explicitPermissions,
   }) async {
     await start();
     final id = release.manifest.id;
@@ -274,13 +617,14 @@ final class ChatNativePluginHost
         isDocumentCurrent: isDocumentCurrent,
         readAsset: readAsset,
         owner: owner,
+        explicitPermissions: explicitPermissions,
       ),
     );
     await _reconcileRegistrations();
     final context = _scriptContexts[id];
     if (!isCurrent ||
         !isDocumentCurrent() ||
-        !identical(_scriptOwners[id], owner) ||
+        !identical(_scriptBindings[id]?.owner, owner) ||
         context == null ||
         !context.isCurrent) {
       // 不缓存失败结果，也不丢弃仍有效的依赖声明；依赖恢复后可再次协调。
@@ -291,11 +635,9 @@ final class ChatNativePluginHost
 
   /// 同步撤销能力，不等待注册表队列或 WebView 的异步销毁回执。
   void detachScript(String id, {Object? owner}) {
-    if (owner != null && !identical(_scriptOwners[id], owner)) return;
+    if (owner != null && !identical(_scriptBindings[id]?.owner, owner)) return;
     if (_scriptRegistrations.remove(id) == null) return;
-    _scriptCurrents.remove(id);
-    _scriptOwners.remove(id);
-    _scriptAssets.remove(id);
+    _scriptBindings.remove(id);
     _scriptContexts.remove(id);
     registry.revoke(id);
   }
@@ -331,15 +673,20 @@ final class ChatNativePluginHost
     releases,
     idOf: (release) => release.manifest.id,
     dependenciesOf: (release) => release.dependencies,
+    dependencyAllowed: (release, dependency) => acceptsPluginDependencyVersion(
+      dependency.manifest.version,
+      release.manifest.contributions.dependencies[dependency.manifest.id]!,
+    ),
   );
 
   void _check(NyxPluginAccess access) {
+    access.checkCurrent();
     final registration = _registrationFor(access.pluginId);
     if (!isCurrent ||
         !access.isCurrent ||
         access.sessionId != sessionId ||
         registration?.release.digest != access.digest ||
-        (_scriptCurrents[access.pluginId]?.call() == false)) {
+        (_scriptBindings[access.pluginId]?.isDocumentCurrent() == false)) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
   }
@@ -400,8 +747,17 @@ final class ChatNativePluginHost
     return lease;
   }
 
-  /// 权限全开后只校验会话租约，[permission] 保留为调用点标注。
-  void _require(NyxPluginAccess access, String permission) => _check(access);
+  void _require(NyxPluginAccess access, String permission) {
+    _check(access);
+    final permissions = _scriptBindings[access.pluginId]?.explicitPermissions;
+    if (permissions != null &&
+        PluginCapability.values.any(
+          (capability) => capability.id == permission,
+        ) &&
+        !permissions.contains(permission)) {
+      throw StateError('当前会话未授权插件能力：$permission');
+    }
+  }
 
   TablePluginContext _tableContext(NyxPluginAccess access) =>
       TablePluginContext(
@@ -511,6 +867,20 @@ final class ChatNativePluginHost
       _snapshotSelectedSwipes();
       return;
     }
+    final revision = model.currentSession!.revision;
+    if (revision != _observedSessionRevision) {
+      _observedSessionRevision = revision;
+      eventBus.publish('chat.session.changed', sessionId, {
+        'revision': revision,
+      });
+    }
+    final variableRevision = model.variableContentRevision;
+    if (variableRevision != _observedVariableContentRevision) {
+      _observedVariableContentRevision = variableRevision;
+      eventBus.publish('variables.changed', sessionId, {
+        'revision': variableRevision,
+      });
+    }
     _publishSelectedSwipeChanges();
     final accepted = model.acceptedTurnSerial;
     final acceptedId = model.acceptedTurnId;
@@ -594,6 +964,515 @@ final class ChatNativePluginHost
       'sourceSessionRevision': session.revision,
     }).entries;
   }
+
+  @override
+  Future<List<Map<String, Object?>>> listCharacters(
+    NyxPluginAccess access,
+  ) async {
+    _check(access);
+    final repository = characters;
+    if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
+    final items = await repository.loadImported();
+    _check(access);
+    return List.unmodifiable([
+      for (final item in items) {'id': item.id, 'name': item.name},
+    ]);
+  }
+
+  @override
+  Future<Map<String, Object?>> getCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+  ) async {
+    _check(access);
+    if (idOrName.isEmpty || idOrName == 'current') {
+      return _resourceService.readCurrentCharacter(access);
+    }
+    final repository = characters;
+    if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
+    final matches = (await repository.loadImported())
+        .where((item) => item.id == idOrName || item.name == idOrName)
+        .toList();
+    if (matches.length != 1) throw StateError('角色不存在或名称冲突');
+    _check(access);
+    return {
+      'id': matches.single.id,
+      'name': matches.single.name,
+      'description': matches.single.description,
+      'personality': matches.single.personality,
+      'scenario': matches.single.scenario,
+      'first_messages': [
+        matches.single.openingMessage,
+        ...matches.single.alternateGreetings,
+      ],
+    };
+  }
+
+  @override
+  Future<Map<String, Object?>> createCharacter(
+    NyxPluginAccess access,
+    String name,
+    Map<String, Object?> character,
+  ) => _characterMutation(access, 'create', name, character);
+
+  @override
+  Future<Map<String, Object?>> updateCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+    Map<String, Object?> character,
+  ) => _characterMutation(access, 'update', idOrName, character);
+
+  Future<Map<String, Object?>> _characterMutation(
+    NyxPluginAccess access,
+    String method,
+    String name,
+    Map<String, Object?> raw,
+  ) async {
+    _check(access);
+    final repository = characters;
+    if (repository == null || name.isEmpty || name == 'current') {
+      throw StateError('角色操作不可用');
+    }
+    final items = await repository.loadImported();
+    _check(access);
+    final original = items
+        .where((item) => item.id == name || item.name == name)
+        .toList();
+    if (original.length > 1) throw StateError('角色名称冲突');
+    if (method == 'create' && original.isNotEmpty) return {'created': false};
+    if (method == 'update' && original.isEmpty) throw StateError('角色不存在');
+    if (method == 'create') {
+      final card = CharacterCard(
+        id: newOpaqueId(),
+        name: name,
+        description: raw['description'] as String? ?? '',
+        personality: raw['personality'] as String? ?? '',
+        scenario: raw['scenario'] as String? ?? '',
+        openingMessage:
+            (raw['first_messages'] as List?)?.firstOrNull as String? ?? '',
+        tags: const [],
+        format: CharacterCardFormat.nyxCard,
+        source: TestCharacterSource.imported,
+      );
+      _check(access);
+      final saved = await repository.saveCardGuarded(
+        card,
+        isCurrent: () {
+          _check(access);
+          return isCurrent;
+        },
+      );
+      _check(access);
+      return {'created': saved.added, 'id': saved.card.id};
+    }
+    final card = original.single;
+    final next = CharacterCard(
+      id: card.id,
+      name: raw['name'] as String? ?? card.name,
+      description: raw['description'] as String? ?? card.description,
+      tags: card.tags,
+      openingMessage: card.openingMessage,
+      alternateGreetings: card.alternateGreetings,
+      personality: raw['personality'] as String? ?? card.personality,
+      scenario: raw['scenario'] as String? ?? card.scenario,
+      systemPrompt: card.systemPrompt,
+      postHistoryInstructions: card.postHistoryInstructions,
+      messageExample: card.messageExample,
+      depthPrompt: card.depthPrompt,
+      creatorNotes: card.creatorNotes,
+      creator: card.creator,
+      characterVersion: card.characterVersion,
+      format: card.format,
+      source: card.source,
+      hasLorebook: card.hasLorebook,
+      hasEmbeddedScripts: card.hasEmbeddedScripts,
+      runtimeProtocol: card.runtimeProtocol,
+      declaredRuntimeProtocol: card.declaredRuntimeProtocol,
+      portraitPath: card.portraitPath,
+      expressionSprites: card.expressionSprites,
+    );
+    final saved = await repository.saveCardGuarded(
+      next,
+      original: card,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return {'created': false, 'id': saved.card.id, 'name': saved.card.name};
+  }
+
+  @override
+  Future<bool> deleteCharacter(
+    NyxPluginAccess access,
+    String idOrName, {
+    bool deleteChats = false,
+  }) async {
+    _check(access);
+    final repository = characters;
+    if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
+    final items = (await repository.loadImported())
+        .where((item) => item.id == idOrName || item.name == idOrName)
+        .toList();
+    if (items.length > 1) throw StateError('角色名称冲突');
+    if (items.isEmpty) return false;
+    await repository.deleteImportedGuarded(
+      items.single.id,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return true;
+  }
+
+  @override
+  Future<Map<String, Object?>> importCharacter(
+    NyxPluginAccess access,
+    String name,
+    List<int> bytes,
+  ) async {
+    _check(access);
+    final repository = characters;
+    if (repository == null || name.isEmpty) throw StateError('角色导入不可用');
+    final document = Uint8List.fromList(bytes);
+    CharacterImportDraft draft;
+    bool Function()? formatIsCurrent;
+    try {
+      draft = await compute(decodeNyxCharacterImport, document);
+    } on CharacterImportException catch (error) {
+      if (error.issue != CharacterImportIssue.unsupported) rethrow;
+      _check(access);
+      final resolved = await NyxImporterRegistry.instance.resolveWithLease(
+        name,
+        document,
+        accepts: (result) => result.character != null,
+      );
+      _check(access);
+      if (resolved == null) rethrow;
+      draft = resolved.result.character!;
+      if (draft.card.format != CharacterCardFormat.nyxCard) {
+        throw const CharacterImportException(CharacterImportIssue.unsupported);
+      }
+      // 扩展负责转换文件协议，宿主只接收可由原生保存链处理的文档。
+      decodeCharacterDocument(
+        draft.sourceDocument,
+        id: draft.card.id,
+        nativeOnly: true,
+      );
+      draft = draft.withImportedResources([
+        ...draft.importedResources,
+        ...resolved.result.resources,
+      ]);
+      formatIsCurrent = resolved.isCurrent;
+    }
+    final draftIsCurrent = draft.importerIsCurrent;
+    bool importIsCurrent() {
+      _check(access);
+      return formatIsCurrent?.call() != false &&
+          draftIsCurrent?.call() != false;
+    }
+
+    void checkImportCurrent() {
+      if (!importIsCurrent()) {
+        throw const PluginStateException(PluginStateIssue.stale);
+      }
+    }
+
+    checkImportCurrent();
+    draft = await prepareCharacterImportPortrait(
+      draft.withImportLease(importIsCurrent),
+    );
+    checkImportCurrent();
+    final saved = await repository.saveImportGuarded(
+      draft,
+      isCurrent: importIsCurrent,
+    );
+    checkImportCurrent();
+    final catalog = model.resources;
+    var catalogResourcesLost = false;
+    if (draft.importedResources.isNotEmpty) {
+      if (catalog == null) {
+        catalogResourcesLost = true;
+      } else {
+        try {
+          await adoptImportedCharacterResources(catalog, draft);
+        } on Exception {
+          catalogResourcesLost = true;
+        }
+      }
+      checkImportCurrent();
+    }
+    var worldbookLost = false;
+    var regexLost = false;
+    if (catalog != null) {
+      final adoption = await CharacterResourceAdopter(catalog).adopt(draft);
+      worldbookLost = adoption.worldbookLost;
+      regexLost = adoption.regexLost;
+    } else {
+      try {
+        final native = await readNativeCharacterResources(
+          draft.sourceDocument,
+          draft.card.id,
+        );
+        worldbookLost =
+            native.issues.worldbookLost ||
+            native.resources.any((resource) => resource is Worldbook);
+        regexLost =
+            native.issues.regexLost ||
+            native.resources.any((resource) => resource is RegexRule);
+      } on Exception {
+        worldbookLost = draft.card.hasLorebook;
+        regexLost = true;
+      }
+    }
+    checkImportCurrent();
+    return {
+      'created': saved.added,
+      'id': saved.card.id,
+      'worldbookLost': worldbookLost,
+      'regexLost': regexLost,
+      'catalogResourcesLost': catalogResourcesLost,
+    };
+  }
+
+  @override
+  Future<NyxPluginCharacterDocument?> readCharacterDocument(
+    NyxPluginAccess access,
+    String idOrName,
+  ) async {
+    _check(access);
+    final repository = characters;
+    if (repository is! CharacterDocumentRepository) {
+      throw UnsupportedError('宿主未提供公开角色文档端口');
+    }
+    final id = await _characterDocumentId(access, idOrName);
+    final bytes = await (repository as CharacterDocumentRepository)
+        .readCardDocument(id);
+    _check(access);
+    if (bytes == null) return null;
+    final content = jsonDecode(utf8.decode(bytes));
+    if (content is! Map<String, Object?>) {
+      throw const FormatException('角色文档无效');
+    }
+    return NyxPluginCharacterDocument(characterId: id, content: content);
+  }
+
+  @override
+  Future<Map<String, Object?>> readCharacterPresentation(
+    NyxPluginAccess access,
+  ) async {
+    _conversationRequire(access, 'variables.read');
+    final repository = characters;
+    if (repository is! CharacterNativeBlueprintRepository) {
+      throw UnsupportedError('宿主未提供角色展示投影端口');
+    }
+    final session = model.currentSession!;
+    final character = session.character;
+    final settings = model.captureSettings()!;
+    final revision = session.revision;
+    final blueprint = character.format == CharacterCardFormat.nyxCard
+        ? await (repository as CharacterNativeBlueprintRepository)
+              .loadNativeBlueprint(character.id)
+        : null;
+    _conversationRequire(access, 'variables.read');
+    if (!identical(model.currentSession, session) ||
+        !identical(session.character, character) ||
+        session.revision != revision ||
+        !model.isSettingsCurrent(settings)) {
+      throw const NyxPluginRpcException('stale_context');
+    }
+    return {
+      'characterId': character.id,
+      'revision': revision,
+      'statusHud':
+          blueprint
+              ?.presentationFrom(ChatRuleEvaluation.projectedVariables(session))
+              .values
+              .toList(growable: false) ??
+          const [],
+    };
+  }
+
+  @override
+  Future<Map<String, Object?>> replaceCharacterDocument(
+    NyxPluginAccess access,
+    String characterId,
+    Map<String, Object?> content, {
+    required Map<String, Object?> expected,
+  }) async {
+    _check(access);
+    final repository = characters;
+    if (repository is! CharacterDocumentRepository) {
+      throw UnsupportedError('宿主未提供公开角色文档端口');
+    }
+    final id = await _characterDocumentId(access, characterId);
+    _check(access);
+    final saved = await (repository as CharacterDocumentRepository)
+        .replaceCardDocument(
+          id,
+          Uint8List.fromList(utf8.encode(jsonEncode(content))),
+          expected: Uint8List.fromList(utf8.encode(jsonEncode(expected))),
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
+        );
+    _check(access);
+    _publishResourceChange();
+    return {'id': saved.card.id, 'name': saved.card.name};
+  }
+
+  Future<String> _characterDocumentId(
+    NyxPluginAccess access,
+    String idOrName,
+  ) async {
+    if (idOrName == 'current') return model.currentSession!.character.id;
+    if (idOrName.isEmpty) throw ArgumentError('角色标识不能为空');
+    final repository = characters;
+    if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
+    final items = await repository.loadImported();
+    _check(access);
+    final ids = items.where((item) => item.id == idOrName).toList();
+    if (ids.length == 1) return ids.single.id;
+    final names = items.where((item) => item.name == idOrName).toList();
+    if (names.length != 1) throw StateError('角色不存在或名称冲突');
+    return names.single.id;
+  }
+
+  @override
+  Future<List<String>> listModels(
+    NyxPluginAccess access, {
+    required String baseUrl,
+    required String apiKey,
+  }) async {
+    _check(access);
+    final models = await connections.fetchModels(
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+    );
+    _check(access);
+    return List.unmodifiable(models);
+  }
+
+  @override
+  Future<Map<String, Object?>> readDisplayedMessage(
+    NyxPluginAccess access,
+    int messageIndex,
+  ) async {
+    _check(access);
+    final session = model.currentSession!;
+    final record = session.messageStream.messages[messageIndex];
+    final entry = session.messageStream
+        .projectEntries()
+        .where((item) => item.record.id == record.id)
+        .firstOrNull;
+    final key = record.isOpening
+        ? ChatDisplayText.openingKey(session.id)
+        : entry == null || entry.turn == null
+        ? ChatDisplayText.rowKey(session.id, record.id)
+        : entry.isUserSide
+        ? ChatDisplayText.userKey(session.id, entry.turn!.state.id)
+        : ChatDisplayText.replyKey(session.id, entry.turn!.state.id);
+    final displayed =
+        display?.of(key, record.mes, sessionId: session.id) ?? record.mes;
+    return {
+      'message_id': messageIndex,
+      'key': key,
+      'text': record.mes,
+      'displayed': displayed,
+      'role': record.role.value,
+      'hidden': record.hidden,
+    };
+  }
+
+  @override
+  Future<Map<String, Object?>> readScript(
+    NyxPluginAccess access,
+    String scriptId,
+  ) async {
+    _check(access);
+    final owner = scriptPorts;
+    if (owner == null) throw UnsupportedError('宿主未提供脚本端口');
+    final result = await owner.readScript(access, scriptId);
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<Map<String, Object?>> replaceScriptTrees(
+    NyxPluginAccess access,
+    String scriptId,
+    List<Object?> trees,
+  ) async {
+    _check(access);
+    final owner = scriptPorts;
+    if (owner == null) throw UnsupportedError('宿主未提供脚本端口');
+    final result = await owner.replaceScriptTrees(access, scriptId, trees);
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<Map<String, Object?>> replaceScriptInfo(
+    NyxPluginAccess access,
+    String scriptId,
+    String info,
+  ) async {
+    _check(access);
+    final owner = scriptPorts;
+    if (owner is! NyxPluginScriptMetadataPorts) {
+      throw UnsupportedError('宿主未提供脚本元数据写入');
+    }
+    final result = await (owner as NyxPluginScriptMetadataPorts)
+        .replaceScriptInfo(access, scriptId, info);
+    _check(access);
+    return result;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> listModelProviders(
+    NyxPluginAccess access,
+  ) async {
+    _check(access);
+    final catalog = await connections.loadConfiguration();
+    _check(access);
+    return [
+      for (final provider in catalog.providers)
+        {'id': provider.id, 'name': provider.name},
+    ];
+  }
+
+  @override
+  int readConversationRevision(NyxPluginAccess access) {
+    _check(access);
+    return model.currentSession!.revision;
+  }
+
+  @override
+  Future<Map<String, Object?>> readConversation(NyxPluginAccess access) =>
+      readPluginConversation(access);
+
+  @override
+  Future<Map<String, Object?>> commitConversation(
+    NyxPluginAccess access, {
+    required int expectedRevision,
+    required String operationId,
+    required Map<String, Object?> change,
+  }) => commitPluginConversation(
+    access,
+    expectedRevision: expectedRevision,
+    operationId: operationId,
+    change: change,
+  );
+
+  @override
+  Future<Map<String, Object?>> readConversationHistory(
+    NyxPluginAccess access,
+    String id,
+  ) => readPluginConversationHistory(access, id);
 
   @override
   Future<List<NyxPluginMessage>> readMessages(
@@ -782,7 +1661,7 @@ final class ChatNativePluginHost
       );
       lease.authorization = authorization;
       lease.requireCurrent();
-      final native = _registrations[access.pluginId];
+      final release = _registrations[access.pluginId]?.release;
       final grant = model.currentSession!.pluginGrants
           .where(
             (grant) =>
@@ -790,9 +1669,9 @@ final class ChatNativePluginHost
           )
           .firstOrNull;
       lease.started = true;
-      final operation = native != null
+      final operation = release != null
           ? model.startNativePluginGeneration(
-              release: native.release,
+              release: release,
               authorization: authorization,
               token: lease.token,
               expectedRevision: lease.revision,
@@ -837,7 +1716,7 @@ final class ChatNativePluginHost
     String relativePath,
   ) async {
     _check(access);
-    final scriptAsset = _scriptAssets[access.pluginId];
+    final scriptAsset = _scriptBindings[access.pluginId]?.readAsset;
     if (scriptAsset != null) {
       final bytes = await scriptAsset(relativePath);
       _check(access);
@@ -879,11 +1758,17 @@ final class ChatNativePluginHost
         final result = _sessionVariableWriter.prepareChat(
           session,
           (current) => {...current, key: safe[key]},
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
         );
         await _saveVariableCandidate(access, result);
       },
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
       revoked: access.revoked,
     );
   }
@@ -1029,6 +1914,99 @@ final class ChatNativePluginHost
   }
 
   @override
+  Future<Map<String, Object?>> readMessageVariables(
+    NyxPluginAccess access,
+    String messageId, {
+    int? swipeIndex,
+  }) async {
+    _require(access, 'variables.read');
+    final target = _messageVariableTarget(
+      model.currentSession!.messageStream,
+      messageId,
+      swipeIndex,
+    );
+    return Map.unmodifiable(target.record.variables[target.index]);
+  }
+
+  @override
+  Future<void> replaceMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> values, {
+    int? swipeIndex,
+  }) async {
+    _require(access, 'variables.write');
+    final session = model.currentSession!;
+    final safe = VariableValues(values).entries;
+    await _sessionVariableWriter.serialize(
+      session,
+      () async {
+        _requireSessionVariableWrite(access);
+        final target = _messageVariableTarget(
+          session.messageStream,
+          messageId,
+          swipeIndex,
+        );
+        final result = _sessionVariableWriter.prepareMessage(
+          session,
+          messageId,
+          target.candidateId,
+          (_) => safe,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
+        );
+        await _saveVariableCandidate(access, result);
+      },
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+      revoked: access.revoked,
+    );
+  }
+
+  @override
+  Future<void> mutateMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    int? swipeIndex,
+  }) async {
+    _require(access, 'variables.read');
+    _require(access, 'variables.write');
+    final session = model.currentSession!;
+    await _sessionVariableWriter.serialize(
+      session,
+      () async {
+        _requireSessionVariableWrite(access);
+        final target = _messageVariableTarget(
+          session.messageStream,
+          messageId,
+          swipeIndex,
+        );
+        final result = _sessionVariableWriter.prepareMessage(
+          session,
+          messageId,
+          target.candidateId,
+          mutate,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
+        );
+        await _saveVariableCandidate(access, result);
+      },
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+      revoked: access.revoked,
+    );
+  }
+
+  @override
   Future<void> replaceScope(
     NyxPluginAccess access,
     NyxVariableScope scope,
@@ -1053,11 +2031,17 @@ final class ChatNativePluginHost
               final result = _sessionVariableWriter.prepareCharacter(
                 session,
                 (_) => safe,
-                isCurrent: () => isCurrent && access.isCurrent,
+                isCurrent: () {
+                  _check(access);
+                  return isCurrent;
+                },
               );
               await _saveVariableCandidate(access, result);
             },
-            isCurrent: () => isCurrent && access.isCurrent,
+            isCurrent: () {
+              _check(access);
+              return isCurrent;
+            },
             revoked: access.revoked,
           );
           return;
@@ -1068,13 +2052,18 @@ final class ChatNativePluginHost
             sessionId,
             scope,
             safe,
-            isCurrent: () => isCurrent && access.isCurrent,
+            isCurrent: () {
+              _check(access);
+              return isCurrent;
+            },
             revoked: access.revoked,
           ),
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
           revoked: access.revoked,
         );
-        _check(access);
         return;
       case NyxVariableScope.chat:
         await _sessionVariableWriter.serialize(
@@ -1084,11 +2073,17 @@ final class ChatNativePluginHost
             final result = _sessionVariableWriter.prepareChat(
               session,
               (_) => safe,
-              isCurrent: () => isCurrent && access.isCurrent,
+              isCurrent: () {
+                _check(access);
+                return isCurrent;
+              },
             );
             await _saveVariableCandidate(access, result);
           },
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
           revoked: access.revoked,
         );
         return;
@@ -1108,11 +2103,17 @@ final class ChatNativePluginHost
               target.id,
               candidateId,
               (_) => safe,
-              isCurrent: () => isCurrent && access.isCurrent,
+              isCurrent: () {
+                _check(access);
+                return isCurrent;
+              },
             );
             await _saveVariableCandidate(access, result);
           },
-          isCurrent: () => isCurrent && access.isCurrent,
+          isCurrent: () {
+            _check(access);
+            return isCurrent;
+          },
           revoked: access.revoked,
         );
         return;
@@ -1161,7 +2162,6 @@ final class ChatNativePluginHost
         isCurrent: current,
         revoked: access.revoked,
       );
-      _check(access);
       return;
     }
     final target =
@@ -1244,6 +2244,23 @@ final class ChatNativePluginHost
     model.invalidateNativePluginInputs();
   }
 
+  _MessageVariableTarget _messageVariableTarget(
+    ChatMessageStream stream,
+    String messageId,
+    int? swipeIndex,
+  ) {
+    final index = stream.indexOfId(messageId);
+    final record = index < 0 ? null : stream.messageAt(index);
+    if (record == null) throw StateError('消息 ID 不属于当前会话');
+    final selected = swipeIndex ?? record.swipeId;
+    if (selected < 0 || selected >= record.swipes.length) {
+      throw RangeError('swipeIndex');
+    }
+    final candidateId = record.candidateIdAt(selected);
+    if (candidateId == null) throw StateError('消息候选已失效');
+    return _MessageVariableTarget(record, selected, candidateId);
+  }
+
   ChatMessageRecord? _boundPluginMessage(ChatMessageStream stream) => stream
       .messages
       .reversed
@@ -1299,7 +2316,10 @@ final class ChatNativePluginHost
       sessionId,
       message,
       beforeIndex: beforeIndex,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
     return result;
@@ -1316,7 +2336,10 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       message,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
     return result;
@@ -1328,7 +2351,10 @@ final class ChatNativePluginHost
     await model.deleteNativeMessage(
       sessionId,
       messageId,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
   }
@@ -1344,7 +2370,10 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       hidden,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
   }
@@ -1360,7 +2389,10 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       swipeIndex,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
   }
@@ -1376,7 +2408,10 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       text,
-      isCurrent: () => isCurrent && access.isCurrent,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
     );
     _check(access);
   }
@@ -1674,6 +2709,7 @@ final class ChatNativePluginHost
     NyxResourceScope scope, {
     required int expectedRevision,
     required int expectedCatalogRevision,
+    void Function(int committedSessionRevision)? onCommitted,
   }) => _resourceService.updateResourceDocument(
     access,
     kind,
@@ -1682,6 +2718,7 @@ final class ChatNativePluginHost
     scope,
     expectedRevision: expectedRevision,
     expectedCatalogRevision: expectedCatalogRevision,
+    onCommitted: onCommitted,
   );
 
   @override
@@ -1702,12 +2739,363 @@ final class ChatNativePluginHost
   );
 
   @override
+  Future<Map<String, Object?>> readResourceSelection(NyxPluginAccess access) =>
+      _resourceService.readResourceSelection(access);
+
+  @override
+  Future<void> updateResourceSelection(
+    NyxPluginAccess access,
+    Map<String, Object?> overrides, {
+    required int expectedSessionRevision,
+  }) => _resourceService.updateResourceSelection(
+    access,
+    overrides,
+    expectedSessionRevision: expectedSessionRevision,
+  );
+
+  @override
+  Future<int> setDefaultPreset(
+    NyxPluginAccess access,
+    String? id, {
+    required int expectedCatalogRevision,
+  }) => _resourceService.setDefaultPreset(
+    access,
+    id,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) =>
+      _resourceService.readResourceBindings(access);
+
+  @override
+  Future<int> setGlobalResourceBindings(
+    NyxPluginAccess access,
+    List<String> ids, {
+    required int expectedCatalogRevision,
+  }) => _resourceService.setGlobalResourceBindings(
+    access,
+    ids,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<int> setCharacterResourceBindings(
+    NyxPluginAccess access,
+    String characterId,
+    String? primaryId,
+    List<String> additionalIds, {
+    required int expectedCatalogRevision,
+  }) => _resourceService.setCharacterResourceBindings(
+    access,
+    characterId,
+    primaryId,
+    additionalIds,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
+  Future<Map<String, Object?>> replaceResourceCollection(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<Map<String, Object?>> items,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  }) => _resourceService.replaceResourceCollection(
+    access, kind, items, scope, expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  @override
   Future<NyxPluginResourceDocument?> readCurrentPreset(
     NyxPluginAccess access,
   ) => _resourceService.readCurrentPreset(access);
   @override
-  Future<Map<String, Object?>?> readCurrentPersona(NyxPluginAccess access) =>
-      _resourceService.readCurrentPersona(access);
+  Future<Map<String, Object?>?> readCurrentPersona(
+    NyxPluginAccess access,
+  ) async {
+    _check(access);
+    final session = model.currentSession!;
+    await model.refreshPersonas();
+    _check(access);
+    if (model.personasUnavailable) throw StateError('无法读取人设目录');
+    return _personaDto(
+      model.persona,
+      scope: 'session',
+      inherited: session.personaId == null,
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> readPersonaCatalog(
+    NyxPluginAccess access,
+  ) async {
+    final library = await _readPersonaLibrary(access);
+    return {
+      'revision': library.revision,
+      'defaultPersonaId': library.defaultPersonaId,
+      'items': [
+        for (final persona in library.personas)
+          _personaDto(
+            persona,
+            scope: 'global',
+            isDefault: library.defaultPersonaId == persona.id,
+          )!,
+      ],
+    };
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> listPersonas(
+    NyxPluginAccess access,
+    NyxPersonaScope scope,
+  ) async {
+    final library = await _readPersonaLibrary(access);
+    return List.unmodifiable([
+      for (final persona in library.personas)
+        _personaDto(
+          persona,
+          scope: scope.name,
+          isDefault: library.defaultPersonaId == persona.id,
+        )!,
+    ]);
+  }
+
+  @override
+  Future<Map<String, Object?>?> getPersona(
+    NyxPluginAccess access,
+    String idOrName, {
+    required NyxPersonaScope scope,
+  }) async {
+    final library = await _readPersonaLibrary(access);
+    final persona = _resolvePersona(library, idOrName);
+    return _personaDto(
+      persona,
+      scope: scope.name,
+      isDefault: library.defaultPersonaId == persona.id,
+    );
+  }
+
+  Future<PersonaLibrary> _readPersonaLibrary(NyxPluginAccess access) async {
+    _check(access);
+    // 工坊与其他会话也可写共享目录，公开目录读取不能只复用旧的会话缓存。
+    await model.refreshPersonas();
+    _check(access);
+    if (model.personasUnavailable || model.personaRepository == null) {
+      throw StateError('无法读取人设目录');
+    }
+    return model.personaLibrary;
+  }
+
+  Persona _resolvePersona(PersonaLibrary library, String idOrName) {
+    final matches = library.personas
+        .where((item) => item.id == idOrName || item.name == idOrName)
+        .toList();
+    if (matches.length != 1) {
+      throw StateError(matches.isEmpty ? '人设不存在' : '人设名称冲突');
+    }
+    return matches.single;
+  }
+
+  Map<String, Object?>? _personaDto(
+    Persona? persona, {
+    required String scope,
+    bool inherited = false,
+    bool isDefault = false,
+  }) => persona == null
+      ? null
+      : {
+          'id': persona.id,
+          'name': persona.name,
+          'description': persona.description,
+          'placement': persona.placement.name,
+          'depth': persona.depth,
+          'role': persona.role.name,
+          'avatarId': persona.avatarId,
+          'scope': scope,
+          'inherited': inherited,
+          'isDefault': isDefault,
+        };
+
+  Persona _personaFromDto(
+    Map<String, Object?> raw, {
+    String? id,
+    Persona? fallback,
+  }) {
+    final name = raw['name'] as String? ?? fallback?.name ?? '';
+    final description =
+        raw['description'] as String? ?? fallback?.description ?? '';
+    final placementName =
+        raw['placement'] as String? ??
+        fallback?.placement.name ??
+        PersonaPlacement.inPrompt.name;
+    final roleName =
+        raw['role'] as String? ?? fallback?.role.name ?? PromptRole.system.name;
+    final placement = PersonaPlacement.values
+        .where((value) => value.name == placementName)
+        .firstOrNull;
+    final role = PromptRole.values
+        .where((value) => value.name == roleName)
+        .firstOrNull;
+    final depth =
+        raw['depth'] as int? ?? fallback?.depth ?? Persona.defaultDepth;
+    final avatarId = raw.containsKey('avatarId')
+        ? raw['avatarId'] as String?
+        : fallback?.avatarId;
+    final persona = Persona(
+      id: id ?? fallback!.id,
+      name: name,
+      description: description,
+      placement: placement ?? (throw ArgumentError('placement 无效')),
+      depth: depth,
+      role: role ?? (throw ArgumentError('role 无效')),
+      avatarId: avatarId,
+    );
+    if (!PersonaLimits.valid(persona)) throw ArgumentError('人设字段无效');
+    return persona;
+  }
+
+  Future<PersonaLibrary> _savePersonaLibrary(
+    NyxPluginAccess access,
+    PersonaLibrary library, {
+    int? expectedRevision,
+  }) async {
+    if (expectedRevision != null && library.revision != expectedRevision) {
+      throw StateError('人设目录已变化，请重新读取');
+    }
+    final saved = await model.savePersonaLibrary(
+      library,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    _check(access);
+    return saved;
+  }
+
+  @override
+  Future<Map<String, Object?>> createPersona(
+    NyxPluginAccess access,
+    Map<String, Object?> raw, {
+    int? expectedRevision,
+  }) async {
+    _check(access);
+    final library = await _readPersonaLibrary(access);
+    if (library.personas.length >= PersonaLimits.personas) {
+      throw StateError('人设数量已达上限');
+    }
+    final persona = _personaFromDto(raw, id: newOpaqueId());
+    if (library.personas.any((item) => item.name == persona.name)) {
+      throw StateError('人设名称已存在');
+    }
+    var next = library.withPersona(persona);
+    if (raw['isDefault'] == true || library.personas.isEmpty) {
+      next = next.withDefault(persona.id);
+    }
+    final saved = await _savePersonaLibrary(
+      access,
+      next,
+      expectedRevision: expectedRevision,
+    );
+    return _personaDto(
+      persona,
+      scope: 'global',
+      isDefault: saved.defaultPersonaId == persona.id,
+    )!;
+  }
+
+  @override
+  Future<Map<String, Object?>> updatePersona(
+    NyxPluginAccess access,
+    String idOrName,
+    Map<String, Object?> raw, {
+    int? expectedRevision,
+  }) async {
+    _check(access);
+    final library = await _readPersonaLibrary(access);
+    final existing = _resolvePersona(library, idOrName);
+    final persona = _personaFromDto(raw, fallback: existing);
+    if (library.personas.any(
+      (item) => item.id != existing.id && item.name == persona.name,
+    )) {
+      throw StateError('人设名称已存在');
+    }
+    var next = library.withPersona(persona);
+    if (raw['isDefault'] == true) next = next.withDefault(persona.id);
+    final saved = await _savePersonaLibrary(
+      access,
+      next,
+      expectedRevision: expectedRevision,
+    );
+    return _personaDto(
+      persona,
+      scope: 'global',
+      isDefault: saved.defaultPersonaId == persona.id,
+    )!;
+  }
+
+  @override
+  Future<bool> deletePersona(
+    NyxPluginAccess access,
+    String idOrName, {
+    int? expectedRevision,
+  }) async {
+    _check(access);
+    final library = await _readPersonaLibrary(access);
+    final persona = _resolvePersona(library, idOrName);
+    await _savePersonaLibrary(
+      access,
+      library.without(persona.id),
+      expectedRevision: expectedRevision,
+    );
+    return true;
+  }
+
+  @override
+  Future<Map<String, Object?>?> setDefaultPersona(
+    NyxPluginAccess access,
+    String? idOrName, {
+    int? expectedRevision,
+  }) async {
+    _check(access);
+    final library = await _readPersonaLibrary(access);
+    final persona = idOrName == null
+        ? null
+        : _resolvePersona(library, idOrName);
+    final saved = await _savePersonaLibrary(
+      access,
+      library.withDefault(persona?.id),
+      expectedRevision: expectedRevision,
+    );
+    return _personaDto(saved.defaultPersona, scope: 'global', isDefault: true);
+  }
+
+  @override
+  Future<Map<String, Object?>?> setSessionPersona(
+    NyxPluginAccess access,
+    String? idOrName,
+  ) async {
+    _check(access);
+    final library = await _readPersonaLibrary(access);
+    final persona = idOrName == null
+        ? null
+        : _resolvePersona(library, idOrName);
+    final saved = await model.saveSessionPersonaGuarded(
+      persona?.id,
+      isCurrent: () {
+        _check(access);
+        return isCurrent;
+      },
+    );
+    if (!saved) throw StateError('无法保存当前会话人设');
+    _check(access);
+    return _personaDto(
+      persona ?? model.persona,
+      scope: 'session',
+      inherited: persona == null,
+    );
+  }
+
   @override
   Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access) =>
       _resourceService.readCurrentModel(access);
@@ -1726,12 +3114,20 @@ final class ChatNativePluginHost
     if (model.currentSession!.resources != selection) {
       throw StateError('当前会话资源已变化');
     }
+    final binding = catalog.worldbookBindingForCharacter(
+      model.currentSession!.promptCharacter.id,
+      legacyPrimaryId: selection.characterWorldbookId,
+    );
+    final activeWorldbooks = {
+      ...catalog.defaultWorldbookIds,
+      ?binding.primaryId,
+      ...binding.additionalIds,
+      ...selection.worldbookIds,
+    };
     return NyxPluginResourceSnapshot(
       worldbookEntries: [
         for (final book in catalog.worldbooks.where(
-          (item) =>
-              selection.worldbookIds.contains(item.id) ||
-              item.id == selection.characterWorldbookId,
+          (item) => activeWorldbooks.contains(item.id),
         ))
           for (final entry in book.entries)
             {
@@ -1798,22 +3194,14 @@ final class ChatNativePluginHost
         false)) {
       return merged;
     }
-    return ResourceCatalogSnapshot(
-      revision: merged.revision,
-      defaultPresetId: merged.defaultPresetId,
+    return merged.copyWith(
       presets: [
         for (final item in merged.presets)
           if (item.id == activeId)
-            selectStPresetCharacter(
-              item,
-              characterId: session.promptCharacter.id,
-            )
+            projectPresetForOwner(item, ownerId: session.promptCharacter.id)
           else
             item,
       ],
-      worldbooks: merged.worldbooks,
-      regexRules: merged.regexRules,
-      quickPhrases: merged.quickPhrases,
     );
   }
 
@@ -1896,12 +3284,33 @@ final class ChatNativePluginHost
     return value.cast<String>();
   }
 
-  /// 返回当前会话有效租约的提示片段快照，供 Prompt 组装读取。
   /// 运行插件导出器并交给系统另存；返回 false 表示用户取消或会话已变化。
   Future<bool> runExporter(NyxExporter exporter) async {
-    if (!isCurrent) return false;
-    final bytes = await exporter.export();
-    if (!isCurrent) return false;
+    final token = model.captureSettings();
+    final session = model.currentSession;
+    if (token == null || session == null) return false;
+    final revision = session.revision;
+    bool current() =>
+        isCurrent &&
+        model.isSettingsCurrent(token) &&
+        model.canChangeModel &&
+        model.currentSession?.revision == revision &&
+        registry.exporters.any((entry) => identical(entry.value, exporter));
+    if (!current()) return false;
+    final List<int> bytes;
+    if (exporter is NyxConversationExporter && exporter.includeConversation) {
+      final snapshot = session.snapshot();
+      final userName = session.persona?.name ?? 'User';
+      final document = await compute(ChatExportDocument.encode, (
+        snapshot: snapshot,
+        userName: userName,
+      ));
+      if (!current()) return false;
+      bytes = await exporter.exportConversation(document, isCurrent: current);
+    } else {
+      bytes = await exporter.export();
+    }
+    if (!current()) return false;
     final result = await saveLocalDocument(
       suggestedName: exporter.fileName,
       mimeType: exporter.mimeType,
@@ -1946,7 +3355,28 @@ final class ChatNativePluginHost
     _cardRuntimeAttachment = attachment;
     unawaited(() async {
       try {
-        await runtime.attach(request);
+        bool requestCurrent() {
+          if (!isCurrent ||
+              !identical(_cardRuntimeAttachment, attachment) ||
+              request.isCurrent?.call() == false ||
+              model.currentSession?.character.id != request.cardId ||
+              model.currentSession?.character.runtimeProtocolId !=
+                  request.protocol) {
+            return false;
+          }
+          final active = registry.cardRuntimeFor(request);
+          return identical(active?.runtime, runtime) &&
+              identical(active?.registrationToken, registrationToken);
+        }
+
+        await runtime.attach(
+          NyxCardRuntimeRequest(
+            cardId: request.cardId,
+            protocol: request.protocol,
+            requires: request.requires,
+            isCurrent: requestCurrent,
+          ),
+        );
         final current = isCurrent ? registry.cardRuntimeFor(request) : null;
         if (identical(_cardRuntimeAttachment, attachment) &&
             (!identical(current?.runtime, runtime) ||
@@ -2038,14 +3468,16 @@ final class ChatNativePluginHost
     if (_disposed) return;
     _disposed = true;
     model.removeListener(_onChatChanged);
+    unawaited(_resourceCatalogChanges?.cancel());
+    _resourceCatalogChanges = null;
+    unawaited(_sharedDocumentChanges?.cancel());
+    _sharedDocumentChanges = null;
     final hadInputs = promptInjectionLedger.clear();
     _promptLeases.clear();
     if (hadInputs) model.invalidateNativePluginInputs();
     registry.dispose();
     _scriptRegistrations.clear();
-    _scriptCurrents.clear();
-    _scriptOwners.clear();
-    _scriptAssets.clear();
+    _scriptBindings.clear();
     _scriptContexts.clear();
     _cardRuntimeAttachment = null;
     if (_cardPluginConfigs case final binding?) {
@@ -2060,6 +3492,14 @@ final class ChatNativePluginHost
     _tableService.dispose();
     eventBus.dispose();
   }
+}
+
+final class _MessageVariableTarget {
+  const _MessageVariableTarget(this.record, this.index, this.candidateId);
+
+  final ChatMessageRecord record;
+  final int index;
+  final String candidateId;
 }
 
 final class _ChatNativeCardRuntimeAttachment {

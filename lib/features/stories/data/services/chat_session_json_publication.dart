@@ -21,14 +21,18 @@ final class ChatSessionJsonPublication {
   Future<bool> publish(Directory root) =>
       _stageAndPublish(root, canPublish: () => _shouldPublish(root));
 
-  Future<bool> restoreIfAbsent(Directory root) => _stageAndPublish(
-    root,
-    canPublish: () async {
-      await store.checkRoot(root);
-      return await store.childType(root, '${snapshot.id}.json') ==
-          FileSystemEntityType.notFound;
-    },
-  );
+  Future<bool> restoreIfAbsent(Directory root, {bool Function()? isCurrent}) =>
+      _stageAndPublish(
+        root,
+        canPublish: () async {
+          if (isCurrent?.call() == false) return false;
+          await store.checkRoot(root);
+          final kind = await store.childType(root, '${snapshot.id}.json');
+          return isCurrent?.call() != false &&
+              kind == FileSystemEntityType.notFound;
+        },
+        isCurrent: isCurrent,
+      );
 
   Future<bool> publishGuarded(
     Directory root, {

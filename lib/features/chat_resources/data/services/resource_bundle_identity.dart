@@ -20,6 +20,10 @@ List<CatalogResource> freshBundleDrafts(
         if (resource is Preset) {
           reserved.addAll(resource.prompts.map((prompt) => prompt.id));
           reserved.addAll(resource.stSource?.promptIds ?? const <String>[]);
+          reserved.addAll(
+            resource.stSource?.promptIdentifiers?.keys ?? const <String>[],
+          );
+          reserved.addAll(resource.promptOrders.map((order) => order.id));
         }
         if (resource is Worldbook) {
           reserved.addAll(resource.entries.map((entry) => entry.id));
@@ -63,11 +67,37 @@ List<CatalogResource> freshBundleDrafts(
           child['id'] = newId;
         }
         final source = resource['stSource'];
-        if (key == 'presets' && source is Map<String, dynamic>) {
-          source['promptIds'] = [
-            for (final oldId in (source['promptIds'] as List).cast<String>())
-              ids.putIfAbsent(oldId, fresh),
-          ];
+        if (key == 'presets') {
+          if (source is Map<String, dynamic>) {
+            source['promptIds'] = [
+              for (final oldId in (source['promptIds'] as List).cast<String>())
+                ids.putIfAbsent(oldId, fresh),
+            ];
+            if (source['promptIdentifiers']
+                case final Map<String, dynamic> bindings) {
+              source['promptIdentifiers'] = {
+                for (final entry in bindings.entries)
+                  ids.putIfAbsent(entry.key, fresh): entry.value,
+              };
+            }
+          }
+          final orders = (resource['promptOrders'] as List)
+              .cast<Map<String, dynamic>>();
+          for (final order in orders) {
+            final oldId = order['id'] as String;
+            final id = fresh();
+            if (resource['defaultPromptOrderId'] == oldId) {
+              resource['defaultPromptOrderId'] = id;
+            }
+            if (resource['selectedPromptOrderId'] == oldId) {
+              resource['selectedPromptOrderId'] = id;
+            }
+            order['id'] = id;
+            for (final entry
+                in (order['entries'] as List).cast<Map<String, dynamic>>()) {
+              entry['promptId'] = ids[entry['promptId'] as String]!;
+            }
+          }
         }
       }
     }

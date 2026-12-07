@@ -6,7 +6,8 @@ import '../../domain/models/memory_settings.dart';
 import '../../domain/repositories/memory_repository.dart';
 import '../services/memory_mapper.dart';
 
-final class LocalMemoryRepository implements SessionMemoryRepository {
+final class LocalMemoryRepository
+    implements SessionMemoryRepository, SessionMemoryDeletion {
   const LocalMemoryRepository({this.documentFactory});
   final AtomicDocumentFile Function(String fileName, int maxBytes)?
   documentFactory;
@@ -84,5 +85,10 @@ final class LocalMemoryRepository implements SessionMemoryRepository {
       );
       await file.replace(expected: previous, next: next);
     });
+  }
+
+  @override
+  Future<void> deleteSessionMemory(String sessionId) async {
+    await _sessionDocument(sessionId).delete();
   }
 }

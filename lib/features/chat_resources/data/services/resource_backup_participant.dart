@@ -14,6 +14,8 @@ final class ResourceBackupParticipant extends FileBackupParticipant {
   @override
   BackupSection get section => BackupSection.resources;
   @override
+  int? get maxFileBytes => null;
+  @override
   List<BackupStorageArea> get areas => [BackupStorageArea(archivePath: fileName,
     target: File('${documents.path}/$fileName'), isDirectory: false)];
   @override

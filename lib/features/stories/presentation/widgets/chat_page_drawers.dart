@@ -276,12 +276,9 @@ class ChatPageSessionDrawer extends StatelessWidget {
           ? null
           : ChatTransferActions(
               asDrawerTile: true,
-              pluginExports: pluginExports,
+              pluginExports: transfer.available ? pluginExports : const [],
               onImport: transfer.available && hasTransferRepository
                   ? transfer.importChat
-                  : null,
-              onExportJsonl: transfer.available && hasTransferRepository
-                  ? () => transfer.exportChat(() => confirmJsonlExport(context))
                   : null,
               onExportText: transfer.available && hasTranscriptExporter
                   ? () => transfer.exportReadable(

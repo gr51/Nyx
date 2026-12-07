@@ -69,6 +69,21 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
   ) async {
     _check(current);
     switch (kind) {
+      case 'file':
+        final api = _nyx;
+        if (api == null) throw StateError('unavailable');
+        final file = await api.files.read(
+          ChatCardScriptManagement._filePath(id),
+        );
+        _check(current);
+        if (file == null) return const TavernDocumentSnapshot(null);
+        final bytes = file['bytes'];
+        if (bytes is! List<int>) throw StateError('invalid');
+        return TavernDocumentSnapshot({
+          'path': file['path'],
+          'mimeType': file['mimeType'],
+          'base64': base64Encode(bytes),
+        });
       case 'character':
         _checkDocumentAvatar(id);
         final repository = characters;
@@ -211,6 +226,12 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
     if (value is! Map<String, dynamic>) throw StateError('invalid');
     final document = value['document'];
     switch (kind) {
+      case 'file':
+        return (await _dispatchManagement('file.write', {
+          'path': id,
+          'base64': value['base64'],
+          'mimeType': value['mimeType'] ?? 'application/octet-stream',
+        }, current)) as Map<String, Object?>;
       case 'download':
         return _documentDownloads.start(
           id,
@@ -302,8 +323,7 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
             baseline is! ({Worldbook book, int catalogRevision})) {
           throw StateError('invalid');
         }
-        final repository = chat.resources;
-        if (repository == null) throw StateError('unavailable');
+        final repository = _publicSessionResourceOwner;
         final before = baseline.book;
         final reader = await _requireWorldbookReader(current);
         final live = reader.bookAtRevision(id, reader.revisionForName(id));
@@ -364,17 +384,11 @@ extension ChatCardScriptDocuments on ChatCardScriptHost {
           await patch.commit(
             edit,
             approval: approval,
-            publishSession: (value, checkCurrent) async {
-              await chat.commitCardResourceSelection(
-                token,
-                value,
-                expectedRevision: sessionRevision,
-                isCurrent: () {
-                  checkCurrent();
-                  return scopeCurrent();
-                },
-              );
-            },
+            publishSession: (value, checkCurrent) => _publishResourceSelection(
+              value,
+              expectedRevision: sessionRevision,
+              checkCurrent: checkCurrent,
+            ),
           );
           _check(current);
           await _reloadManagedWorldbookReader(current);

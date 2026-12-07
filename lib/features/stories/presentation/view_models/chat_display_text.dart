@@ -136,6 +136,8 @@ final class ChatDisplayText extends ChangeNotifier {
   StreamSubscription<void>? _watch;
   bool _disposed = false;
 
+  bool get canProject => !_disposed && _resources != null && _matcher != null;
+
   List<ChatDisplayLine> _lines = const [];
   String? _reasoning;
   String? _reasoningKey;
@@ -157,8 +159,9 @@ final class ChatDisplayText extends ChangeNotifier {
   /// Rules that could not be applied, left out until the rules change.
   final _broken = <String>{};
   final _shown = <String, _Shown>{};
+  final _refreshed = <String>{};
   _Shown? _shownReasoning;
-  bool _working = false;
+  Future<void>? _workInFlight;
   bool _again = false;
 
   /// Takes in the conversation as it is now, with the rules it has chosen.
@@ -235,6 +238,25 @@ final class ChatDisplayText extends ChangeNotifier {
     );
   }
 
+  /// 使指定正文失效并等待重投影；没有规则时仍通知显示消费者重新渲染该楼层。
+  Future<bool> refresh(String key) async {
+    if (_disposed) throw StateError('显示投影已关闭');
+    if (!_lines.any((line) => line.key == key)) return false;
+    // 当前异步计算结束后仍会重算此楼层，不使其他楼层的缓存失效。
+    _refreshed.add(key);
+    _broken.clear();
+    _shown.remove(key);
+    if (key == _reasoningKey) {
+      _reasoningRun++;
+      _shownReasoning = null;
+    }
+    await _work();
+    if (_disposed) throw StateError('显示投影已关闭');
+    if (!_lines.any((line) => line.key == key)) return false;
+    notifyListeners();
+    return true;
+  }
+
   /// The separate, transient reasoning projection; it never joins reply text.
   String reasoningOf(String raw) {
     final shown = _shownReasoning;
@@ -280,22 +302,27 @@ final class ChatDisplayText extends ChangeNotifier {
     _broken.clear();
   }
 
-  Future<void> _work() async {
-    if (_working) {
+  Future<void> _work() {
+    final pending = _workInFlight;
+    if (pending != null) {
       _again = true;
-      return;
+      return pending;
     }
-    _working = true;
-    try {
-      do {
-        _again = false;
-        final changed = await _pass();
-        if (_disposed) return;
-        if (changed) notifyListeners();
-      } while (_again);
-    } finally {
-      _working = false;
-    }
+    late final Future<void> operation;
+    operation = _runWork().whenComplete(() {
+      if (identical(_workInFlight, operation)) _workInFlight = null;
+    });
+    _workInFlight = operation;
+    return operation;
+  }
+
+  Future<void> _runWork() async {
+    do {
+      _again = false;
+      final changed = await _pass();
+      if (_disposed) return;
+      if (changed) notifyListeners();
+    } while (_again);
   }
 
   /// Works out every message whose text or rules changed. Returns whether
@@ -311,6 +338,7 @@ final class ChatDisplayText extends ChangeNotifier {
     if (rules.isEmpty) {
       final changed = _shown.isNotEmpty || _shownReasoning != null;
       _shown.clear();
+      _refreshed.clear();
       _shownReasoning = null;
       return changed;
     }
@@ -330,11 +358,13 @@ final class ChatDisplayText extends ChangeNotifier {
     );
     final present = {for (final line in lines) line.key};
     _shown.removeWhere((key, _) => !present.contains(key));
+    _refreshed.removeWhere((key) => !present.contains(key));
     final stale = <({ChatDisplayLine line, int? depth})>[];
     for (final (index, line) in lines.indexed) {
       final depth = byDepth ? lines.length - index - 1 : null;
       final shown = _shown[line.key];
-      if (shown == null ||
+      if (_refreshed.remove(line.key) ||
+          shown == null ||
           shown.raw != line.text ||
           shown.settled != line.settled ||
           shown.depth != depth ||

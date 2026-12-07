@@ -1,4 +1,4 @@
-// 在导入、预设编辑和会话选择中复用兼容提示，仅显式编辑时允许切换原文顺序。
+// 在导入、预设编辑和会话选择中展示原生顺序组与兼容提示。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 
@@ -42,7 +42,7 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
   }
 
   void _updateModel() {
-    if (widget.preset.stSource == null) {
+    if (widget.preset.stSource == null && widget.preset.promptOrders.isEmpty) {
       _model?.dispose();
       _model = null;
       return;
@@ -190,8 +190,10 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭')),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'),
+            ),
           ],
         ),
       );

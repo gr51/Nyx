@@ -1,4 +1,4 @@
-// 将有界正则脚本投影为可执行规则，并完整保存来源以保留未知字段与不可执行 placement。
+// 将正则脚本投影为可执行规则，并完整保存来源以保留未知字段与不可执行 placement。
 import 'dart:convert';
 
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -17,7 +17,7 @@ import 'regex_script_source_codec.dart';
 const _displayPlacement = 0;
 
 /// Reads one exported script, or a list of them, into rules named after
-/// each script or else [name]. No more than a catalog holds are returned.
+/// each script or else [name].
 ///
 /// A script with incompatible flags or invalid syntax arrives switched off,
 /// to be mended in the editor. Throws [ResourceImportException] when [bytes] hold
@@ -29,24 +29,16 @@ List<RegexRule> importStRegexScripts(
   RegexScriptType? scriptType,
   String Function() newId = newOpaqueId,
 }) {
-  if (bytes.length > ResourceCatalogLimits.regexImportBytes) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
-  }
   final Object? root;
   try {
     root = decodeBoundedResourceJson(
       utf8.decode(bytes),
       maxDepth: ResourceCatalogLimits.regexSourceDepth + 1,
-      maxItems: ResourceCatalogLimits.regexSourceItems,
     );
   } on ResourceJsonLimit {
     throw const ResourceImportException(ResourceImportIssue.tooLarge);
   } on FormatException {
     throw const ResourceImportException(ResourceImportIssue.unreadable);
-  }
-  if (root is List &&
-      root.length > ResourceCatalogLimits.resourcesPerKind) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
   final rules = <RegexRule>[];
   var oversized = false;
@@ -61,12 +53,6 @@ List<RegexRule> importStRegexScripts(
         pattern.contains('\u0000') ||
         replacement is! String ||
         replacement.contains('\u0000')) {
-      continue;
-    }
-    if (pattern.length > ResourceCatalogLimits.pattern ||
-        replacement.length > ResourceCatalogLimits.replacement ||
-        regexTrimSourceTooLarge(raw['trimStrings'])) {
-      oversized = true;
       continue;
     }
     final source = RegexScriptSource(
@@ -158,10 +144,9 @@ List<String> _trimStrings(Object? value) => value is! List
         for (final trim in value)
           if (trim is String &&
               trim.isNotEmpty &&
-              trim.length <= ResourceCatalogLimits.trimString &&
               !trim.contains('\u0000'))
             trim,
-      }.take(ResourceCatalogLimits.trimStrings).toList();
+      }.toList();
 
 /// A depth limit; SillyTavern writes none as null, NaN or a negative number.
 int? _depth(Object? value) => value is num && value.isFinite && value >= 0

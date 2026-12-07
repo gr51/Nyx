@@ -8,6 +8,7 @@ import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dar
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
+
 import 'chat_resource_compiler.dart';
 
 import 'package:nyx/features/chat_resources/domain/models/worldbook_scan_settings.dart';
@@ -123,11 +124,13 @@ final class ChatTurnPlanner {
     final resources = compiler.resolve(
       catalog: catalog,
       selection: selection,
+      characterId: character?.id,
       retryPins: retryPins,
     );
     final rules = ChatResourceCompiler.rulesOf(resources);
     final worldbookCharacter = character == null
-        ? null : _worldbookCharacter(character);
+        ? null
+        : _worldbookCharacter(character);
     try {
       var kept = messages;
       if (hasCurrentUserMessage &&
@@ -146,7 +149,11 @@ final class ChatTurnPlanner {
         if (rewritten != written && rewritten.trim().isNotEmpty) {
           kept = [
             ...messages.take(messages.length - 1),
-            ChatMessage(role: ChatMessageRole.user, content: rewritten, images: messages.last.images),
+            ChatMessage(
+              role: ChatMessageRole.user,
+              content: rewritten,
+              images: messages.last.images,
+            ),
           ];
         }
       }
@@ -218,7 +225,11 @@ final class ChatTurnPlanner {
       return ChatTurnPlan(
         messages: [
           for (final (index, message) in kept.indexed)
-            ChatMessage(role: message.role, content: sent[index], images: message.images),
+            ChatMessage(
+              role: message.role,
+              content: sent[index],
+              images: message.images,
+            ),
         ],
         userText: hasCurrentUserMessage ? kept.last.content : '',
         pins: compiled.pins,
@@ -289,7 +300,8 @@ final _filenameExtension = RegExp(r'\.[^.]+$');
 WorldbookCharacterContext _worldbookCharacter(CharacterCard card) {
   final filename = card.portraitPath?.split(_pathSeparators).last;
   // 导入后统一使用的本地头像文件名不是原角色标识。
-  final portrait = filename == null ||
+  final portrait =
+      filename == null ||
           (card.isLibraryManaged && filename.toLowerCase() == 'portrait.png')
       ? null
       : filename.replaceFirst(_filenameExtension, '');

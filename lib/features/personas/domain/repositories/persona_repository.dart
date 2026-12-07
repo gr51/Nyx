@@ -30,4 +30,10 @@ abstract interface class PersonaRepository {
   /// at [PersonaLibrary.revision], so an old screen never overwrites newer
   /// edits.
   Future<PersonaLibrary> save(PersonaLibrary library);
+
+  /// Publishes only while the host activation is current at the file replace gate.
+  Future<PersonaLibrary> saveGuarded(
+    PersonaLibrary library, {
+    required bool Function() isCurrent,
+  }) => Future.error(const PersonaException(PersonaIssue.unsupported));
 }

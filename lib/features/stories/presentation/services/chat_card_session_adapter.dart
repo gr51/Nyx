@@ -1,6 +1,8 @@
 // 将卡片会话端口逐项委托给现有聊天视图模型，不建立第二套状态或写入路径。
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxVariableScope;
 import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
@@ -31,6 +33,12 @@ final class ChatCardSessionAdapter implements ChatCardSessionHost {
   List<ChatSession> get sessions => _chat.sessions;
   @override
   ResourceCatalogRepository? get resources => _chat.resources;
+  @override
+  PersonaRepository? get personaRepository => _chat.personaRepository;
+  @override
+  PersonaLibrary get personaLibrary => _chat.personaLibrary;
+  @override
+  bool get personasUnavailable => _chat.personasUnavailable;
   @override
   bool get loading => _chat.loading;
   @override
@@ -193,6 +201,35 @@ final class ChatCardSessionAdapter implements ChatCardSessionHost {
     expectedRevision: expectedRevision,
     isCurrent: isCurrent,
   );
+
+  @override
+  Future<PersonaLibrary> savePersonaLibrary(
+    PersonaLibrary library, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent()) throw StateError('stale');
+    final saved = await _chat.savePersonaLibrary(library, isCurrent: isCurrent);
+    if (!isCurrent()) throw StateError('stale');
+    await _chat.refreshPersonas();
+    if (!isCurrent()) throw StateError('stale');
+    return saved;
+  }
+
+  @override
+  Future<bool> setSessionPersona(
+    ChatSessionSettingsToken token,
+    String? personaId, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent() || !_chat.isSettingsCurrent(token)) return false;
+    final changed = _chat.setPersona(token, personaId);
+    if (!changed || !isCurrent()) return false;
+    await _chat.flush();
+    return isCurrent() && _chat.isSettingsCurrent(token);
+  }
+
+  @override
+  Future<void> refreshPersonas() => _chat.refreshPersonas();
 
   @override
   Future<int> commitCardWorldbookSettings(

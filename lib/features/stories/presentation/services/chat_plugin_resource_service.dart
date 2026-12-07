@@ -11,10 +11,22 @@ import '../../domain/models/chat_resource_selection.dart';
 import '../view_models/chat_view_model.dart';
 
 final class ChatPluginResourceService
-    implements NyxPluginResourceDocumentPorts, NyxPluginCharacterReadPorts {
-  ChatPluginResourceService({required this.model, required this.checkCurrent});
+    implements
+        NyxPluginResourceDocumentPorts,
+        NyxPluginResourceCollectionPorts,
+        NyxPluginCharacterReadPorts,
+        NyxPluginResourceSelectionPorts {
+  ChatPluginResourceService({
+    required this.model,
+    required this.checkCurrent,
+    this.characterExists,
+  });
   final ChatViewModel model;
   final void Function(NyxPluginAccess access) checkCurrent;
+
+  /// Optional synchronous owner lookup, rechecked at final catalog publication.
+  /// Without it this chat service admits only its current prompt character.
+  final bool Function(String characterId)? characterExists;
 
   ResourceCatalogRepository get _repository =>
       model.resources ?? (throw UnsupportedError('当前聊天未提供资源目录'));
@@ -47,6 +59,10 @@ final class ChatPluginResourceService
       useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
     );
     checkCurrent(access);
+    if (!identical(model.currentSession, session) ||
+        session.resources != selection) {
+      throw StateError('stale');
+    }
     // Overlay presets have already passed through the repository's owner.
     return projected;
   }
@@ -56,30 +72,11 @@ final class ChatPluginResourceService
       ? catalog.revision
       : model.currentSession!.resources.bodyOverrides?.revision ?? 0;
 
-  List<CatalogResource> _visible(
+  // 目录读写使用合成后的全部候选；当前选中资源由 selection/currentPreset 单独表达。
+  List<CatalogResource> _available(
     ResourceCatalogSnapshot catalog,
     NyxResourceKind kind,
-    NyxResourceScope scope,
-  ) {
-    final values = catalog.resources(NyxPluginResourceMapper.catalogKind(kind));
-    if (scope == NyxResourceScope.global) return values;
-    final selection = model.currentSession!.resources;
-    final ids = switch (kind) {
-      NyxResourceKind.worldbook => [
-        ...selection.worldbookIds,
-        ?selection.characterWorldbookId,
-      ],
-      NyxResourceKind.regex => selection.regexRuleIds,
-      NyxResourceKind.preset => switch (selection.presetMode) {
-        ChatPresetMode.none => const <String>[],
-        ChatPresetMode.selected => [?selection.presetId],
-        ChatPresetMode.inherit => [?catalog.defaultPresetId],
-      },
-    };
-    return [
-      for (final id in ids.toSet()) ...values.where((item) => item.id == id),
-    ];
-  }
+  ) => catalog.resources(NyxPluginResourceMapper.catalogKind(kind));
 
   NyxPluginResourceDocument _document(
     CatalogResource resource,
@@ -98,7 +95,7 @@ final class ChatPluginResourceService
     NyxResourceKind kind,
     NyxResourceScope scope,
   ) => [
-    for (final resource in _visible(catalog, kind, scope))
+    for (final resource in _available(catalog, kind))
       {
         'id': resource.id,
         'name': resource.name,
@@ -118,6 +115,12 @@ final class ChatPluginResourceService
     return {
       'scope': scope.name,
       'catalogRevision': _revision(catalog, scope),
+      'revision': catalog.revision,
+      if (scope == NyxResourceScope.session)
+        'sessionRevision': model.currentSession!.revision,
+      'defaultPresetId': catalog.defaultPresetId,
+      'defaultWorldbookIds': List<String>.of(catalog.defaultWorldbookIds),
+      'characterWorldbookBindings': _bindingDocuments(catalog),
       'resources': [
         for (final kind in NyxResourceKind.values)
           ..._summaries(catalog, kind, scope),
@@ -143,10 +146,9 @@ final class ChatPluginResourceService
     NyxResourceScope scope,
   ) async {
     final catalog = await _catalog(access, scope);
-    final resource = _visible(
+    final resource = _available(
       catalog,
       kind,
-      scope,
     ).where((item) => item.id == id).firstOrNull;
     return resource == null
         ? null
@@ -165,10 +167,9 @@ final class ChatPluginResourceService
     int expectedCatalogRevision,
   ) async {
     final catalog = await _catalog(access, scope);
-    final resource = _visible(
+    final resource = _available(
       catalog,
       kind,
-      scope,
     ).where((item) => item.id == id).firstOrNull;
     if (_revision(catalog, scope) != expectedCatalogRevision ||
         resource == null ||
@@ -215,6 +216,7 @@ final class ChatPluginResourceService
     NyxPluginAccess access,
     ChatResourceSelection selection, {
     required int expectedRevision,
+    void Function(int committedSessionRevision)? onCommitted,
   }) async {
     checkCurrent(access);
     final session = model.currentSession!;
@@ -232,6 +234,7 @@ final class ChatPluginResourceService
       selection,
       expectedRevision: expectedRevision,
       isCurrent: current,
+      onCommitted: onCommitted,
     );
     checkCurrent(access);
   }
@@ -291,7 +294,11 @@ final class ChatPluginResourceService
         draft.id,
       ]),
     };
-    await _commitSession(access, bound.withBodies(bodies), expectedRevision: expectedSessionRevision);
+    await _commitSession(
+      access,
+      bound.withBodies(bodies),
+      expectedRevision: expectedSessionRevision,
+    );
     return _document(
       bodies.resources(draft.kind).firstWhere((item) => item.id == draft.id),
       kind,
@@ -309,6 +316,7 @@ final class ChatPluginResourceService
     NyxResourceScope scope, {
     required int expectedRevision,
     required int expectedCatalogRevision,
+    void Function(int committedSessionRevision)? onCommitted,
   }) async {
     checkCurrent(access);
     final expectedSessionRevision = model.currentSession!.revision;
@@ -345,6 +353,7 @@ final class ChatPluginResourceService
       access,
       model.currentSession!.resources.withBodies(bodies),
       expectedRevision: expectedSessionRevision,
+      onCommitted: onCommitted,
     );
     return _document(
       bodies.resources(candidate.kind).firstWhere((item) => item.id == id),
@@ -385,7 +394,14 @@ final class ChatPluginResourceService
     var selection = model.currentSession!.resources;
     switch (kind) {
       case NyxResourceKind.preset:
-        selection = selection.withPreset(ChatPresetMode.none);
+        final selectedId = switch (selection.presetMode) {
+          ChatPresetMode.inherit => opened.catalog.defaultPresetId,
+          ChatPresetMode.selected => selection.presetId,
+          ChatPresetMode.none => null,
+        };
+        if (selectedId == id) {
+          selection = selection.withPreset(ChatPresetMode.none);
+        }
       case NyxResourceKind.worldbook:
         selection = selection.withIds(
           ResourceKind.worldbook,
@@ -412,15 +428,56 @@ final class ChatPluginResourceService
   }
 
   @override
+  Future<Map<String, Object?>> replaceResourceCollection(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<Map<String, Object?>> items,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  }) async {
+    checkCurrent(access);
+    if (kind != NyxResourceKind.regex || scope != NyxResourceScope.global) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.unsupported);
+    }
+    _bindingRevision(expectedCatalogRevision);
+    if (items.length > NyxPluginResourceCollectionPorts.maxItems) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+    }
+    final rules = <RegexRule>[
+      for (final item in items)
+        NyxPluginResourceMapper.decode(kind, item) as RegexRule,
+    ];
+    final saved = await _repository.replaceGlobalRegexCollectionGuarded(
+      rules,
+      expectedRevision: expectedCatalogRevision,
+      checkCurrent: () => checkCurrent(access),
+    );
+    checkCurrent(access);
+    final committed = {for (final rule in saved.regexRules) rule.id: rule};
+    // 回执仅返回稳定身份与真实修订，避免完整正文使成功提交超出回复传输配额。
+    return {
+      'kind': kind.name,
+      'scope': scope.name,
+      'catalogRevision': saved.revision,
+      'items': [
+        for (final rule in rules)
+          {'id': rule.id, 'revision': committed[rule.id]!.revision},
+      ],
+    };
+  }
+
+  @override
   Future<NyxPluginResourceDocument?> readCurrentPreset(
     NyxPluginAccess access,
   ) async {
     final catalog = await _catalog(access, NyxResourceScope.session);
-    final resource = _visible(
-      catalog,
-      NyxResourceKind.preset,
-      NyxResourceScope.session,
-    ).firstOrNull;
+    final selection = model.currentSession!.resources;
+    final id = switch (selection.presetMode) {
+      ChatPresetMode.none => null,
+      ChatPresetMode.selected => selection.presetId,
+      ChatPresetMode.inherit => catalog.defaultPresetId,
+    };
+    final resource = catalog.presets.where((item) => item.id == id).firstOrNull;
     return resource == null
         ? null
         : _document(
@@ -429,6 +486,324 @@ final class ChatPluginResourceService
             NyxResourceScope.session,
             _revision(catalog, NyxResourceScope.session),
           );
+  }
+
+  Map<String, Object?> _bindingDocuments(ResourceCatalogSnapshot catalog) => {
+    for (final entry in catalog.characterWorldbookBindings.entries)
+      entry.key: {
+        'primaryId': entry.value.primaryId,
+        'additionalIds': List<String>.of(entry.value.additionalIds),
+      },
+  };
+
+  void _bindingRevision(int revision) {
+    if (revision < 0 || revision > ResourceCatalogLimits.revision) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+    }
+  }
+
+  void _worldbookBindingIds(ResourceCatalogSnapshot catalog, List<String> ids) {
+    if (ids.length > ResourceCatalogSnapshot.maxWorldbooksPerBinding) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+    }
+    final seen = <String>{};
+    for (final id in ids) {
+      if (!ResourceCatalogLimits.validId(id) ||
+          !seen.add(id) ||
+          !catalog.worldbooks.any((book) => book.id == id)) {
+        throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+      }
+    }
+  }
+
+  void _characterBindingOwner(String characterId) {
+    if (!ResourceCatalogLimits.validId(characterId) ||
+        !(characterExists?.call(characterId) ??
+            (model.currentSession?.promptCharacter.id == characterId))) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+    }
+  }
+
+  /// Shared bindings are read directly from their owner, never session lists.
+  Future<Map<String, Object?>> readResourceBindings(
+    NyxPluginAccess access,
+  ) async {
+    final catalog = await _catalog(access, NyxResourceScope.global);
+    return {
+      'catalogRevision': catalog.revision,
+      'defaultWorldbookIds': List<String>.of(catalog.defaultWorldbookIds),
+      'characterWorldbookBindings': _bindingDocuments(catalog),
+    };
+  }
+
+  Future<int> setGlobalResourceBindings(
+    NyxPluginAccess access,
+    List<String> ids, {
+    required int expectedCatalogRevision,
+  }) async {
+    checkCurrent(access);
+    _bindingRevision(expectedCatalogRevision);
+    final copied = List<String>.of(ids);
+    final catalog = await _catalog(access, NyxResourceScope.global);
+    if (catalog.revision != expectedCatalogRevision) _conflict();
+    _worldbookBindingIds(catalog, copied);
+    final saved = await _repository.setDefaultWorldbooksGuarded(
+      copied,
+      expectedRevision: expectedCatalogRevision,
+      checkCurrent: () => checkCurrent(access),
+    );
+    checkCurrent(access);
+    return saved.revision;
+  }
+
+  Future<int> setCharacterResourceBindings(
+    NyxPluginAccess access,
+    String characterId,
+    String? primaryId,
+    List<String> additionalIds, {
+    required int expectedCatalogRevision,
+  }) async {
+    checkCurrent(access);
+    _bindingRevision(expectedCatalogRevision);
+    _characterBindingOwner(characterId);
+    final copied = List<String>.of(additionalIds);
+    final catalog = await _catalog(access, NyxResourceScope.global);
+    if (catalog.revision != expectedCatalogRevision) _conflict();
+    _characterBindingOwner(characterId);
+    _worldbookBindingIds(catalog, [?primaryId, ...copied]);
+    final saved = await _repository.setCharacterWorldbooksGuarded(
+      characterId,
+      primaryId,
+      copied,
+      expectedRevision: expectedCatalogRevision,
+      checkCurrent: () {
+        checkCurrent(access);
+        _characterBindingOwner(characterId);
+      },
+    );
+    checkCurrent(access);
+    return saved.revision;
+  }
+
+  @override
+  Future<Map<String, Object?>> readResourceSelection(
+    NyxPluginAccess access,
+  ) async {
+    final shared = await _catalog(access, NyxResourceScope.global);
+    final session = model.currentSession!;
+    final selection = session.resources;
+    final catalog = selection.effectiveCatalog(shared);
+    final binding = catalog.worldbookBindingForCharacter(
+      session.promptCharacter.id,
+      legacyPrimaryId: selection.characterWorldbookId,
+    );
+    return {
+      'sessionId': session.id,
+      'sessionRevision': session.revision,
+      'catalogRevision': shared.revision,
+      'characterId': session.promptCharacter.id,
+      'presetMode': selection.presetMode.name,
+      'presetId': selection.presetId,
+      'characterWorldbookId': binding.primaryId,
+      'legacyCharacterWorldbookId': selection.characterWorldbookId,
+      'characterAdditionalWorldbookIds': List<String>.of(binding.additionalIds),
+      'defaultWorldbookIds': List<String>.of(catalog.defaultWorldbookIds),
+      'worldbookIds': List<String>.of(selection.worldbookIds),
+      'regexRuleIds': List<String>.of(selection.regexRuleIds),
+      'quickPhraseIds': List<String>.of(selection.quickPhraseIds),
+    };
+  }
+
+  @override
+  Future<void> updateResourceSelection(
+    NyxPluginAccess access,
+    Map<String, Object?> overrides, {
+    required int expectedSessionRevision,
+  }) async {
+    checkCurrent(access);
+    const fields = {
+      'presetMode',
+      'presetId',
+      'worldbookIds',
+      'characterWorldbookId',
+      'regexRuleIds',
+      'quickPhraseIds',
+      'bodyOverrides',
+      'hiddenResourceIds',
+    };
+    if (overrides.keys.any((key) => !fields.contains(key))) {
+      throw ArgumentError('不支持的会话资源选择字段');
+    }
+    final session = model.currentSession!;
+    if (session.revision != expectedSessionRevision) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+    final previous = session.resources;
+    var selection = previous;
+    List<String> ids(Object? value) {
+      if (value is! List || value.any((item) => item is! String)) {
+        throw ArgumentError('资源 ID 列表无效');
+      }
+      return value.cast<String>();
+    }
+
+    if (overrides.containsKey('presetMode') ||
+        overrides.containsKey('presetId')) {
+      final rawMode = overrides['presetMode'] ?? 'selected';
+      if (rawMode is! String ||
+          !const {'inherit', 'none', 'selected'}.contains(rawMode)) {
+        throw ArgumentError('Preset 模式无效');
+      }
+      final rawId = overrides.containsKey('presetId')
+          ? overrides['presetId']
+          : previous.presetId;
+      if (rawId != null && rawId is! String) {
+        throw ArgumentError('Preset ID 无效');
+      }
+      final mode = switch (rawMode) {
+        'inherit' => ChatPresetMode.inherit,
+        'none' => ChatPresetMode.none,
+        _ => ChatPresetMode.selected,
+      };
+      if ((mode == ChatPresetMode.selected) != (rawId != null)) {
+        throw ArgumentError('Preset 选择不完整');
+      }
+      selection = selection.withPreset(mode, rawId as String?);
+    }
+    if (overrides.containsKey('worldbookIds')) {
+      selection = selection.withIds(
+        ResourceKind.worldbook,
+        ids(overrides['worldbookIds']),
+      );
+    }
+    if (overrides.containsKey('characterWorldbookId')) {
+      final id = overrides['characterWorldbookId'];
+      if (id != null && id is! String) throw ArgumentError('Worldbook ID 无效');
+      selection = selection.withCharacterWorldbook(id as String?);
+    }
+    if (overrides.containsKey('regexRuleIds')) {
+      selection = selection.withIds(
+        ResourceKind.regex,
+        ids(overrides['regexRuleIds']),
+      );
+    }
+    if (overrides.containsKey('quickPhraseIds')) {
+      selection = selection.withIds(
+        ResourceKind.quickPhrase,
+        ids(overrides['quickPhraseIds']),
+      );
+    }
+    if (overrides.containsKey('bodyOverrides')) {
+      final raw = overrides['bodyOverrides'];
+      if (raw == null) {
+        selection = selection.withBodies(
+          ResourceCatalogSnapshot(),
+          hiddenResourceIds: overrides.containsKey('hiddenResourceIds')
+              ? ids(overrides['hiddenResourceIds'])
+              : previous.hiddenResourceIds,
+        );
+      } else if (raw is Map<String, Object?>) {
+        final revision = raw['revision'];
+        if (revision is! int || revision < 0) {
+          throw ArgumentError('资源正文修订无效');
+        }
+        List<CatalogResource> decodeList(String key, NyxResourceKind kind) {
+          final values = raw[key] ?? const <Object?>[];
+          if (values is! List) throw ArgumentError('资源正文无效');
+          return [
+            for (final value in values)
+              if (value is Map<String, Object?>)
+                NyxPluginResourceMapper.decode(kind, value)
+              else
+                throw ArgumentError('资源正文无效'),
+          ];
+        }
+
+        final hidden = overrides.containsKey('hiddenResourceIds')
+            ? ids(overrides['hiddenResourceIds'])
+            : previous.hiddenResourceIds;
+        selection = selection.withBodies(
+          ResourceCatalogSnapshot(
+            revision: revision,
+            presets: decodeList(
+              'presets',
+              NyxResourceKind.preset,
+            ).whereType<Preset>().toList(),
+            worldbooks: decodeList(
+              'worldbooks',
+              NyxResourceKind.worldbook,
+            ).whereType<Worldbook>().toList(),
+            regexRules: decodeList(
+              'regexRules',
+              NyxResourceKind.regex,
+            ).whereType<RegexRule>().toList(),
+          ),
+          hiddenResourceIds: hidden,
+        );
+      } else {
+        throw ArgumentError('资源正文无效');
+      }
+    } else if (overrides.containsKey('hiddenResourceIds')) {
+      selection = selection.withBodies(
+        selection.bodyOverrides ?? ResourceCatalogSnapshot(),
+        hiddenResourceIds: ids(overrides['hiddenResourceIds']),
+      );
+    }
+    final bodies = selection.bodyOverrides;
+    if (bodies != null) ResourceCatalogMapper.validate(bodies);
+    final catalog = await _repository.loadForCharacter(
+      characterId: session.promptCharacter.id,
+      presetId: selection.presetId,
+      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
+    );
+    checkCurrent(access);
+    final candidateCatalog = selection.effectiveCatalog(catalog);
+    bool contains(ResourceKind kind, Iterable<String> selected) =>
+        selected.every(
+          (id) => candidateCatalog.resources(kind).any((item) => item.id == id),
+        );
+    if (!contains(ResourceKind.worldbook, selection.worldbookIds) ||
+        !contains(ResourceKind.regex, selection.regexRuleIds) ||
+        !contains(ResourceKind.quickPhrase, selection.quickPhraseIds) ||
+        (selection.characterWorldbookId != null &&
+            !candidateCatalog.worldbooks.any(
+              (item) => item.id == selection.characterWorldbookId,
+            )) ||
+        (selection.presetId != null &&
+            !candidateCatalog.presets.any(
+              (item) => item.id == selection.presetId,
+            ))) {
+      throw StateError('会话资源选择引用了不可用的资源');
+    }
+    final token = model.captureSettings();
+    if (token == null) throw StateError('stale');
+    await _commitSession(
+      access,
+      selection,
+      expectedRevision: expectedSessionRevision,
+    );
+  }
+
+  @override
+  Future<int> setDefaultPreset(
+    NyxPluginAccess access,
+    String? id, {
+    required int expectedCatalogRevision,
+  }) async {
+    checkCurrent(access);
+    final catalog = await _repository.load();
+    checkCurrent(access);
+    if (catalog.revision != expectedCatalogRevision ||
+        (id != null && !catalog.presets.any((item) => item.id == id))) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+    final saved = await _repository.setDefaultPresetGuarded(
+      id,
+      expectedRevision: expectedCatalogRevision,
+      checkCurrent: () => checkCurrent(access),
+    );
+    checkCurrent(access);
+    return saved.revision;
   }
 
   @override

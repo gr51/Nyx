@@ -1,4 +1,4 @@
-// 严格映射有版本和大小上限的会话文档，隔离序列化与中断恢复。
+// 按版本映射完整会话文档与冻结角色数据，隔离序列化、结构校验和中断恢复。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -51,10 +51,11 @@ abstract final class ChatSessionMapper {
   // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议；v19: 独立助手回合。
   // v20: 消息候选稳定身份；v21: 会话级插件生成策略。
   static const currentVersion = 21;
-  static const maxFileBytes = 8 * 1024 * 1024;
+  // 已接受的角色内容原样随会话持久化，不再套用导入前的产品容量配额。
+  static const int? maxFileBytes = null;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
-  static const maxCharacterText = ChatMessageLimits.opening;
+  static const int? maxCharacterText = null;
   static const maxUserText = ChatMessageLimits.user;
   static const maxAssistantText = ChatMessageLimits.assistant;
   static const _rootKeys = {
@@ -86,7 +87,6 @@ abstract final class ChatSessionMapper {
     'alternateGreetings',
     'depthPrompt',
   };
-  static const maxGreetings = 128;
   static const _turnKeys = {
     'id',
     'userText',
@@ -99,9 +99,7 @@ abstract final class ChatSessionMapper {
 
   static Map<String, Object?> encode(ChatSessionSnapshot value) {
     try {
-      final document = _document(value);
-      _bytes(document); // Enforce the total UTF-8 limit as well as field limits.
-      return document;
+      return _document(value);
     } on FormatException {
       _invalid();
     }
@@ -124,8 +122,12 @@ abstract final class ChatSessionMapper {
     }
     final document = <String, Object?>{
       'version': currentVersion,
-      'worldbookSettings': ChatWorldbookSettingsMapper.encode(value.worldbookSettings),
-      'worldbookTiming': ChatWorldbookTimingMapper.encode(value.worldbookTiming),
+      'worldbookSettings': ChatWorldbookSettingsMapper.encode(
+        value.worldbookSettings,
+      ),
+      'worldbookTiming': ChatWorldbookTimingMapper.encode(
+        value.worldbookTiming,
+      ),
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
@@ -136,10 +138,14 @@ abstract final class ChatSessionMapper {
       'revision': value.revision,
       'customTitle': value.customTitle,
       'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
-      'characterOverrides': ChatCharacterOverridesMapper.encode(value.characterOverrides),
+      'characterOverrides': ChatCharacterOverridesMapper.encode(
+        value.characterOverrides,
+      ),
       'samplingOverrides': ChatSamplingMapper.write(value.samplingOverrides),
       // 默认关闭时省略字段，旧文档按关闭读取。
-      ChatAutoSummaryMapper.key: ?ChatAutoSummaryMapper.encode(value.autoSummary),
+      ChatAutoSummaryMapper.key: ?ChatAutoSummaryMapper.encode(
+        value.autoSummary,
+      ),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       // 群聊标记：存在 group 键即群聊；单角色会话不写入，旧存档按单角色读取。
@@ -156,13 +162,8 @@ abstract final class ChatSessionMapper {
     return document;
   }
 
-  static Uint8List _bytes(Map<String, Object?> document) {
-    final output = _BoundedSessionBytes();
-    final encoder = JsonUtf8Encoder().startChunkedConversion(output);
-    encoder.add(document);
-    encoder.close();
-    return output.bytes.takeBytes();
-  }
+  static Uint8List _bytes(Map<String, Object?> document) =>
+      Uint8List.fromList(JsonUtf8Encoder().convert(document));
 
   /// Disabling recovery is only for comparing a committed revision on save.
   static ChatSessionSnapshot decode(
@@ -170,9 +171,6 @@ abstract final class ChatSessionMapper {
     required String fileId,
     bool recoverInterrupted = true,
   }) {
-    if (bytes.length > maxFileBytes) {
-      _tooLarge();
-    }
     try {
       final snapshot = _snapshot(
         jsonDecode(utf8.decode(bytes, allowMalformed: false)),
@@ -200,7 +198,13 @@ abstract final class ChatSessionMapper {
     final root = _object(value, {
       ..._rootKeys,
       if (version < 17) ...{'turns', 'opening'},
-      if (version >= 17) ...{'messages', 'turnLinks', 'openingMessageId', 'chatMetadata', 'characterVariables'},
+      if (version >= 17) ...{
+        'messages',
+        'turnLinks',
+        'openingMessageId',
+        'chatMetadata',
+        'characterVariables',
+      },
       if (version >= 2) 'routingCursors',
       if (version >= 3) ...{'modelTarget', 'appearance'},
       if (version >= 4) 'resources',
@@ -258,7 +262,9 @@ abstract final class ChatSessionMapper {
       _tooLarge();
     }
     final ids = <String>{};
-    final legacyTurns = [for (final value in entries) _legacyTurn(value, version, ids)];
+    final legacyTurns = [
+      for (final value in entries) _legacyTurn(value, version, ids),
+    ];
     final turns = <ChatTurn>[
       ...?stream?.projectTurns(),
       ...?v16?.projectTurns(),
@@ -282,20 +288,20 @@ abstract final class ChatSessionMapper {
           draft.trim() != last.userText.trim() ||
           // Regeneration preserves the draft marker even through completion.
           // Older documents could only restore an unfinished reply.
-          (version <= 15 && (last.status == ChatTurnStatus.complete ||
-              last.status == ChatTurnStatus.generating))) {
+          (version <= 15 &&
+              (last.status == ChatTurnStatus.complete ||
+                  last.status == ChatTurnStatus.generating))) {
         _invalid();
       }
     }
-    final opening = stream?.opening?.mes ?? (version < 17
-        ? _text(root, 'opening', maxCharacterText) : '');
-    if (opening.length > maxCharacterText) {
-      _tooLarge();
-    }
+    final opening =
+        stream?.opening?.mes ??
+        (version < 17 ? _text(root, 'opening', maxCharacterText) : '');
     final openingVisibility = version >= 10
         ? _enum(ChatMessageVisibility.values, root['openingVisibility'])
         : ChatMessageVisibility.visible;
-    if (openingVisibility == ChatMessageVisibility.deleted && opening.isNotEmpty) {
+    if (openingVisibility == ChatMessageVisibility.deleted &&
+        opening.isNotEmpty) {
       _invalid();
     }
     final customTitle = root['customTitle'];
@@ -306,7 +312,8 @@ abstract final class ChatSessionMapper {
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,
-      samplingOverrides: version >= 15 ? ChatSamplingMapper.read(root['samplingOverrides'])
+      samplingOverrides: version >= 15
+          ? ChatSamplingMapper.read(root['samplingOverrides'])
           : const ChatSamplingOverrides.empty(),
       characterOverrides: version >= 14
           ? ChatCharacterOverridesMapper.read(root['characterOverrides'])
@@ -340,7 +347,8 @@ abstract final class ChatSessionMapper {
           : const ChatResourceSelection.empty(),
       worldbookTiming: version >= 9
           ? ChatWorldbookTimingMapper.decode(
-              root['worldbookTiming'], turns.lastOrNull?.id,
+              root['worldbookTiming'],
+              turns.lastOrNull?.id,
             )
           : null,
       worldbookSettings: version >= 11
@@ -354,10 +362,16 @@ abstract final class ChatSessionMapper {
         value: version >= 21 ? root['pluginGenerationMode'] : null,
       ).generationMode,
       turns: turns,
-      messageStream: stream ?? v16 ?? ChatMessageStream.fromTurns(
-        opening: opening, openingVisibility: openingVisibility, turns: turns,
-        characterName: character.name, createdAt: created,
-      ),
+      messageStream:
+          stream ??
+          v16 ??
+          ChatMessageStream.fromTurns(
+            opening: opening,
+            openingVisibility: openingVisibility,
+            turns: turns,
+            characterName: character.name,
+            createdAt: created,
+          ),
       draft: draft,
       restoredTurnId: restored as String?,
       failure: _failure(root['failure']),
@@ -375,11 +389,14 @@ abstract final class ChatSessionMapper {
     final text = _text(entry, 'assistantText', maxAssistantText);
     final status = _enum(ChatTurnStatus.values, entry['status']);
     final failure = _failure(entry['failure']);
-    if ((status == ChatTurnStatus.complete && text.trim().isEmpty &&
+    if ((status == ChatTurnStatus.complete &&
+            text.trim().isEmpty &&
             visibility != ChatMessageVisibility.deleted) ||
-        ((status == ChatTurnStatus.complete || status == ChatTurnStatus.generating) &&
+        ((status == ChatTurnStatus.complete ||
+                status == ChatTurnStatus.generating) &&
             failure != null) ||
-        ((status == ChatTurnStatus.failed || status == ChatTurnStatus.truncated) &&
+        ((status == ChatTurnStatus.failed ||
+                status == ChatTurnStatus.truncated) &&
             failure == null)) {
       _invalid();
     }
@@ -387,18 +404,27 @@ abstract final class ChatSessionMapper {
       text: text,
       status: status,
       failure: failure,
-      sampling: version >= 15 ? ChatSamplingMapper.readFrozen(entry['sampling']) : null,
-      resourcePins: version >= 4 ? ChatResourceMapper.readPins(entry['resources']) : null,
-      routing: version >= 2 ? ChatRoutingMapper.readRouting(entry['routing']) : null,
+      sampling: version >= 15
+          ? ChatSamplingMapper.readFrozen(entry['sampling'])
+          : null,
+      resourcePins: version >= 4
+          ? ChatResourceMapper.readPins(entry['resources'])
+          : null,
+      routing: version >= 2
+          ? ChatRoutingMapper.readRouting(entry['routing'])
+          : null,
     );
   }
 
   /// 读取 v16 之前的整回合条目，并拒绝重复回合 ID。
   static ChatTurn _legacyTurn(Object? value, int version, Set<String> ids) {
     final entry = _object(value, {
-      if (version >= 16)
-        ...{'id', 'userText', 'replies', 'selectedReply'}
-      else
+      if (version >= 16) ...{
+        'id',
+        'userText',
+        'replies',
+        'selectedReply',
+      } else
         ..._turnKeys,
       if (version >= 2 && version <= 15) 'routing',
       if (version >= 4 && version <= 15) 'resources',
@@ -432,7 +458,8 @@ abstract final class ChatSessionMapper {
       entry,
       'userText',
       maxUserText,
-      nonempty: userVisibility != ChatMessageVisibility.deleted && !hasAttachments,
+      nonempty:
+          userVisibility != ChatMessageVisibility.deleted && !hasAttachments,
     );
     final reply = _reply(entry, version, assistantVisibility);
     if ((userVisibility == ChatMessageVisibility.deleted && user.isNotEmpty) ||
@@ -469,8 +496,8 @@ abstract final class ChatSessionMapper {
     'format': value.format.name,
     'hasLorebook': value.hasLorebook,
     if (value.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
-    if (value.runtimeProtocol != CharacterCardRuntimeProtocol.nyxNative)
-      'runtimeProtocol': value.runtimeProtocol.name,
+    if (value.runtimeProtocolId != CharacterCardRuntimeProtocol.nyxNative.name)
+      'runtimeProtocol': value.runtimeProtocolId,
     'systemPrompt': value.systemPrompt,
     'postHistoryInstructions': value.postHistoryInstructions,
     'messageExample': value.messageExample,
@@ -504,7 +531,11 @@ abstract final class ChatSessionMapper {
 
   static ChatGroup? _group(Object? value) {
     if (value == null) return null;
-    final fields = _object(value, const {'turnMode', 'manualSpeakerId', 'members'});
+    final fields = _object(value, const {
+      'turnMode',
+      'manualSpeakerId',
+      'members',
+    });
     final turnMode = fields['turnMode'];
     final mode = ChatGroupTurnMode.values
         .where((item) => item.storageValue == turnMode)
@@ -514,7 +545,9 @@ abstract final class ChatSessionMapper {
       ChatGroup.maxMembers,
     );
     final manual = fields['manualSpeakerId'];
-    if (mode == null || members.isEmpty || (manual != null && manual is! String)) {
+    if (mode == null ||
+        members.isEmpty ||
+        (manual != null && manual is! String)) {
       _invalid();
     }
     final parsed = <ChatGroupMember>[];
@@ -547,15 +580,17 @@ abstract final class ChatSessionMapper {
   static CharacterCard _character(Object? value, int version) {
     final prompts = version >= 6;
     // v17 adds the sparse script hint; v18 adds explicit runtime protocol.
-    final hasScriptFlag = version >= 17 &&
+    final hasScriptFlag =
+        version >= 17 &&
         value is Map<String, Object?> &&
         value.containsKey('hasEmbeddedScripts');
-    final hasRuntimeProtocol = version >= 18 &&
+    final hasRuntimeProtocol =
+        version >= 18 &&
         value is Map<String, Object?> &&
         value.containsKey('runtimeProtocol');
     // 表情映射按需写入；旧快照没有该键时保持空映射。
-    final hasExpressions = value is Map<String, Object?> &&
-        value.containsKey('expressionSprites');
+    final hasExpressions =
+        value is Map<String, Object?> && value.containsKey('expressionSprites');
     final fields = _object(value, {
       ..._characterKeys,
       if (hasScriptFlag) 'hasEmbeddedScripts',
@@ -567,15 +602,9 @@ abstract final class ChatSessionMapper {
     if (tags is! List) {
       _invalid();
     }
-    if (tags.length > 64) {
-      _tooLarge();
-    }
     for (final tag in tags) {
       if (tag is! String) {
         _invalid();
-      }
-      if (tag.length > 120) {
-        _tooLarge();
       }
     }
     if (fields['hasLorebook'] is! bool) {
@@ -588,23 +617,24 @@ abstract final class ChatSessionMapper {
     if (greetings is! List) {
       _invalid();
     }
-    if (greetings.length > maxGreetings) {
-      _tooLarge();
-    }
     for (final greeting in greetings) {
       if (greeting is! String ||
           (greeting.isNotEmpty && greeting.trim().isEmpty)) {
         _invalid();
       }
-      if (greeting.length > maxCharacterText) {
-        _tooLarge();
-      }
     }
     String prompt(String key) =>
         prompts ? _text(fields, key, maxCharacterText) : '';
+    final protocol = hasRuntimeProtocol
+        ? _text(fields, 'runtimeProtocol', 128, nonempty: true)
+        : CharacterCardRuntimeProtocol.nyxNative.name;
+    if (!CharacterCard.isValidRuntimeProtocol(protocol)) _invalid();
+    final builtInProtocol = CharacterCardRuntimeProtocol.values
+        .where((value) => value.name == protocol)
+        .firstOrNull;
     return CharacterCard(
-      id: _text(fields, 'id', 256, nonempty: true),
-      name: _text(fields, 'name', 160, nonempty: true),
+      id: _text(fields, 'id', null, nonempty: true),
+      name: _text(fields, 'name', maxCharacterText, nonempty: true),
       description: _text(fields, 'description', maxCharacterText),
       personality: _text(fields, 'personality', maxCharacterText),
       scenario: _text(fields, 'scenario', maxCharacterText),
@@ -616,12 +646,8 @@ abstract final class ChatSessionMapper {
       hasEmbeddedScripts: hasScriptFlag
           ? fields['hasEmbeddedScripts'] as bool
           : false,
-      runtimeProtocol: hasRuntimeProtocol
-          ? _enum(
-              CharacterCardRuntimeProtocol.values,
-              fields['runtimeProtocol'],
-            )
-          : CharacterCardRuntimeProtocol.nyxNative,
+      runtimeProtocol: builtInProtocol ?? CharacterCardRuntimeProtocol.nyxNative,
+      declaredRuntimeProtocol: builtInProtocol == null ? protocol : null,
       systemPrompt: prompt('systemPrompt'),
       postHistoryInstructions: prompt('postHistoryInstructions'),
       messageExample: prompt('messageExample'),
@@ -635,7 +661,6 @@ abstract final class ChatSessionMapper {
 
   static CharacterExpressionSprites _expressionSprites(Object? value) {
     if (value is! Map<String, Object?>) _invalid();
-    if (value.length > CharacterOfflineAssetSelection.maxEntries) _tooLarge();
     final result = <String, String>{};
     for (final entry in value.entries) {
       final path = entry.value;
@@ -655,7 +680,7 @@ abstract final class ChatSessionMapper {
     }
     final fields = _object(value, const {'prompt', 'depth', 'role'});
     final depth = fields['depth'];
-    if (depth is! int || depth < 0 || depth > CharacterDepthPrompt.maxDepth) {
+    if (depth is! int || depth < 0) {
       _invalid();
     }
     return CharacterDepthPrompt(
@@ -677,14 +702,14 @@ abstract final class ChatSessionMapper {
   static String _text(
     Map<String, Object?> map,
     String key,
-    int limit, {
+    int? limit, {
     bool nonempty = false,
   }) {
     final value = map[key];
     if (value is! String || (nonempty && value.trim().isEmpty)) {
       _invalid();
     }
-    if (value.length > limit) {
+    if (limit != null && value.length > limit) {
       _tooLarge();
     }
     return value;
@@ -717,20 +742,4 @@ abstract final class ChatSessionMapper {
 
   static Never _tooLarge() =>
       throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
-}
-
-/// Stops encoding at the byte cap instead of materializing a huge JSON string.
-final class _BoundedSessionBytes implements Sink<List<int>> {
-  final bytes = BytesBuilder(copy: false);
-
-  @override
-  void add(List<int> chunk) {
-    if (bytes.length + chunk.length > ChatSessionMapper.maxFileBytes) {
-      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
-    }
-    bytes.add(chunk);
-  }
-
-  @override
-  void close() {}
 }

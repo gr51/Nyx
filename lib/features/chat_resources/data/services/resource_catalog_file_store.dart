@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/repositories/resource_catalog_repository.dart';
-import 'resource_catalog_mapper.dart';
 import 'resource_catalog_work.dart';
 
 typedef ResourceCatalogFileStat = ({int length, int modifiedMicros});
@@ -48,18 +47,9 @@ class ResourceCatalogFileStore {
       throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
     }
     final file = File.fromUri(directory.uri.resolve(fileName));
-    if (await file.length() > ResourceCatalogMapper.maxBytes) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in file.openRead(
-      0,
-      ResourceCatalogMapper.maxBytes + 1,
-    )) {
+    await for (final chunk in file.openRead()) {
       bytes.add(chunk);
-      if (bytes.length > ResourceCatalogMapper.maxBytes) {
-        throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-      }
     }
     return bytes.takeBytes();
   }
@@ -98,9 +88,6 @@ class ResourceCatalogFileStore {
     Uint8List nextBytes, {
     void Function()? checkCurrent,
   }) async {
-    if (nextBytes.length > ResourceCatalogMapper.maxBytes) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
     await _checkDirectory(directory);
     final destination = File.fromUri(directory.uri.resolve(fileName)).path;
     final pending = File.fromUri(

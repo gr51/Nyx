@@ -15,8 +15,12 @@ import 'message_api_query.dart';
 import 'message_api_view_source.dart';
 
 final class MessageApiPlan {
-  const MessageApiPlan({required this.before, required this.after,
-    required this.afterViewSource, required this.changed});
+  const MessageApiPlan({
+    required this.before,
+    required this.after,
+    required this.afterViewSource,
+    required this.changed,
+  });
 
   final ChatMessageStream before;
   final ChatMessageStream after;
@@ -32,8 +36,9 @@ final class MessageApiPlanner {
   final MessageApiProjectionPort projection;
 
   /// 在同一不可变快照内解析稳定 ID；补丁中的数组下标在此入口不参与定位。
-  MessageApiPlan setByStableId(ChatMessageStream before,
-      Map<String, MessageApiPatch> patches, {
+  MessageApiPlan setByStableId(
+    ChatMessageStream before,
+    Map<String, MessageApiPatch> patches, {
     required MessageApiViewSource viewSource,
   }) {
     _batch(patches.length);
@@ -44,12 +49,16 @@ final class MessageApiPlanner {
     ], viewSource: viewSource);
   }
 
-  MessageApiPlan deleteByStableId(ChatMessageStream before,
-      List<String> ids, {required MessageApiViewSource viewSource}) {
+  MessageApiPlan deleteByStableId(
+    ChatMessageStream before,
+    List<String> ids, {
+    required MessageApiViewSource viewSource,
+  }) {
     _batch(ids.length, limit: ChatMessageStream.maxMessages);
     viewSource.check(before);
-    return delete(before, [for (final id in ids) _stableIndex(before, id)],
-      viewSource: viewSource);
+    return delete(before, [
+      for (final id in ids) _stableIndex(before, id),
+    ], viewSource: viewSource);
   }
 
   static int _stableIndex(ChatMessageStream stream, String id) {
@@ -60,36 +69,51 @@ final class MessageApiPlanner {
 
   static MessageApiPatch _retarget(MessageApiPatch patch, int index) =>
       MessageApiPatch(
-        messageId: index, role: patch.role, name: patch.name,
-        hidden: patch.hidden, message: patch.message, createdAt: patch.createdAt,
-        swipes: patch.swipes, swipeId: patch.swipeId, variables: patch.variables,
-        swipesData: patch.swipesData, swipeInfo: patch.swipeInfo, extra: patch.extra,
+        messageId: index,
+        role: patch.role,
+        name: patch.name,
+        hidden: patch.hidden,
+        message: patch.message,
+        createdAt: patch.createdAt,
+        swipes: patch.swipes,
+        swipeId: patch.swipeId,
+        variables: patch.variables,
+        swipesData: patch.swipesData,
+        swipeInfo: patch.swipeInfo,
+        extra: patch.extra,
       );
 
-  MessageApiPlan set(ChatMessageStream before, List<MessageApiPatch> patches, {
+  MessageApiPlan set(
+    ChatMessageStream before,
+    List<MessageApiPatch> patches, {
     required MessageApiViewSource viewSource,
-  }) =>
-      _boundary(() {
-        _batch(patches.length);
-        viewSource.check(before);
-        final next = [...before.messages];
-        final metadata = {...viewSource.byStableId};
-        final targets = <int>{};
-        for (final patch in patches) {
-          final index = messageApiIndex(patch.messageId, before.messages.length);
-          if (!targets.add(index)) {
-            messageApiFail(MessageApiError.invalid);
-          }
-          final old = before.messages[index];
-          final (record, view) = _patch(old, metadata[old.id]!, patch);
-          next[index] = record;
-          metadata[record.id] = view;
-        }
-        return _finish(before, next, viewSource,
-          MessageApiViewSource(metadata, completeCandidateSet: true));
-      });
+  }) => _boundary(() {
+    _batch(patches.length);
+    viewSource.check(before);
+    final next = [...before.messages];
+    final metadata = {...viewSource.byStableId};
+    final targets = <int>{};
+    for (final patch in patches) {
+      final index = messageApiIndex(patch.messageId, before.messages.length);
+      if (!targets.add(index)) {
+        messageApiFail(MessageApiError.invalid);
+      }
+      final old = before.messages[index];
+      final (record, view) = _patch(old, metadata[old.id]!, patch);
+      next[index] = record;
+      metadata[record.id] = view;
+    }
+    return _finish(
+      before,
+      next,
+      viewSource,
+      MessageApiViewSource(metadata, completeCandidateSet: true),
+    );
+  });
 
-  MessageApiPlan create(ChatMessageStream before, List<MessageApiDraft> drafts, {
+  MessageApiPlan create(
+    ChatMessageStream before,
+    List<MessageApiDraft> drafts, {
     required MessageApiViewSource viewSource,
     required int insertBefore,
     required String Function(int index) newId,
@@ -99,8 +123,13 @@ final class MessageApiPlanner {
   }) => _boundary(() {
     _batch(drafts.length);
     viewSource.check(before);
-    final insertion = messageApiIndex(insertBefore, before.messages.length, allowEnd: true);
-    if (before.messages.length + drafts.length > ChatMessageStream.maxMessages) {
+    final insertion = messageApiIndex(
+      insertBefore,
+      before.messages.length,
+      allowEnd: true,
+    );
+    if (before.messages.length + drafts.length >
+        ChatMessageStream.maxMessages) {
       messageApiFail(MessageApiError.limit);
     }
     final ids = {for (final message in before.messages) message.id};
@@ -125,26 +154,44 @@ final class MessageApiPlanner {
       }
       final text = patch.message ?? (swipes == null ? '' : swipes[selected]);
       final seed = ChatMessageRecord(
-        id: id, role: draft.role,
+        id: id,
+        role: draft.role,
         name: switch (draft.role) {
           ChatMessageRole.user => userName,
           ChatMessageRole.assistant => assistantName,
           ChatMessageRole.system => 'system',
         },
-        hidden: false, mes: text, createdAt: createdAt,
+        hidden: false,
+        mes: text,
+        createdAt: createdAt,
       );
-      final (record, view) = _patch(seed, MessageApiViewMetadata(envelopeExtra: const {},
-        swipeInfoPresence: const [MessageApiSwipeInfoPresence.absent]), patch,
-        role: draft.role);
+      final (record, view) = _patch(
+        seed,
+        MessageApiViewMetadata(
+          envelopeExtra: const {},
+          swipeInfoPresence: const [MessageApiSwipeInfoPresence.absent],
+        ),
+        patch,
+        role: draft.role,
+      );
       added.add(record);
       metadata[id] = view;
     }
-    return _finish(before, [
-      ...before.messages.take(insertion), ...added, ...before.messages.skip(insertion),
-    ], viewSource, MessageApiViewSource(metadata, completeCandidateSet: true));
+    return _finish(
+      before,
+      [
+        ...before.messages.take(insertion),
+        ...added,
+        ...before.messages.skip(insertion),
+      ],
+      viewSource,
+      MessageApiViewSource(metadata, completeCandidateSet: true),
+    );
   });
 
-  MessageApiPlan delete(ChatMessageStream before, List<int> messageIds, {
+  MessageApiPlan delete(
+    ChatMessageStream before,
+    List<int> messageIds, {
     required MessageApiViewSource viewSource,
   }) => _boundary(() {
     _batch(messageIds.length, limit: ChatMessageStream.maxMessages);
@@ -159,15 +206,23 @@ final class MessageApiPlanner {
       for (final (index, message) in before.messages.indexed)
         if (!indices.contains(index)) message,
     ];
-    return _finish(before, next, viewSource, MessageApiViewSource({
-      for (final record in next) record.id: viewSource.byStableId[record.id]!,
-    }, completeCandidateSet: true));
+    return _finish(
+      before,
+      next,
+      viewSource,
+      MessageApiViewSource({
+        for (final record in next) record.id: viewSource.byStableId[record.id]!,
+      }, completeCandidateSet: true),
+    );
   });
 
   /// std::rotate semantics: [begin,middle) moves after [middle,end), end excluded.
-  MessageApiPlan rotate(ChatMessageStream before, {
+  MessageApiPlan rotate(
+    ChatMessageStream before, {
     required MessageApiViewSource viewSource,
-    required int begin, required int middle, required int end,
+    required int begin,
+    required int middle,
+    required int end,
   }) => _boundary(() {
     viewSource.check(before);
     final count = before.messages.length;
@@ -178,14 +233,25 @@ final class MessageApiPlanner {
       messageApiFail(MessageApiError.invalid);
     }
     final source = before.messages;
-    return _finish(before, [
-      ...source.take(first), ...source.sublist(pivot, last),
-      ...source.sublist(first, pivot), ...source.skip(last),
-    ], viewSource, viewSource);
+    return _finish(
+      before,
+      [
+        ...source.take(first),
+        ...source.sublist(pivot, last),
+        ...source.sublist(first, pivot),
+        ...source.skip(last),
+      ],
+      viewSource,
+      viewSource,
+    );
   });
 
-  (ChatMessageRecord, MessageApiViewMetadata) _patch(ChatMessageRecord old,
-      MessageApiViewMetadata metadata, MessageApiPatch patch, {ChatMessageRole? role}) {
+  (ChatMessageRecord, MessageApiViewMetadata) _patch(
+    ChatMessageRecord old,
+    MessageApiViewMetadata metadata,
+    MessageApiPatch patch, {
+    ChatMessageRole? role,
+  }) {
     final swipes = [...(patch.swipes ?? old.swipes)];
     if (swipes.length > ChatMessageRecord.maxSwipes) {
       messageApiFail(MessageApiError.limit);
@@ -215,18 +281,25 @@ final class MessageApiPlanner {
     }
     final variables = <Map<String, Object?>>[
       for (var index = 0; index < swipes.length; index++)
-        suppliedData != null ? suppliedData[index]
-            : index < old.variables.length ? old.variables[index] : const {},
+        suppliedData != null
+            ? suppliedData[index]
+            : index < old.variables.length
+            ? old.variables[index]
+            : const {},
     ];
     final info = <Map<String, Object?>>[
       for (var index = 0; index < swipes.length; index++)
-        suppliedInfo != null ? suppliedInfo[index] ?? const {}
-            : index < old.swipeInfo.length ? old.swipeInfo[index] : const {},
+        suppliedInfo != null
+            ? suppliedInfo[index] ?? const {}
+            : index < old.swipeInfo.length
+            ? old.swipeInfo[index]
+            : const {},
     ];
     final presence = [
       for (var index = 0; index < swipes.length; index++)
         if (suppliedInfo != null)
-          suppliedInfo[index] == null ? MessageApiSwipeInfoPresence.explicitNull
+          suppliedInfo[index] == null
+              ? MessageApiSwipeInfoPresence.explicitNull
               : MessageApiSwipeInfoPresence.value
         else if (index < metadata.swipeInfoPresence.length)
           metadata.swipeInfoPresence[index]
@@ -235,13 +308,15 @@ final class MessageApiPlanner {
     ];
     final selectedVariables = patch.variables;
     if (selectedVariables != null) {
-      if (suppliedData != null && !_same(suppliedData[selected], selectedVariables)) {
+      if (suppliedData != null &&
+          !_same(suppliedData[selected], selectedVariables)) {
         messageApiFail(MessageApiError.invalid);
       }
       variables[selected] = selectedVariables;
     }
     final selectedExtra = patch.extra;
-    if (selectedExtra != null && suppliedInfo != null &&
+    if (selectedExtra != null &&
+        suppliedInfo != null &&
         !_same(suppliedInfo[selected], selectedExtra)) {
       messageApiFail(MessageApiError.invalid);
     }
@@ -251,34 +326,58 @@ final class MessageApiPlanner {
     }
     final roleChange = role ?? patch.role;
     final effective = presence[selected] == MessageApiSwipeInfoPresence.value
-        ? info[selected] : metadata.envelopeExtra;
-    if (roleChange == ChatMessageRole.system && effective['type'] != 'narrator') {
+        ? info[selected]
+        : metadata.envelopeExtra;
+    if (roleChange == ChatMessageRole.system &&
+        effective['type'] != 'narrator') {
       info[selected] = {...effective, 'type': 'narrator'};
       presence[selected] = MessageApiSwipeInfoPresence.value;
-    } else if (roleChange == ChatMessageRole.assistant && effective['type'] == 'narrator') {
+    } else if (roleChange == ChatMessageRole.assistant &&
+        effective['type'] == 'narrator') {
       info[selected] = {...effective}..remove('type');
       presence[selected] = MessageApiSwipeInfoPresence.value;
     }
     final storedRole = roleChange ?? old.role;
-    final publicRole = messageApiPublicRole(storedRole,
-      presence[selected] == MessageApiSwipeInfoPresence.value ? info[selected] : metadata.envelopeExtra);
-    final resultRole = roleChange == null && publicRole == metadata.publicRole(old)
-        ? old.role : publicRole;
+    final publicRole = messageApiPublicRole(
+      storedRole,
+      presence[selected] == MessageApiSwipeInfoPresence.value
+          ? info[selected]
+          : metadata.envelopeExtra,
+    );
+    final resultRole =
+        roleChange == null && publicRole == metadata.publicRole(old)
+        ? old.role
+        : publicRole;
     final result = ChatMessageRecord(
-      id: old.id, role: resultRole, name: patch.name ?? old.name,
-      hidden: patch.hidden ?? old.hidden, mes: swipes[selected], swipes: swipes,
+      id: old.id,
+      role: resultRole,
+      name: patch.name ?? old.name,
+      hidden: patch.hidden ?? old.hidden,
+      mes: swipes[selected],
+      swipes: swipes,
       candidateIds: ChatCandidateIdentity.forSlotUpdate(
-        old.candidateIds, swipes.length,
+        old.candidateIds,
+        swipes.length,
         replaceAll: patch.swipes != null && !_same(patch.swipes, old.swipes),
       ),
-      swipeId: selected, createdAt: patch.createdAt ?? old.createdAt,
-      variables: variables, swipeInfo: info, extra: old.extra,
+      swipeId: selected,
+      createdAt: patch.createdAt ?? old.createdAt,
+      variables: variables,
+      swipeInfo: info,
+      extra: old.extra,
     );
-    final view = _same(presence, metadata.swipeInfoPresence) ? metadata
-        : MessageApiViewMetadata(envelopeExtra: metadata.envelopeExtra, swipeInfoPresence: presence);
-    if (result.role == old.role && result.name == old.name &&
-        result.hidden == old.hidden && result.createdAt == old.createdAt &&
-        result.swipeId == old.swipeId && _same(result.swipes, old.swipes) &&
+    final view = _same(presence, metadata.swipeInfoPresence)
+        ? metadata
+        : MessageApiViewMetadata(
+            envelopeExtra: metadata.envelopeExtra,
+            swipeInfoPresence: presence,
+          );
+    if (result.role == old.role &&
+        result.name == old.name &&
+        result.hidden == old.hidden &&
+        result.createdAt == old.createdAt &&
+        result.swipeId == old.swipeId &&
+        _same(result.swipes, old.swipes) &&
         _same(result.candidateIds, old.candidateIds) &&
         _sameMaps(result.variables, old.variables) &&
         _sameMaps(result.swipeInfo, old.swipeInfo)) {
@@ -287,16 +386,31 @@ final class MessageApiPlanner {
     return (result, view);
   }
 
-  MessageApiPlan _finish(ChatMessageStream before, List<ChatMessageRecord> next,
-      MessageApiViewSource beforeView, MessageApiViewSource afterView) {
-    final sameRecords = next.length == before.messages.length &&
-        next.indexed.every((entry) => identical(entry.$2, before.messages[entry.$1]));
+  MessageApiPlan _finish(
+    ChatMessageStream before,
+    List<ChatMessageRecord> next,
+    MessageApiViewSource beforeView,
+    MessageApiViewSource afterView,
+  ) {
+    final sameRecords =
+        next.length == before.messages.length &&
+        next.indexed.every(
+          (entry) => identical(entry.$2, before.messages[entry.$1]),
+        );
     if (sameRecords) {
       afterView.check(before);
-      final samePresence = next.every((record) =>
-        identical(beforeView.byStableId[record.id], afterView.byStableId[record.id]));
-      return MessageApiPlan(before: before, after: before,
-        afterViewSource: samePresence ? beforeView : afterView, changed: !samePresence);
+      final samePresence = next.every(
+        (record) => identical(
+          beforeView.byStableId[record.id],
+          afterView.byStableId[record.id],
+        ),
+      );
+      return MessageApiPlan(
+        before: before,
+        after: before,
+        afterViewSource: samePresence ? beforeView : afterView,
+        changed: !samePresence,
+      );
     }
     if (next.length > ChatMessageStream.maxMessages) {
       messageApiFail(MessageApiError.limit);
@@ -314,11 +428,22 @@ final class MessageApiPlanner {
         }
       }
     }
-    ChatOpaqueData.checkTotal([
-      before.chatMetadata, before.characterVariables,
-      for (final message in next) ...[message.extra, ...message.variables, ...message.swipeInfo],
-      ...afterView.byStableId.values.map((metadata) => metadata.envelopeExtra),
-    ]);
+    ChatOpaqueData.checkTotal(
+      [
+        before.characterVariables,
+        for (final message in next) ...[
+          ...message.variables,
+          ...message.swipeInfo,
+        ],
+        ...afterView.byStableId.values.map(
+          (metadata) => metadata.envelopeExtra,
+        ),
+      ],
+      sourceValues: [
+        before.chatMetadata,
+        for (final message in next) message.extra,
+      ],
+    );
     final records = List<ChatMessageRecord>.unmodifiable(next);
     final after = projection.rebuild(before: before, messages: records);
     if (after.messages.length != records.length ||
@@ -334,7 +459,12 @@ final class MessageApiPlanner {
     }
     _checkLinks(before, after);
     afterView.check(after);
-    return MessageApiPlan(before: before, after: after, afterViewSource: afterView, changed: true);
+    return MessageApiPlan(
+      before: before,
+      after: after,
+      afterViewSource: afterView,
+      changed: true,
+    );
   }
 
   static void _checkLinks(ChatMessageStream before, ChatMessageStream after) {
@@ -350,7 +480,8 @@ final class MessageApiPlanner {
       }
       if (assistantExists) {
         final next = links[old.state.id];
-        if (next == null || next.userMessageId != old.userMessageId ||
+        if (next == null ||
+            next.userMessageId != old.userMessageId ||
             next.assistantMessageId != old.assistantMessageId) {
           messageApiFail(MessageApiError.unavailable);
         }
@@ -358,7 +489,8 @@ final class MessageApiPlanner {
     }
     final oldOpening = before.opening;
     final expectedOpeningId = oldOpening != null && ids.contains(oldOpening.id)
-        ? oldOpening.id : null;
+        ? oldOpening.id
+        : null;
     if (after.openingMessageId != expectedOpeningId) {
       messageApiFail(MessageApiError.unavailable);
     }
@@ -366,7 +498,9 @@ final class MessageApiPlanner {
       final hidden = after.opening!.hidden;
       final expectedVisibility = hidden == oldOpening.hidden
           ? before.openingVisibility
-          : hidden ? ChatMessageVisibility.hidden : ChatMessageVisibility.visible;
+          : hidden
+          ? ChatMessageVisibility.hidden
+          : ChatMessageVisibility.visible;
       if (after.openingVisibility != expectedVisibility) {
         messageApiFail(MessageApiError.unavailable);
       }
@@ -383,14 +517,21 @@ final class MessageApiPlanner {
     try {
       return action();
     } on ChatSessionFailure catch (failure) {
-      messageApiFail(failure.kind == ChatSessionFailureKind.tooLarge
-          ? MessageApiError.limit : MessageApiError.invalid);
+      messageApiFail(
+        failure.kind == ChatSessionFailureKind.tooLarge
+            ? MessageApiError.limit
+            : MessageApiError.invalid,
+      );
     }
   }
 }
 
-bool _sameMaps(List<Map<String, Object?>> left, List<Map<String, Object?>> right) =>
-    left.length == right.length && left.indexed.every((item) => _same(item.$2, right[item.$1]));
+bool _sameMaps(
+  List<Map<String, Object?>> left,
+  List<Map<String, Object?>> right,
+) =>
+    left.length == right.length &&
+    left.indexed.every((item) => _same(item.$2, right[item.$1]));
 
 // Inputs have already passed the shared opaque/variable validators. This
 // comparison is still bounded and does not define another JSON input boundary.
@@ -404,15 +545,20 @@ bool _same(Object? left, Object? right) {
       return true;
     }
     if (a is Map<String, Object?> && b is Map<String, Object?>) {
-      return a.length == b.length && a.keys.every((key) =>
-          b.containsKey(key) && compare(a[key], b[key], depth + 1));
+      return a.length == b.length &&
+          a.keys.every(
+            (key) => b.containsKey(key) && compare(a[key], b[key], depth + 1),
+          );
     }
     if (a is List && b is List) {
-      return a.length == b.length && [
-        for (var index = 0; index < a.length; index++) compare(a[index], b[index], depth + 1),
-      ].every((value) => value);
+      return a.length == b.length &&
+          [
+            for (var index = 0; index < a.length; index++)
+              compare(a[index], b[index], depth + 1),
+          ].every((value) => value);
     }
     return a == b;
   }
+
   return compare(left, right, 0);
 }

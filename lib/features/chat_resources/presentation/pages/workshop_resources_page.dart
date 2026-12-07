@@ -31,6 +31,7 @@ class WorkshopResourcesPage extends StatefulWidget {
     required this.kind,
     required this.repository,
     this.onImport,
+    this.onImportWithLease,
     this.regexMatcher,
     this.createWorldbookTrialRunner,
     this.exportRepository,
@@ -45,6 +46,7 @@ class WorkshopResourcesPage extends StatefulWidget {
   /// that kind has no files to import. Empty result: nothing was chosen;
   /// [ResourceImportException]: the file holds none.
   final Future<List<CatalogResource>> Function()? onImport;
+  final Future<ResourceImportPreview> Function()? onImportWithLease;
 
   /// Lets a rule being written be tried on a sample.
   final RegexMatcher? regexMatcher;
@@ -145,8 +147,13 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       if (kind == ResourceKind.quickPhrase && picker != null && quick == null) {
         return;
       }
-      final List<CatalogResource> found =
-          quick?.phrases ?? await widget.onImport!();
+      final importWithLease = widget.onImportWithLease;
+      final preview = quick != null
+          ? ResourceImportPreview(quick.phrases, isCurrent: quick.isCurrent)
+          : importWithLease != null
+          ? await importWithLease()
+          : ResourceImportPreview(await widget.onImport!());
+      final found = preview.drafts;
       if (mounted &&
           identical(controller, _controller) &&
           found.isEmpty &&
@@ -168,6 +175,11 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           !identical(controller, _controller)) {
         return;
       }
+      final importerIsCurrent = preview.isCurrent;
+      if (importerIsCurrent?.call() == false) {
+        _say('导入插件已变化，请重新导入。');
+        return;
+      }
       final catalog = controller.catalog!;
       final drafts = [
         for (final value in found)
@@ -183,6 +195,12 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           existingCount: catalog.resources(kind).length,
           drafts: drafts,
           skipped: quick?.skipped ?? const [],
+          isCurrent: importerIsCurrent == null
+              ? null
+              : () =>
+                    mounted &&
+                    identical(controller, _controller) &&
+                    importerIsCurrent(),
         ),
       );
       if (mounted && identical(controller, _controller)) {
@@ -223,15 +241,13 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     }
   }
 
-  String _summary(
-    CatalogResource resource,
-    ResourceCatalogSnapshot catalog,
-  ) => switch (resource) {
-    Preset() => presetSummary(resource),
-    Worldbook() => worldbookSummary(resource),
-    RegexRule() => regexRuleSummary(resource),
-    QuickPhrase() => '${resource.actionName} · ${resource.text}',
-  };
+  String _summary(CatalogResource resource, ResourceCatalogSnapshot catalog) =>
+      switch (resource) {
+        Preset() => presetSummary(resource),
+        Worldbook() => worldbookSummary(resource),
+        RegexRule() => regexRuleSummary(resource),
+        QuickPhrase() => '${resource.actionName} · ${resource.text}',
+      };
 
   IconData _kindIcon(ResourceKind kind) => switch (kind) {
     ResourceKind.preset => Icons.auto_fix_high_outlined,
@@ -272,6 +288,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       final canAdd = _controller.canAdd && !_importing;
       final canImport =
           widget.onImport != null ||
+          widget.onImportWithLease != null ||
           (widget.kind == ResourceKind.quickPhrase &&
               widget.pickQuickPhraseImport != null);
       final importLabel = '导入${resourceKindTitle(widget.kind)}文件';

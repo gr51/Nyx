@@ -124,6 +124,25 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
       },
       'context': {
         'chatId': session.id,
+        'characterCatalog': [
+          {
+            'id': session.promptCharacter.id,
+            'name': session.promptCharacter.name,
+          },
+        ],
+        'chatHistory': [
+          for (final item in chat.sessions.where(
+            (value) => value.character.id == session.character.id,
+          ))
+            {
+              'file_name': '${item.id}.jsonl',
+              'ch_name': item.character.name,
+              'character_name': item.character.name,
+              'avatar_url': '${item.character.id}.png',
+              'date': item.updatedAt.toIso8601String(),
+              'title': item.customTitle ?? item.id,
+            },
+        ],
         'composer': {
           'text': chat.draft,
           'draftRevision': session.draftRevision,
@@ -137,6 +156,10 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
           'avatar': _characterAvatar,
           'chat': session.id,
         },
+        'characterAvatar': _characterAvatar,
+        'personaId': session.persona?.id,
+        'personaName': session.persona?.name,
+        'personaAvatar': session.persona?.avatarId,
         'chatCompletionSettings': _chatCompletionSettings,
         'saving': session.saving,
         'chatMessageIndices': _chatMessageIndices(stream),
@@ -151,6 +174,9 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
               ? null
               : stream.indexOfId(generatingLink.assistantMessageId),
         },
+        'helperPluginId': TavernHelperPluginIds.manifestId,
+        'pluginCatalog': ?_packageCatalog,
+        'modelProviders': ?_modelProviders,
         'worldbooks': _worldbookSnapshot(),
         'worldbookSettings': TavernResourceDtoMapper.lorebookSettings(
           session.worldbookSettings,

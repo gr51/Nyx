@@ -1,12 +1,9 @@
-// 通过公共安全 ZIP 索引有界读取 CHARX，并保留角色导入专用失败分类。
+// 通过公共安全 ZIP 索引读取 CHARX，并保留角色导入专用失败分类。
 import 'dart:typed_data';
 
 import 'package:nyx/core/storage/safe_zip_index.dart';
 
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
-import 'character_offline_assets.dart';
-import 'nyx_card_script_codec.dart';
 
 void checkCharacterArchivePath(String path) {
   try {
@@ -21,20 +18,8 @@ final class CharacterArchiveReader {
     try {
       _index = SafeZipIndex(
         MemoryZipSource(bytes),
-        limits: SafeZipLimits(
-          archiveBytes: maxCardFileBytes,
-          totalBytes: 32 * 1024 * 1024,
-          fileBytes: maxCardFileBytes,
-          // 原生执行域与被动素材各用自己的配额，正文和封面另计。
-          entries: maxEntries,
-        ),
+        limits: const SafeZipLimits(),
         checkPath: checkCharacterArchivePath,
-        checkEntry: (entry) {
-          if (entry.name.toLowerCase() == 'card.json' &&
-              entry.size > maxCardDocumentBytes) {
-            _tooLarge();
-          }
-        },
       );
     } on UnsafeZipException catch (error) {
       if (error.limitExceeded) {
@@ -43,11 +28,6 @@ final class CharacterArchiveReader {
       _invalid();
     }
   }
-
-  static int get maxEntries =>
-      NyxCardScriptCodec.limits.fileCount +
-      CharacterOfflineAssetSelection.maxEntries +
-      2;
 
   late final SafeZipIndex _index;
 

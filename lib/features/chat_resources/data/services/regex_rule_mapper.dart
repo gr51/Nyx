@@ -1,7 +1,6 @@
 // 严格映射正则规则、完整目标与来源元数据，并兼容旧版定长匹配式和目录字段。
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/regex_script_source.dart';
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'bounded_resource_json.dart';
@@ -148,11 +147,7 @@ abstract final class RegexRuleMapper {
       revision: jsonInt(map, 'revision'),
       pattern: jsonString(map, 'pattern'),
       replacement: jsonString(map, 'replacement'),
-      trimStrings: jsonStrings(
-        map,
-        'trim',
-        max: ResourceCatalogLimits.trimStrings,
-      ),
+      trimStrings: jsonStrings(map, 'trim'),
       scriptPlacements: placements,
       scriptType: jsonEnum(RegexScriptType.values, map, 'scriptType'),
       scriptSource: source,

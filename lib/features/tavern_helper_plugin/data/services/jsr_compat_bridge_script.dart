@@ -121,14 +121,41 @@ function hostError(value) {
   return error;
 }
 const publicCapabilityAliases = Object.freeze({
-  getTavernHelperVersion: 'compat.version', getFrontendVersion: 'context.version.frontend', getTavernVersion: 'context.version.tavern',
+  getTavernFile: 'file.read', uploadTavernFile: 'file.write', deleteTavernFile: 'file.delete',
+  getProxyPresetNames: 'preset.proxy.names', replaceScriptInfo: 'script.info.replace',
+  installExtension: 'extension.install', uninstallExtension: 'extension.uninstall',
+  reinstallExtension: 'extension.reinstall', updateExtension: 'extension.update',
+  getExtensionInstallationInfo: 'extension.catalog', getExtensionStatus: 'extension.catalog',
+  getExtensionType: 'extension.catalog', isInstalledExtension: 'extension.catalog',
+  rebindCharWorldbooks: 'worldbook.character.rebind', setCurrentCharLorebooks: 'worldbook.character.replace',
+  rebindGlobalWorldbooks: 'worldbook.global.rebind',
+  updateFrontendVersion: 'version.frontend.update', updateTavernHelper: 'version.helper.update',
+  reloadIframe: 'compat.reload',
+  getTavernHelperVersion: 'compat.version', getFrontendVersion: 'compat.version', getTavernVersion: 'context.version.tavern',
   getNyxCapabilities: 'compat.diagnostics', getNyxCapabilityDetails: 'compat.diagnostics', getNyxBridgeState: 'compat.diagnostics',
   getChatMessages: 'chat.get', setChatMessages: 'chat.set', createChatMessages: 'chat.create',
   deleteChatMessages: 'chat.delete', rotateChatMessages: 'chat.rotate',
   getVariables: 'vars.read', getAllVariables: 'vars.read', replaceVariables: 'vars.set',
   registerVariableSchema: 'vars.schema.register',
   insertOrAssignVariables: 'vars.update', insertVariables: 'vars.update', updateVariablesWith: 'vars.update', deleteVariable: 'vars.update',
-  getCharData: 'character.get', getCurrentCharacterName: 'context.characterName', getCurrentCharacterId: 'context.characterId',
+  getCharData: 'character.get', getCharacter: 'character.get',
+  getCharacterIds: 'character.catalog', getCharacterNames: 'character.catalog',
+  getChatHistoryBrief: 'chat.history', getChatHistoryDetail: 'resource.document',
+  getPersona: 'persona.get', getPreset: 'preset.get',
+  getPersonaNames: 'persona.catalog', getPersonaIds: 'persona.catalog',
+  getPresetNames: 'preset.catalog', createPreset: 'preset.create',
+  createOrReplacePreset: 'preset.createOrReplace', replacePreset: 'preset.update',
+  updatePresetWith: 'preset.update', deletePreset: 'preset.delete',
+  setDefaultPreset: 'preset.default.set', loadPreset: 'preset.session.set',
+  setPreset: 'preset.session.set', renamePreset: 'preset.update',
+  createPersona: 'persona.create', createOrReplacePersona: 'persona.createOrReplace',
+  replacePersona: 'persona.update', updatePersonaWith: 'persona.update',
+  setDefaultPersona: 'persona.default.set',
+  deletePersona: 'persona.delete',
+  getCurrentCharacterName: 'context.characterName', getCurrentCharacterId: 'context.characterId',
+  getCharAvatarPath: 'context.characterAvatar',
+  getCurrentPersonaName: 'context.personaName', getCurrentPersonaId: 'context.personaId',
+  getPersonaAvatarPath: 'context.personaAvatar',
   eventOn: 'events.local', eventOnce: 'events.local', eventMakeFirst: 'events.local', eventMakeLast: 'events.local',
   eventRemoveListener: 'events.local', eventClearEvent: 'events.local', eventClearListener: 'events.local', eventClearAll: 'events.local',
   eventEmit: 'events.local', eventEmitAndWait: 'events.local',
@@ -144,29 +171,50 @@ const publicCapabilityAliases = Object.freeze({
   getCurrentCharPrimaryLorebook: 'worldbook.characterNames', getCharWorldbookNames: 'worldbook.characterNames',
   getChatLorebook: 'worldbook.chatName', getChatWorldbookName: 'worldbook.chatName', getWorldbook: 'worldbook.get',
   getGlobalWorldbookNames: 'worldbook.globalNames',
+  getTavernRegexes: 'regex.read', isCharacterTavernRegexesEnabled: 'regex.read',
+  replaceTavernRegexes: 'regex.replace', updateTavernRegexesWith: 'regex.replace',
+  importRawTavernRegex: 'regex.import',
   setLorebookEntries: 'worldbook.replace', createLorebookEntries: 'worldbook.replace', createLorebookEntry: 'worldbook.replace',
   deleteLorebookEntries: 'worldbook.replace', deleteLorebookEntry: 'worldbook.replace', replaceLorebookEntries: 'worldbook.replace',
   updateLorebookEntriesWith: 'worldbook.replace', updatelorebookEntriesWith: 'worldbook.replace',
   replaceWorldbook: 'worldbook.replace', updateWorldbookWith: 'worldbook.replace',
   createWorldbookEntries: 'worldbook.replace', deleteWorldbookEntries: 'worldbook.replace',
   createWorldbook: 'worldbook.replace', createOrReplaceWorldbook: 'worldbook.replace',
-  deleteWorldbook: 'worldbook.replace', rebindChatWorldbook: 'worldbook.replace',
+  deleteWorldbook: 'worldbook.replace', deleteLorebook: 'worldbook.replace',
+  rebindChatWorldbook: 'worldbook.replace', setChatLorebook: 'worldbook.replace',
   getOrCreateChatWorldbook: 'worldbook.replace',
   getLastMessageId: 'chat.get', getCurrentMessageId: 'context.message_id', getIframeName: 'context.message_id',
   getMessageId: 'compat.frameName', getScriptId: 'context.script_id', errorCatched: 'compat.errors',
+  createCharacter: 'character.create', createOrReplaceCharacter: 'character.createOrReplace',
+  deleteCharacter: 'character.delete', replaceCharacter: 'character.update',
+  updateCharacterWith: 'character.update', importRawCharacter: 'character.import',
+  importRawChat: 'chat.import', importRawPreset: 'preset.import', importRawWorldbook: 'worldbook.import',
+  getScriptInfo: 'script.info', getScriptName: 'script.name', getScriptTrees: 'script.trees',
+  replaceScriptTrees: 'script.trees.replace', updateScriptTreesWith: 'script.trees.update',
+  retrieveDisplayedMessage: 'message.displayed', getModelList: 'model.list',
+  registerMacroLike: 'macro.like.register', unregisterMacroLike: 'macro.like.unregister',
 });
 const capabilityNames = [
+  'file.read','file.write','file.delete','preset.proxy.names','script.info.replace',
+  'extension.catalog','extension.install','extension.uninstall','extension.reinstall','extension.update',
+  'worldbook.character.rebind','worldbook.character.replace','worldbook.global.rebind',
+  'version.frontend.update','version.helper.update','compat.reload',
   'getTavernHelperVersion','getFrontendVersion','getTavernVersion',
-  'state.flush','chat.get','chat.draft.get','chat.draft.set','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set','vars.schema.register',
+  'state.flush','chat.get','chat.history','chat.draft.get','chat.draft.set','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set','vars.schema.register',
   'events.local','events.subscribe','events.unsubscribe','events.emit','events.emitAndWait',
   'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
   'script.buttons.read',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
   'worldbook.entries','worldbook.settings','worldbook.settings.set','worldbook.character','worldbook.get','worldbook.document','worldbook.replace',
   'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
-  'character.get','persona.get','preset.get','session.resources','resource.document','settings.session.sampling','helper.version','macro.substitute',
+  'regex.format','regex.read','regex.replace','regex.import',
+  'character.get','character.catalog','character.create','character.createOrReplace','character.delete','character.update','character.import',
+  'chat.import','preset.import','worldbook.import','script.info','script.name','script.trees','script.trees.replace','script.trees.update',
+  'message.displayed','model.list','macro.like.register','macro.like.unregister','persona.get','persona.catalog','persona.create','persona.createOrReplace','persona.update','persona.delete','persona.default.set',
+  'preset.get','preset.catalog','preset.create','preset.createOrReplace','preset.update','preset.delete','preset.default.set','preset.session.set','preset.session.merge',
+  'session.resources','resource.document','chat.history','settings.session.sampling','helper.version','macro.substitute',
   'compat.version','compat.diagnostics','compat.globals','compat.frameName','compat.errors',
-  'context.characterName','context.characterId','context.message_id','context.script_id',
+  'context.characterName','context.characterId','context.characterAvatar','context.personaName','context.personaId','context.personaAvatar','context.message_id','context.script_id',
   'context.version.frontend','context.version.tavern',
   'storage.set','storage.remove','storage.clear','storage.reset',
   'ui.popup','ui.notice','ui.notice.clear',
@@ -176,6 +224,7 @@ const capabilityNames = [
 const nativeCapabilityAliases = Object.freeze({
   ...config.nativeCapabilityAliases,
   'vars.schema.register': 'vars.schema.register',
+  'getCharacter': 'character.get', 'getPersona': 'persona.get', 'getPreset': 'preset.get',
   'getGlobalWorldbookNames': 'resource.worldbook.globalNames',
 });
 const nativeCapabilities = Object.freeze({ ...(config.hostCapabilities ?? {}) });
@@ -190,7 +239,7 @@ const frameScriptId = (() => {
   return typeof backgroundId === 'string' && backgroundId ? backgroundId : null;
 })();
 const localCapabilities = {
-  'compat.version': true, 'compat.diagnostics': true, 'compat.globals': true, 'compat.frameName': true, 'compat.errors': true,
+  'compat.version': true, 'compat.reload': true, 'compat.diagnostics': true, 'compat.globals': true, 'compat.frameName': true, 'compat.errors': true,
   'events.local': 'partial', 'macro.substitute': 'partial',
   // 只读本页按钮表；不跨帧、不读宿主，也没有为它新增原生请求。
   'script.buttons.read': true,
@@ -217,6 +266,10 @@ const localCapabilities = {
   'getChatLorebook': nativeCapabilities['resource.worldbook.chatName'] === true || nativeCapabilities['resource.worldbook.chatName'] === 'partial',
   'getLorebooks': nativeCapabilities['resource.worldbook.names'] === true || nativeCapabilities['resource.worldbook.names'] === 'partial',
   'getGlobalWorldbookNames': nativeCapabilities['resource.worldbook.globalNames'] === true || nativeCapabilities['resource.worldbook.globalNames'] === 'partial',
+  'getCharAvatarPath': typeof initialContext.characterAvatar === 'string',
+  'getCurrentPersonaName': initialContext.personaName === null || typeof initialContext.personaName === 'string',
+  'getCurrentPersonaId': initialContext.personaId === null || typeof initialContext.personaId === 'string',
+  'getPersonaAvatarPath': initialContext.personaAvatar === null || typeof initialContext.personaAvatar === 'string',
 };
 const declared = Object.fromEntries(capabilityNames.flatMap(alias => {
   const native = nativeCapabilityAliases[alias] ?? alias;
@@ -225,7 +278,8 @@ const declared = Object.fromEntries(capabilityNames.flatMap(alias => {
   const key = own(nativeCapabilities, native) ? native : alias;
   if (!own(nativeCapabilities, key) && !own(localCapabilities, alias)) return [];
   let value = own(nativeCapabilities, key) ? nativeCapabilities[key] : localCapabilities[alias];
-  const lossy = ['chat.set','chat.create','chat.delete','chat.rotate','vars.set','character.get',
+  const lossy = ['chat.set','chat.create','chat.delete','chat.rotate','chat.history','vars.set','character.get','character.catalog',
+    'regex.format','regex.read','regex.replace','regex.import',
     'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
     'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames','slash.trigger','generate.start','generate.raw'].includes(alias);
   return [[alias, lossy && value ? 'partial' : value]];
@@ -252,6 +306,15 @@ const capabilities = Object.freeze(Object.fromEntries(capabilityNames.map(key =>
   [key, !own(declaredCapabilities,key) ? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial' :
     declaredCapabilities[key] ? 'supported' : 'unsupported'])));
 const partialNotes = {
+  'extension.install': 'Installs validated Nyx packages, not Git extensions; local/global map to the shared package library.',
+  'extension.update': 'Checks the stored package source and uses validated package upgrade CAS; running documents keep their pinned release.',
+  'extension.catalog': 'Real Nyx package metadata; no fabricated Git branch, commit or update status.',
+  'version.frontend.update': 'Legacy alias of helper-package update; bundled helpers are updated only with the application.',
+  'version.helper.update': 'Uses the installed helper package source; bundled helpers cannot be upgraded independently.',
+  'preset.proxy.names': 'Provider names from the model connection catalog; no endpoints, headers or credentials.',
+  'file.read': 'Reads plugin-private files, not arbitrary device paths.',
+  'file.write': 'Writes plugin-private files; user-selected exports are separate.',
+  'worldbook.character.rebind': 'Current-character shared bindings with catalog CAS; not another character or chat-local binding.',
   'chat.set': 'Host-validated field subset; data/extra only for the source active candidate; role changes are unavailable.',
   'chat.create': 'Structural writes are host-gated and expose only the native draft subset; this is not full message-creation parity.',
   'chat.delete': 'Structural writes are host-gated and expose only the native delete subset; this is not full message-deletion parity.',
@@ -265,6 +328,8 @@ const partialNotes = {
   'vars.read.message': 'Any existing message and swipe, read from the persisted candidate table.',
   'vars.write.message': 'Any existing message and swipe, written through the durable record owner with a revision CAS receipt.',
   'character.get': 'Current character public projection only, not the complete character library.',
+  'persona.get': 'Current session persona projection only, not the persona library.',
+  'preset.get': 'Current session preset projection only, not the preset library.',
   'settings.session.sampling': 'Current-session sparse sampling overrides only: temp_openai, top_p_openai, freq_pen_openai, pres_pen_openai, openai_max_tokens. Omitted fields inherit; null omits the parameter. extensionSettings remains script/extension-private session data; other host settings are unsupported.',
   'events.local': 'Local listener registration, ordering and cleanup; native subscriptions require their separate capability.',
   'macro.substitute': 'Snapshot user/character/message and authorized variable macros only; unknown macro syntax is preserved.',
@@ -276,7 +341,7 @@ const partialNotes = {
   'worldbook.names': 'Prepared names of selected current-session books only, not a global catalog; no writes.',
   'worldbook.characterNames': 'Prepared current-character primary/additional selections only; no global access or writes.',
   'worldbook.chatName': 'Prepared current-chat selection only when explicitly available; no global access or writes.',
-  'worldbook.globalNames': 'Full catalog names only; requires an available current-session resource repository, no entries or writes.',
+  'worldbook.globalNames': 'Prepared shared-default worldbook bindings from their real owner; this is not the catalog or the session list.',
 };
 const capabilityDetails = Object.freeze(Object.fromEntries(capabilityNames
   .filter(key => capabilities[key] === 'partial')
@@ -497,6 +562,20 @@ function setChatMessages(changes, options = {}) {
       next.messages[patch.message_id] = updated;
     });
   });
+}
+/** 已废弃的单条入口仍走批量消息 owner，保持旧参数顺序和刷新语义。 */
+function setChatMessage(fieldValues, messageId, options = {}) {
+  if (typeof fieldValues === 'string') fieldValues = {message: fieldValues};
+  if (!fieldValues || typeof fieldValues !== 'object' || Array.isArray(fieldValues) ||
+      typeof messageId !== 'number' || !Number.isSafeInteger(messageId)) fail('invalid');
+  options = record(options);
+  const swipe = options.swipe_id ?? 'current';
+  if (swipe !== 'current' && (!Number.isSafeInteger(swipe) || swipe < 0)) fail('invalid');
+  const refresh = options.refresh ?? 'display_and_render_current';
+  const mapped = {...record(fieldValues), message_id: messageId,
+    ...(swipe === 'current' ? {} : {swipe_id: swipe})};
+  const refreshMode = refresh === 'none' ? 'none' : refresh === 'all' ? 'all' : 'affected';
+  return setChatMessages([mapped], {refresh: refreshMode});
 }
 function createChatMessages(values, options = {}) {
   if (!Array.isArray(values)) fail('invalid');
@@ -1143,9 +1222,44 @@ function substituteVariableMacros(text) {
   });
   return formatVariableMacros(formatVariableMacros(expanded, true), false);
 }
+const macroLikeEntries = new Map();
+function registerMacroLike(regex, replacer) {
+  requireLive();
+  if (!(regex instanceof RegExp) || typeof replacer !== 'function') fail('invalid');
+  const key = regex.source + '/' + regex.flags;
+  macroLikeEntries.set(key, {regex, replacer});
+  return {unregister: () => { macroLikeEntries.delete(key); }};
+}
+function unregisterMacroLike(regex) {
+  requireLive();
+  if (!(regex instanceof RegExp)) fail('invalid');
+  return macroLikeEntries.delete(regex.source + '/' + regex.flags);
+}
+function applyMacroLike(text) {
+  let result = text;
+  for (const entry of macroLikeEntries.values()) {
+    entry.regex.lastIndex = 0;
+    result = result.replace(entry.regex, (...args) => {
+      const substring = args[0];
+      const offset = args[args.length - 2];
+      const source = args[args.length - 1];
+      const captures = args.slice(1, typeof offset === 'number' ? -2 : -1);
+      const context = Object.freeze({
+        sessionId: state.context.sessionId ?? '',
+        messageId: state.context.message_id ?? null,
+        variables: clone(state.variables),
+      });
+      const value = entry.replacer(context, substring, ...captures);
+      if (typeof value !== 'string') fail('invalid');
+      return value;
+    });
+  }
+  return result;
+}
 function substitudeMacros(text) {
   requireLive();
   if (typeof text !== 'string') fail('invalid');
+  text = applyMacroLike(text);
   text = substituteVariableMacros(text);
   const visible = scope => ['supported','partial'].includes(capabilities['vars.read.' + scope]) ? readVariables({type: scope}) : {};
   const vars = Object.assign({}, visible('global'), visible('character'), visible('chat'));
@@ -1311,10 +1425,9 @@ async function getLorebookEntries(name, options = {}) {
 }
 function getGlobalWorldbookNames() {
   requireCapability('getGlobalWorldbookNames');
-  return request('worldbook.globalNames', {}).then(result => {
-    if (!result || !Array.isArray(result.names) || result.names.some(name => !validWorldbookName(name)) || new Set(result.names).size !== result.names.length) fail('invalid');
-    return clone(result.names);
-  });
+  const names = state.context.worldbooks?.global;
+  if (!Array.isArray(names) || names.some(name => !validWorldbookName(name)) || new Set(names).size !== names.length) fail('unavailable');
+  return clone(names);
 }
 function normalizeWorldbookPosition(pos) {
   if (typeof pos === 'string') {
@@ -1535,7 +1648,7 @@ function managementWorldbookReply(input, key) {
     if (!snapshot || snapshot.status !== 'ready' || !Array.isArray(snapshot.names) ||
         snapshot.names.some(name => !validWorldbookName(name)) ||
         new Set(snapshot.names).size !== snapshot.names.length) fail('invalid');
-    state.context.worldbooks = clone(snapshot);
+    writeCoordinator.receiveOwnerContext({worldbooks: clone(snapshot)});
   }
   if (partialBinding) {
     if (reply.bindingApplied !== false || !validWorldbookName(reply.name) || !hasSnapshot) fail('invalid');
@@ -1617,13 +1730,14 @@ function deleteWorldbook(name) {
 function rebindChatWorldbook(chat, name) {
   requireCurrentWorldbookScope(chat);
   requireCapability('worldbook.replace');
-  if (!validWorldbookName(name)) fail('invalid');
+  if (name !== null && !validWorldbookName(name)) fail('invalid');
   return worldbookMutation(async () => {
     managementWorldbookReply(await request('worldbook.replace',{
       v: 1,management: 'rebind',chat,name,
     }));
   });
 }
+function setChatLorebook(name) { return rebindChatWorldbook('current', name); }
 function getOrCreateChatWorldbook(chat, name) {
   requireCurrentWorldbookScope(chat);
   requireCapability('worldbook.replace');
@@ -2016,6 +2130,37 @@ function errorCatched(fn) {
   };
 }
 // 角色查询只使用 native 授权投影或当前快照，不合成假角色卡。
+async function getCharacterCatalog() {
+  const result = await request('character.catalog');
+  if (!result || !Array.isArray(result.items)) fail('invalid');
+  return result.items;
+}
+async function getCharacterNames() {
+  requireCapability('getCharacterNames');
+  return (await getCharacterCatalog()).map(item => String(item.name ?? '')).filter(Boolean);
+}
+async function getCharacterIds() {
+  requireCapability('getCharacterIds');
+  return (await getCharacterCatalog()).map(item => String(item.id ?? '') + '.png').filter(Boolean);
+}
+async function getChatHistoryBrief(name = 'current') {
+  requireCapability('getChatHistoryBrief');
+  if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) fail('unavailable');
+  const result = await request('chat.history');
+  if (!result || !Array.isArray(result.items)) fail('invalid');
+  return clone(result.items);
+}
+async function getChatHistoryDetail(data, isGroupChat = false) {
+  requireCapability('getChatHistoryDetail');
+  if (!Array.isArray(data) || typeof isGroupChat !== 'boolean') fail('invalid');
+  const output = {};
+  for (const item of data) {
+    if (!item || typeof item.file_name !== 'string') continue;
+    const rows = await legacyApi.readDocument('chat', item.file_name);
+    output[item.file_name] = Array.isArray(rows) ? rows.slice(1) : [];
+  }
+  return output;
+}
 const getCurrentCharacterName = () => {
   requireCapability('getCurrentCharacterName');
   if (typeof state.context.characterName !== 'string') fail('unavailable');
@@ -2026,6 +2171,24 @@ const getCurrentCharacterId = () => {
   if (typeof state.context.characterId !== 'string') fail('unavailable');
   return state.context.characterId;
 };
+const getCurrentPersonaName = () => {
+  requireCapability('getCurrentPersonaName');
+  return typeof state.context.personaName === 'string' ? state.context.personaName : null;
+};
+const getCurrentPersonaId = () => {
+  requireCapability('getCurrentPersonaId');
+  return typeof state.context.personaId === 'string' ? state.context.personaId : null;
+};
+const getCharAvatarPath = (name = 'current') => {
+  requireCapability('getCharAvatarPath');
+  if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) return null;
+  return typeof state.context.characterAvatar === 'string' ? state.context.characterAvatar : null;
+};
+const getPersonaAvatarPath = (name = 'current') => {
+  requireCapability('getPersonaAvatarPath');
+  if (name !== 'current' && name !== state.context.personaName && name !== state.context.personaId) return null;
+  return typeof state.context.personaAvatar === 'string' ? state.context.personaAvatar : null;
+};
 function getCharData(name = 'current') {
   requireCapability('getCharData');
   if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) return null;
@@ -2033,11 +2196,317 @@ function getCharData(name = 'current') {
   if (!data || typeof data !== 'object') fail('unavailable');
   return clone(data);
 }
+async function getCharacter(name = 'current') {
+  requireCapability('getCharacter');
+  if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) return null;
+  const result = await request('character.get');
+  if (!result || typeof result !== 'object' || Array.isArray(result)) fail('invalid');
+  return clone(result);
+}
+async function getPersona(name = 'current') {
+  requireCapability('getPersona');
+  if (name !== 'current') fail('unavailable');
+  const result = await request('persona.get');
+  if (!result || typeof result !== 'object' || Array.isArray(result)) fail('invalid');
+  return clone(result);
+}
+async function getPreset(name = 'in_use') {
+  requireCapability('getPreset');
+  if (name === 'in_use') {
+    const result = await request('preset.get');
+    if (!result || typeof result !== 'object' || Array.isArray(result)) fail('invalid');
+    return clone(result);
+  }
+  const {preset} = await getPresetByName(name);
+  return clone(preset);
+}
+async function getLoadedPresetName() {
+  const preset = await getPreset('in_use');
+  return typeof preset.name === 'string' ? preset.name : null;
+}
+async function getPersonaCatalog() {
+  requireCapability('persona.catalog');
+  const result = await request('persona.catalog');
+  if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.revision)) fail('invalid');
+  return result;
+}
+async function getPersonaNames() {
+  return (await getPersonaCatalog()).items.map(item => String(item.name ?? '')).filter(Boolean);
+}
+async function getPersonaIds() {
+  return (await getPersonaCatalog()).items.map(item => String(item.avatar_id ?? '')).filter(Boolean);
+}
+async function mutatePersona(op, name, persona) {
+  const catalog = await getPersonaCatalog();
+  return request(op, {name, ...(persona === undefined ? {} : {persona: clone(persona)}), expectedRevision: catalog.revision});
+}
+async function createPersona(name, persona = {}) {
+  const result = await mutatePersona('persona.create', name, persona);
+  return result.created === true;
+}
+async function createOrReplacePersona(name, persona = {}) {
+  const result = await mutatePersona('persona.createOrReplace', name, persona);
+  return result.created === true;
+}
+async function replacePersona(name, persona) {
+  if (!persona || typeof persona !== 'object' || Array.isArray(persona)) fail('invalid');
+  await mutatePersona('persona.update', name, persona);
+}
+async function updatePersonaWith(name, updater) {
+  if (typeof updater !== 'function') fail('invalid');
+  const catalog = await getPersonaCatalog();
+  const current = catalog.items.find(item => item.name === name || item.avatar_id === name || item.id === name);
+  if (!current) fail('unavailable');
+  const next = await updater(clone(current));
+  if (!next || typeof next !== 'object' || Array.isArray(next)) fail('invalid');
+  const result = await request('persona.update', {name, persona: clone(next), expectedRevision: catalog.revision});
+  return clone(result.persona);
+}
+async function deletePersona(name) {
+  const result = await mutatePersona('persona.delete', name);
+  return result.deleted === true;
+}
+async function setDefaultPersona(name) {
+  const catalog = await getPersonaCatalog();
+  const result = await request('persona.default.set', {name, expectedRevision: catalog.revision});
+  return result.revision;
+}
+async function getPresetCatalog() {
+  requireCapability('preset.catalog');
+  const result = await request('preset.catalog');
+  if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.revision)) fail('invalid');
+  return result;
+}
+async function getPresetNames() {
+  return (await getPresetCatalog()).items.map(item => String(item.name ?? '')).filter(Boolean);
+}
+async function getPresetByName(name) {
+  const catalog = await getPresetCatalog();
+  const matches = catalog.items.filter(item => item.name === name || item.id === name);
+  if (matches.length !== 1) fail(matches.length ? 'conflict' : 'unavailable');
+  return {catalog, preset: matches[0]};
+}
+async function createPreset(name, preset) {
+  const catalog = await getPresetCatalog();
+  const result = await request('preset.create', {name, preset: clone(preset), expectedRevision: catalog.revision});
+  return result.created === true;
+}
+async function createOrReplacePreset(name, preset) {
+  const catalog = await getPresetCatalog();
+  const result = await request('preset.createOrReplace', {name, preset: clone(preset), expectedRevision: catalog.revision});
+  return result.created === true;
+}
+async function replacePreset(name, preset) {
+  const {catalog} = await getPresetByName(name);
+  await request('preset.update', {name, preset: clone(preset), expectedRevision: catalog.revision});
+}
+async function updatePresetWith(name, updater) {
+  if (typeof updater !== 'function') fail('invalid');
+  const {catalog, preset} = await getPresetByName(name);
+  const next = await updater(clone(preset));
+  if (!next || typeof next !== 'object' || Array.isArray(next)) fail('invalid');
+  const result = await request('preset.update', {name, preset: clone(next), expectedRevision: catalog.revision});
+  return clone(result.preset);
+}
+async function deletePreset(name) {
+  const {catalog} = await getPresetByName(name);
+  const result = await request('preset.delete', {name, expectedRevision: catalog.revision});
+  return result.deleted === true;
+}
+async function renamePreset(name, nextName) {
+  const {catalog, preset} = await getPresetByName(name);
+  const next = {...clone(preset), name: nextName};
+  await request('preset.update', {name, preset: next, expectedRevision: catalog.revision});
+}
+async function setDefaultPreset(name) {
+  const catalog = await getPresetCatalog();
+  const item = name == null ? null : catalog.items.find(value => value.name === name || value.id === name);
+  if (name != null && !item) fail('unavailable');
+  const result = await request('preset.default.set', {id: item?.id ?? null, expectedRevision: catalog.revision});
+  return result.revision;
+}
+async function loadPreset(name) {
+  const {preset} = await getPresetByName(name);
+  const result = await request('preset.session.set', {id: preset.id, mode: 'selected'});
+  return result.applied === true;
+}
+async function setPreset(presetName, preset) {
+  if (preset === undefined) { preset = presetName; presetName = 'in_use'; }
+  if (typeof presetName !== 'string' || !preset || typeof preset !== 'object' || Array.isArray(preset)) fail('invalid');
+  const current = presetName === 'in_use' ? await getPreset('in_use') : (await getPresetByName(presetName)).preset;
+  return clone(await request('preset.session.merge', {id: current.id, preset: clone(preset)}));
+}
+function getTavernHelperExtensionId() { requireLive(); return state.context.helperPluginId ?? 'nyx.tavern-helper'; }
+function getOrCreateChatLorebook(chat, name) { return getOrCreateChatWorldbook(chat, name); }
+function createLorebook(name, entries = []) { return createWorldbook(name, entries); }
+function isAdmin() { requireLive(); return [true,'partial'].includes(nativeCapabilities['extension.install']); }
+function getExtensionStatus(id = getTavernHelperExtensionId()) { return getExtensionInstallationInfo(id); }
+function getExtensionType(id = getTavernHelperExtensionId()) {
+  const entry = packageEntry(id); return !entry ? null : entry.source === 'app_provided' ? 'system' : 'global';
+}
+function isInstalledExtension(name) { return !!packageEntry(name); }
+function isPresetNormalPrompt() { return false; }
+function isPresetPlaceholderPrompt() { return false; }
+function isPresetSystemPrompt() { return false; }
 function getHostVersion(name, key) {
   requireCapability(name);
   const value = state.context.versions?.[key];
   if (typeof value !== 'string' || !value) fail('unavailable');
   return value;
+}
+function formatAsDisplayedMessage(text, options = {}) {
+  requireLive();
+  if (typeof text !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) fail('invalid');
+  const messageId = options.message_id ?? 'last';
+  if (messageId !== 'last' && messageId !== 'last_user' && messageId !== 'last_char' &&
+      !Number.isSafeInteger(messageId)) fail('invalid');
+  const escaped = substitudeMacros(text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\\r?\\n/g, '<br>');
+  return '<p>' + escaped + '</p>';
+}
+async function formatAsTavernRegexedString(text, sourceOrOptions = 'ai_output', destinationOrOptions = 'display', formatOptions = {}) {
+  requireCapability('regex.format');
+  if (typeof text !== 'string') fail('invalid');
+
+  // Tavern Helper's public contract uses (text, source, destination, options).
+  // Keep the object form accepted by earlier Nyx builds for cards already using it.
+  let source = sourceOrOptions;
+  let destination = destinationOrOptions;
+  let options = formatOptions;
+  if (sourceOrOptions && typeof sourceOrOptions === 'object' && !Array.isArray(sourceOrOptions)) {
+    options = sourceOrOptions;
+    source = options.source ?? 'ai_output';
+    destination = options.destination ?? 'display';
+  }
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('invalid');
+  const allowedSources = ['user_input','ai_output','slash_command','world_info','reasoning'];
+  if (!allowedSources.includes(source) || !['display','prompt'].includes(destination)) fail('invalid');
+  if (options.depth !== undefined &&
+      (!Number.isSafeInteger(options.depth) || options.depth < 0)) fail('invalid');
+  if (options.character_name !== undefined) {
+    if (typeof options.character_name !== 'string' || !options.character_name) fail('invalid');
+    const currentName = state.context.characterName;
+    const currentId = state.context.characterId;
+    if (options.character_name !== currentName && options.character_name !== currentId) fail('unavailable');
+  }
+  const params = {text, source, destination,
+    ...(options.depth === undefined ? {} : {options: {depth: options.depth}})};
+  return request('regex.format', params).then(result => {
+    if (!result || typeof result.text !== 'string') fail('invalid');
+    return result.text;
+  });
+}
+async function refreshOneMessage(messageId) {
+  requireLive();
+  if (!Number.isSafeInteger(messageId)) fail('invalid');
+  const id = index(messageId);
+  await dispatch(tavern_events.MESSAGE_UPDATED, [id], true);
+}
+async function getTavernRegexes(options = {}) {
+  requireCapability('regex.read');
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('invalid');
+  const type = options.type ?? 'current';
+  const enableState = options.enable_state ?? 'all';
+  if (type !== 'current' || !['all','enabled','disabled'].includes(enableState)) fail('invalid');
+  const result = await request('regex.read', {type, enableState});
+  if (!Array.isArray(result)) fail('invalid');
+  return clone(result);
+}
+function isCharacterTavernRegexesEnabled() {
+  requireCapability('regex.read');
+  return true;
+}
+// 使用当前卡片 iframe 的 HTMLAudioElement，不向宿主注入网络凭据。
+const audioState = Object.fromEntries(['bgm','ambient'].map(type => [type, {
+  list: [], settings: {enabled: true, mode: 'repeat_all', muted: false, volume: 100},
+  index: -1, element: null,
+}]));
+function audioType(type) {
+  if (type !== 'bgm' && type !== 'ambient') fail('invalid');
+  return audioState[type];
+}
+function audioItem(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.url !== 'string' ||
+      !value.url || value.url.length > 4096 || value.url.includes('\\u0000')) fail('invalid');
+  const title = value.title === undefined ? value.url.split('/').pop() || value.url : value.title;
+  if (typeof title !== 'string' || !title || title.length > 512) fail('invalid');
+  return {title, url: value.url};
+}
+function audioList(type) { return audioType(type).list.map(clone); }
+function audioElement(type) {
+  const state = audioType(type);
+  if (!state.element) {
+    state.element = document.createElement('audio');
+    state.element.preload = 'auto';
+    state.element.addEventListener('ended', () => {
+      if (state.settings.mode === 'repeat_one') { state.element.currentTime = 0; void state.element.play(); return; }
+      if (state.index + 1 < state.list.length) { state.index++; state.element.src = state.list[state.index].url; void state.element.play(); }
+    });
+  }
+  state.element.volume = state.settings.volume / 100;
+  state.element.muted = state.settings.muted || !state.settings.enabled;
+  return state.element;
+}
+function getAudioList(type) { requireLive(); return audioList(type); }
+function replaceAudioList(type, values) {
+  requireLive(); if (!Array.isArray(values)) fail('invalid');
+  const state = audioType(type); state.list = values.map(audioItem); state.index = -1;
+  if (state.element) { state.element.pause(); state.element.removeAttribute('src'); }
+}
+function appendAudioList(type, values) {
+  requireLive(); if (!Array.isArray(values)) fail('invalid');
+  const state = audioType(type);
+  for (const value of values.map(audioItem)) if (!state.list.some(item => item.url === value.url || item.title === value.title)) state.list.push(value);
+}
+function getAudioSettings(type) { requireLive(); return clone(audioType(type).settings); }
+function setAudioSettings(type, patch) {
+  requireLive(); if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('invalid');
+  const state = audioType(type), next = {...state.settings, ...record(patch)};
+  if (typeof next.enabled !== 'boolean' || typeof next.muted !== 'boolean' ||
+      !['repeat_one','repeat_all','shuffle','play_one_and_stop'].includes(next.mode) ||
+      !Number.isFinite(next.volume) || next.volume < 0 || next.volume > 100) fail('invalid');
+  state.settings = {...next}; if (state.element) { state.element.volume = next.volume / 100; state.element.muted = next.muted || !next.enabled; }
+}
+function getCurrentAudio(type) {
+  requireLive(); const state = audioType(type), element = state.element;
+  const item = state.index >= 0 ? state.list[state.index] : null;
+  return {src: item?.url ?? '', title: item?.title ?? '', playing: !!element && !element.paused, progress: element && element.duration ? element.currentTime / element.duration * 100 : 0};
+}
+function playAudio(type, value) {
+  requireLive(); const state = audioType(type), item = audioItem(value);
+  let index = state.list.findIndex(entry => entry.url === item.url || entry.title === item.title);
+  if (index < 0) { state.list.push(item); index = state.list.length - 1; }
+  state.index = index; const element = audioElement(type); element.src = item.url; return element.play().catch(() => fail('unavailable'));
+}
+function pauseAudio(type) { requireLive(); const element = audioType(type).element; element?.pause(); }
+function audioEnable(type, enabled = true) { const state = audioType(type); state.settings.enabled = !!enabled; if (!state.settings.enabled) pauseAudio(type); }
+function audioMode(type, mode) { setAudioSettings(type, {mode}); }
+function audioSelect(type, index) { const state = audioType(type); if (!Number.isSafeInteger(index) || index < 0 || index >= state.list.length) fail('invalid'); state.index = index; }
+function audioPlay(type) { const state = audioType(type); if (state.index < 0) fail('unavailable'); return playAudio(type, state.list[state.index]); }
+function audioImport(type, value) { return playAudio(type, value); }
+async function replaceTavernRegexes(regexes, option = {}) {
+  requireCapability('regex.replace');
+  if (!Array.isArray(regexes) || !option || typeof option !== 'object' || Array.isArray(option)) fail('invalid');
+  const type = option.type ?? 'current';
+  if (type !== 'current') fail('unavailable');
+  return request('regex.replace', {type, regexes: clone(regexes)});
+}
+async function updateTavernRegexesWith(updater, option = {}) {
+  if (typeof updater !== 'function') fail('invalid');
+  const current = await getTavernRegexes({...option, type: option.type ?? 'current'});
+  const next = await updater(clone(current));
+  if (!Array.isArray(next)) fail('invalid');
+  await replaceTavernRegexes(next, option);
+  return clone(next);
+}
+async function importRawTavernRegex(name, content) {
+  requireCapability('regex.import');
+  if (typeof name !== 'string' || !name || typeof content !== 'string') fail('invalid');
+  let parsed;
+  try { parsed = JSON.parse(content); } catch (_) { fail('invalid'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) fail('invalid');
+  return request('regex.import', {name, regex: clone(parsed)});
 }
 function registerVariableSchema(schema, option = {}) {
   requireLive();
@@ -2046,36 +2515,200 @@ function registerVariableSchema(schema, option = {}) {
   if (!['global', 'preset', 'character', 'chat', 'message'].includes(type)) fail('invalid');
   variableSchemas.set(type, schema);
 }
-// TH 公共函数中桥尚未实现的部分：同步抛出带 code 的错误并计数，不返回挂起的 Promise。
-const unimplementedNames = `appendAudioList audioEnable audioImport audioMode audioPlay audioSelect createCharacter createLorebook
-createOrReplaceCharacter createOrReplacePersona createOrReplacePreset createPersona createPreset
-deleteCharacter deleteLorebook deletePersona deletePreset deleteTavernFile
-formatAsDisplayedMessage formatAsTavernRegexedString getAudioList getAudioSettings getCharAvatarPath getCharacter
-getCharacterIds getCharacterNames getChatHistoryBrief getChatHistoryDetail getCurrentAudio getCurrentPersonaId
-getCurrentPersonaName getExtensionStatus getExtensionType getLoadedPresetName getModelList getOrCreateChatLorebook
-getPersona getPersonaAvatarPath getPersonaIds getPersonaNames getPreset getPresetNames
-getProxyPresetNames getScriptInfo getScriptName getScriptTrees getTavernFile getTavernHelperExtensionId getTavernRegexes
-importRawCharacter importRawChat importRawPreset importRawTavernRegex importRawWorldbook installExtension isAdmin
-isCharacterTavernRegexesEnabled isInstalledExtension isPresetNormalPrompt isPresetPlaceholderPrompt isPresetSystemPrompt
-loadPreset pauseAudio playAudio rebindCharWorldbooks rebindGlobalWorldbooks refreshOneMessage
-registerMacroLike reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
-replacePersona replacePreset replaceScriptInfo replaceScriptTrees replaceTavernRegexes retrieveDisplayedMessage
-setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setPreset uninstallExtension
-unregisterMacroLike updateCharacterWith updateExtension updateFrontendVersion updatePersonaWith updatePresetWith
-updateScriptTreesWith updateTavernHelper updateTavernRegexesWith uploadTavernFile`.split(/\s+/);
+// 每个入口映射真实 owner；大文件使用既有文档分块，不放宽普通 RPC 信封。
 const unimplementedCalls = new Map();
-const unimplementedApi = Object.fromEntries(unimplementedNames.map(name => [name, function () {
-  const count = (unimplementedCalls.get(name) ?? 0) + 1;
-  unimplementedCalls.set(name, count);
-  if (count === 1) console.warn('[Nyx unimplemented]', name);
-  const error = Error(name + ' is not implemented by Nyx');
-  error.code = 'unimplemented';
-  throw error;
-}]));
+function fileName(path) {
+  if (typeof path !== 'string' || !path.length) fail('invalid');
+  return path.replace(/^\/?users\/files\//, '');
+}
+async function getTavernFile(path) {
+  requireCapability('file.read');
+  if (typeof path !== 'string' || !path) fail('invalid');
+  if (/^https?:\/\//i.test(path)) return window.fetch(path, {cache: 'no-store', credentials: 'omit'});
+  const file = await legacyApi.readDocument('file', fileName(path));
+  if (file === null) return new Response('', {status: 404});
+  if (!file || typeof file.base64 !== 'string' || typeof file.mimeType !== 'string') fail('invalid');
+  let binary; try { binary = atob(file.base64); } catch (_) { fail('invalid'); }
+  const bytes = Uint8Array.from(binary, value => value.charCodeAt(0));
+  return new Response(bytes, {headers: {'content-type': file.mimeType}});
+}
+async function uploadTavernFile(filename, base64) {
+  requireCapability('file.write');
+  if (typeof base64 !== 'string') fail('invalid');
+  const receipt = await legacyApi.writeDocument('file', fileName(filename), {base64, mimeType: 'application/octet-stream'});
+  if (typeof receipt?.path !== 'string' || !receipt.path) fail('invalid');
+  return receipt.path;
+}
+async function deleteTavernFile(filename) {
+  requireCapability('file.delete');
+  const receipt = await request('file.delete', {path: fileName(filename)});
+  return receipt?.deleted === true;
+}
+function packageId(value) {
+  if (typeof value !== 'string' || !value) fail('invalid');
+  return ['JS-Slash-Runner','tavern-helper','nyx.tavern-helper'].includes(value) ? getTavernHelperExtensionId() : value;
+}
+function installedPackages() {
+  requireLive();
+  if (!Array.isArray(state.context.pluginCatalog)) fail('unavailable');
+  return state.context.pluginCatalog;
+}
+function packageEntry(id) { return installedPackages().find(item => item.id === packageId(id) && item.installed !== false); }
+async function refreshPackages() {
+  const receipt = await request('extension.catalog', {});
+  if (!receipt || !Array.isArray(receipt.items)) fail('invalid');
+  writeCoordinator.receiveOwnerContext({pluginCatalog: clone(receipt.items)});
+}
+async function getExtensionInstallationInfo(id) {
+  requireCapability('extension.catalog'); await refreshPackages();
+  const entry = packageEntry(id); return entry ? clone(entry) : null;
+}
+function extensionResponse(receipt) {
+  if (!receipt || typeof receipt.ok !== 'boolean') fail('invalid');
+  return new Response(JSON.stringify(receipt), {status: receipt.ok ? 200 : 404, headers: {'content-type': 'application/json'}});
+}
+async function installExtension(url, type = 'local') {
+  requireCapability('extension.install');
+  if (typeof url !== 'string' || !url || !['local','global'].includes(type)) fail('invalid');
+  const receipt = await request('extension.install', {url, type});
+  await refreshPackages();
+  return extensionResponse(receipt);
+}
+async function uninstallExtension(id) {
+  requireCapability('extension.uninstall');
+  const receipt = await request('extension.uninstall', {id: packageId(id)});
+  await refreshPackages();
+  return extensionResponse(receipt);
+}
+async function updateExtension(id) {
+  requireCapability('extension.update');
+  const receipt = await request('extension.update', {id: packageId(id)});
+  await refreshPackages();
+  return extensionResponse(receipt);
+}
+async function reinstallExtension(id) {
+  requireCapability('extension.reinstall');
+  const receipt = await request('extension.reinstall', {id: packageId(id)});
+  await refreshPackages();
+  return extensionResponse(receipt);
+}
+async function updateHelperVersion(method) {
+  requireCapability(method);
+  const receipt = await request(method, {id: getTavernHelperExtensionId()});
+  await refreshPackages();
+  // 随应用编译的插件没有独立安装包，检查成功不等于已经完成一次版本升级。
+  return receipt?.updated === true;
+}
+function getProxyPresetNames() {
+  requireCapability('getProxyPresetNames');
+  const providers = state.context.modelProviders;
+  if (!Array.isArray(providers) || providers.some(item => typeof item?.name !== 'string')) fail('unavailable');
+  return providers.map(item => item.name);
+}
+async function setScriptInfo(scriptId, info) {
+  requireCapability('script.info.replace');
+  if (typeof info !== 'string' || typeof scriptId !== 'string' || !scriptId) fail('invalid');
+  await request('script.info.replace', {scriptId, info});
+}
+function replaceScriptInfo(info) { return setScriptInfo(state.context.script_id, info); }
+async function rebindGlobalWorldbooks(names) {
+  requireCapability('worldbook.global.rebind');
+  if (!Array.isArray(names) || names.some(name => !validWorldbookName(name))) fail('invalid');
+  const receipt = await request('worldbook.global.rebind', {names: clone(names)});
+  if (receipt?.ok !== true || !receipt.snapshot) fail('invalid');
+  writeCoordinator.receiveOwnerContext({worldbooks: clone(receipt.snapshot)});
+}
+async function rebindCharWorldbooks(name, books) {
+  requireCapability('worldbook.character.rebind');
+  if (typeof name !== 'string' || !books || typeof books !== 'object' || Array.isArray(books) ||
+      !(books.primary === null || validWorldbookName(books.primary)) || !Array.isArray(books.additional) ||
+      books.additional.some(value => !validWorldbookName(value))) fail('invalid');
+  const receipt = await request('worldbook.character.rebind', {name, primary: books.primary, additional: clone(books.additional)});
+  if (receipt?.ok !== true || !receipt.snapshot) fail('invalid');
+  writeCoordinator.receiveOwnerContext({worldbooks: clone(receipt.snapshot)});
+}
+async function setCurrentCharLorebooks(books) {
+  requireCapability('worldbook.character.replace');
+  if (!books || typeof books !== 'object' || Array.isArray(books) ||
+      Object.keys(books).some(key => !['primary','additional'].includes(key)) ||
+      (own(books,'primary') && !(books.primary === null || validWorldbookName(books.primary))) ||
+      (own(books,'additional') && (!Array.isArray(books.additional) || books.additional.some(name => !validWorldbookName(name))))) fail('invalid');
+  const receipt = await request('worldbook.character.replace', {name: 'current', ...clone(books)});
+  if (receipt?.ok !== true || !receipt.snapshot) fail('invalid');
+  writeCoordinator.receiveOwnerContext({worldbooks: clone(receipt.snapshot)});
+}
+async function reloadIframe() { requireLive(); await flush(); window.location.reload(); }
+
+async function createCharacter(name, character = {}) {
+  requireCapability('character.create');
+  const result = await request('character.create', {name, character: clone(character)});
+  return result.created === true;
+}
+async function createOrReplaceCharacter(name, character = {}) {
+  requireCapability('character.createOrReplace');
+  const result = await request('character.createOrReplace', {name, character: clone(character)});
+  return result.created === true;
+}
+async function deleteCharacter(name, options = {}) {
+  requireCapability('character.delete');
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('invalid');
+  const result = await request('character.delete', {name, delete_chats: options.delete_chats === true});
+  return result.deleted === true;
+}
+async function replaceCharacter(name, character) {
+  requireCapability('character.update');
+  if (!character || typeof character !== 'object' || Array.isArray(character)) fail('invalid');
+  await request('character.update', {name, character: clone(character)});
+}
+async function updateCharacterWith(name, updater) {
+  if (typeof updater !== 'function') fail('invalid');
+  const current = await getCharacter(name);
+  const next = await updater(clone(current));
+  await replaceCharacter(name, next);
+  return clone(next);
+}
+async function importRawCharacter(name, content) {
+  requireCapability('character.import');
+  if (typeof name !== 'string' || !name || !content || typeof content.arrayBuffer !== 'function') fail('invalid');
+  const bytes = new Uint8Array(await content.arrayBuffer());
+  let binary = ''; for (let i = 0; i < bytes.length; i += 0x6000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x6000));
+  return request('character.import', {name, base64: btoa(binary)}).then(() => new Response(''));
+}
+async function importRawChat(name, content) {
+  requireCapability('chat.import');
+  if (typeof name !== 'string' || !name || typeof content !== 'string') fail('invalid');
+  await request('chat.import', {name, content}); return new Response('');
+}
+async function importRawPreset(name, content) {
+  requireCapability('preset.import');
+  if (typeof name !== 'string' || !name || typeof content !== 'string') fail('invalid');
+  const result = await request('preset.import', {name, content}); return result.ok === true;
+}
+async function importRawWorldbook(name, content) {
+  requireCapability('worldbook.import');
+  if (typeof name !== 'string' || !name || typeof content !== 'string') fail('invalid');
+  await request('worldbook.import', {name, content}); return new Response('');
+}
+function getScriptTrees(option = {}) {
+  requireCapability('script.trees');
+  if (!option || typeof option !== 'object' || Array.isArray(option) || option.type !== 'character') fail('unsupported');
+  return request('script.trees', {type: option.type, scriptId: state.context.script_id});
+}
+async function getScriptName() {
+  requireCapability('script.name'); return request('script.name', {type: 'character', scriptId: state.context.script_id});
+}
+async function getScriptInfo() {
+  requireCapability('script.info'); return request('script.info', {type: 'character', scriptId: state.context.script_id});
+}
 const api = {
-  ...unimplementedApi,
+  getTavernFile, uploadTavernFile, deleteTavernFile, getProxyPresetNames,
+  installExtension, uninstallExtension, reinstallExtension, updateExtension,
+  getExtensionInstallationInfo,
+  replaceScriptInfo, rebindGlobalWorldbooks, rebindCharWorldbooks, setCurrentCharLorebooks, reloadIframe,
+  updateFrontendVersion: () => updateHelperVersion('version.frontend.update'),
+  updateTavernHelper: () => updateHelperVersion('version.helper.update'),
   getTavernHelperVersion: () => { requireCapability('getTavernHelperVersion'); return config.version.split('+')[0]; },
-  getFrontendVersion: () => getHostVersion('getFrontendVersion', 'frontend'),
+  getFrontendVersion: () => { requireCapability('getFrontendVersion'); return config.version.split('+')[0]; },
   getTavernVersion: () => getHostVersion('getTavernVersion', 'tavern'),
   getNyxCapabilities: () => capabilities,
   getNyxCapabilityDetails: () => capabilityDetails,
@@ -2084,10 +2717,51 @@ const api = {
     registeredVariableSchemas: Object.freeze([...variableSchemas.keys()]),
     unimplementedCalls: Object.fromEntries(unimplementedCalls),
   }),
-  getChatMessages, setChatMessages, createChatMessages, deleteChatMessages, rotateChatMessages,
+  getChatMessages, setChatMessages, setChatMessage, createChatMessages, deleteChatMessages, rotateChatMessages,
+  createCharacter, createOrReplaceCharacter, deleteCharacter, replaceCharacter, updateCharacterWith,
+  importRawCharacter, importRawChat, importRawPreset, importRawWorldbook, getScriptTrees, getScriptName, getScriptInfo,
+  replaceScriptTrees: async (trees, option = {}) => {
+    requireCapability('script.trees.replace');
+    if (!Array.isArray(trees) || option?.type !== 'character') fail('invalid');
+    return request('script.trees.replace', {type: option.type, scriptId: state.context.script_id, trees: clone(trees)});
+  },
+  updateScriptTreesWith: async (updater, option = {}) => {
+    if (typeof updater !== 'function' || option?.type !== 'character') fail('invalid');
+    const current = await getScriptTrees(option);
+    const next = await updater(clone(current));
+    if (!Array.isArray(next)) fail('invalid');
+    await request('script.trees.update', {type: option.type, scriptId: state.context.script_id, trees: clone(next)});
+    return clone(next);
+  },
+  retrieveDisplayedMessage: async message_id => {
+    requireCapability('message.displayed');
+    if (!Number.isSafeInteger(message_id) || message_id < 0) fail('invalid');
+    return request('message.displayed', {message_id});
+  },
+  getModelList: async custom_api => {
+    requireCapability('model.list');
+    if (!custom_api || typeof custom_api !== 'object' || typeof custom_api.apiurl !== 'string') fail('invalid');
+    return request('model.list', {apiurl: custom_api.apiurl, key: custom_api.key});
+  },
+  registerMacroLike,
+  unregisterMacroLike,
   getVariables, getAllVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
   registerVariableSchema,
-  getCharData, getCurrentCharacterName, getCurrentCharacterId,
+  getCharData, getCharacter, getCharacterIds, getCharacterNames, getChatHistoryBrief, getChatHistoryDetail,
+  getPersona, getPersonaIds, getPersonaNames, getPreset, getLoadedPresetName, getPresetNames,
+  getPresetCatalog, createPreset, createOrReplacePreset, replacePreset, updatePresetWith, deletePreset,
+  renamePreset, setDefaultPreset, loadPreset, setPreset,
+  createPersona, createOrReplacePersona, replacePersona, updatePersonaWith, deletePersona,
+  getCurrentCharacterName, getCurrentCharacterId,
+  getCharAvatarPath, getCurrentPersonaName, getCurrentPersonaId, getPersonaAvatarPath,
+  getTavernHelperExtensionId, getOrCreateChatLorebook, createLorebook,
+  isAdmin, getExtensionStatus, getExtensionType,
+  isInstalledExtension, isPresetNormalPrompt, isPresetPlaceholderPrompt, isPresetSystemPrompt,
+  formatAsDisplayedMessage, formatAsTavernRegexedString, refreshOneMessage,
+  getTavernRegexes, isCharacterTavernRegexesEnabled,
+  getAudioList, getAudioSettings, getCurrentAudio, playAudio, pauseAudio,
+  replaceAudioList, appendAudioList, setAudioSettings, audioEnable, audioMode, audioSelect, audioPlay, audioImport,
+  replaceTavernRegexes, updateTavernRegexesWith, importRawTavernRegex,
   eventOn, eventOnce, eventMakeFirst, eventMakeLast, eventEmit, eventEmitAndWait,
   eventRemoveListener, eventClearEvent, eventClearListener, eventClearAll, tavern_events, iframe_events,
   ...buttonApi(() => state.context.script_id),
@@ -2111,7 +2785,8 @@ const api = {
   getGlobalWorldbookNames,
   replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
   createWorldbook, createOrReplaceWorldbook, deleteWorldbook,
-  rebindChatWorldbook, getOrCreateChatWorldbook,
+  deleteLorebook: deleteWorldbook, rebindChatWorldbook, setChatLorebook,
+  getOrCreateChatWorldbook,
   getLastMessageId: () => Math.max(state.messages.length-1, 0),
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
   getIframeName: () => Number.isSafeInteger(state.context.message_id) ? 'TH-message--' + state.context.message_id + '--0' :
@@ -2138,6 +2813,10 @@ if (!state.context.worldbookSettings &&
 // 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
 const nyxMethods = Object.freeze(new Set([
+  'file.read','file.write','file.delete','preset.proxy.names','script.info.replace',
+  'extension.catalog','extension.install','extension.uninstall','extension.reinstall','extension.update',
+  'worldbook.character.rebind','worldbook.character.replace','worldbook.global.rebind',
+  'version.frontend.update','version.helper.update',
   'state.persist','ui.popup','ui.notice','ui.notice.clear','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
   'vars.replace','resource.document','resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries',
   'resource.worldbook.settings','resource.worldbook.character','resource.worldbook.names',
@@ -3079,6 +3758,7 @@ function attachFrame(frame) {
     owned.clear();
   };
   const scoped = { ...api,
+    reloadIframe: async () => { requireLive(); await flush(); frame.location.reload(); },
     getIframeName: () => frameName() || api.getIframeName(),
     getAllVariables: () => {
       const parts = frameName().split('--'), id = Number(parts[1]);
@@ -3095,6 +3775,7 @@ function attachFrame(frame) {
     eventClearListener: listener => { owned.forEach((_,type) => stop(type,listener)); },
     eventClearAll: clearOwned,
     getScriptId: scriptId,
+    replaceScriptInfo: info => setScriptInfo(scriptId(), info),
     ...buttonApi(scriptId),
     eventOnButton: (name, listener) => listen(buttonEvent(scriptId(), name), listener, false),
     getCurrentMessageId: () => {
@@ -3226,7 +3907,7 @@ Object.assign(bridge, {
   close: () => {
     if (closed) return;
     releaseStDocument(); legacyApi?.release();
-    closed = true; writeCoordinator.close(); variableSchemas.clear(); releaseComposer(); releaseGlobals(); releaseBackgroundScriptUi(); eventClearAll(); prompts.clear(); reservations.clear();
+    closed = true; writeCoordinator.close(); variableSchemas.clear(); macroLikeEntries.clear(); releaseComposer(); releaseGlobals(); releaseBackgroundScriptUi(); eventClearAll(); prompts.clear(); reservations.clear();
     legacyApi?.notify();
     generations.forEach(token => { token.cancelled = true; token.cancel(); });
     generations.clear();

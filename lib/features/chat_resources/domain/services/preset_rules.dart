@@ -48,10 +48,6 @@ enum PresetProblem { invalid, tooLarge }
 PresetProblem? checkPreset(Preset preset) {
   final source = preset.stSource;
   if (source != null) {
-    if (source.document.length > StPresetSource.maxBytes ||
-        source.promptIds.length > ResourceCatalogLimits.prompts) {
-      return PresetProblem.tooLarge;
-    }
     if (source.document.isEmpty ||
         source.promptIds.toSet().length != source.promptIds.length ||
         source.promptIds.any((id) => !ResourceCatalogLimits.validId(id)) ||
@@ -60,27 +56,21 @@ PresetProblem? checkPreset(Preset preset) {
                 source.characterId!.length > StPresetSource.maxCharacterId))) {
       return PresetProblem.invalid;
     }
+    final bindings = source.promptIdentifiers;
+    if (bindings != null &&
+        bindings.keys.any((id) => !ResourceCatalogLimits.validId(id))) {
+      return PresetProblem.invalid;
+    }
   }
   final prompts = preset.prompts;
-  if (prompts.length > ResourceCatalogLimits.prompts) {
-    return PresetProblem.tooLarge;
-  }
   final ids = <String>{};
   final slots = <PresetSlot>{};
-  var length = 0;
   for (final prompt in prompts) {
-    if (prompt.content.length > ResourceCatalogLimits.promptContent) {
-      return PresetProblem.tooLarge;
-    }
-    length += prompt.content.length;
     final slot = prompt.slot;
     final depth = prompt.depth;
     if (!ResourceCatalogLimits.validId(prompt.id) ||
         !ids.add(prompt.id) ||
-        !ResourceCatalogLimits.validLabel(
-          prompt.name,
-          ResourceCatalogLimits.name,
-        ) ||
+        !ResourceCatalogLimits.validStoredLabel(prompt.name) ||
         prompt.content.contains('\u0000') ||
         (slot != null && !slots.add(slot)) ||
         (depth != null &&
@@ -95,13 +85,41 @@ PresetProblem? checkPreset(Preset preset) {
       return PresetProblem.invalid;
     }
   }
-  if (length > ResourceCatalogLimits.presetContent) {
-    return PresetProblem.tooLarge;
+  final orderIds = <String>{};
+  final owners = <String?>{};
+  final historyId = prompts
+      .where((prompt) => prompt.slot == PresetSlot.history)
+      .firstOrNull
+      ?.id;
+  for (final group in preset.promptOrders) {
+    final references = <String>{};
+    if (!ResourceCatalogLimits.validId(group.id) ||
+        !orderIds.add(group.id) ||
+        !owners.add(group.ownerId) ||
+        (group.ownerId != null &&
+            (group.ownerId!.isEmpty ||
+                group.ownerId!.length > StPresetSource.maxCharacterId ||
+                group.ownerId!.contains('\u0000')))) {
+      return PresetProblem.invalid;
+    }
+    for (final entry in group.entries) {
+      if (!ids.contains(entry.promptId) ||
+          !references.add(entry.promptId) ||
+          (entry.promptId == historyId && !entry.enabled)) {
+        return PresetProblem.invalid;
+      }
+    }
+    if (!references.contains(historyId)) return PresetProblem.invalid;
+  }
+  if (preset.promptOrders.isEmpty
+      ? preset.defaultPromptOrderId != null ||
+            preset.selectedPromptOrderId != null
+      : !orderIds.contains(preset.defaultPromptOrderId) ||
+            (preset.selectedPromptOrderId != null &&
+                !orderIds.contains(preset.selectedPromptOrderId))) {
+    return PresetProblem.invalid;
   }
   for (final heading in [preset.newChatPrompt, preset.newExampleChatPrompt]) {
-    if (heading.length > ResourceCatalogLimits.presetHeading) {
-      return PresetProblem.tooLarge;
-    }
     if (heading.contains('\u0000')) {
       return PresetProblem.invalid;
     }

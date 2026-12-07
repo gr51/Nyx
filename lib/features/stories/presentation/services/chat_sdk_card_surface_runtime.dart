@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 
+import '../widgets/chat_inline_card_scope.dart';
 import '../widgets/chat_markdown_body.dart';
 import 'chat_card_surface_runtime.dart';
+import 'chat_conversation_sandbox.dart';
 import 'chat_native_plugin_host.dart';
 
 /// SDK 运行时表面适配器保持稳定身份，宿主变化只替换其当前 registry。
@@ -42,43 +44,19 @@ final class ChatSdkCardSurfaceRuntime implements ChatCardSurfaceRuntime {
 
   @override
   Widget buildPool(ChatCardSurfacePoolRequest request) =>
-      _ChatSdkCardSurfacePoolView(
-        request: request,
+      _ChatSdkCardSurfaceView(
+        request: ChatCardSurfaceRequest(
+          chat: request.chat,
+          fallback: const SizedBox.shrink(),
+          nativeHost: request.nativeHost,
+          characters: request.characters,
+          active: request.active,
+          display: request.display,
+        ),
         host: _host,
         markdown: _markdown,
+        pool: request,
       );
-}
-
-final class _ChatSdkCardSurfacePoolView extends StatelessWidget {
-  const _ChatSdkCardSurfacePoolView({
-    required this.request,
-    required this.host,
-    required this.markdown,
-  });
-
-  final ChatCardSurfacePoolRequest request;
-  final ChatNativePluginHost? host;
-  final PluginMarkdownBuilder markdown;
-
-  @override
-  Widget build(BuildContext context) {
-    final fallback = request.builder(context, emptyChatInlineCardBinding);
-    final session = request.chat.currentSession;
-    if (session == null) return fallback;
-    return _ChatSdkCardSurfaceView(
-      request: ChatCardSurfaceRequest(
-        chat: request.chat,
-        fallback: fallback,
-        characters: request.characters,
-        active: request.active,
-        display: request.display,
-        readVariables: request.readVariables,
-        storageRepository: request.storageRepository,
-      ),
-      host: host,
-      markdown: markdown,
-    );
-  }
 }
 
 final class _ChatSdkCardSurfaceView extends StatefulWidget {
@@ -86,106 +64,174 @@ final class _ChatSdkCardSurfaceView extends StatefulWidget {
     required this.request,
     required this.host,
     required this.markdown,
+    this.pool,
   });
 
   final ChatCardSurfaceRequest request;
   final ChatNativePluginHost? host;
   final PluginMarkdownBuilder markdown;
+  final ChatCardSurfacePoolRequest? pool;
 
   @override
   State<_ChatSdkCardSurfaceView> createState() =>
       _ChatSdkCardSurfaceViewState();
 }
 
-final class _ChatSdkCardSurfaceViewState
-    extends State<_ChatSdkCardSurfaceView> {
+final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
+    implements ChatCardSurfaceSessionHandle {
   StreamSubscription<int>? _changes;
   NyxRenderedContent? _content;
+  ChatNativePluginHost? _boundHost;
+  NyxCardRuntimeRequest? _boundRequest;
+  String? _pluginId;
   Object? _runtime;
   Object? _registrationToken;
   int _generation = 0;
+  bool _released = false;
+  bool _loading = false;
+  Completer<void>? _surfaceRequest;
 
   @override
   void initState() {
     super.initState();
+    widget.request.chat.addListener(_load);
     _bindRegistry();
+    widget.pool?.onHandle(this);
     _load();
   }
 
   @override
+  void releaseAll() {
+    if (_released) return;
+    _released = true;
+    _clear();
+  }
+
+  @override
   void dispose() {
-    _changes?.cancel();
-    _changes = null;
+    _released = true;
+    _generation++;
+    _revokeSurfaceRequest();
+    widget.request.chat.removeListener(_load);
+    unawaited(_changes?.cancel());
     super.dispose();
   }
 
   @override
   void didUpdateWidget(_ChatSdkCardSurfaceView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.host, widget.host)) {
-      _bindRegistry();
+    if (!identical(oldWidget.request.chat, widget.request.chat)) {
+      oldWidget.request.chat.removeListener(_load);
+      widget.request.chat.addListener(_load);
     }
-    if (!identical(oldWidget.host, widget.host) ||
-        oldWidget.request.chat.currentSession?.id !=
-            widget.request.chat.currentSession?.id ||
-        oldWidget.request.chat.currentSession?.character.runtimeProtocol !=
-            widget.request.chat.currentSession?.character.runtimeProtocol) {
-      _load();
+    if (!identical(oldWidget.host, widget.host)) _bindRegistry();
+    if (oldWidget.pool?.onHandle != widget.pool?.onHandle) {
+      widget.pool?.onHandle(this);
     }
+    // chat 是可变宿主，不能通过 oldWidget.chat.currentSession 比较旧身份。
+    _load();
   }
 
   void _bindRegistry() {
-    _changes?.cancel();
-    _changes = widget.host?.registry.changes.listen((_) {
-      if (mounted) _load();
-    });
+    unawaited(_changes?.cancel());
+    _changes = widget.host?.registry.changes.listen((_) => _load());
   }
 
   NyxCardRuntimeRequest? _request() {
-    final session = widget.request.targetSessionId == null
-        ? widget.request.chat.currentSession
-        : widget.request.chat.sessions
-              .where((item) => item.id == widget.request.targetSessionId)
-              .firstOrNull;
-    if (session == null) return null;
-    const prefix = 'requires:';
-    final requires = session.character.tags
-        .where((tag) => tag.startsWith(prefix))
-        .map((tag) => tag.substring(prefix.length).trim())
-        .firstOrNull;
-    return NyxCardRuntimeRequest(
-      cardId: session.character.id,
-      protocol: session.character.runtimeProtocol.name,
-      requires: requires,
-    );
+    final session = widget.request.chat.currentSession;
+    if (session == null ||
+        (widget.request.targetSessionId != null &&
+            session.id != widget.request.targetSessionId)) {
+      return null;
+    }
+    return chatCardRuntimeRequest(session);
+  }
+
+  bool _sameRequest(NyxCardRuntimeRequest? a, NyxCardRuntimeRequest? b) =>
+      a != null &&
+      b != null &&
+      a.cardId == b.cardId &&
+      a.protocol == b.protocol &&
+      a.requires == b.requires;
+
+  void _revokeSurfaceRequest() {
+    final request = _surfaceRequest;
+    _surfaceRequest = null;
+    if (request != null && !request.isCompleted) request.complete();
+  }
+
+  void _clear() {
+    _generation++;
+    _revokeSurfaceRequest();
+    _loading = false;
+    _boundHost = null;
+    _boundRequest = null;
+    _runtime = null;
+    _registrationToken = null;
+    _pluginId = null;
+    if (_content != null && mounted) {
+      setState(() => _content = null);
+    } else {
+      _content = null;
+    }
   }
 
   void _load() {
-    final generation = ++_generation;
+    if (!mounted) return;
     final host = widget.host;
     final request = _request();
-    if (host == null || !host.isCurrent || request == null) {
-      _runtime = null;
-      _registrationToken = null;
-      if (mounted && _content != null) setState(() => _content = null);
+    if (_released ||
+        !widget.request.active ||
+        host == null ||
+        !host.isCurrent ||
+        request == null ||
+        host.sessionId != widget.request.chat.currentSession?.id) {
+      _clear();
       return;
     }
     final resolution = host.registry.cardRuntimeFor(request);
     final runtime = resolution?.runtime;
     final token = resolution?.registrationToken;
     if (runtime is! NyxCardRuntimeSurface || token == null) {
-      _runtime = null;
-      _registrationToken = null;
-      if (mounted && _content != null) setState(() => _content = null);
+      _clear();
       return;
     }
-    final runtimeChanged =
-        !identical(_runtime, runtime) || !identical(_registrationToken, token);
-    if (!runtimeChanged && _content != null) return;
+    final same =
+        identical(_boundHost, host) &&
+        _sameRequest(_boundRequest, request) &&
+        identical(_runtime, runtime) &&
+        identical(_registrationToken, token);
+    if (same && (_loading || _content != null)) return;
+    _clear();
+    _boundHost = host;
+    _boundRequest = request;
     _runtime = runtime;
     _registrationToken = token;
-    if (mounted && _content != null) setState(() => _content = null);
-    unawaited(_build(generation, host, request, runtime, token));
+    _pluginId = resolution!.pluginId;
+    _loading = true;
+    unawaited(_build(_generation, host, request, runtime, token));
+  }
+
+  bool _current(
+    int generation,
+    ChatNativePluginHost host,
+    NyxCardRuntimeRequest request,
+    Object runtime,
+    Object token,
+  ) {
+    if (!mounted ||
+        _released ||
+        !widget.request.active ||
+        generation != _generation ||
+        !host.isCurrent ||
+        !identical(widget.host, host) ||
+        widget.request.chat.currentSession?.id != host.sessionId ||
+        !_sameRequest(_request(), request)) {
+      return false;
+    }
+    final resolution = host.registry.cardRuntimeFor(request);
+    return identical(resolution?.runtime, runtime) &&
+        identical(resolution?.registrationToken, token);
   }
 
   Future<void> _build(
@@ -195,32 +241,96 @@ final class _ChatSdkCardSurfaceViewState
     NyxCardRuntimeSurface runtime,
     Object token,
   ) async {
+    final ended = Completer<void>();
+    _surfaceRequest = ended;
+    bool current() =>
+        identical(_surfaceRequest, ended) &&
+        !ended.isCompleted &&
+        _current(generation, host, request, runtime, token);
     final NyxRenderedContent? content;
     try {
-      content = await runtime.buildSurface(request);
+      await host.attachCardRuntime(request);
+      if (!current()) return;
+      content = await runtime.buildSurface(
+        NyxCardRuntimeRequest(
+          cardId: request.cardId,
+          protocol: request.protocol,
+          requires: request.requires,
+          isCurrent: current,
+          revoked: ended.future,
+        ),
+      );
     } on Object {
+      if (generation == _generation) _loading = false;
       return;
+    } finally {
+      if (identical(_surfaceRequest, ended)) _surfaceRequest = null;
+      if (!ended.isCompleted) ended.complete();
     }
-    if (!mounted ||
-        generation != _generation ||
-        !host.isCurrent ||
-        !identical(widget.host, host) ||
-        !identical(_runtime, runtime) ||
-        !identical(_registrationToken, token)) {
-      return;
-    }
-    final resolution = host.registry.cardRuntimeFor(request);
-    if (!identical(resolution?.runtime, runtime) ||
-        !identical(resolution?.registrationToken, token)) {
-      return;
-    }
-    setState(() => _content = content);
+    if (!_current(generation, host, request, runtime, token)) return;
+    setState(() {
+      _loading = false;
+      _content = content;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    Widget buildConversation(
+      BuildContext context,
+      ChatInlineCardBinding binding,
+    ) =>
+        widget.pool?.builder(context, binding) ??
+        ChatInlineCompatibilityScope(
+          messageKey: binding.messageKey,
+          card: binding.card,
+          child: widget.request.fallback,
+        );
     final content = _content;
-    if (content == null) return widget.request.fallback;
-    return buildPluginContent(context, content, widget.markdown);
+    final host = _boundHost;
+    final request = _boundRequest;
+    final runtime = _runtime;
+    final token = _registrationToken;
+    final generation = _generation;
+    final pluginId = _pluginId;
+    final current =
+        content != null &&
+        host != null &&
+        request != null &&
+        runtime != null &&
+        token != null &&
+        pluginId != null &&
+        _current(generation, host, request, runtime, token);
+    if (!current) {
+      return buildConversation(context, emptyChatInlineCardBinding);
+    }
+    bool isCurrent() => _current(generation, host, request, runtime, token);
+    if (content case NyxScriptSandboxContent(:final document)
+        when document.useConversationDocuments) {
+      if (document.protocol != request.protocol) {
+        return buildConversation(context, emptyChatInlineCardBinding);
+      }
+      return ChatConversationSandbox(
+        key: ObjectKey(token),
+        request: widget.request,
+        registry: host.registry,
+        pluginId: pluginId,
+        cardId: request.cardId,
+        document: document,
+        isCurrent: isCurrent,
+        buildConversation: buildConversation,
+        inlineMessageFilter: widget.pool?.inlineMessageFilter,
+      );
+    }
+    return buildPluginContent(
+      context,
+      content,
+      widget.markdown,
+      registry: host.registry,
+      pluginId: pluginId,
+      cardId: request.cardId,
+      protocol: request.protocol,
+      isCurrent: isCurrent,
+    );
   }
 }

@@ -16,6 +16,7 @@ SnackBar smartImportFeedback({
   final missing = [
     if (result.worldbookLost) '世界书',
     if (result.regexLost) '正则',
+    if (result.catalogResourcesLost) '附带资源',
   ];
   final String outcome;
   if (result.character case final saved?) {

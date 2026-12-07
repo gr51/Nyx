@@ -9,7 +9,11 @@ final class StPresetSource {
     required List<String> promptIds,
     this.characterId,
     this.bindingVersion = StPresetBindingVersion.normalOnly,
-  }) : promptIds = List.unmodifiable(promptIds);
+    Map<String, String?>? promptIdentifiers,
+  }) : promptIds = List.unmodifiable(promptIds),
+       promptIdentifiers = promptIdentifiers == null
+           ? null
+           : Map.unmodifiable(promptIdentifiers);
 
   static const maxBytes = 2 * 1024 * 1024;
   static const maxCharacterId = 96;
@@ -25,11 +29,21 @@ final class StPresetSource {
   final String? characterId;
   final StPresetBindingVersion bindingVersion;
 
+  /// Complete bindings for normalized definitions, including deleted rows.
+  /// A null map identifies the historical single-order representation.
+  final Map<String, String?>? promptIdentifiers;
+
   StPresetSource remapIds(Map<String, String> ids) => StPresetSource(
     document: document,
     promptIds: [for (final id in promptIds) ids[id] ?? id],
     characterId: characterId,
     bindingVersion: bindingVersion,
+    promptIdentifiers: promptIdentifiers == null
+        ? null
+        : {
+            for (final entry in promptIdentifiers!.entries)
+              ids[entry.key] ?? entry.key: entry.value,
+          },
   );
 
   @override
@@ -38,22 +52,37 @@ final class StPresetSource {
       other.document == document &&
       other.characterId == characterId &&
       other.bindingVersion == bindingVersion &&
+      _sameBindings(other.promptIdentifiers, promptIdentifiers) &&
       other.promptIds.length == promptIds.length &&
-      Iterable.generate(promptIds.length).every(
-        (index) => other.promptIds[index] == promptIds[index],
-      );
+      Iterable.generate(promptIds.length)
+          .every((index) => other.promptIds[index] == promptIds[index]);
 
   @override
   int get hashCode => Object.hash(
     document,
     characterId,
     bindingVersion,
+    promptIdentifiers == null
+        ? null
+        : Object.hashAllUnordered(
+            promptIdentifiers!.entries.map(
+              (entry) => Object.hash(entry.key, entry.value),
+            ),
+          ),
     Object.hashAll(promptIds),
   );
 
   @override
   String toString() => 'StPresetSource(<redacted>)';
 }
+
+bool _sameBindings(Map<String, String?>? a, Map<String, String?>? b) =>
+    a == null || b == null
+    ? a == b
+    : a.length == b.length &&
+          a.entries.every(
+            (entry) => b.containsKey(entry.key) && b[entry.key] == entry.value,
+          );
 
 /// Static diagnostics use fixed field names and array positions only. They
 /// never contain identifiers, prompt text, URLs or arbitrary external keys.

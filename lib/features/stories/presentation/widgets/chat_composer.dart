@@ -1,4 +1,5 @@
 // 渲染三种聊天输入区样式，承载草稿、语音输入与快捷操作，按外观配置跳过玻璃模糊并遵循发送键设置。
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -13,8 +14,10 @@ import 'package:nyx/features/speech_input/presentation/widgets/speech_input_butt
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 
 import '../view_models/chat_input_state.dart';
+import 'chat_draft_field.dart';
 import 'chat_send_key_scope.dart';
 import 'chat_image_strip.dart';
+import 'chat_resize_grip.dart';
 
 /// 将会话快照缩减为输入权限，草稿和菜单变化不触发整块输入区重建。
 class ChatInputStateBuilder extends StatefulWidget {
@@ -99,6 +102,8 @@ class ChatComposer extends StatefulWidget {
 
 class _ChatComposerState extends State<ChatComposer> {
   bool _focused = false;
+  double? _editorHeight;
+  final _editorKey = GlobalKey();
 
   bool get _inputEnabled =>
       widget.inputState?.value.inputEnabled ?? widget.inputEnabled;
@@ -112,7 +117,10 @@ class _ChatComposerState extends State<ChatComposer> {
 
   void _submit() {
     final text = widget.controller.text.trim();
-    if ((text.isEmpty && !ChatImageDraftScope.hasImages(context)) || !_canSend) return;
+    if ((text.isEmpty && !ChatImageDraftScope.hasImages(context)) ||
+        !_canSend) {
+      return;
+    }
     if (widget.onSubmit != null) {
       widget.onSubmit!(
         text,
@@ -158,6 +166,12 @@ class _ChatComposerState extends State<ChatComposer> {
     final needsBlur = hasTexture && !nyx.glassDegradeOnLowPerf;
     final duration = NyxMotion.duration(context, NyxMotion.short);
     final isDark = theme.brightness == Brightness.dark;
+    final editorHeight = _editorHeight == null
+        ? null
+        : math.min(
+            _editorHeight!,
+            ChatResizeGrip.maximumHeightOf(context, 0.42),
+          );
     final editorColor = _focused
         ? colors.surface
         : Color.lerp(colors.surface, colors.surfaceContainerLow, 0.35)!;
@@ -216,6 +230,14 @@ class _ChatComposerState extends State<ChatComposer> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              ChatResizeGrip(
+                value: editorHeight,
+                currentHeight: () => _editorKey.currentContext?.size?.height,
+                label: '调整输入框高度',
+                minimum: 44,
+                maximumFraction: 0.42,
+                onChanged: (height) => setState(() => _editorHeight = height),
+              ),
               const PluginSlotHost(slot: PluginSlotId.composerSuggestions),
               const ChatDraftImageStrip(),
               if (toolbar)
@@ -282,8 +304,20 @@ class _ChatComposerState extends State<ChatComposer> {
                       const SizedBox(width: 4),
                       Expanded(
                         key: const ValueKey('composer-editor'),
-                        child:
-                            widget.editor ?? _buildEditor(theme, inputEnabled),
+                        child: SizedBox(
+                          key: _editorKey,
+                          height: editorHeight,
+                          child: ChatDraftLayout(
+                            fillHeight: editorHeight != null,
+                            child:
+                                widget.editor ??
+                                _buildEditor(
+                                  theme,
+                                  inputEnabled,
+                                  editorHeight != null,
+                                ),
+                          ),
+                        ),
                       ),
                       if (!toolbar && expandButton != null) ...[
                         const SizedBox(width: 2),
@@ -357,7 +391,7 @@ class _ChatComposerState extends State<ChatComposer> {
     );
   }
 
-  Widget _buildEditor(ThemeData theme, bool inputEnabled) {
+  Widget _buildEditor(ThemeData theme, bool inputEnabled, bool fillHeight) {
     final colors = theme.colorScheme;
     final sendKey = chatSendKeyBehavior(context, _submit, widget.controller);
     return Focus(
@@ -373,8 +407,12 @@ class _ChatComposerState extends State<ChatComposer> {
           textInputAction: sendKey.action,
           onSubmitted: sendKey.onSubmitted,
           onEditingComplete: sendKey.onEditingComplete,
-          minLines: 1,
-          maxLines: 4,
+          minLines: fillHeight ? null : 1,
+          maxLines: fillHeight ? null : 4,
+          expands: fillHeight,
+          textAlignVertical: fillHeight
+              ? TextAlignVertical.top
+              : TextAlignVertical.center,
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           decoration: InputDecoration(
             hintText: '输入对话或 *动作*…',
@@ -392,9 +430,7 @@ class _ChatComposerState extends State<ChatComposer> {
             ),
             isDense: true,
           ),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurface,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
         ),
       ),
     );

@@ -118,9 +118,8 @@ abstract final class StChatStreamMapper {
     ChatSessionSnapshot snapshot,
     String userName,
   ) {
-    final archive = StChatArchive.header(snapshot.id, stream.chatMetadata);
-    if (archive == null) {
-      return StChatHeader.fromJson({
+    return archivedHeader(snapshot.id, stream.chatMetadata) ??
+      StChatHeader.fromJson({
         'user_name': userName,
         // 原生聊天的历史角色名来自已有消息，角色卡更新不改写旧 JSONL 头。
         'character_name':
@@ -133,11 +132,19 @@ abstract final class StChatStreamMapper {
         'create_date': snapshot.createdAt.toUtc().toIso8601String(),
         'chat_metadata': stream.chatMetadata,
       });
-    }
+  }
+
+  /// Restores fields from an imported header and applies current metadata.
+  static StChatHeader? archivedHeader(
+    String sessionId,
+    Map<String, Object?> metadata,
+  ) {
+    final archive = StChatArchive.header(sessionId, metadata);
+    if (archive == null) return null;
     final fields = archive['fields']! as Map<String, Object?>;
     final original = fields['chat_metadata']! as Map<String, Object?>;
     final current = StChatMessageData.envelopePayload(
-      stream.chatMetadata,
+      metadata,
       original,
     );
     final baseline = <String, Object?>{
@@ -156,11 +163,12 @@ abstract final class StChatStreamMapper {
     ChatMessageRecord message,
     String userName,
     ChatTurn? legacy,
-  ) {
+  ) => archivedMessage(message) ?? _nativeMessage(message, userName, legacy);
+
+  /// Restores an imported record with its edits and original candidate slots.
+  static StChatMessage? archivedMessage(ChatMessageRecord message) {
     final archive = StChatArchive.message(message.id, message.extra);
-    if (archive == null) {
-      return _nativeMessage(message, userName, legacy);
-    }
+    if (archive == null) return null;
     final row = StChatMessage.fromJson(
       archive['fields']! as Map<String, Object?>,
     );

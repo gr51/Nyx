@@ -27,6 +27,11 @@ abstract interface class SessionMemoryRepository implements MemoryRepository {
   );
 }
 
+/// 可选能力：删除会话时同时删除该会话的记忆文档。
+abstract interface class SessionMemoryDeletion {
+  Future<void> deleteSessionMemory(String sessionId);
+}
+
 final _unsafeSessionId = RegExp(r'[\\/%?#:*"<>|\x00-\x1f\x7f]');
 
 bool isValidMemorySessionId(String id) =>

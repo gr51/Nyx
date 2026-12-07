@@ -127,7 +127,7 @@ final class CharacterEditorViewModel extends ChangeNotifier {
     }
   }
 
-  bool get supportsDepthPrompt => original?.format != CharacterCardFormat.nyxCard;
+  bool get supportsDepthPrompt => true;
 
   /// 已有角色才能单独增删表情立绘；新建卡需先保存。
   bool get canEditExpressions =>
@@ -294,7 +294,7 @@ final class CharacterEditorViewModel extends ChangeNotifier {
       role: role,
     ),
     tags: _template?.tags ?? const [], source: TestCharacterSource.imported,
-    format: original?.format ?? CharacterCardFormat.v3,
+    format: original?.format ?? CharacterCardFormat.nyxCard,
     hasLorebook: original?.hasLorebook ?? false,
   );
 

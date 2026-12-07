@@ -1,5 +1,4 @@
 // 严格读取资源目录 JSON 的字段：键集合必须完全一致，类型不符即视为损坏。
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 
 /// [value] as an object with exactly [keys]; anything else is malformed.
@@ -12,15 +11,15 @@ Map<String, dynamic> jsonObject(Object? value, Set<String> keys) {
   return value;
 }
 
-/// A list of at most [max] items. A longer one is refused as too large.
+/// A typed list, optionally bounded for a finite format field.
 List<dynamic> jsonList(
   Map<String, dynamic> map,
   String key, {
-  int max = ResourceCatalogLimits.resourcesPerKind,
+  int? max,
 }) {
   final value = map[key];
   if (value is! List) throw const FormatException();
-  if (value.length > max) {
+  if (max != null && value.length > max) {
     throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
   }
   return value;
@@ -44,11 +43,11 @@ bool jsonBool(Map<String, dynamic> map, String key) {
   return value;
 }
 
-/// A list of at most [max] strings.
+/// A string list, optionally bounded for a finite format field.
 List<String> jsonStrings(
   Map<String, dynamic> map,
   String key, {
-  required int max,
+  int? max,
 }) {
   final values = jsonList(map, key, max: max);
   if (values.any((value) => value is! String)) throw const FormatException();

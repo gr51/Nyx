@@ -3,7 +3,11 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_manifest.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
-NyxPluginRelease chatScriptRelease(PluginManifest manifest, String digest) {
+NyxPluginRelease chatScriptRelease(
+  PluginManifest manifest,
+  String digest, {
+  required Set<String> permissions,
+}) {
   final raw = manifest.contributions ?? const <String, Object?>{};
   final contribution = PluginContributionManifest.fromJson(raw);
   return NyxPluginRelease(
@@ -15,10 +19,7 @@ NyxPluginRelease chatScriptRelease(PluginManifest manifest, String digest) {
       contributions: PluginContributionManifest(
         slots: contribution.slots,
         settingsSchema: contribution.settingsSchema,
-        permissions: {
-          ...contribution.permissions,
-          ...manifest.capabilities.map((capability) => capability.id),
-        },
+        permissions: permissions,
         dependencies: contribution.dependencies,
       ),
     ),

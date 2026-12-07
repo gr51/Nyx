@@ -1,12 +1,14 @@
 // 将应用注入的卡片展示插件挂入聊天界面，按协议选择并统一释放旧表面。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/variable_address.dart';
 import '../../domain/models/variable_snapshot.dart';
 import '../../domain/repositories/card_storage_repository.dart';
 import '../services/chat_card_session_host.dart';
+import '../services/chat_native_plugin_host.dart';
 import '../services/chat_card_surface_runtime.dart';
 import '../view_models/chat_display_text.dart';
 import '../view_models/chat_variable_view.dart';
@@ -15,7 +17,7 @@ export '../services/chat_card_surface_runtime.dart';
 export 'chat_inline_card_scope.dart';
 
 String? _currentProtocol(ChatCardSessionHost chat) =>
-    chat.currentSession?.character.runtimeProtocol.name;
+    chat.currentSession?.character.runtimeProtocolId;
 
 /// 单张卡片视图；没有匹配的已注入插件时保持原生正文。
 class ChatCompatibilitySurface extends StatelessWidget {
@@ -30,10 +32,12 @@ class ChatCompatibilitySurface extends StatelessWidget {
     this.inlineMounted = false,
     this.onInlineCardChanged,
     this.display,
+    this.nativeHost,
     this.readVariables,
     this.variables,
     this.messageVariables = const {},
     this.storageRepository,
+    this.modelConnectionRepository,
   });
 
   final ChatCardSessionHost chat;
@@ -45,10 +49,12 @@ class ChatCompatibilitySurface extends StatelessWidget {
   final bool inlineMounted;
   final void Function(String? messageKey, Widget? card)? onInlineCardChanged;
   final ChatDisplayText? display;
+  final ChatNativePluginHost? nativeHost;
   final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
   readVariables;
   final VariableSnapshot? variables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
   final Map<String, VariableAddress> messageVariables;
 
   @override
@@ -59,13 +65,14 @@ class ChatCompatibilitySurface extends StatelessWidget {
         : chat.sessions.where((session) => session.id == targetId).firstOrNull;
     final runtime = resolveChatCardSurface(
       runtimes,
-      target?.character.runtimeProtocol.name,
+      target?.character.runtimeProtocolId,
     );
     if (runtime == null) return fallback;
     return runtime.buildSurface(
       ChatCardSurfaceRequest(
         chat: chat,
         fallback: fallback,
+        nativeHost: nativeHost,
         characters: characters,
         active: active,
         targetSessionId: targetSessionId,
@@ -76,6 +83,7 @@ class ChatCompatibilitySurface extends StatelessWidget {
         variables: variables,
         messageVariables: messageVariables,
         storageRepository: storageRepository,
+        modelConnectionRepository: modelConnectionRepository,
       ),
     );
   }
@@ -93,8 +101,10 @@ class ChatCompatibilitySurfacePool extends StatefulWidget {
     this.inlineLayout,
     this.inlineMessageFilter,
     this.display,
+    this.nativeHost,
     this.readVariables,
     this.storageRepository,
+    this.modelConnectionRepository,
     this.maxRetainedSessions = 3,
   });
 
@@ -107,9 +117,11 @@ class ChatCompatibilitySurfacePool extends StatefulWidget {
   final Object? inlineLayout;
   final bool Function(String messageKey)? inlineMessageFilter;
   final ChatDisplayText? display;
+  final ChatNativePluginHost? nativeHost;
   final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
   readVariables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
   final int maxRetainedSessions;
 
   @override
@@ -193,6 +205,7 @@ class ChatCompatibilitySurfacePoolState
           chat: widget.chat,
           builder: widget.builder,
           onHandle: (handle) => _bindHandle(binding, handle),
+          nativeHost: widget.nativeHost,
           characters: widget.characters,
           active: widget.active && selected != null,
           inlineLayout: widget.inlineLayout,
@@ -200,6 +213,7 @@ class ChatCompatibilitySurfacePoolState
           display: widget.display,
           readVariables: widget.readVariables,
           storageRepository: widget.storageRepository,
+          modelConnectionRepository: widget.modelConnectionRepository,
           maxRetainedSessions: widget.maxRetainedSessions,
         ),
       ),

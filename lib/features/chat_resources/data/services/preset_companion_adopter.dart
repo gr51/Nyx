@@ -104,6 +104,7 @@ final class PresetCompanionAdopter {
     required String presetId,
     required String presetName,
     required List<int> presetBytes,
+    void Function()? checkCurrent,
   }) async {
     if (!ResourceCatalogLimits.validId(presetId)) {
       throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
@@ -126,10 +127,6 @@ final class PresetCompanionAdopter {
         skipped++;
         continue;
       }
-      if (catalog.regexRules.length >= ResourceCatalogLimits.resourcesPerKind) {
-        skipped += scripts.length - index;
-        break;
-      }
       try {
         final rule = importStRegexScripts(
           utf8.encode(jsonEncode([scripts[index]])),
@@ -137,7 +134,13 @@ final class PresetCompanionAdopter {
           scriptType: RegexScriptType.preset,
           newId: () => id,
         ).single;
-        catalog = await _catalog.create(rule);
+        catalog = checkCurrent == null
+            ? await _catalog.create(rule)
+            : await _catalog.addGuarded(
+                rule,
+                expectedRevision: catalog.revision,
+                checkCurrent: checkCurrent,
+              );
         adopted++;
       } on ResourceImportException {
         skipped++;
@@ -182,8 +185,9 @@ final class PresetCompanionAdopter {
 /// not an execution grant. Append semantics themselves stay untouched.
 Future<void> adoptPresetCompanionRegexScripts(
   ResourceCatalogRepository catalog,
-  Iterable<Preset> presets,
-) async {
+  Iterable<Preset> presets, {
+  void Function()? checkCurrent,
+}) async {
   final adopter = PresetCompanionAdopter(catalog);
   for (final preset in presets) {
     final document = preset.stSource?.document;
@@ -193,6 +197,7 @@ Future<void> adoptPresetCompanionRegexScripts(
         presetId: preset.id,
         presetName: preset.name,
         presetBytes: utf8.encode(document),
+        checkCurrent: checkCurrent,
       );
     } catch (_) {
       // 资源已保存；附带正则收编失败不回滚，也不变成可重试的导入失败。

@@ -70,10 +70,18 @@ abstract final class _StreamMapper {
     required bool allowAssistantOnly,
     required bool stableCandidateIds,
   }) {
+    final openingId = root['openingMessageId'];
+    if (openingId != null && openingId is! String) {
+      ChatSessionMapper._invalid();
+    }
     final records = _list(root['messages'], ChatMessageStream.maxMessages);
     final messages = [
       for (final raw in records)
-        _readMessage(raw, stableCandidateIds: stableCandidateIds),
+        _readMessage(
+          raw,
+          stableCandidateIds: stableCandidateIds,
+          isOpening: raw is Map<String, Object?> && raw['id'] == openingId,
+        ),
     ];
     final byId = {for (final message in messages) message.id: message};
     final links = <ChatTurnLink>[];
@@ -179,10 +187,6 @@ abstract final class _StreamMapper {
         ),
       );
     }
-    final openingId = root['openingMessageId'];
-    if (openingId != null && openingId is! String) {
-      ChatSessionMapper._invalid();
-    }
     return ChatMessageStream(
       messages: messages,
       turnLinks: links,
@@ -254,6 +258,7 @@ abstract final class _StreamMapper {
   static ChatMessageRecord _readMessage(
     Object? raw, {
     required bool stableCandidateIds,
+    required bool isOpening,
   }) {
     final m = ChatSessionMapper._object(raw, {
       'id',
@@ -269,9 +274,10 @@ abstract final class _StreamMapper {
       'createdAt',
       if (stableCandidateIds) 'candidateIds',
     });
-    final swipes = _list(m['swipes'], ChatMessageRecord.maxSwipes);
-    final variables = _list(m['variables'], ChatMessageRecord.maxSwipes);
-    final info = _list(m['swipeInfo'], ChatMessageRecord.maxSwipes);
+    final limit = isOpening ? null : ChatMessageRecord.maxSwipes;
+    final swipes = _list(m['swipes'], limit);
+    final variables = _list(m['variables'], limit);
+    final info = _list(m['swipeInfo'], limit);
     final selected = m['swipeId'];
     final hidden = m['hidden'];
     if (swipes.any((s) => s is! String) ||
@@ -281,30 +287,50 @@ abstract final class _StreamMapper {
         info.length != swipes.length) {
       ChatSessionMapper._invalid();
     }
-    return ChatMessageRecord(
-      id: ChatSessionMapper._text(m, 'id', 160),
-      role: ChatSessionMapper._enum(ChatMessageRole.values, m['role']),
-      name: ChatSessionMapper._text(m, 'name', ChatMessageRecord.maxNameLength),
-      hidden: hidden,
-      mes: ChatSessionMapper._text(
-        m,
-        'mes',
-        ChatSessionMapper.maxAssistantText,
-      ),
-      swipes: swipes.cast<String>(),
-      swipeId: selected,
-      candidateIds: stableCandidateIds
-          ? _candidateIds(m['candidateIds'])
-          : null,
-      variables: [for (final v in variables) _map(v)],
-      swipeInfo: [for (final v in info) _map(v)],
-      extra: _map(m['extra']),
-      createdAt: ChatSessionMapper._date(m, 'createdAt'),
-    );
+    return isOpening
+        ? ChatMessageRecord.opening(
+            id: ChatSessionMapper._text(m, 'id', 160),
+            role: ChatSessionMapper._enum(ChatMessageRole.values, m['role']),
+            name: ChatSessionMapper._text(m, 'name', null),
+            hidden: hidden,
+            mes: ChatSessionMapper._text(m, 'mes', null),
+            swipes: swipes.cast<String>(),
+            swipeId: selected,
+            candidateIds: stableCandidateIds
+                ? _candidateIds(m['candidateIds'], swipes.length)
+                : null,
+            variables: [for (final v in variables) _map(v)],
+            swipeInfo: [for (final v in info) _map(v)],
+            extra: _map(m['extra']),
+            createdAt: ChatSessionMapper._date(m, 'createdAt'),
+          )
+        : ChatMessageRecord(
+            id: ChatSessionMapper._text(m, 'id', 160),
+            role: ChatSessionMapper._enum(ChatMessageRole.values, m['role']),
+            name: ChatSessionMapper._text(m, 'name', null),
+            hidden: hidden,
+            mes: ChatSessionMapper._text(
+              m,
+              'mes',
+              ChatSessionMapper.maxAssistantText,
+            ),
+            swipes: swipes.cast<String>(),
+            swipeId: selected,
+            candidateIds: stableCandidateIds
+                ? _candidateIds(m['candidateIds'])
+                : null,
+            variables: [for (final v in variables) _map(v)],
+            swipeInfo: [for (final v in info) _map(v)],
+            extra: _map(m['extra']),
+            createdAt: ChatSessionMapper._date(m, 'createdAt'),
+          );
   }
 
-  static List<String> _candidateIds(Object? raw) {
-    final values = _list(raw, ChatMessageRecord.maxSwipes);
+  static List<String> _candidateIds(
+    Object? raw, [
+    int limit = ChatMessageRecord.maxSwipes,
+  ]) {
+    final values = _list(raw, limit);
     if (values.any((value) => value is! String)) {
       ChatSessionMapper._invalid();
     }
@@ -318,11 +344,11 @@ abstract final class _StreamMapper {
     return raw;
   }
 
-  static List<Object?> _list(Object? raw, int limit) {
+  static List<Object?> _list(Object? raw, int? limit) {
     if (raw is! List<Object?>) {
       ChatSessionMapper._invalid();
     }
-    if (raw.length > limit) {
+    if (limit != null && raw.length > limit) {
       ChatSessionMapper._tooLarge();
     }
     return raw;

@@ -4,8 +4,18 @@ import 'variable_write_port.dart';
 
 /// One activation only. Reopening even the same chat requires a new lease.
 final class VariableWriteLease {
+  VariableWriteLease({this._isCurrent});
+
+  final bool Function()? _isCurrent;
   bool _active = true;
-  bool get isActive => _active;
+  bool get isActive {
+    if (!_active) return false;
+    try {
+      return _isCurrent?.call() ?? true;
+    } on Object {
+      return false;
+    }
+  }
   void revoke() => _active = false;
 
   @override

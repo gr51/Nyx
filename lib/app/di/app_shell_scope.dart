@@ -10,10 +10,13 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/model_settings/domain/services/model_configuration_validation.dart';
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/plugins/data/services/application_plugin_imports.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
+import 'package:flutter/foundation.dart' show Listenable;
 
 import 'app_memory_services.dart';
 
@@ -33,7 +36,9 @@ final class AppShellScope {
     RuleRepository? rules,
     CardStorageRepository? cardStorage,
     required this.plugins,
+    required PluginSessionStateRepository pluginStates,
   }) : appearance = NyxAppearanceController(repository: appearanceRepository),
+       pluginImports = ApplicationPluginImports(plugins, pluginStates),
        memoryVectors = AppMemoryServices(connections: connections),
        backgrounds = BackgroundImageViewModel(backgroundImageRepository),
        customStyle = CustomStyleViewModel(repository: customStyleRepository),
@@ -59,6 +64,9 @@ final class AppShellScope {
   final ChatPersistenceOwner chatPersistence;
   final OnboardingViewModel onboarding;
   final PluginInstallationRepository plugins;
+  final ApplicationPluginImports pluginImports;
+
+  Listenable get pluginChanges => _PluginInstallationListenable(plugins);
 
   final _unregisterWriters = <void Function()>[];
 
@@ -70,6 +78,7 @@ final class AppShellScope {
       backgrounds,
       customStyle,
       chatPersistence,
+      pluginImports,
     ]) {
       _unregisterWriters.add(register(owner));
     }
@@ -78,7 +87,7 @@ final class AppShellScope {
   Future<void> load({Future<void>? entranceReady}) async {
     await Future.wait<void>([
       onboarding.load(),
-      plugins.load(),
+      pluginImports.load(),
       appearance.ready,
       backgrounds.ready,
       customStyle.load(),
@@ -87,6 +96,7 @@ final class AppShellScope {
   }
 
   Future<void> dispose() async {
+    pluginImports.dispose();
     // 新作用域加载失败时，注册表仍会收尾已接收的 I/O，但不能恢复这些缓存。
     for (final unregister in _unregisterWriters) {
       unregister();
@@ -99,4 +109,17 @@ final class AppShellScope {
     await memoryVectors.close();
     await chatPersistence.close();
   }
+}
+
+final class _PluginInstallationListenable implements Listenable {
+  const _PluginInstallationListenable(this._repository);
+
+  final PluginInstallationRepository _repository;
+
+  @override
+  void addListener(void Function() listener) => _repository.addListener(listener);
+
+  @override
+  void removeListener(void Function() listener) =>
+      _repository.removeListener(listener);
 }

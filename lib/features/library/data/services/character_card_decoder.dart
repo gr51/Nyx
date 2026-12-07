@@ -11,15 +11,17 @@ import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_expression.dart';
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_document_fields.dart';
 import 'character_expression_assets.dart';
 import 'nyxcard_document_codec.dart';
 import 'png_character_metadata.dart';
 
-CharacterImportDraft decodeCharacterFile(Uint8List bytes) {
-  if (bytes.length > maxCardFileBytes) _tooLarge();
+CharacterImportDraft decodeCharacterFile(
+  Uint8List bytes, {
+  bool nativeOnly = false,
+}) {
   if (isPng(bytes)) {
+    if (nativeOnly) _unsupportedCard();
     final metadata = inspectCharacterPng(bytes);
     if (metadata == null) {
       throw const CharacterImportException(
@@ -37,31 +39,55 @@ CharacterImportDraft decodeCharacterFile(Uint8List bytes) {
     throw const CharacterImportException(CharacterImportIssue.unsupported);
   }
   final root = _jsonObject(bytes);
+  if (nativeOnly && root['format'] != nyxCardDocumentFormat) _unsupportedCard();
   final (format, fields) = _cardFields(root);
   return CharacterImportDraft(
     card: _mapCard(
       fields,
       format: format,
       id: _idFor(bytes),
+      declaredRuntime: _declaredRuntime(root, format),
       expressionSprites: characterExpressionSpritesOf(root),
+      hasNativeWorldbook: _hasNativeWorldbook(root, format),
     ),
     sourceDocument: bytes,
     portraitBytes: _embeddedPortrait(fields['avatar']),
   );
 }
 
-CharacterCard decodeCharacterDocument(Uint8List bytes, {required String id}) {
+CharacterCard decodeCharacterDocument(
+  Uint8List bytes, {
+  required String id,
+  bool nativeOnly = false,
+}) {
   final root = _jsonObject(bytes);
+  if (nativeOnly && root['format'] != nyxCardDocumentFormat) _unsupportedCard();
   final (format, fields) = _cardFields(root);
   return _mapCard(
     fields,
     format: format,
     id: id,
+    declaredRuntime: _declaredRuntime(root, format),
     expressionSprites: characterExpressionSpritesOf(root),
+    hasNativeWorldbook: _hasNativeWorldbook(root, format),
   );
 }
 
 String _idFor(Uint8List bytes) => 'import-${sha256.convert(bytes)}';
+
+Never _unsupportedCard() =>
+    throw const CharacterImportException(CharacterImportIssue.unsupported);
+
+String? _declaredRuntime(Map<String, Object?> root, CharacterCardFormat format) {
+  if (format != CharacterCardFormat.nyxCard || !root.containsKey('runtime')) {
+    return null;
+  }
+  final runtime = root['runtime'];
+  if (runtime is! Map || runtime['protocol'] is! String) _invalidCard();
+  final protocol = runtime['protocol'] as String;
+  if (!CharacterCard.isValidRuntimeProtocol(protocol)) _invalidCard();
+  return protocol;
+}
 
 bool _looksLikeJson(Uint8List bytes) {
   final bom =
@@ -90,7 +116,6 @@ Uint8List _decodeMetadata(Uint8List text) {
 }
 
 Map<String, dynamic> _jsonObject(Uint8List bytes) {
-  if (bytes.length > maxCardDocumentBytes) _tooLarge();
   try {
     final text = utf8.decode(bytes);
     _checkRootCardDiscriminators(text);
@@ -187,7 +212,7 @@ CharacterCardFormat? characterCardFormatForEnvelope({
     final result = decodeNyxCardObject(root);
     if (result is! NyxCardDocumentSuccess) _invalidCard();
     final card = characterDocumentFields(result.document);
-    return (format, nyxCardNarrativeFields(card));
+    return (format, card);
   }
   final fields = format == CharacterCardFormat.v1 ? root : root['data'];
   if (fields is! Map<String, dynamic>) _invalidCard();
@@ -202,10 +227,12 @@ CharacterCard _mapCard(
   Map<String, dynamic> fields, {
   required String id,
   required CharacterCardFormat format,
+  String? declaredRuntime,
   CharacterExpressionSprites expressionSprites = const {},
+  bool hasNativeWorldbook = false,
 }) {
   final name = _text(fields, 'name').trim();
-  if (name.isEmpty || name.length > maxCardNameLength) _invalidCard();
+  if (name.isEmpty) _invalidCard();
   final description = _text(fields, 'description');
   final opening = _text(fields, 'first_mes');
   final personality = _text(fields, 'personality');
@@ -218,29 +245,15 @@ CharacterCard _mapCard(
   final creatorNotes = notes.isEmpty
       ? _optionalText(fields, 'creatorcomment')
       : notes;
-  if ([
-    description,
-    opening,
-    personality,
-  ].any((text) => text.length > maxCardLongFieldLength)) {
-    _tooLarge();
-  }
-  if ([
-    scenario,
-    systemPrompt,
-    postHistory,
-    example,
-    creatorNotes,
-  ].any((text) => text.length > maxCardFieldLength)) {
-    _tooLarge();
-  }
   final native = format == CharacterCardFormat.nyxCard;
   final tags = fields['tags'];
   final book = fields['character_book'];
   final entries = book is Map<String, dynamic> ? book['entries'] : null;
   final greetings = _greetings(fields['alternate_greetings']);
   final extensions = native ? null : fields['extensions'];
-  final requiresTavernCompatibility = _requiresTavernCompatibility(extensions);
+  final requiresTavernCompatibility =
+      declaredRuntime == CharacterCardRuntimeProtocol.tavernCompatibility.name ||
+      _requiresTavernCompatibility(extensions);
   return CharacterCard(
     id: id,
     name: name,
@@ -252,12 +265,15 @@ CharacterCard _mapCard(
     postHistoryInstructions: postHistory,
     messageExample: example,
     alternateGreetings: greetings,
-    depthPrompt: _depthPrompt(extensions),
-    hasEmbeddedScripts: !native &&
-        _hasEmbeddedScripts(extensions, opening: opening, greetings: greetings),
+    depthPrompt: _depthPrompt(native ? fields : extensions),
+    hasEmbeddedScripts: native
+        ? declaredRuntime != null &&
+            declaredRuntime != CharacterCardRuntimeProtocol.nyxNative.name
+        : _hasEmbeddedScripts(extensions, opening: opening, greetings: greetings),
     runtimeProtocol: requiresTavernCompatibility
         ? CharacterCardRuntimeProtocol.tavernCompatibility
         : CharacterCardRuntimeProtocol.nyxNative,
+    declaredRuntimeProtocol: declaredRuntime,
     creatorNotes: creatorNotes,
     creator: _label(fields['creator']),
     characterVersion: _label(fields['character_version']),
@@ -266,15 +282,20 @@ CharacterCard _mapCard(
             tags
                 .whereType<String>()
                 .map((tag) => tag.trim())
-                .where((tag) => tag.isNotEmpty && tag.length <= 120)
-                .take(64),
+                .where((tag) => tag.isNotEmpty),
           )
         : const [],
     format: format,
     source: TestCharacterSource.imported,
-    hasLorebook: entries is List && entries.isNotEmpty,
+    hasLorebook: hasNativeWorldbook || entries is List && entries.isNotEmpty,
     expressionSprites: expressionSprites,
   );
+}
+
+bool _hasNativeWorldbook(Map<String, dynamic> root, CharacterCardFormat format) {
+  final resources = root['resources'];
+  return format == CharacterCardFormat.nyxCard &&
+      resources is Map && resources['worldbook'] != null;
 }
 
 bool _hasEmbeddedScripts(
@@ -330,9 +351,7 @@ String _label(Object? value) {
     num() => '$value',
     _ => '',
   };
-  return text.length > maxCardLabelLength
-      ? text.substring(0, maxCardLabelLength)
-      : text;
+  return text;
 }
 
 /// An array is expected; a lone string is accepted as a single greeting.
@@ -343,17 +362,10 @@ List<String> _greetings(Object? value) {
     _ => const <Object?>[],
   };
   final greetings = <String>[];
-  var length = 0;
   for (final greeting in source) {
     if (greeting is! String ||
         (greeting.isNotEmpty && greeting.trim().isEmpty)) {
       continue;
-    }
-    length += greeting.length;
-    if (greeting.length > maxCardLongFieldLength ||
-        length > maxCardGreetingsLength ||
-        greetings.length == maxCardAlternateGreetings) {
-      _tooLarge();
     }
     greetings.add(greeting);
   }
@@ -367,7 +379,6 @@ CharacterDepthPrompt? _depthPrompt(Object? extensions) {
   if (value is! Map<String, dynamic>) return null;
   final prompt = value['prompt'];
   if (prompt is! String || prompt.trim().isEmpty) return null;
-  if (prompt.length > maxCardFieldLength) _tooLarge();
   final rawDepth = value['depth'];
   final depth = switch (rawDepth) {
     num() when rawDepth.isFinite => rawDepth.toInt(),
@@ -402,6 +413,3 @@ Uint8List? _embeddedPortrait(Object? avatar) {
 
 Never _invalidCard() =>
     throw const CharacterImportException(CharacterImportIssue.invalidCard);
-
-Never _tooLarge() =>
-    throw const CharacterImportException(CharacterImportIssue.fileTooLarge);

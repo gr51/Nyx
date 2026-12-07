@@ -17,7 +17,7 @@ final class SmartImportFiles {
   final NyxImporterRegistry? importers;
 
   Future<SmartImportPreview> inspect(LocalFile file) async {
-    final SmartImportPreview preview;
+    SmartImportPreview preview;
     try {
       preview = await compute(_parse, file);
     } on SmartImportException catch (error) {
@@ -26,9 +26,31 @@ final class SmartImportFiles {
         rethrow;
       }
       final resolved = await (importers ?? NyxImporterRegistry.instance)
-          .resolve(file.name, file.bytes);
+          .resolveWithLease(
+            file.name,
+            file.bytes,
+            accepts: (result) =>
+                result.character != null ||
+                result.resources.isNotEmpty ||
+                result.chat != null,
+          );
       if (resolved == null) rethrow;
-      return pluginImportPreview(file.name, resolved.$2.resources);
+      final result = resolved.result;
+      if (result.chat != null &&
+          result.character == null &&
+          result.resources.isEmpty) {
+        return SmartImportPreview(
+          kind: SmartImportKind.chatHistory,
+          fileName: file.name,
+          importerIsCurrent: resolved.isCurrent,
+        );
+      }
+      preview = pluginImportPreview(
+        file.name,
+        result.resources,
+        character: result.character,
+        importerIsCurrent: resolved.isCurrent,
+      );
     }
     final draft = preview.characterDraft;
     if (draft == null) return preview;
@@ -41,11 +63,19 @@ final class SmartImportFiles {
   Future<SmartImportPreview> prepareResources(
     SmartImportPreview preview,
     ResourceCatalogSnapshot current,
-  ) => compute(_prepare, (preview, current));
+  ) async {
+    final drafts = await compute(
+      _prepare,
+      (preview.resources, preview.bundle, current),
+    );
+    return preview.withResources(drafts, current.revision);
+  }
 }
 
 SmartImportPreview _parse(LocalFile file) =>
-    parseSmartImport(file.bytes, fileName: file.name);
+    parseSmartImport(file.bytes, fileName: file.name, nativeOnly: true);
 
-SmartImportPreview _prepare((SmartImportPreview, ResourceCatalogSnapshot) input) =>
-    prepareSmartImportResources(input.$1, input.$2);
+List<CatalogResource> _prepare(
+  (List<CatalogResource>, ResourceCatalogSnapshot?, ResourceCatalogSnapshot)
+  input,
+) => prepareSmartImportResourceDrafts(input.$1, input.$2, input.$3);

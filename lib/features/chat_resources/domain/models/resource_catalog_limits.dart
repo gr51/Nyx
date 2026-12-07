@@ -38,7 +38,9 @@ abstract final class ResourceCatalogLimits {
   static final _controls = RegExp(r'[\x00-\x1f\x7f]');
   static bool validId(String value) => _id.stringMatch(value) == value;
   static bool validLabel(String value, int max) =>
-      value.length <= max &&
-      value.trim().isNotEmpty &&
-      !value.contains(_controls);
+      value.length <= max && validStoredLabel(value);
+
+  /// Imported labels retain their full text; form limits are editor-only.
+  static bool validStoredLabel(String value) =>
+      value.trim().isNotEmpty && !value.contains(_controls);
 }

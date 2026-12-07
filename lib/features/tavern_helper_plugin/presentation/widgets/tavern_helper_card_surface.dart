@@ -18,10 +18,13 @@ import 'package:nyx/core/platform/web_host_port.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_module_assets.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_static_card_reply.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
@@ -52,6 +55,31 @@ typedef _InlineCardProjection = ({
   CompatibilityIssue? issue,
 });
 
+const _tavernHelperScriptMethods = {
+  'state.flush',
+  'chat.get',
+  'chat.messages.get',
+  'chat.set',
+  'chat.messages.set',
+  'vars.get',
+  'vars.set',
+  'worldbook.entries',
+  'worldbook.get',
+  'worldbook.replace',
+  'worldbook.settings',
+  'worldbook.character',
+  'worldbook.globalNames',
+  'character.get',
+  'persona.get',
+  'preset.get',
+  'session.resources',
+  'commands.execute',
+  'storage.set',
+  'storage.remove',
+  'storage.clear',
+  'storage.reset',
+};
+
 /// 保留最近 3 个会话的卡片平台视图；静态面切回可直接复用。
 /// 脚本面切离时撤销宿主，切回后重建文档组，防止父页残留已退休后台文档的监听器。
 class TavernHelperSurfacePool extends StatefulWidget {
@@ -59,6 +87,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
     super.key,
     required this.chat,
     required this.builder,
+    this.nativeHost,
     this.characters,
     this.active = true,
     this.inlineLayout,
@@ -66,6 +95,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
     this.display,
     this.readVariables,
     this.storageRepository,
+    this.modelConnectionRepository,
     this.maxRetainedSessions = 3,
     this.onHandle,
   });
@@ -73,6 +103,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
   final ChatCardSessionHost chat;
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   builder;
+  final ChatNativePluginHost? nativeHost;
   final CharacterRepository? characters;
   final bool active;
   final Object? inlineLayout;
@@ -81,6 +112,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
   final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
   readVariables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
   final int maxRetainedSessions;
 
   /// 核心经此取得撤销全部租约的句柄。
@@ -283,9 +315,11 @@ class TavernHelperSurfacePoolState extends State<TavernHelperSurfacePool>
             GlobalKey<_TavernHelperSurfaceState>.new,
           ),
           chat: widget.chat,
+          nativeHost: widget.nativeHost,
           characters: widget.characters,
           display: widget.display,
           storageRepository: widget.storageRepository,
+          modelConnectionRepository: widget.modelConnectionRepository,
           readVariables: widget.readVariables,
           // 可见性只决定挂载位置，不撤销当前会话的写入权限。
           active: widget.active,
@@ -328,6 +362,7 @@ class TavernHelperSurfaceView extends StatefulWidget {
     super.key,
     required this.chat,
     required this.fallback,
+    this.nativeHost,
     this.characters,
     this.active = true,
     this.targetSessionId,
@@ -338,10 +373,12 @@ class TavernHelperSurfaceView extends StatefulWidget {
     this.variables,
     this.messageVariables = const {},
     this.storageRepository,
+    this.modelConnectionRepository,
   });
 
   final ChatCardSessionHost chat;
   final Widget fallback;
+  final ChatNativePluginHost? nativeHost;
   final CharacterRepository? characters;
   final bool active;
 
@@ -358,6 +395,7 @@ class TavernHelperSurfaceView extends StatefulWidget {
   readVariables;
   final VariableSnapshot? variables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
 
   /// key 为 ChatDisplayText 的稳定消息 key；地址须与真实当前 swipe 对应。
   final Map<String, VariableAddress> messageVariables;
@@ -866,6 +904,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       final projection = CompatibilityProjection(
         messages: [message],
         renderDepth: 1,
+        forwardStaticClickHandlers: !_scripts,
       );
       if (projection.frames.isEmpty) return null;
       return (key: key, projection: projection, issue: null);
@@ -1035,7 +1074,15 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     );
     return ChatCardScriptHost(
       chat: chat,
+      nyx: widget.nativeHost?.registry.contextFor(
+        TavernHelperPluginIds.manifestId,
+      ),
+      nyxContext: () => widget.nativeHost?.registry.contextFor(
+        TavernHelperPluginIds.manifestId,
+      ),
       characters: widget.characters,
+      modelConnectionRepository: widget.modelConnectionRepository,
+      display: widget.display,
       interactionService: PluginInteractionScope.maybeOf(context),
       onSystemUiChanged: (active) {
         if (mounted && _activation == activation) {
@@ -1223,6 +1270,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         host.prepareWorldbooks(),
         host.prepareStorage(),
         host.prepareVariables(),
+        host.prepareCompatibilityCatalogs(),
       ]);
     } catch (_) {
       host.dispose();
@@ -1338,6 +1386,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     final storageFuture = scriptHost?.prepareStorage() ?? Future<void>.value();
     final variablesFuture =
         scriptHost?.prepareVariables() ?? Future<void>.value();
+    final catalogFuture = scriptHost?.prepareCompatibilityCatalogs() ?? Future<void>.value();
     final scriptsFuture = _loadBackgroundScripts(session.character);
     final loadedAssets = await assetsFuture;
     final assets = scriptHost == null
@@ -1353,6 +1402,7 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     await worldbookFuture;
     await storageFuture;
     await variablesFuture;
+    await catalogFuture;
     CompatibilityBackgroundScriptSet? backgroundScriptSet;
     String? backgroundScriptNotice;
     try {
@@ -1419,7 +1469,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
           _appVisible && (!_isPinnedSession || widget.active),
       isBackgroundScriptsVisible: () =>
           _runtimeAvailable && (!_isPinnedSession || widget.active),
-      enabledScriptMethods: _scripts ? enabledNativeMethods : const {},
+      enabledScriptMethods: _scripts
+          ? {..._tavernHelperScriptMethods, ...enabledNativeMethods}
+          : const {},
       isCurrent: surfaceCurrent,
       onSystemUiChanged: (active) {
         if (mounted && _activation == activation) {
@@ -1430,6 +1482,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         if (mounted && surfaceCurrent()) _retry();
       },
       onAction: (action) => unawaited(_confirmAction(action)),
+      resolveStaticClickHandler: _scripts
+          ? null
+          : (_, source, _) => resolveTavernStaticCardReply(source),
       buildBridgeScript: !_scripts
           ? null
           : () {
@@ -2219,6 +2274,7 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
       TavernHelperSurfaceView(
         chat: request.chat,
         fallback: request.fallback,
+        nativeHost: request.nativeHost,
         characters: request.characters,
         active: request.active,
         targetSessionId: request.targetSessionId,
@@ -2229,6 +2285,7 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
         variables: request.variables,
         messageVariables: request.messageVariables,
         storageRepository: request.storageRepository,
+        modelConnectionRepository: request.modelConnectionRepository,
       );
 
   @override
@@ -2236,6 +2293,7 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
       TavernHelperSurfacePool(
         chat: request.chat,
         builder: request.builder,
+        nativeHost: request.nativeHost,
         characters: request.characters,
         active: request.active,
         inlineLayout: request.inlineLayout,
@@ -2243,6 +2301,7 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
         display: request.display,
         readVariables: request.readVariables,
         storageRepository: request.storageRepository,
+        modelConnectionRepository: request.modelConnectionRepository,
         maxRetainedSessions: request.maxRetainedSessions,
         onHandle: request.onHandle,
       );

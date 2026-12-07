@@ -14,7 +14,6 @@ import '../../domain/models/character_import_limits.dart';
 import 'character_archive_reader.dart';
 import 'character_card_encoder.dart';
 import 'character_native_script_document.dart';
-import 'nyx_card_script_codec.dart';
 import 'character_offline_assets.dart';
 import 'character_offline_image.dart';
 import 'nyxcard_document_codec.dart';
@@ -53,11 +52,6 @@ CharacterImportDraft decodeNyxCardPackage({
           !paths.contains(path) && !scriptPaths.contains(path),
     )) {
       _invalidImport();
-    }
-    if (archive.filePaths.length >
-        CharacterOfflineAssetSelection.maxEntries +
-            NyxCardScriptCodec.limits.fileCount + 2) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
     }
     final scriptSizes = <String, int>{};
     for (final path in scriptPaths) {
@@ -212,7 +206,7 @@ CharacterExportDocument _encodePackage(
 Map<String, Map<String, Object?>> _assetDeclarations(Map<String, Object?> root) {
   final value = root['assets'];
   if (value == null) return const {};
-  if (value is! List<Object?> || value.length > CharacterOfflineAssetSelection.maxEntries) {
+  if (value is! List<Object?>) {
     throw const FormatException('Invalid native assets');
   }
   final result = <String, Map<String, Object?>>{};

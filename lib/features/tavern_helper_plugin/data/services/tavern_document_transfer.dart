@@ -152,6 +152,7 @@ final class TavernDocumentTransfer {
     final id = params['id'];
     if (kind is! String ||
         !const {
+          'file',
           'character',
           'worldbook',
           'chat',

@@ -3,11 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:nyx/core/platform/bounded_raster_image.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_archive_reader.dart';
 import 'character_card_decoder.dart';
 import 'character_offline_assets.dart';
@@ -23,11 +21,11 @@ bool isCharacterArchive(Uint8List bytes) =>
     bytes[2] == 3 &&
     bytes[3] == 4;
 
-CharacterImportDraft decodeCharacterArchive(Uint8List bytes) {
+CharacterImportDraft decodeCharacterArchive(
+  Uint8List bytes, {
+  bool nativeOnly = false,
+}) {
   try {
-    if (bytes.length > maxCardFileBytes) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
-    }
     if (!isCharacterArchive(bytes)) throw const FormatException();
     final archive = CharacterArchiveReader(bytes);
     final document = archive.readFile('card.json');
@@ -35,6 +33,7 @@ CharacterImportDraft decodeCharacterArchive(Uint8List bytes) {
     final card = decodeCharacterDocument(
       document,
       id: 'import-${sha256.convert(bytes)}',
+      nativeOnly: nativeOnly,
     );
     // 只按已校验的 v1 信封区分原生 ZIP 与 CHARX，不依赖文件名或 MIME。
     if (card.format == CharacterCardFormat.nyxCard) {
@@ -127,9 +126,6 @@ _ArchivePortrait? _portrait(Object? assets, CharacterArchiveReader archive) {
   final size = archive.fileSize(path);
   if (size == null) return null;
   try {
-    if (size > BoundedRasterImage.maxBytes) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
-    }
     final bytes = archive.readFile(path);
     if (bytes == null || !isStaticCharacterOfflineImage(path, bytes)) {
       throw const CharacterImportException(CharacterImportIssue.invalidPortrait);

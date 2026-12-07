@@ -26,13 +26,26 @@ final class ChatTransferViewModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final snapshot = await repository!.pick(session.character);
+      final transfer = repository!;
+      final leaseRepository = transfer is ChatImportSelectionRepository
+          ? transfer
+          : null;
+      final selection = await leaseRepository?.pickImport(session.character);
+      final snapshot = leaseRepository == null
+          ? await transfer.pick(session.character)
+          : selection?.snapshot;
       if (_disposed || snapshot == null) return;
-      if (!chat.isSettingsCurrent(token) || !chat.canChangeModel || session.revision != revision) {
+      bool canImport() => !_disposed && (selection?.isCurrent() ?? true);
+      if (!canImport() || !chat.isSettingsCurrent(token) ||
+          !chat.canChangeModel || session.revision != revision) {
         throw const ChatTransferFailure(ChatTransferIssue.stale);
       }
-      if (!await chat.importSession(token, snapshot, expectedRevision: revision)) {
-        throw const ChatTransferFailure(ChatTransferIssue.save);
+      if (!await chat.importSession(
+        token, snapshot, expectedRevision: revision, canImport: canImport,
+      )) {
+        throw ChatTransferFailure(
+          canImport() ? ChatTransferIssue.save : ChatTransferIssue.stale,
+        );
       }
     } on ChatTransferFailure catch (failure) { error = _message(failure.issue); }
     catch (_) { error = '无法读取聊天文件，请重试。'; }
@@ -71,7 +84,7 @@ final class ChatTransferViewModel extends ChangeNotifier {
   static String _message(ChatTransferIssue issue) => switch (issue) {
     ChatTransferIssue.unreadable => '无法读取聊天文件，请重试。',
     ChatTransferIssue.malformed => '聊天文件格式无效。',
-    ChatTransferIssue.unsupported => '仅支持非隐藏开场与完整问答的 JSONL。',
+    ChatTransferIssue.unsupported => '当前启用的导入器无法识别该聊天文件。',
     ChatTransferIssue.tooLarge => '聊天文件超过大小限制。',
     ChatTransferIssue.save => '文件操作失败，请重试。',
     ChatTransferIssue.stale => '会话已变化，请重新操作。',

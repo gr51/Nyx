@@ -1,4 +1,4 @@
-// 校验 PNG 容器和资源限制，读写角色卡文本并剥离导出头像的原有元数据。
+// 校验 PNG 容器完整性，读写角色卡文本并剥离导出头像的原有元数据。
 import 'dart:convert' show base64Encode;
 import 'dart:io' show ZLibDecoder;
 import 'dart:typed_data';
@@ -23,7 +23,6 @@ bool isPng(List<int> bytes) {
 
 /// Validates the container and reads the preferred card chunk, if present.
 Uint8List? inspectCharacterPng(Uint8List bytes, {bool readMetadata = true}) {
-  if (bytes.length > maxCardFileBytes) _tooLarge();
   if (!isPng(bytes)) _invalidPng();
   final data = ByteData.sublistView(bytes);
   var offset = _signature.length;
@@ -45,11 +44,6 @@ Uint8List? inspectCharacterPng(Uint8List bytes, {bool readMetadata = true}) {
       final width = data.getUint32(start);
       final height = data.getUint32(start + 4);
       if (width == 0 || height == 0) _invalidPng();
-      if (width > maxPortraitDimension ||
-          height > maxPortraitDimension ||
-          width * height > maxPortraitPixels) {
-        _tooLarge();
-      }
     } else if (type == _header) {
       _invalidPng();
     }
@@ -156,7 +150,6 @@ Uint8List _readText(Uint8List bytes, int type, int start, int end) {
     if (keywordEnd == -1) _invalidMetadata();
     start = keywordEnd + 1;
   }
-  if (end - start > maxCardMetadataBytes) _tooLarge();
   final text = Uint8List.sublistView(bytes, start, end);
   if (!compressed) return text;
 
@@ -193,7 +186,6 @@ final class _BoundedMetadata implements Sink<List<int>> {
 
   @override
   void add(List<int> chunk) {
-    if (chunk.length > maxCardMetadataBytes - bytes.length) _tooLarge();
     bytes.add(chunk);
   }
 

@@ -19,6 +19,7 @@ class ResourceImportPreviewDialog extends StatefulWidget {
     required this.existingCount,
     required this.drafts,
     this.skipped = const [],
+    this.isCurrent,
   });
   final ResourceCatalogRepository repository;
   final ResourceKind kind;
@@ -26,6 +27,7 @@ class ResourceImportPreviewDialog extends StatefulWidget {
   final int existingCount;
   final List<CatalogResource> drafts;
   final List<String> skipped;
+  final bool Function()? isCurrent;
   @override
   State<ResourceImportPreviewDialog> createState() =>
       _ResourceImportPreviewDialogState();
@@ -39,6 +41,7 @@ class _ResourceImportPreviewDialogState
     expectedRevision: widget.expectedRevision,
     existingCount: widget.existingCount,
     drafts: widget.drafts,
+    isCurrent: widget.isCurrent,
   );
   late final _regexProblems = {
     for (final rule in widget.drafts.whereType<RegexRule>())
@@ -58,8 +61,10 @@ class _ResourceImportPreviewDialogState
     builder: (context, _) {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
-      final maxListHeight = (MediaQuery.sizeOf(context).height * 0.45)
-          .clamp(160.0, 360.0);
+      final maxListHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
+        160.0,
+        360.0,
+      );
       return PopScope(
         canPop: !_model.busy,
         child: AlertDialog(
@@ -75,7 +80,7 @@ class _ResourceImportPreviewDialogState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '已选 ${_model.selectedCount} 项 · 可追加 ${_model.room} 项',
+                  '已选 ${_model.selectedCount} 项',
                   style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
@@ -143,7 +148,9 @@ class _ResourceImportPreviewDialogState
                             ],
                           );
                         }
-                        if (value is Preset && value.stSource != null) {
+                        if (value is Preset &&
+                            (value.stSource != null ||
+                                value.promptOrders.isNotEmpty)) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -201,10 +208,7 @@ class _ResourceImportPreviewDialogState
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                       liveRegion: true,
-                      child: Text(
-                        error,
-                        style: TextStyle(color: colors.error),
-                      ),
+                      child: Text(error, style: TextStyle(color: colors.error)),
                     ),
                   ),
               ],
@@ -212,7 +216,9 @@ class _ResourceImportPreviewDialogState
           ),
           actions: [
             TextButton(
-              onPressed: _model.busy ? null : () => Navigator.pop(context, false),
+              onPressed: _model.busy
+                  ? null
+                  : () => Navigator.pop(context, false),
               child: const Text('取消'),
             ),
             FilledButton(

@@ -1,10 +1,8 @@
-// 解析受字节数限制的 NyxCard 声明式 JSON 文档，不执行其中脚本。
+// 解析 NyxCard 声明式 JSON 文档，校验结构和嵌套深度，不执行其中脚本。
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:nyx/core/storage/strict_json.dart';
-
-import '../../domain/models/character_import_limits.dart';
 
 const nyxCardDocumentFormat = 'nyxcard';
 const nyxCardDocumentVersion = 1;
@@ -39,10 +37,6 @@ enum NyxCardDocumentIssue {
 
 /// 只解析文档信封并保留 card JSON 数据，不映射到当前角色模型。
 NyxCardDocumentResult decodeNyxCardDocument(Uint8List bytes) {
-  if (bytes.length > maxCardDocumentBytes) {
-    return const NyxCardDocumentFailure(NyxCardDocumentIssue.tooLarge);
-  }
-
   final String text;
   try {
     text = utf8.decode(bytes);

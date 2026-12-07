@@ -11,6 +11,13 @@ abstract interface class CharacterRepository {
   Future<List<CharacterCard>> loadImported();
   Future<void> deleteImported(String id);
 
+  /// The operation must check the supplied lease while holding the destination lock
+  /// immediately before publishing its final document change.
+  Future<void> deleteImportedGuarded(
+    String id, {
+    required bool Function() isCurrent,
+  });
+
   /// Runs a synchronous admission action under the same lock as edits/removal.
   /// Returns false for missing or removed cards, throws for unreadable state.
   Future<bool> withAvailableImported(
@@ -18,9 +25,18 @@ abstract interface class CharacterRepository {
     void Function(CharacterCard) action,
   );
   Future<SavedCharacter> saveImport(CharacterImportDraft draft);
+  Future<SavedCharacter> saveImportGuarded(
+    CharacterImportDraft draft, {
+    required bool Function() isCurrent,
+  });
   Future<SavedCharacter> saveCard(
     CharacterCard draft, {
     CharacterCard? original,
+  });
+  Future<SavedCharacter> saveCardGuarded(
+    CharacterCard draft, {
+    CharacterCard? original,
+    required bool Function() isCurrent,
   });
   Future<Map<String, CharacterOrganization>> loadOrganization();
   Future<CharacterOrganization> updateOrganization(

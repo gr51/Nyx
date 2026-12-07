@@ -8,15 +8,15 @@ import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper
 import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
 import 'package:nyx/features/chat_resources/data/services/st_regex_importer.dart';
 import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
-import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rules.dart';
 import 'package:nyx/features/chat_resources/domain/services/resource_compatibility_signals.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/charx_character_decoder.dart';
+import 'package:nyx/features/library/data/services/nyx_character_import.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 
@@ -25,8 +25,12 @@ import '../../domain/services/native_status_hud_source.dart';
 import '../../domain/models/smart_import_preview.dart';
 import 'smart_import_detector.dart';
 
-SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName}) {
-  final detection = detectSmartImport(bytes);
+SmartImportPreview parseSmartImport(
+  Uint8List bytes, {
+  required String fileName,
+  bool nativeOnly = false,
+}) {
+  final detection = detectSmartImport(bytes, nativeOnly: nativeOnly);
   final kind = detection.kind;
   final displayName = importLabel(
       fileName.length > 512 ? fileName.substring(0, 512) : fileName, '导入文件');
@@ -48,7 +52,9 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
           requiresCompatibilityMode: true);
     case SmartImportKind.character:
       // 原生信封由角色解码器通过共享 codec 校验，解析失败直接结束导入。
-      final draft = isCharacterArchive(bytes)
+      final draft = nativeOnly
+          ? decodeNyxCharacterImport(bytes)
+          : isCharacterArchive(bytes)
           ? decodeCharacterArchive(bytes) : decodeCharacterFile(bytes);
       final items = [SmartImportItem(name: draft.card.name, count: 1)];
       if (draft.card.format == CharacterCardFormat.nyxCard) {
@@ -86,10 +92,6 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
     case SmartImportKind.worldbook:
       return _resources(kind, displayName, [importStWorldbook(clean, name: name)]);
     case SmartImportKind.regex:
-      final raw = jsonDecode(utf8.decode(clean));
-      if (raw is List && raw.length > ResourceCatalogLimits.resourcesPerKind) {
-        throw const ResourceImportException(ResourceImportIssue.tooLarge);
-      }
       return _resources(kind, displayName, [
         for (final rule in importStRegexScripts(clean, name: name))
           rule.copyWith(enabled: false),
@@ -97,9 +99,6 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
     case SmartImportKind.quickPhrase:
       return _resources(kind, displayName, QuickPhraseCodec.decode(clean).phrases);
     case SmartImportKind.resourceBundle:
-      if (bytes.length > ResourceBundleMapper.maxBytes) {
-        throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-      }
       final bundle = ResourceBundleMapper.decode(clean);
       final resources = [
         for (final resourceKind in ResourceKind.values) ...bundle.resources(resourceKind),
@@ -258,16 +257,33 @@ List<NyxCardStatusHudItem>? _parseStaticStatusHud(String source) {
 }
 
 SmartImportPreview _resources(SmartImportKind kind, String fileName,
-    List<CatalogResource> resources, {bool requiresCompatibilityMode = false}) => SmartImportPreview(
+    List<CatalogResource> resources, {
+      bool requiresCompatibilityMode = false,
+      bool Function()? importerIsCurrent,
+    }) => SmartImportPreview(
       kind: kind, fileName: fileName, items: _items(resources), resources: resources,
+      importerIsCurrent: importerIsCurrent,
       requiresCompatibilityMode: requiresCompatibilityMode || resources.whereType<RegexRule>()
           .any((rule) => hasFrontendMarkup(rule.replacement)));
 
 /// 插件导入器的资源结果沿用内置资源预览，确认后走同一追加流程。
 SmartImportPreview pluginImportPreview(
   String fileName,
-  List<CatalogResource> resources,
-) {
+  List<CatalogResource> resources, {
+  CharacterImportDraft? character,
+  bool Function()? importerIsCurrent,
+}) {
+  if (character != null) {
+    return SmartImportPreview(
+      kind: SmartImportKind.character,
+      fileName: fileName,
+      items: [SmartImportItem(name: character.card.name, count: 1), ..._items(resources)],
+      characterDraft: character,
+      resources: resources,
+      importerIsCurrent: importerIsCurrent,
+      requiresCompatibilityMode: character.card.hasEmbeddedScripts,
+    );
+  }
   final kinds = {for (final resource in resources) resource.kind};
   final kind = kinds.length != 1
       ? SmartImportKind.resourceBundle
@@ -277,7 +293,12 @@ SmartImportPreview pluginImportPreview(
           ResourceKind.regex => SmartImportKind.regex,
           ResourceKind.quickPhrase => SmartImportKind.quickPhrase,
         };
-  return _resources(kind, fileName, resources);
+  return _resources(
+    kind,
+    fileName,
+    resources,
+    importerIsCurrent: importerIsCurrent,
+  );
 }
 
 List<SmartImportItem> _items(List<CatalogResource> resources) => [

@@ -1,7 +1,6 @@
 // 读取外部资源文件时共用的小工具：解析 JSON 根对象、整理名称、把数值收进允许范围。
 import 'dart:convert';
 
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_import.dart';
 
 final _controls = RegExp(r'[\x00-\x1f\x7f]');
@@ -23,10 +22,8 @@ Map<String, dynamic> importJsonObject(List<int> bytes) {
 
 /// [value] on a single line and no longer than [max]; empty when it is not
 /// text or holds none.
-String importLine(Object? value, {int max = ResourceCatalogLimits.name}) {
-  var text = value is String ? value.replaceAll(_controls, ' ').trim() : '';
-  if (text.length > max) text = text.substring(0, max).trim();
-  return text;
+String importLine(Object? value) {
+  return value is String ? value.replaceAll(_controls, ' ').trim() : '';
 }
 
 /// A name for something imported: [value], else [fallback], else a stand-in.

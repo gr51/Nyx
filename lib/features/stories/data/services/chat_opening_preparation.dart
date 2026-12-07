@@ -5,7 +5,6 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
 
-import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/services/chat_opening_origin.dart';
@@ -53,12 +52,12 @@ Future<void> prepareChatOpening({
             placement: RegexPlacement.aiOutput,
             macros: session.macros.withValues({MacroValue.greeting: text}),
           );
-    if (next.length > ChatMessageLimits.opening || next.contains('\u0000')) {
+    if (next.contains('\u0000')) {
       throw const RegexFailure(RegexFailureKind.tooLarge);
     }
     rewritten.add(next);
   }
-  final record = ChatMessageRecord(
+  final record = ChatMessageRecord.opening(
     id: opening.id,
     role: opening.role,
     name: opening.name,

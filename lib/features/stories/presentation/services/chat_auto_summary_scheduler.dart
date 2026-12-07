@@ -71,8 +71,7 @@ final class ChatAutoSummaryScheduler extends ChangeNotifier
   int get savedSerial => _savedSerial;
 
   @override
-  Object? get failure =>
-      _failureSessionId == _session()?.id ? _failure : null;
+  Object? get failure => _failureSessionId == _session()?.id ? _failure : null;
 
   @override
   Future<bool> setInterval(int value) async {
@@ -104,6 +103,20 @@ final class ChatAutoSummaryScheduler extends ChangeNotifier
     if (run == null) return;
     _run = null;
     run.operation.cancel();
+    _notify();
+  }
+
+  /// 取消当前摘要并等待其生成请求彻底结束，供会话删除使用。
+  Future<void> cancelAndWait() async {
+    final run = _run;
+    if (run == null) return;
+    _run = null;
+    run.operation.cancel();
+    try {
+      await run.operation.result;
+    } catch (_) {
+      // 删除会话时只需要收敛任务，不把摘要失败传播给删除操作。
+    }
     _notify();
   }
 

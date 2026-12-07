@@ -6,10 +6,10 @@ import '../../../stories/domain/models/variable_address.dart';
 import '../../../stories/domain/models/variable_values.dart';
 import '../../../stories/domain/services/variable_write_port.dart';
 import '../../domain/models/character_card.dart';
-import '../../domain/models/character_import_limits.dart';
 import '../../domain/repositories/character_repository.dart';
 import 'character_card_decoder.dart';
 import 'character_card_encoder.dart';
+import 'character_document_fields.dart';
 import 'character_variable_document.dart';
 
 /// 公开投影与 JSON 导出使用同一过滤器；不在兼容入口引入另一份私有键清单。
@@ -18,6 +18,29 @@ Uint8List projectCharacterPublicDocument(
   required String characterId,
 }) {
   final card = decodeCharacterDocument(source, id: characterId);
+  if (card.format == CharacterCardFormat.nyxCard) {
+    // 原生配置沿既有公开导出过滤，保留 card.native。
+    final document = _json(
+      encodeNyxCharacterCardExport(card, sourceDocument: source).bytes,
+    );
+    for (final fields in [document, document['card'] as Map<String, dynamic>]) {
+      for (final key in const [
+        'secret',
+        'internal_path',
+        'internalPath',
+        'apiKey',
+        'api_key',
+        'authorization',
+        'accessToken',
+        'access_token',
+        'refreshToken',
+        'refresh_token',
+      ]) {
+        fields.remove(key);
+      }
+    }
+    return Uint8List.fromList(utf8.encode(jsonEncode(document)));
+  }
   _requirePublicCard(card);
   return encodeCharacterCardExport(card, sourceDocument: source).bytes;
 }
@@ -34,6 +57,13 @@ Uint8List replaceCharacterPublicDocument(
   required String characterId,
   required Uint8List currentPublicDocument,
 }) {
+  final before = decodeCharacterDocument(source, id: characterId);
+  final after = decodeCharacterDocument(document, id: characterId);
+  _requirePublicCard(before);
+  if ((after.format == CharacterCardFormat.nyxCard) !=
+      (before.format == CharacterCardFormat.nyxCard)) {
+    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+  }
   final publicNext = projectCharacterPublicDocument(
     document,
     characterId: characterId,
@@ -69,25 +99,20 @@ Uint8List replaceCharacterPublicDocument(
   }
 
   final bytes = Uint8List.fromList(utf8.encode(jsonEncode(next)));
-  if (bytes.length > maxCardDocumentBytes) {
-    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
-  }
   // 私有值恢复后再次经同一 decoder 核对，返回实体始终由最终存储字节生成。
   _requirePublicCard(decodeCharacterDocument(bytes, id: characterId));
   return bytes;
 }
 
 void _requirePublicCard(CharacterCard card) {
-  if (card.format != CharacterCardFormat.v2 &&
+  if (card.format != CharacterCardFormat.nyxCard &&
+      card.format != CharacterCardFormat.v2 &&
       card.format != CharacterCardFormat.v3) {
     throw const CharacterSaveException(CharacterSaveIssue.readOnly);
   }
 }
 
 Map<String, dynamic> _json(Uint8List bytes) {
-  if (bytes.length > maxCardDocumentBytes) {
-    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
-  }
   final root = jsonDecode(utf8.decode(bytes));
   if (root is! Map<String, dynamic>) {
     throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
@@ -96,7 +121,7 @@ Map<String, dynamic> _json(Uint8List bytes) {
 }
 
 Map<String, dynamic> _fields(Map<String, dynamic> document) =>
-    document['data'] as Map<String, dynamic>;
+    characterDocumentFields(document);
 
 Map<String, dynamic> _extensions(Map<String, dynamic> fields) {
   final raw = fields['extensions'];

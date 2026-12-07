@@ -26,10 +26,12 @@ ${methods.map((method) => '        "$method",').join('\n')}
   final aliases = File(
     '${root.path}/test/features/tavern_helper_plugin/data/services/compatibility_method_aliases.generated.json',
   );
+  final includeAliases = !arguments.contains('--production-only');
   final outputs = <File, String>{
     target: source,
-    aliases:
-        '${const JsonEncoder.withIndent('  ').convert(CompatibilityMethodCatalog.capabilityAliases)}\n',
+    if (includeAliases)
+      aliases:
+          '${const JsonEncoder.withIndent('  ').convert(CompatibilityMethodCatalog.capabilityAliases)}\n',
   };
   for (final output in outputs.entries) {
     if (arguments.contains('--check')) {
@@ -47,7 +49,8 @@ ${methods.map((method) => '        "$method",').join('\n')}
   }
   if (!arguments.contains('--check')) {
     stdout.writeln(
-      'Generated ${methods.length} Android methods and the Node runtime alias fixture.',
+      'Generated ${methods.length} Android methods'
+      '${includeAliases ? ' and the Node runtime alias fixture' : ''}.',
     );
   }
 }

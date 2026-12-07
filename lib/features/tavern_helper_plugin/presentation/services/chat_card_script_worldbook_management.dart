@@ -12,12 +12,9 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
     TavernProtocol.keys(params, const {'name', 'entries', 'chat'});
     final session = _session;
     final token = _token;
-    final repository = chat.resources;
+    final repository = _publicSessionResourceOwner;
     final confirm = confirmWorldbookReplace;
-    if (session == null ||
-        token == null ||
-        repository == null ||
-        confirm == null) {
+    if (session == null || token == null || confirm == null) {
       throw StateError('unavailable');
     }
     final binds =
@@ -29,7 +26,9 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
         (rawName is! String || !ChatCardWorldbookReader.isValidName(rawName))) {
       throw StateError('invalid');
     }
-    if (method != 'worldbook.getOrCreate' && rawName == null) {
+    if (method != 'worldbook.getOrCreate' &&
+        rawName == null &&
+        method != 'worldbook.rebind') {
       throw StateError('invalid');
     }
     final rawEntries = params['entries'] ?? const <Object?>[];
@@ -66,7 +65,9 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
           if (method == 'worldbook.delete' && original == null) {
             return {'deleted': false};
           }
-          if (method == 'worldbook.rebind' && original == null) {
+          if (method == 'worldbook.rebind' &&
+              original == null &&
+              rawName != null) {
             throw StateError('unavailable');
           }
           final action = switch (method) {
@@ -82,7 +83,11 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
                   : ChatCardWorldbookAction.update,
             _ => throw StateError('unavailable'),
           };
-          final nextSelection = binds && original != null
+          final nextSelection = method == 'worldbook.rebind'
+              ? rawName == null
+                    ? selection.withIds(ResourceKind.worldbook, const [])
+                    : selection.withIds(ResourceKind.worldbook, [original!.id])
+              : binds && original != null
               ? selection.withIds(ResourceKind.worldbook, [original.id])
               : null;
           final patch = ChatCardWorldbookPatch(
@@ -132,17 +137,12 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
             final result = await patch.commit(
               edit,
               approval: approval,
-              publishSession: (value, checkCurrent) async {
-                await chat.commitCardResourceSelection(
-                  token,
-                  value,
-                  expectedRevision: sessionRevision,
-                  isCurrent: () {
-                    checkCurrent();
-                    return current();
-                  },
-                );
-              },
+              publishSession: (value, checkCurrent) =>
+                  _publishResourceSelection(
+                    value,
+                    expectedRevision: sessionRevision,
+                    checkCurrent: checkCurrent,
+                  ),
             );
             didPublish?.call();
             if (action == ChatCardWorldbookAction.delete) {
@@ -190,6 +190,54 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
     }
   }
 
+  /// 完整资源选择以一次公共会话 CAS 提交，正文、隐藏和绑定共用同一版本。
+  Future<void> _publishResourceSelection(
+    ChatResourceSelection value, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) async {
+    final context = _nyx;
+    final session = _session;
+    if (context == null || session == null) throw StateError('unavailable');
+    final api = context.resources;
+    checkCurrent();
+    final bodies = value.bodyOverrides;
+    // 发布前保留编辑/确认条件；CAS 成功同步修订后，不再把本次选择变化误判为撤销。
+    await context.runWithRequestCurrent(
+      () {
+        if (session.revision == expectedRevision) checkCurrent();
+        return true;
+      },
+      () => api.setSelection({
+        'presetMode': value.presetMode.name,
+        'presetId': value.presetId,
+        'worldbookIds': value.worldbookIds,
+        'characterWorldbookId': value.characterWorldbookId,
+        'regexRuleIds': value.regexRuleIds,
+        'quickPhraseIds': value.quickPhraseIds,
+        'hiddenResourceIds': value.hiddenResourceIds,
+        'bodyOverrides': bodies == null
+            ? null
+            : {
+                'revision': bodies.revision,
+                'presets': [
+                  for (final item in bodies.presets)
+                    NyxPluginResourceMapper.encode(item),
+                ],
+                'worldbooks': [
+                  for (final item in bodies.worldbooks)
+                    NyxPluginResourceMapper.encode(item),
+                ],
+                'regexRules': [
+                  for (final item in bodies.regexRules)
+                    NyxPluginResourceMapper.encode(item),
+                ],
+              },
+      }, expectedSessionRevision: expectedRevision),
+    );
+    // SDK 已复核请求租约；成功提交会改变选择，不能再检查旧选择是否仍相等。
+  }
+
   Future<void> _reloadManagedWorldbookReader(
     bool Function() requestCurrent,
   ) async {
@@ -197,8 +245,9 @@ extension _CardWorldbookManagement on ChatCardScriptHost {
     final selection = session.resources;
     bool scopeCurrent() => _current() && session.resources == selection;
     final reader = await ChatCardWorldbookReader.load(
-      repository: chat.resources!,
+      repository: _publicSessionResourceOwner,
       selection: selection,
+      characterId: session.promptCharacter.id,
       isCurrent: scopeCurrent,
       requestCurrent: requestCurrent,
       approvedCatalogBookIds: _approvedCatalogBookIds,

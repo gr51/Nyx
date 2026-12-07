@@ -208,7 +208,7 @@ final class _ChatPromptInputLoader {
               cardRuleGrant = ChatPluginGrant(
                 id: 'nyx-card-rules',
                 digest: digest,
-                capabilities: const {'ui.render'},
+                capabilities: const {'card.rules'},
               );
             } else {
               cardRulesAuthorized = false;

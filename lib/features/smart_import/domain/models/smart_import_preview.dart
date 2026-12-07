@@ -51,6 +51,7 @@ final class SmartImportPreview {
     this.bundle,
     this.expectedRevision,
     this.requiresCompatibilityMode = false,
+    this.importerIsCurrent,
   }) : items = List.unmodifiable(items),
        resources = List.unmodifiable(resources);
 
@@ -68,6 +69,7 @@ final class SmartImportPreview {
   final int? expectedRevision;
   /// 静态建议；导入不会因此开启脚本执行或改变会话模式。
   final bool requiresCompatibilityMode;
+  final bool Function()? importerIsCurrent;
 
   bool get canImport => SmartImportDetection(kind).canImport &&
       (characterDraft != null || resources.isNotEmpty || bundle != null);
@@ -85,6 +87,7 @@ final class SmartImportPreview {
         bundle: bundle,
         expectedRevision: expectedRevision,
         requiresCompatibilityMode: requiresCompatibilityMode,
+        importerIsCurrent: importerIsCurrent,
       );
 
   SmartImportPreview withResources(List<CatalogResource> drafts, int revision) =>
@@ -92,9 +95,14 @@ final class SmartImportPreview {
         kind: kind,
         fileName: fileName,
         items: items,
+        characterDraft: characterDraft,
+        nativeUpgradeDraft: nativeUpgradeDraft,
+        embeddedWorldbookEntries: embeddedWorldbookEntries,
+        embeddedRegexCount: embeddedRegexCount,
         resources: drafts,
         expectedRevision: revision,
         requiresCompatibilityMode: requiresCompatibilityMode,
+        importerIsCurrent: importerIsCurrent,
       );
 
   @override
@@ -111,6 +119,7 @@ final class SmartImportResult {
     this.character,
     this.worldbookLost = false,
     this.regexLost = false,
+    this.catalogResourcesLost = false,
     List<SmartImportedResource> resources = const [],
   }) : resources = List.unmodifiable(resources);
 
@@ -120,6 +129,7 @@ final class SmartImportResult {
   final SavedCharacter? character;
   final bool worldbookLost;
   final bool regexLost;
+  final bool catalogResourcesLost;
   final List<SmartImportedResource> resources;
 
   @override

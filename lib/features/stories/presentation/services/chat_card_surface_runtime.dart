@@ -1,6 +1,8 @@
 // 定义卡片展示插件与聊天页面之间的视图、会话端口及保活池契约。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxPromptInjection;
 
@@ -11,6 +13,7 @@ import '../../domain/repositories/card_storage_repository.dart';
 import '../view_models/chat_display_text.dart';
 import '../view_models/chat_variable_view.dart';
 import 'chat_card_session_host.dart';
+import 'chat_native_plugin_host.dart';
 
 /// 多会话保活表面池传给子页面的实时卡片绑定。
 typedef ChatInlineCardBinding = ({
@@ -30,6 +33,7 @@ final class ChatCardSurfaceRequest {
   const ChatCardSurfaceRequest({
     required this.chat,
     required this.fallback,
+    this.nativeHost,
     this.characters,
     this.active = true,
     this.targetSessionId,
@@ -40,10 +44,12 @@ final class ChatCardSurfaceRequest {
     this.variables,
     this.messageVariables = const {},
     this.storageRepository,
+    this.modelConnectionRepository,
   });
 
   final ChatCardSessionHost chat;
   final Widget fallback;
+  final ChatNativePluginHost? nativeHost;
   final CharacterRepository? characters;
   final bool active;
   final String? targetSessionId;
@@ -55,6 +61,7 @@ final class ChatCardSurfaceRequest {
   final VariableSnapshot? variables;
   final Map<String, VariableAddress> messageVariables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
 }
 
 /// 插件保留最近若干会话的视图，并向宿主提供统一释放句柄。
@@ -63,6 +70,7 @@ final class ChatCardSurfacePoolRequest {
     required this.chat,
     required this.builder,
     required this.onHandle,
+    this.nativeHost,
     this.characters,
     this.active = true,
     this.inlineLayout,
@@ -70,6 +78,7 @@ final class ChatCardSurfacePoolRequest {
     this.display,
     this.readVariables,
     this.storageRepository,
+    this.modelConnectionRepository,
     this.maxRetainedSessions = 3,
   });
 
@@ -77,6 +86,7 @@ final class ChatCardSurfacePoolRequest {
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   builder;
   final void Function(ChatCardSurfaceSessionHandle handle) onHandle;
+  final ChatNativePluginHost? nativeHost;
   final CharacterRepository? characters;
   final bool active;
   final Object? inlineLayout;
@@ -85,6 +95,7 @@ final class ChatCardSurfacePoolRequest {
   final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
   readVariables;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
   final int maxRetainedSessions;
 }
 
@@ -101,12 +112,32 @@ abstract interface class ChatCardSessionPort
   void triggerScriptButton(String id);
 }
 
-/// 应用装配层注入的卡片展示实现；聊天模块不导入具体插件。
+/// 聊天界面用于挂载卡片与保活池的展示契约。
 abstract interface class ChatCardSurfaceRuntime {
   String get pluginId;
   Set<String> get protocols;
   Widget buildSurface(ChatCardSurfaceRequest request);
   Widget buildPool(ChatCardSurfacePoolRequest request);
+}
+
+/// 原生插件在卡运行时注册中提供 Flutter 卡片与会话池。
+abstract interface class ChatNativeCardRuntime implements NyxCardRuntime {
+  ChatCardSurfaceRuntime get cardSurface;
+}
+
+NyxCardRuntimeRequest chatCardRuntimeRequest(ChatSession session) {
+  const prefix = 'requires:';
+  final character = session.character;
+  final requires = character.tags
+      .where((tag) => tag.startsWith(prefix))
+      .map((tag) => tag.substring(prefix.length).trim())
+      .where((id) => id.isNotEmpty)
+      .firstOrNull;
+  return NyxCardRuntimeRequest(
+    cardId: character.id,
+    protocol: character.runtimeProtocolId,
+    requires: requires,
+  );
 }
 
 /// 仅按声明的协议匹配，未知协议不转交给无关插件。

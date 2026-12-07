@@ -15,18 +15,16 @@ import 'regex_rule_mapper.dart';
 import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
-  // 世界书会同时保存原始文档、词条兼容源与可编辑正文；目录与备份共用总预算。
-  static const maxBytes = 64 * 1024 * 1024;
+  static const int? maxBytes = null;
   // v8 adds regex script targets, source type and an opaque original document.
   // v9 adds bounded ST source archives alongside the editable preset projection.
   // v10 adds worldbook source documents and entry compatibility projections.
   // v11 adds the optional total context window to presets.
-  static const version = 11;
+  // v12 adds ordered shared defaults and character-owned worldbook bindings.
+  // v13 stores shared prompt definitions and native per-owner prompt orders.
+  static const version = 13;
 
   static Object? decodeJson(List<int> bytes) {
-    if (bytes.length > maxBytes) {
-      _fail(ResourceCatalogIssue.tooLarge);
-    }
     try {
       final source = utf8.decode(bytes);
       return decodeBoundedResourceJson(source, maxDepth: 8);
@@ -38,9 +36,6 @@ abstract final class ResourceCatalogMapper {
   }
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
-    if (bytes.length > maxBytes) {
-      _fail(ResourceCatalogIssue.tooLarge);
-    }
     try {
       final root = decodeJson(bytes);
       if (root is! Map<String, dynamic> || root['version'] is! int) {
@@ -57,6 +52,9 @@ abstract final class ResourceCatalogMapper {
         'version',
         'revision',
         'defaultPresetId',
+        if (root.containsKey('defaultWorldbookIds')) 'defaultWorldbookIds',
+        if (root.containsKey('characterWorldbookBindings'))
+          'characterWorldbookBindings',
         'presets',
         'worldbooks',
         'regexRules',
@@ -69,6 +67,13 @@ abstract final class ResourceCatalogMapper {
       final snapshot = ResourceCatalogSnapshot(
         revision: jsonInt(map, 'revision'),
         defaultPresetId: defaultId as String?,
+        defaultWorldbookIds: map.containsKey('defaultWorldbookIds')
+            ? jsonStrings(map, 'defaultWorldbookIds')
+            : const [],
+        characterWorldbookBindings:
+            map.containsKey('characterWorldbookBindings')
+            ? _characterBindings(map['characterWorldbookBindings'])
+            : const {},
         // Until version 3 a preset was one instruction without prompts.
         presets: jsonList(map, 'presets')
             .map(
@@ -123,6 +128,14 @@ abstract final class ResourceCatalogMapper {
         'version': version,
         'revision': snapshot.revision,
         'defaultPresetId': snapshot.defaultPresetId,
+        'defaultWorldbookIds': snapshot.defaultWorldbookIds,
+        'characterWorldbookBindings': {
+          for (final binding in snapshot.characterWorldbookBindings.entries)
+            binding.key: {
+              'primaryId': binding.value.primaryId,
+              'additionalIds': binding.value.additionalIds,
+            },
+        },
         'presets': [for (final p in snapshot.presets) PresetMapper.encode(p)],
         'worldbooks': [
           for (final b in snapshot.worldbooks) WorldbookMapper.encode(b),
@@ -136,9 +149,6 @@ abstract final class ResourceCatalogMapper {
         ],
       }),
     );
-    if (bytes.length > maxBytes) {
-      _fail(ResourceCatalogIssue.tooLarge);
-    }
     return Uint8List.fromList(bytes);
   }
 
@@ -147,9 +157,6 @@ abstract final class ResourceCatalogMapper {
     final ids = <String>{};
     for (final kind in ResourceKind.values) {
       final values = snapshot.resources(kind);
-      if (values.length > ResourceCatalogLimits.resourcesPerKind) {
-        _fail(ResourceCatalogIssue.tooLarge);
-      }
       for (final resource in values) {
         validateResource(resource);
         if (!ids.add(resource.id) ||
@@ -163,6 +170,44 @@ abstract final class ResourceCatalogMapper {
     if (defaultId != null && !snapshot.presets.any((p) => p.id == defaultId)) {
       _fail(ResourceCatalogIssue.invalid);
     }
+    final worldbookIds = snapshot.worldbooks.map((book) => book.id).toSet();
+    void bindingIds(List<String> values) {
+      if (values.length > ResourceCatalogSnapshot.maxWorldbooksPerBinding) {
+        _fail(ResourceCatalogIssue.tooLarge);
+      }
+      final seen = <String>{};
+      for (final id in values) {
+        _id(id);
+        if (!seen.add(id) || !worldbookIds.contains(id)) {
+          _fail(ResourceCatalogIssue.invalid);
+        }
+      }
+    }
+
+    bindingIds(snapshot.defaultWorldbookIds);
+    for (final entry in snapshot.characterWorldbookBindings.entries) {
+      _id(entry.key);
+      final binding = entry.value;
+      bindingIds([?binding.primaryId, ...binding.additionalIds]);
+    }
+  }
+
+  static Map<String, CharacterWorldbookBinding> _characterBindings(
+    Object? value,
+  ) {
+    if (value is! Map<String, dynamic>) throw const FormatException();
+    return {
+      for (final entry in value.entries)
+        entry.key: _characterBinding(entry.value),
+    };
+  }
+
+  static CharacterWorldbookBinding _characterBinding(Object? value) {
+    final map = jsonObject(value, {'primaryId', 'additionalIds'});
+    return CharacterWorldbookBinding(
+      primaryId: jsonOptional<String>(map, 'primaryId'),
+      additionalIds: jsonStrings(map, 'additionalIds'),
+    );
   }
 
   /// Validate drafts and committed values alike; zero is reserved for drafts.
@@ -238,15 +283,12 @@ abstract final class ResourceCatalogMapper {
   }
 
   static void _label(String value, int max) {
-    if (!ResourceCatalogLimits.validLabel(value, max)) {
+    if (!ResourceCatalogLimits.validStoredLabel(value)) {
       _fail(ResourceCatalogIssue.invalid);
     }
   }
 
   static void _text(String value, int max) {
-    if (value.length > max) {
-      _fail(ResourceCatalogIssue.tooLarge);
-    }
     if (value.contains('\u0000') || value.trim().isEmpty) {
       _fail(ResourceCatalogIssue.invalid);
     }

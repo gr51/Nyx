@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import '../../domain/models/chat_plugin_grant.dart';
+import '../../domain/services/chat_plugin_authorization.dart';
 import '../widgets/chat_plugin_generation_settings.dart';
 import '../widgets/chat_plugin_settings_section.dart';
 
@@ -32,6 +34,7 @@ class ChatPluginsPage extends StatefulWidget {
   /// 授权落盘成功才返回 true；失败时会话保持原授权。
   final Future<bool> Function(List<ChatPluginGrant>) onChanged;
   final NyxPluginRuntimeRegistry? registry;
+
   /// 从角色卡依赖预检进入时，自动定位并启用这个插件。
   final String? requiredPluginId;
   final PluginSessionPolicy? generationPolicy;
@@ -51,53 +54,146 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   bool _loadFailed = false;
   bool _saving = false;
   bool _requiredHandled = false;
+  int _loadSerial = 0;
+  Map<String, Map<String, PluginInstallation>> _retained = const {};
+
+  PluginInstallationRepository? get _installationRepository =>
+      widget.repository is PluginInstallationRepository
+      ? widget.repository as PluginInstallationRepository
+      : null;
 
   @override
   void initState() {
     super.initState();
+    _installationRepository?.addListener(_onInstallationsChanged);
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loadFailed = false);
-    try {
-      final installed = await widget.repository.listInstalled();
-      if (!mounted) return;
-      setState(() => _installed = installed);
-      await _enableRequired(installed);
-    } catch (_) {
-      if (mounted) setState(() => _loadFailed = true);
+  @override
+  void didUpdateWidget(ChatPluginsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.repository, widget.repository)) {
+      if (_installationRepository == null &&
+          (oldWidget.grants.length != widget.grants.length ||
+              !oldWidget.grants.every(widget.grants.contains))) {
+        _load();
+      }
+      return;
+    }
+    final previous = oldWidget.repository;
+    if (previous is PluginInstallationRepository) {
+      previous.removeListener(_onInstallationsChanged);
+    }
+    _installationRepository?.addListener(_onInstallationsChanged);
+    _installed = null;
+    _retained = const {};
+    _requiredHandled = false;
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _installationRepository?.removeListener(_onInstallationsChanged);
+    super.dispose();
+  }
+
+  void _onInstallationsChanged() {
+    final installations = _installationRepository;
+    if (installations != null) {
+      setState(() => _installed = installations.installedSnapshot);
     }
   }
 
-  ChatPluginGrant _grantFor(PluginInstallation value) => ChatPluginGrant(
-    id: value.manifest.id,
-    digest: value.digest,
-    capabilities: [
-      for (final item in value.grantedCapabilities)
-        if (value.manifest.capabilities.contains(item) &&
-            ChatPluginGrant.supportedCapabilities.contains(item.id))
-          item.id,
-    ],
+  Future<void> _load() async {
+    final repository = widget.repository;
+    final serial = ++_loadSerial;
+    setState(() => _loadFailed = false);
+    try {
+      final installed = await repository.listInstalled();
+      if (!mounted ||
+          serial != _loadSerial ||
+          !identical(widget.repository, repository)) {
+        return;
+      }
+      final retained = <String, Map<String, PluginInstallation>>{
+        for (final item in installed) item.manifest.id: {item.digest: item},
+      };
+      if (repository is! PluginInstallationRepository) {
+        for (final grant in widget.grants) {
+          if (grant.id == 'nyx-card-rules' ||
+              retained[grant.id]?[grant.digest] != null) {
+            continue;
+          }
+          try {
+            final version = await repository.readInstalledVersion(
+              grant.id,
+              grant.digest,
+            );
+            if (version.manifest.id == grant.id &&
+                version.digest == grant.digest) {
+              (retained[grant.id] ??= {})[grant.digest] = version;
+            }
+          } on Object {
+            // 精确授权版不可读时保留授权，统一呈现为不可运行，不回退到新版。
+          }
+          if (!mounted ||
+              serial != _loadSerial ||
+              !identical(widget.repository, repository)) {
+            return;
+          }
+        }
+      }
+      setState(() {
+        _installed = installed;
+        _retained = retained;
+      });
+      await _enableRequired(installed);
+    } catch (_) {
+      if (mounted &&
+          serial == _loadSerial &&
+          identical(widget.repository, repository)) {
+        setState(() => _loadFailed = true);
+      }
+    }
+  }
+
+  ChatPluginAuthorization _resolve(
+    Iterable<ChatPluginGrant> grants,
+    List<PluginInstallation> installed,
+  ) => ChatPluginAuthorization.resolve(
+    grants: grants,
+    installed: installed,
+    enabled: _installationRepository?.enabledInstallations ?? installed,
+    retained: _installationRepository?.retainedInstallations ?? _retained,
   );
+
+  ChatPluginGrant _grantFor(PluginInstallation value) =>
+      ChatPluginAuthorization.grantFor(value);
 
   Future<void> _enableRequired(List<PluginInstallation> installed) async {
     final required = widget.requiredPluginId;
     if (_requiredHandled || required == null || required.isEmpty) return;
     _requiredHandled = true;
-    final target = installed.where((item) => item.manifest.id == required).firstOrNull;
+    final target = installed
+        .where((item) => item.manifest.id == required)
+        .firstOrNull;
     if (target == null) {
       _say('角色卡需要插件「$required」，请先在工坊安装');
       return;
     }
-    final enabledIds = {for (final grant in widget.grants) grant.id};
+    final workshop = _workshopIds(installed);
+    final enabledIds = {
+      for (final grant in _resolve(widget.grants, installed).grants) grant.id,
+    };
+    if (enabledIds.contains(required)) return;
     final dependencies = <String, PluginInstallation>{
       for (final item in installed) item.manifest.id: item,
     };
     final toEnable = <PluginInstallation>[];
+    final visited = <String>{};
     void visit(PluginInstallation item) {
       if (enabledIds.contains(item.manifest.id) ||
-          toEnable.any((value) => value.manifest.id == item.manifest.id)) {
+          !visited.add(item.manifest.id)) {
         return;
       }
       for (final dependencyId in _dependencies(item)) {
@@ -106,17 +202,32 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       }
       toEnable.add(item);
     }
+
     visit(target);
-    if (toEnable.isEmpty) return;
+    if (toEnable.any((item) => !workshop.contains(item.manifest.id))) {
+      _say('请先在工坊启用所需插件及其依赖');
+      return;
+    }
+    if (toEnable.any((item) => !_canRun(item))) {
+      _say('所需插件未声明可运行的会话能力');
+      return;
+    }
+    final replaced = {for (final item in toEnable) item.manifest.id};
     await _apply([
-      ...widget.grants,
-      for (final item in toEnable)
-        if (_canRun(item)) _grantFor(item),
+      for (final grant in widget.grants)
+        if (!replaced.contains(grant.id)) grant,
+      for (final item in toEnable) _grantFor(item),
     ]);
   }
 
   bool _canRun(PluginInstallation value) =>
+      value.manifest.abiVersion == PluginApi.abiVersionV2 ||
       value.manifest.capabilities.isNotEmpty;
+
+  Set<String> _workshopIds(List<PluginInstallation> installed) =>
+      (_installationRepository?.enabledInstallations ?? installed)
+          .map((item) => item.manifest.id)
+          .toSet();
 
   Future<void> _apply(List<ChatPluginGrant> next) async {
     if (_saving || !widget.canChange) return;
@@ -124,10 +235,24 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       _say('每个会话最多启用 ${ChatPluginGrant.maxPerSession} 个插件');
       return;
     }
+    final List<ChatPluginGrant> validated;
+    try {
+      validated = ChatPluginGrant.validated(next);
+    } on FormatException {
+      _say('会话插件授权无效，请重新选择');
+      return;
+    }
+    final previous = widget.grants;
+    final added = validated.where((grant) => !previous.contains(grant));
+    final resolved = _resolve(validated, _installed ?? const []);
+    if (added.any((grant) => !resolved.allows(grant))) {
+      _say('插件或依赖不可用，请检查工坊启用状态');
+      return;
+    }
     setState(() => _saving = true);
     var saved = false;
     try {
-      saved = await widget.onChanged(next);
+      saved = await widget.onChanged(validated);
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -161,11 +286,12 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         for (final item in _installed ?? const <PluginInstallation>[])
           item.manifest.id: item.manifest.name,
       };
-      final enabledIds = {for (final grant in widget.grants) grant.id};
+      final installed = _installed ?? const <PluginInstallation>[];
+      final authorization = _resolve(widget.grants, installed);
       final dependents = dependentPlugins(id, {
-        for (final item in _installed ?? const <PluginInstallation>[])
-          if (enabledIds.contains(item.manifest.id))
-            item.manifest.id: _dependencies(item),
+        for (final grant in widget.grants)
+          if (authorization.installations[grant.id] case final item?)
+            grant.id: _dependencies(item),
       });
       if (dependents.isNotEmpty) {
         final confirmed = await _confirmCascade(value.manifest.name, [
@@ -209,12 +335,18 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     final theme = Theme.of(context);
     final installed = _installed;
     final enabled = widget.canChange && !_saving;
+    final workshop = _workshopIds(installed ?? const []);
+    final authorization = _resolve(widget.grants, installed ?? const []);
+    final enabledIds = {
+      for (final grant in authorization.grants) grant.id,
+    };
     final installedIds = {
       for (final value in installed ?? const []) value.manifest.id,
     };
     final missingGrants = [
       for (final grant in widget.grants)
-        if (!installedIds.contains(grant.id)) grant,
+        if (grant.id != 'nyx-card-rules' && !installedIds.contains(grant.id))
+          grant,
     ];
     return Theme(
       data: theme.copyWith(
@@ -351,7 +483,13 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                       children: [
                         for (final (index, value) in installed.indexed) ...[
                           if (index > 0) const Divider(height: 1, indent: 16),
-                          _tile(value, enabled),
+                          _tile(
+                            value,
+                            enabled,
+                            workshop,
+                            enabledIds,
+                            authorization,
+                          ),
                         ],
                       ],
                     ),
@@ -368,39 +506,60 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   static List<String> _dependencies(PluginInstallation value) =>
       installationDependencyIds(value.manifest.contributions);
 
-  Widget _tile(PluginInstallation value, bool enabled) {
+  Widget _tile(
+    PluginInstallation value,
+    bool enabled,
+    Set<String> workshop,
+    Set<String> enabledIds,
+    ChatPluginAuthorization authorization,
+  ) {
     final manifest = value.manifest;
-    final missing = missingDependencies(_dependencies(value), {
-      for (final grant in widget.grants) grant.id,
-    });
-    final exact = _grantFor(value);
-    final active = widget.grants.contains(exact);
-    final outdated =
-        !active && widget.grants.any((grant) => grant.id == manifest.id);
+    final missing = missingDependencies(_dependencies(value), enabledIds);
+    final saved = widget.grants
+        .where((grant) => grant.id == manifest.id)
+        .firstOrNull;
+    final active = saved != null && authorization.allows(saved);
+    final workshopEnabled = workshop.contains(manifest.id);
     final runnable = _canRun(value);
-    final permissions = [for (final item in manifest.capabilities) item.label]
-        .join('、');
+    final version = authorization.installations[manifest.id] ?? value;
+    final permissions = [
+      for (final item in version.manifest.capabilities)
+        if (saved == null || saved.capabilities.contains(item.id)) item.label,
+    ].join('、');
+    final issue = switch (authorization.issues[manifest.id]) {
+      ChatPluginAuthorizationIssue.notInstalled => '插件已卸载',
+      ChatPluginAuthorizationIssue.globallyDisabled => '已在工坊停用',
+      ChatPluginAuthorizationIssue.versionUnavailable =>
+        '授权版本不可用，请停用后重新启用',
+      ChatPluginAuthorizationIssue.capabilitiesChanged =>
+        '授权能力已变更，请停用后重新启用',
+      ChatPluginAuthorizationIssue.dependencyUnavailable => '依赖缺失或存在循环，无法运行',
+      null => null,
+    };
     return SwitchListTile(
       key: ValueKey('chat-plugin-${manifest.id}'),
       minTileHeight: kMinInteractiveDimension,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       title: Text(manifest.name),
       subtitle: Text(
-        !runnable
-            ? '未声明会话能力，无法在会话中运行'
-            : missing.isNotEmpty && !active
-            ? '需先启用：${missing.join('、')}'
-            : outdated
-            ? '插件已更新，重新启用后生效'
-            : permissions.isEmpty
-            ? manifest.version
-            : '${manifest.version} · $permissions',
+        issue ??
+            (!workshopEnabled
+                ? '已在工坊停用'
+                : !runnable && !active
+                ? '未声明会话能力，无法在会话中运行'
+                : missing.isNotEmpty && !active
+                ? '需先启用：${missing.join('、')}'
+                : active && saved.digest != value.digest
+                ? '使用会话授权版本 ${version.manifest.version}'
+                : permissions.isEmpty
+                ? version.manifest.version
+                : '${version.manifest.version} · $permissions'),
       ),
-      value: active,
+      value: saved != null,
       onChanged:
           enabled &&
-              (runnable || active || outdated) &&
-              (active || missing.isEmpty)
+              (saved != null ||
+                  (workshopEnabled && runnable && missing.isEmpty))
           ? (next) => _toggle(value, next)
           : null,
     );

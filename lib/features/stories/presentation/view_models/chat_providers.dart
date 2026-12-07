@@ -72,11 +72,14 @@ final chatDisplayProjectionProvider = Provider.autoDispose
       );
     });
 
-/// 当前会话标题只读切片供聊天页标题栏消费。
+/// 聊天页顶栏只读取显式会话名称或角色名，不采用首条用户消息。
 final chatSessionTitleProvider = Provider.autoDispose
     .family<String?, ChatViewModel Function()>((ref, create) {
       final model = _watchChatChanges(ref, create);
-      return model.currentSession?.title;
+      final session = model.currentSession;
+      return session?.group == null
+          ? session?.displayCharacterName
+          : session?.customTitle ?? session?.displayCharacterName;
     });
 
 final chatGenerationStateProvider = Provider.autoDispose

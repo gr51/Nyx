@@ -252,9 +252,11 @@ final class ChatCardWorldbookPatch {
     }
     Worldbook? result;
     if (action == ChatCardWorldbookAction.rebind) {
-      if (original == null || nextSelection == null || payload.isNotEmpty) {
+      if (nextSelection == null || payload.isNotEmpty) {
         TavernProtocol.fail(TavernError.invalid);
       }
+      // A null original represents clearing the current-chat binding. The
+      // session selection owner still publishes the exact next selection.
       result = original;
     } else if (action == ChatCardWorldbookAction.delete) {
       if (original == null || payload.isNotEmpty) {

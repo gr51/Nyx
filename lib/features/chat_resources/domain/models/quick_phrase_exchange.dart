@@ -5,10 +5,12 @@ final class QuickPhraseImportPreview {
   QuickPhraseImportPreview({
     required Iterable<QuickPhrase> phrases,
     Iterable<String> skipped = const [],
+    this.isCurrent,
   }) : phrases = List.unmodifiable(phrases),
        skipped = List.unmodifiable(skipped);
   final List<QuickPhrase> phrases;
   final List<String> skipped;
+  final bool Function()? isCurrent;
 }
 
 enum QuickPhraseExchangeIssue {

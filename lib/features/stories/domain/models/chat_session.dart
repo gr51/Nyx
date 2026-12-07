@@ -277,7 +277,7 @@ final class ChatSession {
           openingVisibility == ChatMessageVisibility.visible) {
         return stored;
       }
-      final record = ChatMessageRecord(
+      final record = ChatMessageRecord.opening(
         id: 'msg-opening',
         role: ChatMessageRole.assistant,
         name: displayCharacterName,

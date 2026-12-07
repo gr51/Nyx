@@ -13,6 +13,7 @@ import 'package:nyx/features/library/data/repositories/local_character_repositor
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_session_catalog.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/trash/data/services/trash_restorer_service.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
@@ -98,6 +99,8 @@ abstract final class NyxRoutes {
     ResourceBackupService? resourceBackupService,
     Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport,
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
+    Future<ResourceImportPreview> Function(ResourceKind kind)?
+    onImportResourceWithLease,
     RegexMatcher? regexMatcher,
     required PluginInstallationRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
@@ -140,6 +143,11 @@ abstract final class NyxRoutes {
 
     Future<List<CatalogResource>> Function()? importOf(ResourceKind kind) =>
         onImportResource == null ? null : () => onImportResource(kind);
+    Future<ResourceImportPreview> Function()? importWithLeaseOf(
+      ResourceKind kind,
+    ) => onImportResourceWithLease == null
+        ? null
+        : () => onImportResourceWithLease(kind);
 
     return {
       settings: (context) => ListenableBuilder(
@@ -298,6 +306,7 @@ abstract final class NyxRoutes {
         repository: resources,
         exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.worldbook),
+        onImportWithLease: importWithLeaseOf(ResourceKind.worldbook),
         createWorldbookTrialRunner: () => IsolateWorldbookTrialRunner(),
       ),
       presets: (context) => WorkshopResourcesPage(
@@ -305,12 +314,14 @@ abstract final class NyxRoutes {
         repository: resources,
         exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.preset),
+        onImportWithLease: importWithLeaseOf(ResourceKind.preset),
       ),
       regex: (context) => WorkshopResourcesPage(
         kind: ResourceKind.regex,
         repository: resources,
         exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.regex),
+        onImportWithLease: importWithLeaseOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
       plugins: (context) => PluginsPage(repository: pluginPackageRepository),

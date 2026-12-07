@@ -21,6 +21,14 @@ abstract interface class ChatSessionGuardedWrite {
   });
 }
 
+/// 在共享写入队列中创建新会话，并在原子发布前检查租约及目标不存在。
+abstract interface class ChatSessionGuardedCreate {
+  Future<bool> createGuarded(
+    ChatSessionSnapshot snapshot, {
+    required bool Function() isCurrent,
+  });
+}
+
 /// 在会话写入队列中仅恢复不存在的目标；目标已存在则返回 false，不写入。
 abstract interface class ChatSessionRestore {
   Future<bool> restoreIfAbsent(ChatSessionSnapshot snapshot);

@@ -56,6 +56,9 @@ abstract interface class MemoryVectorRepository {
 
   Future<void> markStale(String sessionId);
 
+  /// 删除会话的索引头和全部派生向量。
+  Future<void> deleteSession(String sessionId);
+
   /// 将全部会话标记为需要重建。
   Future<void> markAllStale();
 

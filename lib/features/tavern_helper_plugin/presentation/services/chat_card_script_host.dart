@@ -1,11 +1,21 @@
 // 将获准的角色卡脚本连接到当前会话，按真实消息候选归属校验并持久化有界写入。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/domain/models/persona_limits.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_document_transfer.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_document_downloads.dart';
-import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
 import 'package:nyx/features/stories/data/models/st_chat_document.dart';
 import 'package:nyx/features/stories/data/services/st_chat_stream_mapper.dart';
 import 'package:nyx/features/stories/data/services/st_chat_snapshot_adapter.dart';
@@ -20,14 +30,35 @@ import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart'
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart'
+    show RegexMacroMode, RegexPlacement, RegexScope, RegexScriptType;
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_character_script_owner.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_public_resource_owner.dart';
+import 'package:nyx/features/plugins/data/services/nyx_plugin_resource_mapper.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
-    show NyxPromptInjection, NyxPromptPosition;
+    show
+        NyxPluginHostContext,
+        NyxPluginResources,
+        NyxResourceScope,
+        NyxResourceKind,
+        NyxPluginResourceSelectionApi,
+        NyxPluginResourceBindings,
+        NyxPluginUserFiles,
+        NyxPluginCharacterDocumentAccess,
+        NyxPluginModelCatalog,
+        NyxPromptInjection,
+        NyxPromptPosition;
 import 'package:nyx/features/plugins/domain/services/plugin_interaction_service.dart';
+import 'package:nyx/features/tavern_helper_plugin/domain/tavern_helper_plugin_ids.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_host_bridge.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_rpc_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_resource_dto_mapper.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/kernel_regex_formatter.dart';
+import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_lorebook_settings.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/message_api_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
@@ -40,6 +71,7 @@ import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/stories/domain/services/chat_card_structural_plan.dart';
 import 'package:nyx/features/stories/domain/services/message_api_failure.dart';
@@ -69,6 +101,8 @@ part 'chat_card_script_slash.dart';
 part 'chat_card_script_variables.dart';
 part 'chat_card_script_worldbook_settings.dart';
 part 'chat_card_script_worldbook_management.dart';
+part 'chat_card_script_compatibility.dart';
+part 'chat_card_script_management.dart';
 
 /// Atomic stable-message variable CAS owner callback. The default host
 /// implementation uses the current ChatCardSessionHost guarded stream owner.
@@ -194,6 +228,8 @@ final class ChatCardStructuralMessageSummary {
 final class ChatCardScriptHost implements TavernNativeHostBridge {
   ChatCardScriptHost({
     required this.chat,
+    this.nyx,
+    this.nyxContext,
     this.characters,
     this.interactionService,
     this.onSystemUiChanged,
@@ -209,6 +245,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     this.confirmWorldbookReplace,
     this.onResourcesChanged,
     this.storageRepository,
+    this.modelConnectionRepository,
+    this.display,
     this.eventTransport,
     this.eventEpoch,
     this.prepareTimeout = const Duration(seconds: 5),
@@ -217,6 +255,27 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
        _token = chat.captureSettings();
 
   final ChatCardSessionHost chat;
+  final NyxPluginHostContext? nyx;
+  List<Map<String, Object?>>? _packageCatalog;
+  List<Map<String, Object?>>? _modelProviders;
+  NyxPluginResources? get _publicResources => _nyx?.resources;
+  ResourceCatalogRepository get _publicResourceOwner =>
+      TavernPublicResourceOwner(
+        _publicResources ?? (throw StateError('公共资源能力不可用')),
+      );
+  ResourceCatalogRepository get _publicSessionResourceOwner =>
+      TavernPublicResourceOwner(
+        _publicResources ?? (throw StateError('公共资源能力不可用')),
+        scope: NyxResourceScope.session,
+      );
+  final NyxPluginHostContext? Function()? nyxContext;
+  NyxPluginHostContext? get _nyx => nyxContext?.call() ?? nyx;
+  TavernCharacterScripts get _characterScripts {
+    final api = _nyx;
+    if (api == null) throw StateError('unavailable');
+    return TavernCharacterScripts(api.characters.documents);
+  }
+
   final CharacterRepository? characters;
   final PluginInteractionService? interactionService;
   final _interactionLifetime = Completer<void>();
@@ -231,9 +290,19 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   final ChatSession? _session;
   final ChatSessionSettingsToken? _token;
   final CardStorageRepository? storageRepository;
+  final ModelConnectionRepository? modelConnectionRepository;
+  final ChatDisplayText? display;
   final ChatCardEventTransport? eventTransport;
   final int? eventEpoch;
   final Duration prepareTimeout;
+  late final KernelRegexFormatter _regexFormatter = KernelRegexFormatter(
+    resources: _publicSessionResourceOwner,
+    matcher: IsolateRegexMatcher(),
+    ruleIds: () => _session?.resources.regexRuleIds ?? const [],
+    macros: () => _session?.macros ?? MacroContext(charName: ''),
+    isCurrent: _current,
+    selection: () => _session?.resources ?? ChatResourceSelection.empty(),
+  );
 
   /// 延迟到首次使用时创建，以便把已保存按钮的事件名交给适配器作为可信宿主事件。
   late final ChatCardEventAdapter? _eventAdapter = _createEventAdapter(
@@ -359,27 +428,147 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     // command reaches the same session, structural and generation owners.
     'commands.execute': 'partial',
     'character.get': 'partial',
-    'persona.get': chat.currentSession?.persona != null ? 'partial' : false,
-    'preset.get': chat.resources != null ? 'partial' : false,
+    'character.catalog': characters != null ? 'partial' : false,
+    'character.create': characters != null ? 'partial' : false,
+    'character.createOrReplace': characters != null ? 'partial' : false,
+    'character.delete': characters != null ? 'partial' : false,
+    'character.update': characters != null ? 'partial' : false,
+    'character.import': characters != null ? 'partial' : false,
+    'chat.import': 'partial',
+    'preset.import':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'worldbook.import':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    for (final method in ['script.info', 'script.name', 'script.trees'])
+      method: _nyx?.capabilities['characters.documents.read'] == true
+          ? 'partial'
+          : false,
+    'script.trees.replace': _nyx?.capabilities['characters.documents.replace'] == true
+        ? 'partial'
+        : false,
+    'script.trees.update': _nyx?.capabilities['characters.documents.replace'] == true
+        ? 'partial'
+        : false,
+    'file.read': _nyx?.capabilities['files.read'] == true,
+    'file.write': _nyx?.capabilities['files.write'] == true,
+    'file.delete': _nyx?.capabilities['files.delete'] == true,
+    'script.info.replace': _nyx?.capabilities['characters.documents.replace'] == true,
+    'preset.proxy.names': _nyx?.capabilities['models.providers'] == true,
+    for (final action in [
+      'catalog',
+      'install',
+      'uninstall',
+      'reinstall',
+      'update',
+    ])
+      'extension.$action': _nyx?.capabilities['packages.manage'] == true
+          ? 'partial'
+          : false,
+    'version.frontend.update': _nyx?.capabilities['packages.manage'] == true
+        ? 'partial'
+        : false,
+    'version.helper.update': _nyx?.capabilities['packages.manage'] == true
+        ? 'partial'
+        : false,
+    for (final action in [
+      'character.replace',
+      'character.rebind',
+      'global.rebind',
+    ])
+      'worldbook.$action': _nyx?.capabilities['resources.bindings'] == true,
+    'message.displayed': 'partial',
+    'model.list': modelConnectionRepository != null ? 'partial' : false,
+    'macro.like.register': true,
+    'macro.like.unregister': true,
+    'persona.get': _nyx?.capabilities['personas.current'] == true
+        ? 'partial'
+        : false,
+    'persona.catalog': _nyx?.capabilities['personas.catalog'] == true
+        ? 'partial'
+        : false,
+    'persona.create': _nyx?.capabilities['personas.create'] == true
+        ? 'partial'
+        : false,
+    'persona.createOrReplace': _nyx?.capabilities['personas.update'] == true
+        ? 'partial'
+        : false,
+    'persona.update': _nyx?.capabilities['personas.update'] == true
+        ? 'partial'
+        : false,
+    'persona.delete': _nyx?.capabilities['personas.delete'] == true
+        ? 'partial'
+        : false,
+    'persona.default.set': _nyx?.capabilities['personas.setDefault'] == true
+        ? 'partial'
+        : false,
+    'preset.get': _nyx?.capabilities['resources.catalog'] == true
+        ? 'partial'
+        : false,
+    'preset.catalog': _nyx?.capabilities['resources.catalog'] == true
+        ? 'partial'
+        : false,
+    'preset.create':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'preset.createOrReplace':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'preset.update':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'preset.delete':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'preset.default.set':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'preset.session.set': _token != null ? 'partial' : false,
+    'preset.session.merge': _token != null ? 'partial' : false,
     'session.resources': true,
     'resource.document': _token != null ? 'partial' : false,
     'settings.session.sampling': 'partial',
     for (final name in ['get', 'entries', 'character'])
-      'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
-    'resource.worldbook.document': chat.resources != null ? 'partial' : false,
+      'resource.worldbook.$name':
+          _nyx?.capabilities['resources.catalog'] == true ? 'partial' : false,
+    'resource.worldbook.document':
+        _nyx?.capabilities['resources.catalog'] == true ? 'partial' : false,
     'resource.worldbook.settings': 'partial',
     'resource.worldbook.settings.set': 'partial',
+    'regex.format':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? true
+        : false,
+    'regex.read':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? true
+        : false,
+    'regex.replace':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
+    'regex.import':
+        _nyx?.capabilities['resources.catalog'] == true && _token != null
+        ? 'partial'
+        : false,
     // Field writes require the existing explicit write grant and confirmation;
     // transport staging adds no global resource permission.
     'resource.worldbook.replace':
-        chat.resources != null &&
+        _nyx?.capabilities['resources.catalog'] == true &&
             _token != null &&
             confirmWorldbookReplace != null
         ? 'partial'
         : false,
-    'resource.worldbook.globalNames': chat.resources != null
-        ? 'partial'
-        : false,
+    'resource.worldbook.globalNames':
+        _nyx?.capabilities['resources.catalog'] == true ? 'partial' : false,
     'resource.worldbook.names':
         _worldbookReader != null && !_worldbooksInvalidated ? 'partial' : false,
     'resource.worldbook.characterNames':
@@ -507,7 +696,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   final _injectedPrompts = <String, NyxPromptInjection>{};
 
   final void Function()? onResourcesChanged;
-  StreamSubscription<void>? _resourceChanges;
+  StreamSubscription<Object?>? _resourceChanges;
   bool Function()? _worldbookScopeCurrent;
   ChatCardWorldbookReader? _worldbookReader;
   Future<void>? _worldbookPreparation;
@@ -545,8 +734,9 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   Future<void> _prepareWorldbooks(Duration timeout) async {
     if (!_current()) return;
     final session = _session!;
-    final repository = chat.resources;
-    if (repository == null) return;
+    final api = _nyx;
+    if (api == null) return;
+    final repository = _publicSessionResourceOwner;
     final selection = session.resources;
     bool scopeCurrent() =>
         _current() &&
@@ -555,19 +745,22 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     _worldbookScopeCurrent = scopeCurrent;
     var pending = true;
     try {
-      _resourceChanges = repository.changes.listen(
-        (_) {
-          _worldbookChangeCount++;
-          _invalidateWorldbooks();
-        },
-        onError: (Object _) => _invalidateWorldbooks(force: true),
-        onDone: () => _invalidateWorldbooks(force: true),
-      );
+      _resourceChanges = api.events
+          .subscribe('resources.changed')
+          .listen(
+            (_) {
+              _worldbookChangeCount++;
+              _invalidateWorldbooks();
+            },
+            onError: (Object _) => _invalidateWorldbooks(force: true),
+            onDone: () => _invalidateWorldbooks(force: true),
+          );
       chat.addListener(_checkWorldbookSelection);
       _listeningForSelection = true;
       final reader = await ChatCardWorldbookReader.load(
         repository: repository,
         selection: selection,
+        characterId: session.promptCharacter.id,
         isCurrent: scopeCurrent,
         requestCurrent: () => pending,
       ).timeout(timeout);
@@ -685,6 +878,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     return {
       'status': 'ready',
       'names': reader.getWorldbookNames(),
+      'global': reader.getGlobalWorldbookNames(),
       'character': reader.getCharWorldbookNames('current'),
       'chat': chatBinding,
     };
@@ -1006,11 +1200,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     final confirm = confirmWorldbookReplace;
     final token = _token;
     final session = _session;
-    final repository = chat.resources;
-    if (confirm == null ||
-        token == null ||
-        session == null ||
-        repository == null) {
+    final repository = _publicSessionResourceOwner;
+    if (confirm == null || token == null || session == null) {
       throw StateError('unavailable');
     }
     final name = params['name'];
@@ -1079,17 +1270,14 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         final result = await patch.commit(
           edit,
           approval: approval,
-          publishSession: (value, checkCurrent) async {
-            await chat.commitCardResourceSelection(
-              token,
-              value,
-              expectedRevision: sessionRevision,
-              isCurrent: () {
-                checkCurrent();
-                return current();
-              },
-            );
-          },
+          publishSession: (value, checkCurrent) => _publishResourceSelection(
+            value,
+            expectedRevision: sessionRevision,
+            checkCurrent: () {
+              checkCurrent();
+              _check(current);
+            },
+          ),
         );
         committed = true;
         _check(requestCurrent);
@@ -1215,60 +1403,72 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         nativeLease: request._nativeLease,
       );
       late final Future<Object?> work;
-      switch (method) {
-        case 'ui.popup':
-        case 'ui.notice':
-        case 'ui.notice.clear':
-          work = _dispatchInteraction(method, params, scoped);
-        case 'chat.create':
-        case 'chat.delete':
-        case 'chat.rotate':
-          if (!_enableStructuralWrites) throw StateError('unavailable');
-          _check(sourceCurrent);
-          work = _write(
-            method,
-            params,
-            request.messageIndex,
-            request.documentId,
-            lease.isCurrent,
-            structuralRequest: scoped,
-          );
-        case 'event.subscribe':
-        case 'event.unsubscribe':
-        case 'event.emit':
-        case 'event.emitAndWait':
-        case 'event.ack':
-          _check(sourceCurrent);
-          work = _dispatchEvent(method, _safe(params), request._nativeLease);
-        case 'generate.start':
-        case 'generate.raw':
-        case 'generate.cancel':
-          final coordinator = _generationCoordinator;
-          if (coordinator == null) throw StateError('unavailable');
-          _check(sourceCurrent);
-          work = _generate(method, params, coordinator, scoped);
-        default:
-          _check(sourceCurrent);
-          work = _dispatchOperation(
-            method,
-            params,
-            messageIndex: request.messageIndex,
-            documentId: request.documentId,
-            requestCurrent:
-                method == 'chat.set' ||
-                    method == 'vars.set' ||
-                    method == 'vars.get' ||
-                    method == 'vars.replace'
-                ? lease.isCurrent
-                : sourceCurrent,
-            requestRevoked: scoped.revoked,
-            nativeLease: scoped.nativeLease,
-          );
+      Future<Object?> dispatchOperation() async {
+        switch (method) {
+          case 'ui.popup':
+          case 'ui.notice':
+          case 'ui.notice.clear':
+            work = _dispatchInteraction(method, params, scoped);
+          case 'chat.create':
+          case 'chat.delete':
+          case 'chat.rotate':
+            if (!_enableStructuralWrites) throw StateError('unavailable');
+            _check(sourceCurrent);
+            work = _write(
+              method,
+              params,
+              request.messageIndex,
+              request.documentId,
+              lease.isCurrent,
+              structuralRequest: scoped,
+            );
+          case 'event.subscribe':
+          case 'event.unsubscribe':
+          case 'event.emit':
+          case 'event.emitAndWait':
+          case 'event.ack':
+            _check(sourceCurrent);
+            work = _dispatchEvent(method, _safe(params), request._nativeLease);
+          case 'generate.start':
+          case 'generate.raw':
+          case 'generate.cancel':
+            final coordinator = _generationCoordinator;
+            if (coordinator == null) throw StateError('unavailable');
+            _check(sourceCurrent);
+            work = _generate(method, params, coordinator, scoped);
+          default:
+            _check(sourceCurrent);
+            work = _dispatchOperation(
+              method,
+              params,
+              messageIndex: request.messageIndex,
+              documentId: request.documentId,
+              requestCurrent:
+                  method == 'chat.set' ||
+                      method == 'vars.set' ||
+                      method == 'vars.get' ||
+                      method == 'vars.replace'
+                  ? lease.isCurrent
+                  : sourceCurrent,
+              requestRevoked: scoped.revoked,
+              nativeLease: scoped.nativeLease,
+            );
+        }
+        return work;
       }
+
+      final api = _nyx;
+      // 兼容请求的文档/源消息租约进入公共 SDK，最终持久化点继续读取同一取消条件。
+      final guardedWork = api == null
+          ? dispatchOperation()
+          : api.runWithRequestCurrent(
+              () => mutatesSource ? lease.isCurrent() : sourceCurrent(),
+              dispatchOperation,
+            );
       // Keep the real work Future attached to the native budget. The native
       // registry settles the RPC on cancellation without releasing work slots
       // occupied by uncancellable approval or persistence awaits.
-      final result = await work;
+      final result = await guardedWork;
       // The structural owner may move/remove the source in its own commit.
       // Only the document and activation must still be current for its ACK.
       _check(lease.isCurrent);
@@ -1400,6 +1600,545 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     }
   }
 
+  Future<Object?> _setSessionPreset(
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) async {
+    _keys(params, const {'id', 'mode'});
+    final session = _session;
+    final token = _token;
+    final id = params['id'];
+    final mode = params['mode'];
+    if (session == null ||
+        token == null ||
+        (id != null && id is! String) ||
+        mode is! String ||
+        !const {'inherit', 'none', 'selected'}.contains(mode)) {
+      throw StateError('invalid');
+    }
+    final expectedRevision = session.revision;
+    final selection = session.resources;
+    final presetMode = switch (mode) {
+      'inherit' => ChatPresetMode.inherit,
+      'none' => ChatPresetMode.none,
+      _ => ChatPresetMode.selected,
+    };
+    if ((presetMode == ChatPresetMode.selected) != (id != null)) {
+      throw StateError('invalid');
+    }
+    final api = _publicResources;
+    final repository = _publicSessionResourceOwner;
+    if (api == null) throw StateError('unavailable');
+    if (presetMode == ChatPresetMode.selected) {
+      final catalog = await repository.load();
+      if (!catalog.presets.any((preset) => preset.id == id)) {
+        throw StateError('unavailable');
+      }
+    }
+    _check(requestCurrent);
+    if (session.resources != selection) throw StateError('stale');
+    await api.setSelection({
+      'presetMode': mode,
+      'presetId': id,
+    }, expectedSessionRevision: expectedRevision);
+    _check(requestCurrent);
+    return {'applied': true, 'revision': session.revision};
+  }
+
+  Future<Object?> _mergeSessionPreset(
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) async {
+    _keys(params, const {'id', 'preset'});
+    final id = params['id'];
+    final raw = params['preset'];
+    final session = _session;
+    final token = _token;
+    final repository = _publicSessionResourceOwner;
+    if (id is! String ||
+        raw is! Map<String, Object?> ||
+        session == null ||
+        token == null) {
+      throw StateError('invalid');
+    }
+    final expectedRevision = session.revision;
+    final selection = session.resources;
+    final shared = await repository.loadForCharacter(
+      characterId: session.promptCharacter.id,
+      presetId: selection.presetId,
+      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
+    );
+    _check(requestCurrent);
+    if (session.resources != selection) throw StateError('stale');
+    final effective = selection.effectiveCatalog(shared);
+    final current = effective.presets
+        .where((item) => item.id == id)
+        .singleOrNull;
+    if (current == null) throw StateError('unavailable');
+    final mergedDto = _mergePresetDto(
+      TavernResourceDtoMapper.preset(
+        current,
+        ownerId: session.promptCharacter.id,
+      ),
+      raw,
+    );
+    final Preset merged;
+    try {
+      merged = TavernResourceDtoMapper.fromPresetDto(
+        mergedDto,
+        id: current.id,
+        fallbackName: current.name,
+        revision: current.revision,
+        fallback: current,
+        ownerId: session.promptCharacter.id,
+      );
+    } on FormatException {
+      throw StateError('invalid');
+    }
+    final previousRevision = selection.bodyOverrides?.revision ?? 0;
+    final nextRevision =
+        (previousRevision > effective.revision
+            ? previousRevision
+            : effective.revision) +
+        1;
+    if (nextRevision > ResourceCatalogLimits.revision) {
+      throw StateError('limit');
+    }
+    final stored = merged.copyWith(revision: nextRevision);
+    final nextBodies = ResourceCatalogSnapshot(
+      revision: nextRevision,
+      presets: [
+        for (final preset
+            in selection.bodyOverrides?.presets ?? const <Preset>[])
+          if (preset.id != id) preset,
+        stored,
+      ],
+      worldbooks: selection.bodyOverrides?.worldbooks ?? const [],
+      regexRules: selection.bodyOverrides?.regexRules ?? const [],
+      quickPhrases: selection.bodyOverrides?.quickPhrases ?? const [],
+    );
+    _check(requestCurrent);
+    if (session.resources != selection) throw StateError('stale');
+    await _publishResourceSelection(
+      selection.withBodies(nextBodies),
+      expectedRevision: expectedRevision,
+      checkCurrent: () => _check(requestCurrent),
+    );
+    return TavernResourceDtoMapper.preset(
+      stored,
+      ownerId: session.promptCharacter.id,
+    );
+  }
+
+  Map<String, Object?> _mergePresetDto(
+    Map<String, Object?> current,
+    Map<String, Object?> patch,
+  ) {
+    if (!patch.keys.every(
+      const {'name', 'settings', 'prompts', 'prompts_unused'}.contains,
+    )) {
+      throw StateError('unsupported');
+    }
+    final result = Map<String, Object?>.of(current);
+    if (patch.containsKey('name')) result['name'] = patch['name'];
+    if (patch.containsKey('prompts')) result['prompts'] = patch['prompts'];
+    if (patch.containsKey('prompts_unused')) {
+      result['prompts_unused'] = patch['prompts_unused'];
+    }
+    if (patch.containsKey('settings')) {
+      final currentSettings =
+          current['settings'] as Map<String, Object?>? ?? const {};
+      final patchSettings = patch['settings'];
+      if (patchSettings is! Map<String, Object?> ||
+          !patchSettings.keys.every(
+            const {
+              'max_context',
+              'max_completion_tokens',
+              'temperature',
+              'top_p',
+              'frequency_penalty',
+              'presence_penalty',
+              'repetition_penalty',
+              'min_p',
+              'top_k',
+              'seed',
+              'stop',
+              'stopping_strings',
+              'squash_system_messages',
+            }.contains,
+          )) {
+        throw StateError('unsupported');
+      }
+      result['settings'] = {...currentSettings, ...patchSettings};
+    }
+    return result;
+  }
+
+  Future<Object?> _mutatePreset(
+    String method,
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) async {
+    final repository = _publicResourceOwner;
+    final api = _publicResources;
+    final token = _token;
+    final session = _session;
+    if (api == null || token == null || session == null) {
+      throw StateError('unavailable');
+    }
+    _keys(params, const {'name', 'id', 'preset', 'expectedRevision'});
+    final expected = params['expectedRevision'];
+    if (expected is! int || expected < 0) throw StateError('invalid');
+    _check(requestCurrent);
+    final selection = session.resources;
+    final snapshot = await repository.load();
+    _check(requestCurrent);
+    if (session.resources != selection || snapshot.revision != expected) {
+      throw StateError('stale');
+    }
+    final rawId = params['id'];
+    final rawName = params['name'];
+    final presets = snapshot.presets;
+    final matches = presets.where(
+      (preset) =>
+          (rawId is String && preset.id == rawId) ||
+          (rawName is String && preset.name == rawName),
+    );
+    if (matches.length > 1) throw StateError('conflict');
+    final original = matches.singleOrNull;
+    if (method == 'preset.default.set') {
+      _keys(params, const {'id', 'expectedRevision'});
+      if (rawId != null && rawId is! String) throw StateError('invalid');
+      if (rawId != null && !presets.any((preset) => preset.id == rawId)) {
+        throw StateError('unavailable');
+      }
+      final revision = await api.setDefaultPreset(
+        rawId as String?,
+        expectedCatalogRevision: expected,
+      );
+      _check(requestCurrent);
+      return {'revision': revision};
+    }
+    if (method == 'preset.delete') {
+      if (original == null) {
+        return {'deleted': false, 'revision': snapshot.revision};
+      }
+      final saved = await repository.deleteGuarded(
+        original,
+        expectedRevision: expected,
+        checkCurrent: () => _check(requestCurrent),
+      );
+      return {'deleted': true, 'revision': saved.revision};
+    }
+    final raw = params['preset'];
+    if (raw is! Map<String, Object?>) throw StateError('invalid');
+    final id = original?.id ?? newOpaqueId();
+    final Preset updated;
+    try {
+      updated = TavernResourceDtoMapper.fromPresetDto(
+        raw,
+        id: id,
+        fallbackName: rawName is String ? rawName : original?.name ?? '',
+        revision: original?.revision ?? 0,
+        fallback: original,
+        ownerId: session.promptCharacter.id,
+      );
+    } on FormatException {
+      throw StateError('invalid');
+    }
+    if (method == 'preset.create' && original != null) {
+      return {'created': false, 'revision': snapshot.revision};
+    }
+    if (method == 'preset.update' && original == null) {
+      throw StateError('unavailable');
+    }
+    if (method == 'preset.createOrReplace' && original != null) {
+      final saved = await repository.updateGuarded(
+        updated,
+        expectedRevision: expected,
+        checkCurrent: () => _check(requestCurrent),
+      );
+      return {
+        'created': false,
+        'revision': saved.revision,
+        'preset': TavernResourceDtoMapper.preset(
+          updated,
+          ownerId: session.promptCharacter.id,
+        ),
+      };
+    }
+    final saved = original == null
+        ? await repository.addGuarded(
+            updated,
+            expectedRevision: expected,
+            checkCurrent: () => _check(requestCurrent),
+          )
+        : await repository.updateGuarded(
+            updated,
+            expectedRevision: expected,
+            checkCurrent: () => _check(requestCurrent),
+          );
+    return {
+      'created': original == null,
+      'revision': saved.revision,
+      'preset': TavernResourceDtoMapper.preset(
+        updated,
+        ownerId: session.promptCharacter.id,
+      ),
+    };
+  }
+
+  Future<Object?> _mutatePersona(
+    String method,
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) async {
+    final nyx = _nyx;
+    if (nyx == null) throw StateError('unavailable');
+    _check(requestCurrent);
+    final catalog = await nyx.personas.catalog();
+    final revision = catalog['revision'];
+    if (revision is! int) throw StateError('unavailable');
+    final suppliedRevision = params['expectedRevision'];
+    if (suppliedRevision != null && suppliedRevision != revision) {
+      throw StateError('stale');
+    }
+    final expectedRevision = suppliedRevision as int? ?? revision;
+    final items = catalog['items'];
+    if (items is! List) throw StateError('unavailable');
+    final library = PersonaLibrary(
+      revision: revision,
+      defaultPersonaId: catalog['defaultPersonaId'] as String?,
+      personas: [
+        for (final item in items)
+          if (item is Map<String, Object?>) _personaFromSdkDto(item),
+      ],
+    );
+    final source = params['name'];
+    if (method == 'persona.default.set') {
+      _keys(params, const {'name', 'expectedRevision'});
+      if (source != null && source is! String) throw StateError('invalid');
+      final target = source == null
+          ? null
+          : _resolvePersonaOrNull(library, source as String);
+      if (source != null && target == null) throw StateError('unavailable');
+      final value = await nyx.personas.setDefault(
+        target?.id,
+        expectedRevision: expectedRevision,
+      );
+      _check(requestCurrent);
+      return {
+        'revision': revision + 1,
+        'persona': ?(value == null ? null : _personaToTavernDto(value)),
+      };
+    }
+    if (source is! String ||
+        source.isEmpty ||
+        source.length > PersonaLimits.name) {
+      throw StateError('invalid');
+    }
+    final existing = _resolvePersonaOrNull(library, source);
+    if (method == 'persona.delete') {
+      _keys(params, const {'name', 'expectedRevision'});
+      if (existing == null) {
+        return {'deleted': false, 'revision': revision};
+      }
+      final deleted = await nyx.personas.delete(
+        existing.id,
+        expectedRevision: expectedRevision,
+      );
+      _check(requestCurrent);
+      return {'deleted': deleted, 'revision': revision + 1};
+    }
+    _keys(params, const {'name', 'persona', 'expectedRevision'});
+    final raw = params['persona'];
+    if (raw is! Map<String, Object?>) throw StateError('invalid');
+    final id = existing?.id ?? newOpaqueId();
+    final persona = _personaFromDto(raw, id: id, fallback: existing);
+    if (method == 'persona.create' && existing != null) {
+      return {'created': false, 'revision': revision};
+    }
+    if (method == 'persona.update' && existing == null) {
+      throw StateError('unavailable');
+    }
+    final payload = _personaToSdkDto(
+      persona,
+      isDefault: raw['is_default'] == true,
+    );
+    final Map<String, Object?> savedPersona;
+    if (method == 'persona.update' ||
+        method == 'persona.createOrReplace' && existing != null) {
+      savedPersona = await nyx.personas.update(
+        existing!.id,
+        payload,
+        isDefault: raw['is_default'] == true,
+        expectedRevision: expectedRevision,
+      );
+    } else {
+      savedPersona = await nyx.personas.create(
+        payload,
+        isDefault: raw['is_default'] == true || library.personas.isEmpty,
+        expectedRevision: expectedRevision,
+      );
+    }
+    _check(requestCurrent);
+    return {
+      'created': existing == null,
+      'revision': revision + 1,
+      'persona': _personaToTavernDto(savedPersona),
+    };
+  }
+
+  Persona _personaFromSdkDto(Map<String, Object?> value) {
+    final id = value['id'];
+    final name = value['name'];
+    final description = value['description'];
+    final placement = value['placement'];
+    final role = value['role'];
+    final depth = value['depth'];
+    if (id is! String ||
+        name is! String ||
+        description is! String ||
+        placement is! String ||
+        role is! String ||
+        depth is! int) {
+      throw StateError('unavailable');
+    }
+    return _personaFromDto({
+      'name': name,
+      'description': description,
+      'position': switch (placement) {
+        'inPrompt' => 0,
+        'atDepth' => 4,
+        'none' => 9,
+        _ => -1,
+      },
+      'depth': depth,
+      'role': switch (role) {
+        'system' => 0,
+        'user' => 1,
+        'assistant' => 2,
+        _ => -1,
+      },
+      'avatar_id': value['avatarId'],
+    }, id: id);
+  }
+
+  Map<String, Object?> _personaToSdkDto(
+    Persona persona, {
+    bool isDefault = false,
+  }) => {
+    'name': persona.name,
+    'description': persona.description,
+    'placement': persona.placement.name,
+    'depth': persona.depth,
+    'role': persona.role.name,
+    'avatarId': persona.avatarId,
+    'isDefault': isDefault,
+  };
+
+  Map<String, Object?> _personaToTavernDto(Map<String, Object?> value) => {
+    'id': value['id'],
+    'avatar_id': value['avatarId'],
+    'name': value['name'],
+    'description': value['description'],
+    'position': switch (value['placement']) {
+      'inPrompt' => 0,
+      'atDepth' => 4,
+      'none' => 9,
+      _ => 0,
+    },
+    'depth': value['depth'],
+    'role': switch (value['role']) {
+      'system' => 0,
+      'user' => 1,
+      'assistant' => 2,
+      _ => 0,
+    },
+    'is_default': value['isDefault'] == true,
+  };
+
+  Persona? _resolvePersonaOrNull(PersonaLibrary library, String key) {
+    final matches = library.personas.where(
+      (persona) =>
+          persona.id == key || persona.avatarId == key || persona.name == key,
+    );
+    if (matches.length > 1) throw StateError('conflict');
+    return matches.singleOrNull;
+  }
+
+  Persona _personaFromDto(
+    Map<String, Object?> value, {
+    required String id,
+    Persona? fallback,
+  }) {
+    _keys(value, const {
+      'id',
+      'avatar_id',
+      'name',
+      'description',
+      'position',
+      'depth',
+      'role',
+      'is_default',
+    });
+    final name = value['name'] ?? fallback?.name;
+    final description = value['description'] ?? fallback?.description ?? '';
+    final position =
+        value['position'] ??
+        switch (fallback?.placement) {
+          PersonaPlacement.inPrompt => 0,
+          PersonaPlacement.atDepth => 4,
+          PersonaPlacement.none => 9,
+          null => 0,
+        };
+    final depth = value['depth'] ?? fallback?.depth ?? Persona.defaultDepth;
+    final roleValue =
+        value['role'] ??
+        switch (fallback?.role) {
+          PromptRole.system => 0,
+          PromptRole.user => 1,
+          PromptRole.assistant => 2,
+          null => 0,
+        };
+    if (name is! String ||
+        description is! String ||
+        position is! int ||
+        depth is! int ||
+        roleValue is! int) {
+      throw StateError('invalid');
+    }
+    final role = switch (roleValue) {
+      0 => PromptRole.system,
+      1 => PromptRole.user,
+      2 => PromptRole.assistant,
+      _ => throw StateError('invalid'),
+    };
+    final placement = switch (position) {
+      0 => PersonaPlacement.inPrompt,
+      4 => PersonaPlacement.atDepth,
+      9 => PersonaPlacement.none,
+      _ => throw StateError('invalid'),
+    };
+    final avatarId = value['avatar_id'] ?? fallback?.avatarId;
+    if (avatarId != null && avatarId is! String) throw StateError('invalid');
+    final persona = Persona(
+      id: id,
+      name: name,
+      description: description,
+      placement: placement,
+      depth: depth,
+      role: role,
+      avatarId: avatarId as String?,
+    );
+    try {
+      if (!PersonaLimits.valid(persona)) throw StateError('invalid');
+    } on PersonaException {
+      throw StateError('invalid');
+    }
+    return persona;
+  }
+
   /// Legacy local callers retain their narrower, non-structural authority.
   Future<Object?> dispatch(
     String method,
@@ -1464,6 +2203,23 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         final flushed = await _persistCurrent(requestCurrent);
         if (params['revision'] != flushed) throw StateError('stale');
         return {'revision': flushed};
+      case 'chat.history':
+        _keys(params, const {});
+        return {
+          'items': [
+            for (final item in chat.sessions.where(
+              (value) => value.character.id == _session.character.id,
+            ))
+              {
+                'file_name': '${item.id}.jsonl',
+                'ch_name': item.character.name,
+                'character_name': item.character.name,
+                'avatar_url': '${item.character.id}.png',
+                'date': item.updatedAt.toIso8601String(),
+                'title': item.customTitle ?? item.id,
+              },
+          ],
+        };
       case 'chat.get':
         _keys(params, const {});
         return {
@@ -1515,6 +2271,30 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         // changing its length is rejected by commitCardScriptStream. Even an
         // apparent no-op must not advertise a structural capability we lack.
         throw StateError('unavailable');
+      case 'regex.format':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _regexFormatter.dispatch(
+          'regex.format',
+          params,
+          lease: TavernWriteLease(isCurrent: requestCurrent),
+        );
+      case 'regex.read':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _readTavernRegexes(_safe(params), requestCurrent);
+      case 'regex.replace':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _replaceTavernRegexes(_safe(params), requestCurrent);
+      case 'regex.import':
+        if (requestCurrent == null || nativeLease == null) {
+          throw StateError('unavailable');
+        }
+        return _importTavernRegex(_safe(params), requestCurrent);
       case 'worldbook.settings.set':
         if (requestCurrent == null || nativeLease == null) {
           throw StateError('unavailable');
@@ -1560,41 +2340,136 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       case 'worldbook.character':
       case 'worldbook.settings':
         return _readWorldbooks(method, _safe(params), requestCurrent);
+      case 'character.catalog':
+        _keys(params, const {});
+        return {
+          'items': [
+            for (final item
+                in chat.sessions.map((session) => session.character).followedBy(
+                  [_session.character],
+                ))
+              {'id': item.id, 'name': item.name},
+          ],
+        };
+      case 'file.read':
+      case 'file.write':
+      case 'file.delete':
+      case 'extension.catalog':
+      case 'extension.install':
+      case 'extension.uninstall':
+      case 'extension.reinstall':
+      case 'extension.update':
+      case 'script.info.replace':
+      case 'worldbook.character.replace':
+      case 'worldbook.character.rebind':
+      case 'worldbook.global.rebind':
+      case 'preset.proxy.names':
+      case 'version.frontend.update':
+      case 'version.helper.update':
+      case 'character.create':
+      case 'character.createOrReplace':
+      case 'character.delete':
+      case 'character.update':
+      case 'character.import':
+      case 'chat.import':
+      case 'preset.import':
+      case 'worldbook.import':
+      case 'script.info':
+      case 'script.name':
+      case 'script.trees':
+      case 'script.trees.replace':
+      case 'script.trees.update':
+      case 'message.displayed':
+      case 'model.list':
+      case 'macro.like.register':
+      case 'macro.like.unregister':
+        return _dispatchCompatibilityOperation(
+          method,
+          params,
+          messageIndex: messageIndex,
+          documentId: documentId,
+          requestCurrent: requestCurrent,
+          requestRevoked: requestRevoked ?? _neverRevoked,
+          nativeLease: nativeLease,
+        );
       case 'character.get':
         _keys(params, const {});
         return _currentCharacterData;
+      case 'persona.catalog':
+        _keys(params, const {});
+        final nyx = _nyx;
+        if (nyx == null) throw StateError('unavailable');
+        final catalog = await nyx.personas.catalog();
+        _check(requestCurrent);
+        final items = catalog['items'];
+        if (items is! List) throw StateError('unavailable');
+        return {
+          'revision': catalog['revision'],
+          'defaultPersonaId': catalog['defaultPersonaId'],
+          'items': [
+            for (final item in items)
+              if (item is Map<String, Object?>) _personaToTavernDto(item),
+          ],
+        };
+      case 'persona.create':
+      case 'persona.createOrReplace':
+      case 'persona.update':
+      case 'persona.delete':
+      case 'persona.default.set':
+        return _mutatePersona(method, params, requestCurrent);
       case 'persona.get':
         _keys(params, const {});
-        final persona = _session.persona;
-        if (persona == null) throw StateError('unavailable');
-        return TavernResourceDtoMapper.persona(
-          persona,
-          isDefault: _session.personaId == null,
-        );
+        final nyx = _nyx;
+        if (nyx == null) throw StateError('unavailable');
+        final value = await nyx.personas.current();
+        _check(requestCurrent);
+        if (value == null) throw StateError('unavailable');
+        return _personaToTavernDto({
+          ...value,
+          'isDefault': value['inherited'] == true,
+        });
+      case 'preset.catalog':
+        _keys(params, const {});
+        final repository = _publicResourceOwner;
+        _check(requestCurrent);
+        final catalog = await repository.load();
+        _check(requestCurrent);
+        return {
+          'revision': catalog.revision,
+          'defaultPresetId': catalog.defaultPresetId,
+          'items': [
+            for (final preset in catalog.presets)
+              TavernResourceDtoMapper.preset(
+                preset,
+                ownerId: _session.promptCharacter.id,
+              ),
+          ],
+        };
+      case 'preset.create':
+      case 'preset.createOrReplace':
+      case 'preset.update':
+      case 'preset.delete':
+      case 'preset.default.set':
+        return _mutatePreset(method, params, requestCurrent);
+      case 'preset.session.set':
+        return _setSessionPreset(params, requestCurrent);
+      case 'preset.session.merge':
+        return _mergeSessionPreset(params, requestCurrent);
       case 'preset.get':
         _keys(params, const {});
-        final session = _session;
-        final repository = chat.resources;
-        if (repository == null) throw StateError('unavailable');
-        final selection = session.resources;
-        final global = await repository.loadForCharacter(
-          characterId: session.character.id,
-          presetId: selection.presetId,
-          useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
-        );
+        final resources = _publicResources;
+        if (resources == null) throw StateError('unavailable');
+        final document = await resources.currentPreset();
         _check(requestCurrent);
-        if (session.resources != selection) throw StateError('stale');
-        final catalog = selection.effectiveCatalog(global);
-        final presetId = selection.presetMode == ChatPresetMode.none
-            ? null
-            : selection.presetMode == ChatPresetMode.selected
-            ? selection.presetId
-            : catalog.defaultPresetId;
-        final preset = presetId == null
-            ? null
-            : catalog.presets.where((item) => item.id == presetId).firstOrNull;
-        if (preset == null) throw StateError('unavailable');
-        return TavernResourceDtoMapper.preset(preset);
+        if (document == null) throw StateError('unavailable');
+        final preset = NyxPluginResourceMapper.decode(
+          NyxResourceKind.preset,
+          document.content,
+        ) as Preset;
+        return TavernResourceDtoMapper.preset(
+          preset,
+          ownerId: _session.promptCharacter.id,
+        );
       case 'session.resources':
         _keys(params, const {});
         final session = _session;
@@ -1613,27 +2488,26 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         };
       case 'worldbook.globalNames':
         _keys(params, const {});
-        final token = _token;
-        final repository = chat.resources;
-        if (token == null ||
-            repository == null ||
-            !chat.isSettingsCurrent(token)) {
-          throw StateError('unavailable');
-        }
+        final api = _nyx;
+        if (api == null) throw StateError('unavailable');
+        final bindings = await api.resources.bindings();
+        final catalog = await api.resources.catalog(
+          scope: NyxResourceScope.global,
+        );
         _check(requestCurrent);
-        final selection = _session.resources;
-        final global = await repository.load();
-        _check(requestCurrent);
-        if (_session.resources != selection) throw StateError('stale');
-        final catalog = selection.effectiveCatalog(global);
-        if (!chat.isSettingsCurrent(token) ||
-            !identical(chat.currentSession, _session)) {
-          throw StateError('stale');
+        if (bindings['catalogRevision'] != catalog['catalogRevision']) {
+          throw StateError('conflict');
         }
+        final ids = bindings['defaultWorldbookIds'];
+        final summaries = catalog['resources'];
+        if (ids is! List || summaries is! List) throw StateError('unavailable');
         return {
-          'names': List<String>.unmodifiable(
-            catalog.worldbooks.map((book) => book.name),
-          ),
+          'names': [
+            for (final id in ids)
+              summaries.whereType<Map<String, Object?>>().singleWhere(
+                (item) => item['kind'] == 'worldbook' && item['id'] == id,
+              )['name'],
+          ],
         };
       case 'worldbook.names':
         _keys(params, const {});
@@ -1990,6 +2864,316 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     return page;
   }
 
+  Future<Object?> _readTavernRegexes(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    final type = params['type'] ?? 'current';
+    if (type != 'current') throw StateError('unavailable');
+    _keys(params, const {'type', 'enableState'});
+    final enableState = params['enableState'] ?? 'all';
+    if (!const {'all', 'enabled', 'disabled'}.contains(enableState)) {
+      throw StateError('invalid');
+    }
+    final session = _session!;
+    final selection = session.resources;
+    final repository = _publicSessionResourceOwner;
+    final global = await repository.loadForCharacter(
+      characterId: session.promptCharacter.id,
+      presetId: selection.presetId,
+      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
+    );
+    _check(requestCurrent);
+    if (session.resources != selection) throw StateError('stale');
+    final catalog = selection.effectiveCatalog(global);
+    final ids = selection.regexRuleIds.toSet();
+    return [
+      for (final rule in catalog.regexRules.where(
+        (item) => ids.contains(item.id),
+      ))
+        if (enableState == 'all' || rule.enabled == (enableState == 'enabled'))
+          {
+            'id': rule.id,
+            'script_name': rule.name,
+            'enabled': rule.enabled,
+            'find_regex': rule.pattern,
+            'trim_strings': rule.trimStrings,
+            'replace_string': rule.replacement,
+            'source': {
+              for (final placement in RegexPlacement.values)
+                switch (placement) {
+                  RegexPlacement.userInput => 'user_input',
+                  RegexPlacement.aiOutput => 'ai_output',
+                  RegexPlacement.slashCommand => 'slash_command',
+                  RegexPlacement.worldInfo => 'world_info',
+                  RegexPlacement.reasoning => 'reasoning',
+                }: rule.placements.contains(
+                  placement,
+                ),
+            },
+            'destination': {
+              'display':
+                  rule.scope == RegexScope.display ||
+                  rule.scope == RegexScope.displayAndPrompt,
+              'prompt':
+                  rule.scope == RegexScope.prompt ||
+                  rule.scope == RegexScope.displayAndPrompt,
+            },
+            'run_on_edit': rule.runOnEdit,
+            'min_depth': rule.minDepth,
+            'max_depth': rule.maxDepth,
+          },
+    ];
+  }
+
+  Future<Object?> _replaceTavernRegexes(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'type', 'regexes'});
+    if ((params['type'] ?? 'current') != 'current') {
+      throw StateError('unavailable');
+    }
+    final values = params['regexes'];
+    if (values is! List<Object?>) throw StateError('invalid');
+    final session = _session!;
+    final repository = _publicSessionResourceOwner;
+    final token = _token;
+    if (token == null) throw StateError('unavailable');
+    final expectedRevision = session.revision;
+    final selection = session.resources;
+    final global = await repository.loadForCharacter(
+      characterId: session.promptCharacter.id,
+      presetId: selection.presetId,
+      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
+    );
+    _check(requestCurrent);
+    if (_session != session || session.resources != selection) {
+      throw StateError('stale');
+    }
+    final catalog = selection.effectiveCatalog(global);
+    final selected = {
+      for (final rule in catalog.regexRules)
+        if (selection.regexRuleIds.contains(rule.id)) rule.id: rule,
+    };
+    final rules = [
+      for (final value in values) _decodeTavernRegex(value, existing: selected),
+    ];
+    final ids = <String>{};
+    for (final rule in rules) {
+      if (!ids.add(rule.id)) throw StateError('invalid');
+      final prior = selected[rule.id];
+      if (prior == null &&
+          catalog
+              .resources(ResourceKind.regex)
+              .any((item) => item.id == rule.id)) {
+        throw StateError('conflict');
+      }
+    }
+    final next = _replaceSessionRegexBodies(catalog, selection, rules);
+    await _publishResourceSelection(
+      selection.withIds(ResourceKind.regex, ids).withBodies(next),
+      expectedRevision: expectedRevision,
+      checkCurrent: () {
+        _check(requestCurrent);
+        if (!identical(_session, session) || session.resources != selection) {
+          throw StateError('stale');
+        }
+      },
+    );
+    _check(requestCurrent);
+    return {'ok': true};
+  }
+
+  Future<Object?> _importTavernRegex(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'name', 'regex'});
+    final name = params['name'];
+    final value = params['regex'];
+    if (name is! String ||
+        name.isEmpty ||
+        name.length > ResourceCatalogLimits.name ||
+        value is! Map<String, Object?>) {
+      throw StateError('invalid');
+    }
+    final session = _session!;
+    final repository = _publicSessionResourceOwner;
+    final token = _token;
+    if (token == null) throw StateError('unavailable');
+    final expectedRevision = session.revision;
+    final selection = session.resources;
+    final global = await repository.loadForCharacter(
+      characterId: session.promptCharacter.id,
+      presetId: selection.presetId,
+      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
+    );
+    _check(requestCurrent);
+    if (_session != session || session.resources != selection) {
+      throw StateError('stale');
+    }
+    final catalog = selection.effectiveCatalog(global);
+    final rule = _decodeTavernRegex(
+      value,
+      existing: const {},
+      idOverride: newOpaqueId(),
+      nameOverride: name,
+    );
+    if (catalog
+        .resources(ResourceKind.regex)
+        .any((item) => item.id == rule.id)) {
+      throw StateError('conflict');
+    }
+    final next = _replaceSessionRegexBodies(catalog, selection, [
+      ...selection.regexRuleIds.map(
+        (id) => catalog.regexRules.firstWhere((item) => item.id == id),
+      ),
+      rule,
+    ]);
+    await _publishResourceSelection(
+      selection
+          .withIds(ResourceKind.regex, [...selection.regexRuleIds, rule.id])
+          .withBodies(next),
+      expectedRevision: expectedRevision,
+      checkCurrent: () {
+        _check(requestCurrent);
+        if (!identical(_session, session) || session.resources != selection) {
+          throw StateError('stale');
+        }
+      },
+    );
+    _check(requestCurrent);
+    return true;
+  }
+
+  RegexRule _decodeTavernRegex(
+    Object? value, {
+    required Map<String, RegexRule> existing,
+    String? idOverride,
+    String? nameOverride,
+  }) {
+    if (value is! Map<String, Object?>) throw StateError('invalid');
+    _keys(value, const {
+      'id',
+      'script_name',
+      'enabled',
+      'find_regex',
+      'trim_strings',
+      'replace_string',
+      'source',
+      'destination',
+      'run_on_edit',
+      'min_depth',
+      'max_depth',
+    });
+    final id = idOverride ?? value['id'];
+    final name = nameOverride ?? value['script_name'];
+    final pattern = value['find_regex'];
+    final replacement = value['replace_string'];
+    final enabled = value['enabled'];
+    final trim = value['trim_strings'];
+    final source = value['source'];
+    final destination = value['destination'];
+    if (id is! String ||
+        !ResourceCatalogLimits.validId(id) ||
+        name is! String ||
+        name.isEmpty ||
+        name.length > ResourceCatalogLimits.name ||
+        pattern is! String ||
+        replacement is! String ||
+        enabled is! bool ||
+        trim is! List<Object?> ||
+        trim.any((item) => item is! String) ||
+        source is! Map<String, Object?> ||
+        destination is! Map<String, Object?>) {
+      throw StateError('invalid');
+    }
+    _keys(source, const {
+      'user_input',
+      'ai_output',
+      'slash_command',
+      'world_info',
+      'reasoning',
+    });
+    _keys(destination, const {'display', 'prompt'});
+    final placements = <RegexPlacement>[
+      if (source['user_input'] == true) RegexPlacement.userInput,
+      if (source['ai_output'] == true) RegexPlacement.aiOutput,
+      if (source['slash_command'] == true) RegexPlacement.slashCommand,
+      if (source['world_info'] == true) RegexPlacement.worldInfo,
+      if (source['reasoning'] == true) RegexPlacement.reasoning,
+    ];
+    if (placements.isEmpty ||
+        source.values.any((item) => item is! bool) ||
+        destination.values.any((item) => item is! bool)) {
+      throw StateError('invalid');
+    }
+    final display = destination['display'] == true;
+    final prompt = destination['prompt'] == true;
+    if (!display && !prompt) throw StateError('invalid');
+    final minDepth = value['min_depth'];
+    final maxDepth = value['max_depth'];
+    if ((minDepth != null && minDepth is! int) ||
+        (maxDepth != null && maxDepth is! int)) {
+      throw StateError('invalid');
+    }
+    final prior = existing[id];
+    return RegexRule(
+      id: id,
+      name: name,
+      revision: prior?.revision ?? 0,
+      pattern: pattern,
+      replacement: replacement,
+      trimStrings: trim.cast<String>(),
+      placements: placements,
+      scope: display && prompt
+          ? RegexScope.displayAndPrompt
+          : display
+          ? RegexScope.display
+          : RegexScope.prompt,
+      enabled: enabled,
+      runOnEdit: value['run_on_edit'] is bool
+          ? value['run_on_edit'] as bool
+          : false,
+      minDepth: minDepth as int?,
+      maxDepth: maxDepth as int?,
+      scriptType: RegexScriptType.global,
+      macroMode: RegexMacroMode.none,
+    );
+  }
+
+  ResourceCatalogSnapshot _replaceSessionRegexBodies(
+    ResourceCatalogSnapshot catalog,
+    ChatResourceSelection selection,
+    List<RegexRule> rules,
+  ) {
+    final previous = selection.bodyOverrides;
+    final revision =
+        (catalog.revision > (previous?.revision ?? 0)
+            ? catalog.revision
+            : previous?.revision ?? 0) +
+        1;
+    if (revision > ResourceCatalogLimits.revision) throw StateError('limit');
+    final ids = selection.regexRuleIds.toSet();
+    final preserved = [
+      ...?previous?.presets,
+      ...?previous?.worldbooks,
+      ...?previous?.regexRules.where((item) => !ids.contains(item.id)),
+    ];
+    final next = ResourceCatalogSnapshot(
+      revision: revision,
+      presets: preserved.whereType<Preset>().toList(),
+      worldbooks: preserved.whereType<Worldbook>().toList(),
+      regexRules: [
+        ...preserved.whereType<RegexRule>(),
+        for (final rule in rules) rule.copyWith(revision: revision),
+      ],
+    );
+    ResourceCatalogMapper.validate(next);
+    return next;
+  }
+
   Future<Object?> _readWorldbooks(
     String method,
     Map<String, Object?> params,
@@ -2031,8 +3215,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     if (method == 'worldbook.settings') {
       return TavernResourceDtoMapper.lorebookSettings(settings);
     }
-    final repository = chat.resources;
-    if (repository == null) throw StateError('unavailable');
+    final repository = _publicSessionResourceOwner;
     if (_worldbooksInvalidated || _worldbookScopeCurrent?.call() == false) {
       throw StateError('stale');
     }

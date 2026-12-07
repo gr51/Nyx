@@ -43,9 +43,6 @@ StPresetProjection projectStPreset(
     reader.unsupported.add(const StPresetUnsupported('unknown_document_field'));
   }
   _diagnoseSettings(root, reader.unsupported);
-  if (prompts.length > ResourceCatalogLimits.prompts) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
-  }
   if (promptIds != null) {
     if (promptIds.length != prompts.length) {
       throw const ResourceImportException(ResourceImportIssue.unrecognized);
@@ -250,9 +247,6 @@ final class _StPrompts {
     final text = content is String && (slot?.hasContent ?? true)
         ? content.replaceAll('\u0000', '')
         : '';
-    if (text.length > ResourceCatalogLimits.promptContent) {
-      throw const ResourceImportException(ResourceImportIssue.tooLarge);
-    }
     final position = definition?['injection_position'];
     final trigger = definition?['injection_trigger'];
     var supported = !_ambiguous.contains(identifier);
@@ -498,9 +492,7 @@ void _diagnoseSettings(
   for (final key in ['new_chat_prompt', 'new_example_chat_prompt']) {
     final value = root[key];
     if (root.containsKey(key) &&
-        (value is! String ||
-            value.contains('\u0000') ||
-            value.length > ResourceCatalogLimits.presetHeading)) {
+        (value is! String || value.contains('\u0000'))) {
       unsupported.add(StPresetUnsupported(key));
     }
   }
@@ -577,8 +569,5 @@ List<String>? _stop(Map<String, dynamic> root) {
 }
 
 String _heading(Object? value, String fallback) {
-  final text = value is String ? value.replaceAll('\u0000', '') : fallback;
-  return text.length > ResourceCatalogLimits.presetHeading
-      ? text.substring(0, ResourceCatalogLimits.presetHeading)
-      : text;
+  return value is String ? value.replaceAll('\u0000', '') : fallback;
 }

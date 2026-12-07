@@ -1,0 +1,411 @@
+// 将已授权的会话文档挂到插件沙箱，按需在消息楼层和离屏位置之间移动。
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_script_sandbox.dart';
+
+import '../../data/services/card_view_authorization_store.dart';
+import '../view_models/chat_card_assets.dart';
+import '../widgets/chat_card_action_dialog.dart';
+import 'chat_card_surface_runtime.dart';
+import 'chat_sandbox_document_source.dart';
+
+/// 承载当前卡运行时获准读取的会话文档和后台脚本。
+final class ChatConversationSandbox extends StatefulWidget {
+  const ChatConversationSandbox({
+    super.key,
+    required this.request,
+    required this.registry,
+    required this.pluginId,
+    required this.cardId,
+    required this.document,
+    required this.isCurrent,
+    required this.buildConversation,
+    this.inlineMessageFilter,
+  });
+
+  final ChatCardSurfaceRequest request;
+  final NyxPluginRuntimeRegistry registry;
+  final String pluginId;
+  final String cardId;
+  final NyxScriptSandboxDocument document;
+  final bool Function() isCurrent;
+  final Widget Function(BuildContext context, ChatInlineCardBinding binding)
+  buildConversation;
+  final bool Function(String messageKey)? inlineMessageFilter;
+
+  @override
+  State<ChatConversationSandbox> createState() =>
+      _ChatConversationSandboxState();
+}
+
+final class _ChatConversationSandboxState
+    extends State<ChatConversationSandbox> {
+  var _sandboxKey = GlobalKey();
+  final _backgroundProjection = CompatibilityProjection(messages: const []);
+  ChatSandboxDocumentProjection? _document;
+  (String, Object)? _slot;
+  Future<CompatibilityAssets?>? _resources;
+  bool _invalidDocument = false;
+  bool _authorizing = false;
+  bool _confirmingAction = false;
+  bool _sandboxFailed = false;
+
+  bool get _authorized => CardViewAuthorizationStore.isAuthorized(
+    sessionId: widget.registry.sessionId,
+    characterId: widget.cardId,
+  );
+
+  bool get _current =>
+      mounted &&
+      widget.isCurrent() &&
+      (_authorized || widget.document.staticFallback);
+
+  @override
+  void initState() {
+    super.initState();
+    _listen(widget);
+    _updateProjection();
+  }
+
+  void _listen(ChatConversationSandbox view) {
+    view.request.chat.addListener(_refresh);
+    view.request.display?.addListener(_refresh);
+  }
+
+  void _unlisten(ChatConversationSandbox view) {
+    view.request.chat.removeListener(_refresh);
+    view.request.display?.removeListener(_refresh);
+  }
+
+  @override
+  void didUpdateWidget(ChatConversationSandbox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.request.chat, widget.request.chat) ||
+        !identical(oldWidget.request.display, widget.request.display)) {
+      _unlisten(oldWidget);
+      _listen(widget);
+    }
+    if (!identical(oldWidget.request.characters, widget.request.characters)) {
+      _resources = null;
+      _sandboxFailed = false;
+    }
+    _updateProjection();
+  }
+
+  @override
+  void dispose() {
+    _unlisten(widget);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted && _updateProjection()) setState(() {});
+  }
+
+  bool _updateProjection() {
+    final session = widget.request.chat.currentSession;
+    if (!widget.isCurrent() || session == null) return false;
+    ChatSandboxDocumentProjection? next;
+    try {
+      next = projectChatSandboxDocuments(
+        session,
+        display: widget.request.display,
+      );
+    } on CompatibilityException {
+      // 超限的文档保留聊天正文，并撤销上一投影的帧请求。
+    }
+    final invalid = next == null;
+    final changed =
+        _invalidDocument != invalid ||
+        _document?.messageKey != next?.messageKey ||
+        _document?.messageId != next?.messageId ||
+        (next != null && _document?.projection.sameAs(next.projection) != true);
+    _invalidDocument = invalid;
+    if (changed) _document = next;
+    return changed;
+  }
+
+  Future<CompatibilityAssets?> _load() async {
+    await CardViewAuthorizationStore.ensureLoaded();
+    final session = widget.request.chat.currentSession;
+    if (!_current || session == null) return null;
+    return loadChatCardAssets(
+      widget.request.characters,
+      session.character,
+      includeBundledScripts: _authorized,
+    );
+  }
+
+  Future<void> _authorize() async {
+    final chat = widget.request.chat;
+    final token = chat.captureSettings();
+    if (_authorizing || token == null || !widget.isCurrent()) return;
+    final sessionId = widget.registry.sessionId;
+    final cardId = widget.cardId;
+    _authorizing = true;
+    try {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('启用卡片脚本？'),
+          content: const Text('卡片脚本将通过当前插件访问本会话，操作范围由该插件的权限决定。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('启用'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true ||
+          !mounted ||
+          !widget.isCurrent() ||
+          !chat.isSettingsCurrent(token)) {
+        return;
+      }
+      await CardViewAuthorizationStore.grant(
+        sessionId: sessionId,
+        characterId: cardId,
+      );
+      if (mounted && widget.isCurrent()) setState(() => _resources = null);
+    } on Exception {
+      if (mounted && widget.isCurrent()) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('卡片脚本授权保存失败')));
+      }
+    } finally {
+      _authorizing = false;
+    }
+  }
+
+  void _slotChanged(String key, Object owner, bool attached) {
+    if (!mounted) return;
+    if (attached && _document?.messageKey == key) {
+      setState(() => _slot = (key, owner));
+    } else if (identical(_slot?.$2, owner)) {
+      setState(() => _slot = null);
+    }
+  }
+
+  void _sandboxFailureChanged(Key key, bool failed) {
+    if (mounted && key == _sandboxKey && _sandboxFailed != failed) {
+      setState(() => _sandboxFailed = failed);
+    }
+  }
+
+  bool _ownsFrame(CompatibilityFrame frame) =>
+      _current &&
+      _slot?.$1 == _document?.messageKey &&
+      (_document?.projection.frames.any(frame.sameAs) ?? false);
+
+  Future<void> _confirmAction(CompatibilityAction action) async {
+    if (_confirmingAction || _authorized || !_ownsFrame(action.frame)) return;
+    final chat = widget.request.chat;
+    final settings = chat.captureSettings();
+    if (settings == null) return;
+    final continuing = action.kind == CompatibilityActionKind.continueReply;
+    final unavailable = continuing ? '当前回复无法续写' : '当前无法发送回复';
+    void showUnavailable() =>
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(unavailable)));
+    if (!(continuing ? chat.canContinueLast : chat.canSend)) {
+      showUnavailable();
+      return;
+    }
+    final route = ModalRoute.of(context);
+    _confirmingAction = true;
+    try {
+      final text = await confirmChatCardAction(context, action);
+      if (text == null ||
+          !mounted ||
+          !(route?.isCurrent ?? true) ||
+          !identical(chat, widget.request.chat) ||
+          !chat.isSettingsCurrent(settings) ||
+          !_ownsFrame(action.frame)) {
+        return;
+      }
+      final accepted = continuing ? chat.continueLast() : chat.send(text);
+      if (!accepted) showUnavailable();
+    } finally {
+      _confirmingAction = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final document = _document;
+    final session = widget.request.chat.currentSession;
+    final messageKey = document?.messageKey;
+    final inline =
+        messageKey != null &&
+        (widget.inlineMessageFilter?.call(messageKey) ?? true);
+    final mountedInline = inline && _slot?.$1 == messageKey;
+    final relevant =
+        messageKey != null ||
+        _invalidDocument ||
+        widget.document.backgroundScripts.isNotEmpty;
+    return FutureBuilder<CompatibilityAssets?>(
+      future: relevant && widget.isCurrent() ? _resources ??= _load() : null,
+      builder: (context, snapshot) {
+        Widget? action;
+        Widget? sandbox;
+        final resources = snapshot.data;
+        final authorized = _authorized;
+        final hasBackgroundScripts =
+            authorized && widget.document.backgroundScripts.isNotEmpty;
+        if (relevant && widget.isCurrent()) {
+          if (snapshot.hasError || _invalidDocument) {
+            action = TextButton(
+              onPressed: _invalidDocument
+                  ? null
+                  : () => setState(() => _resources = null),
+              child: Text(_invalidDocument ? '卡片文档超出限制' : '重试加载卡片脚本'),
+            );
+          } else if (snapshot.connectionState == ConnectionState.done) {
+            if (!authorized) {
+              action = TextButton(
+                onPressed: _authorize,
+                child: const Text('启用卡片脚本'),
+              );
+            }
+            if (_current &&
+                resources != null &&
+                document != null &&
+                (mountedInline || hasBackgroundScripts)) {
+              final sandboxKey = _sandboxKey;
+              sandbox = PluginScriptSandbox(
+                key: sandboxKey,
+                registry: widget.registry,
+                pluginId: widget.pluginId,
+                cardId: widget.cardId,
+                protocol: widget.document.protocol,
+                document: widget.document,
+                isCurrent: () => _current && _authorized == authorized,
+                staticMode: !authorized,
+                onAction: authorized
+                    ? null
+                    : (action) => unawaited(_confirmAction(action)),
+                // 离屏执行使用 Android 已有的纯后台文档入口。
+                conversationProjection: mountedInline
+                    ? document.projection
+                    : _backgroundProjection,
+                conversationAssets: resources,
+                conversationMessageIds: {
+                  if (document.messageId case final messageId?)
+                    for (final message in document.projection.messages)
+                      message.id: messageId,
+                },
+                isFrameCurrent: (frame) =>
+                    identical(_document, document) && _ownsFrame(frame),
+                onFailureChanged: (failed) =>
+                    _sandboxFailureChanged(sandboxKey, failed),
+              );
+              if (!mountedInline && _sandboxFailed) {
+                action = TextButton(
+                  onPressed: () => setState(() {
+                    _sandboxFailed = false;
+                    _sandboxKey = GlobalKey();
+                  }),
+                  child: const Text('重试加载卡片脚本'),
+                );
+              }
+            }
+          }
+        }
+        final canMountInline =
+            inline &&
+            document != null &&
+            snapshot.connectionState == ConnectionState.done &&
+            !snapshot.hasError &&
+            resources != null &&
+            _current;
+        final inlineAction = canMountInline ? null : action;
+        final binding = (
+          sessionId: session?.id,
+          messageKey: inline && (inlineAction != null || canMountInline)
+              ? messageKey
+              : null,
+          card: !inline
+              ? null
+              : inlineAction ??
+                    (!canMountInline
+                        ? null
+                        : _SandboxSlot(
+                            key: ValueKey(messageKey),
+                            onMount: (owner, active) =>
+                                _slotChanged(messageKey, owner, active),
+                            child: mountedInline
+                                ? sandbox ?? const SizedBox.shrink()
+                                : const SizedBox(height: 1),
+                          )),
+        );
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            widget.buildConversation(context, binding),
+            if (sandbox != null && !mountedInline)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: Offstage(child: sandbox),
+              ),
+            if (action != null && (!inline || canMountInline))
+              Positioned(
+                left: 12,
+                top: kToolbarHeight,
+                child: Material(child: action),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+final class _SandboxSlot extends StatefulWidget {
+  const _SandboxSlot({super.key, required this.onMount, required this.child});
+
+  final void Function(Object owner, bool active) onMount;
+  final Widget child;
+
+  @override
+  State<_SandboxSlot> createState() => _SandboxSlotState();
+}
+
+final class _SandboxSlotState extends State<_SandboxSlot>
+    with AutomaticKeepAliveClientMixin<_SandboxSlot> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onMount(this, true);
+    });
+  }
+
+  @override
+  void dispose() {
+    final onMount = widget.onMount;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onMount(this, false));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}

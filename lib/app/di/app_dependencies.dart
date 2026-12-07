@@ -25,6 +25,7 @@ import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
 import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
+import 'package:nyx/features/plugins/data/services/plugin_installation_state_codec.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/storage_stats/data/repositories/local_storage_stats_repository.dart';
@@ -43,6 +44,8 @@ import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
+
+import 'app_bundled_plugins.dart';
 
 /// 一代恢复敏感仓库及其自有连接；换代时整体退役和关闭。
 final class AppRepositoryGeneration {
@@ -180,7 +183,7 @@ final class AppDependencies {
     ResourceExportRepository? resourceExports,
     ResourceBackupService? resourceBackup,
     RegexMatcher? regex,
-    PluginPackageRepository? plugins,
+    PluginInstallationRepository? plugins,
     PluginSessionStateRepository? pluginStates,
     BackupRepository? backup,
     MemoryRepository? memory,
@@ -193,12 +196,12 @@ final class AppDependencies {
   }) {
     final ownedRegex = regex == null ? IsolateRegexMatcher() : null;
     final composition = AppPluginComposition();
-    final PluginInstallationRepository ownedPlugins = plugins == null
-        ? LocalPluginPackageRepository(builtinCatalog: composition.catalog)
-        : PluginInstallationRepositoryAdapter(
-            plugins,
-            builtinCatalog: composition.catalog,
-          );
+    final ownedPlugins =
+        plugins ??
+        LocalPluginPackageRepository(
+          bundledCatalog: appBundledPlugins,
+          legacyBundledIds: PluginInstallationStateCodec.legacyBundledIds,
+        );
     AppRepositoryGeneration createRepositories({bool replacement = false}) {
       if (replacement &&
           (generation != null ||

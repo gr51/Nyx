@@ -54,13 +54,10 @@ class ChatTransferActions extends StatelessWidget {
         PopupMenuItem(
           value: 'import',
           enabled: onImport != null,
-          child: const Text('导入聊天 JSONL'),
+          child: const Text('导入聊天记录'),
         ),
-        PopupMenuItem(
-          value: 'export',
-          enabled: onExportJsonl != null,
-          child: const Text('导出聊天 JSONL'),
-        ),
+        if (onExportJsonl != null)
+          const PopupMenuItem(value: 'export', child: Text('导出 Nyx 聊天')),
         PopupMenuItem(
           value: 'txt',
           enabled: onExportText != null,
@@ -195,27 +192,6 @@ Future<bool> confirmReadableExport(BuildContext context) async =>
         title: const Text('导出对话原文'),
         scrollable: true,
         content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('导出'),
-          ),
-        ],
-      ),
-    ) ??
-    false;
-
-Future<bool> confirmJsonlExport(BuildContext context) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('导出聊天 JSONL'),
-        scrollable: true,
-        content: const Text('仅导出可见或折叠的开场与完整问答原文。隐藏、删除、单边及未完成回合不导出。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

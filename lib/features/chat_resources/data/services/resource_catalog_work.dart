@@ -7,9 +7,9 @@ import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../../domain/services/preset_order_projection.dart';
 import 'resource_catalog_append.dart';
 import 'resource_catalog_mapper.dart';
-import 'st_preset_context.dart';
 
 const resourceCatalogInlineBytes = 64 * 1024;
 
@@ -48,31 +48,37 @@ Future<ResourceCatalogSnapshot> projectResourceCatalog(
   bool useDefaultPreset = true,
   PromptGenerationMode? generationMode,
 }) async {
+  snapshot = snapshot.copyWith(projectedCharacterId: () => characterId);
   final targetPresetId = useDefaultPreset ? snapshot.defaultPresetId : presetId;
   if (targetPresetId == null) return snapshot;
-  final targetIndex = snapshot.presets.indexWhere((p) => p.id == targetPresetId);
+  final targetIndex = snapshot.presets.indexWhere(
+    (p) => p.id == targetPresetId,
+  );
   if (targetIndex < 0) return snapshot;
   final target = snapshot.presets[targetIndex];
-  final workSize = target.stSource?.document.length ?? 0;
+  final workSize =
+      target.prompts.fold<int>(
+        0,
+        (size, prompt) => size + 128 + prompt.content.length,
+      ) +
+      target.promptOrders.fold<int>(
+        0,
+        (size, order) => size + 128 + order.entries.length * 128,
+      );
   final projected = await runResourceCatalogWork(
     workSize,
-    () => selectStPresetCharacter(
+    () => projectPresetForOwner(
       target,
-      characterId: characterId,
+      ownerId: characterId,
       generationMode: generationMode,
     ),
   );
   if (identical(projected, target)) return snapshot;
-  return ResourceCatalogSnapshot(
-    revision: snapshot.revision,
-    defaultPresetId: snapshot.defaultPresetId,
+  return snapshot.copyWith(
     presets: [
       for (var i = 0; i < snapshot.presets.length; i++)
         i == targetIndex ? projected : snapshot.presets[i],
     ],
-    worldbooks: snapshot.worldbooks,
-    regexRules: snapshot.regexRules,
-    quickPhrases: snapshot.quickPhrases,
   );
 }
 
@@ -83,29 +89,33 @@ ResourceCatalogSnapshot projectResourceCatalogSnapshot(
   bool useDefaultPreset = true,
   PromptGenerationMode? generationMode,
 }) {
+  snapshot = snapshot.copyWith(projectedCharacterId: () => characterId);
   final targetPresetId = useDefaultPreset ? snapshot.defaultPresetId : presetId;
   if (targetPresetId == null) return snapshot;
-  return ResourceCatalogSnapshot(
-    revision: snapshot.revision,
-    defaultPresetId: snapshot.defaultPresetId,
+  return snapshot.copyWith(
     presets: [
       for (final preset in snapshot.presets)
         if (targetPresetId == preset.id)
-          selectStPresetCharacter(
+          projectPresetForOwner(
             preset,
-            characterId: characterId,
+            ownerId: characterId,
             generationMode: generationMode,
           )
         else
           preset,
     ],
-    worldbooks: snapshot.worldbooks,
-    regexRules: snapshot.regexRules,
-    quickPhrases: snapshot.quickPhrases,
   );
 }
 
-enum ResourceCatalogEditKind { create, update, delete, append, setDefault }
+enum ResourceCatalogEditKind {
+  create,
+  update,
+  delete,
+  append,
+  setDefault,
+  setDefaultWorldbooks,
+  setCharacterWorldbooks,
+}
 
 /// Sendable edit inputs, rather than repository closures. In particular the
 /// trash callback and its repository never cross the isolate boundary.
@@ -116,13 +126,20 @@ final class ResourceCatalogEdit {
     List<CatalogResource> drafts = const [],
     this.expectedRevision,
     this.presetId,
-  }) : drafts = List.unmodifiable(drafts);
+    this.characterId,
+    this.primaryWorldbookId,
+    List<String> worldbookIds = const [],
+  }) : drafts = List.unmodifiable(drafts),
+       worldbookIds = List.unmodifiable(worldbookIds);
 
   final ResourceCatalogEditKind kind;
   final CatalogResource? resource;
   final List<CatalogResource> drafts;
   final int? expectedRevision;
   final String? presetId;
+  final String? characterId;
+  final String? primaryWorldbookId;
+  final List<String> worldbookIds;
 
   // A cheap, conservative work estimate for edits to an empty/small file.
   // Stop at the threshold; never encode/validate a draft just to size it.
@@ -183,6 +200,8 @@ final class ResourceCatalogEdit {
     }
     final values = _all(current);
     var defaultId = current.defaultPresetId;
+    var defaultWorldbookIds = current.defaultWorldbookIds;
+    var characterBindings = current.characterWorldbookBindings;
     switch (kind) {
       case ResourceCatalogEditKind.create:
         final value = resource!;
@@ -205,18 +224,54 @@ final class ResourceCatalogEdit {
         final value = resource!;
         values.removeAt(_index(values, value));
         if (defaultId == value.id) defaultId = null;
+        if (value.kind == ResourceKind.worldbook) {
+          defaultWorldbookIds = [
+            for (final id in defaultWorldbookIds)
+              if (id != value.id) id,
+          ];
+          characterBindings = {
+            for (final entry in characterBindings.entries)
+              entry.key: CharacterWorldbookBinding(
+                primaryId: entry.value.primaryId == value.id
+                    ? null
+                    : entry.value.primaryId,
+                additionalIds: [
+                  for (final id in entry.value.additionalIds)
+                    if (id != value.id) id,
+                ],
+              ),
+          };
+        }
       case ResourceCatalogEditKind.setDefault:
         if (current.revision != expectedRevision) _conflict();
         if (presetId != null && !current.presets.any((p) => p.id == presetId)) {
           throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
         }
         defaultId = presetId;
+      case ResourceCatalogEditKind.setDefaultWorldbooks:
+        if (current.revision != expectedRevision) _conflict();
+        defaultWorldbookIds = worldbookIds;
+      case ResourceCatalogEditKind.setCharacterWorldbooks:
+        if (current.revision != expectedRevision) _conflict();
+        final owner = characterId;
+        if (owner == null || !ResourceCatalogLimits.validId(owner)) {
+          throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+        }
+        characterBindings = {
+          ...characterBindings,
+          owner: CharacterWorldbookBinding(
+            primaryId: primaryWorldbookId,
+            additionalIds: worldbookIds,
+          ),
+        };
       case ResourceCatalogEditKind.append:
         throw StateError('Append handled above');
     }
-    return ResourceCatalogSnapshot(
+    return current.copyWith(
       revision: current.revision + 1,
-      defaultPresetId: defaultId,
+      defaultPresetId: () => defaultId,
+      defaultWorldbookIds: defaultWorldbookIds,
+      characterWorldbookBindings: characterBindings,
       presets: values.whereType<Preset>().toList(),
       worldbooks: values.whereType<Worldbook>().toList(),
       regexRules: values.whereType<RegexRule>().toList(),
@@ -236,7 +291,8 @@ Future<ResourceCatalogEditResult> editResourceCatalog(
   ResourceCatalogEdit edit, {
   ResourceCatalogSnapshot? cachedCurrent,
 }) => runResourceCatalogWork((before?.length ?? 0) + edit.inputSize, () {
-  final current = cachedCurrent ??
+  final current =
+      cachedCurrent ??
       (before == null
           ? ResourceCatalogSnapshot()
           : ResourceCatalogMapper.decode(before));

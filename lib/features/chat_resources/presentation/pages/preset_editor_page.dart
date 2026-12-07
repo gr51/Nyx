@@ -15,10 +15,9 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
-import '../../domain/models/st_preset_source.dart';
 import '../../domain/services/preset_compatibility.dart';
+import '../../domain/services/preset_order_projection.dart';
 import '../../domain/services/preset_rules.dart';
-import '../view_models/preset_compatibility_view_model.dart';
 import '../view_models/preset_prompts_view_model.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_compatibility_notice.dart';
@@ -49,7 +48,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
 
   final _form = GlobalKey<FormState>();
   var _tab = _PresetEditorTab.prompts;
-  PresetCompatibility get _compatibility => PresetCompatibilityScope.of(context);
+  PresetCompatibility get _compatibility =>
+      PresetCompatibilityScope.of(context);
   late final Preset _initial = widget.preset?.stSource == null
       ? widget.preset ?? newPresetDraft(id: newOpaqueId())
       : _compatibility.prepareEditorDraft(widget.preset!);
@@ -63,7 +63,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   late final _contextTokens = TextEditingController(
     text: '${_initial.contextTokens ?? ''}',
   );
-  late final _prompts = PresetPromptsViewModel(_initial.prompts);
+  late final _prompts = PresetPromptsViewModel(presetEditorPrompts(_initial));
   final _search = TextEditingController();
   bool _promptsCollapsed = false;
   int _page = 0;
@@ -81,15 +81,15 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     super.dispose();
   }
 
-  Preset get _draft => _source.copyWith(
-    name: _name.text.trim(),
-    prompts: _prompts.prompts,
-    sampling: _sampling.value,
-    contextTokens: () => int.tryParse(_contextTokens.text.trim()),
-    newChatPrompt: _newChat.text,
-    newExampleChatPrompt: _newExample.text,
-    squashSystemMessages: _squash,
-  );
+  Preset get _draft =>
+      mergePresetEditorPrompts(_source, _prompts.prompts).copyWith(
+        name: _name.text.trim(),
+        sampling: _sampling.value,
+        contextTokens: () => int.tryParse(_contextTokens.text.trim()),
+        newChatPrompt: _newChat.text,
+        newExampleChatPrompt: _newExample.text,
+        squashSystemMessages: _squash,
+      );
 
   Future<void> _save() async {
     if (saving) return;
@@ -105,13 +105,6 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
       case PresetProblem.invalid:
         return failSave('提示词结构无效，请检查后重试。');
       case null:
-        if (draft.stSource != null) {
-          final error = validatePresetArchiveEdits(
-            draft,
-            compatibility: _compatibility,
-          );
-          if (error != null) return failSave(error);
-        }
         await save(() => widget.onSave(draft));
     }
   }
@@ -125,9 +118,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         prompt: prompt,
         isNew: isNew,
         contentLimit: _prompts.contentLimitFor(isNew ? null : prompt.id),
-        canEditGeneration:
-            _source.stSource?.bindingVersion !=
-            StPresetBindingVersion.normalOnly,
+        canEditGeneration: true,
       ),
     ),
   );
@@ -201,13 +192,13 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     final visible = _prompts.visiblePrompts;
     final enabledCount = _prompts.prompts.where((p) => p.enabled).length;
     final totalCount = visible.length;
-    final totalPages =
-        totalCount == 0 ? 1 : (totalCount / _pageSize).ceil();
+    final totalPages = totalCount == 0 ? 1 : (totalCount / _pageSize).ceil();
     final currentPage = _page.clamp(0, totalPages - 1);
     final pageStart = currentPage * _pageSize;
     final pageEnd = math.min(totalCount, pageStart + _pageSize);
-    final pageItems =
-        totalCount == 0 ? const <PresetPrompt>[] : visible.sublist(pageStart, pageEnd);
+    final pageItems = totalCount == 0
+        ? const <PresetPrompt>[]
+        : visible.sublist(pageStart, pageEnd);
 
     return DraftPageScaffold(
       title: widget.preset == null ? '新建预设' : '编辑预设',
@@ -241,10 +232,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                     value: _PresetEditorTab.sampling,
                     label: '采样',
                   ),
-                  const NyxSegment(
-                    value: _PresetEditorTab.format,
-                    label: '格式',
-                  ),
+                  const NyxSegment(value: _PresetEditorTab.format, label: '格式'),
                 ],
                 selected: _tab,
                 onChanged: (next) => setState(() => _tab = next),
@@ -286,7 +274,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                     ),
                                     validator: checkResourceName,
                                   ),
-                                  if (_source.stSource != null) ...[
+                                  if (_source.promptOrders.isNotEmpty) ...[
                                     const SizedBox(height: 12),
                                     PresetCompatibilityNotice(
                                       preset: _draft,
@@ -297,7 +285,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                           : (value) {
                                               _source = value;
                                               _prompts.replacePrompts(
-                                                value.prompts,
+                                                presetEditorPrompts(value),
                                               );
                                             },
                                     ),
@@ -470,10 +458,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                   onToggleEnabled:
                                       prompt.slot == PresetSlot.history
                                       ? null
-                                      : (enabled) => _prompts.toggle(
-                                          prompt.id,
-                                          enabled,
-                                        ),
+                                      : (enabled) =>
+                                            _prompts.toggle(prompt.id, enabled),
                                 );
                               },
                             ),
@@ -636,10 +622,19 @@ class _PresetPromptRow extends StatelessWidget {
             borderRadius: radius,
             border: Border(
               top: isFirst
-                  ? BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8)
+                  ? BorderSide(
+                      color: nyx.border.withValues(alpha: 0.7),
+                      width: 0.8,
+                    )
                   : BorderSide.none,
-              left: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
-              right: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
+              left: BorderSide(
+                color: nyx.border.withValues(alpha: 0.7),
+                width: 0.8,
+              ),
+              right: BorderSide(
+                color: nyx.border.withValues(alpha: 0.7),
+                width: 0.8,
+              ),
               bottom: BorderSide(
                 color: nyx.border.withValues(alpha: isLast ? 0.7 : 0.45),
                 width: isLast ? 0.8 : 0.6,
@@ -649,12 +644,7 @@ class _PresetPromptRow extends StatelessWidget {
           child: InkWell(
             onTap: onEdit,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                index == null ? 14 : 4,
-                8,
-                8,
-                8,
-              ),
+              padding: EdgeInsets.fromLTRB(index == null ? 14 : 4, 8, 8, 8),
               child: Row(
                 children: [
                   if (index case final i?)
@@ -789,10 +779,7 @@ class _PresetPaginationBar extends StatelessWidget {
               onSelected: onSelectPage,
               itemBuilder: (_) => [
                 for (var i = 0; i < totalPages; i++)
-                  PopupMenuItem(
-                    value: i,
-                    child: Text('第 ${i + 1} 页'),
-                  ),
+                  PopupMenuItem(value: i, child: Text('第 ${i + 1} 页')),
               ],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -807,7 +794,11 @@ class _PresetPaginationBar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 2),
-                    Icon(Icons.arrow_drop_down_rounded, size: 18, color: nyx.muted),
+                    Icon(
+                      Icons.arrow_drop_down_rounded,
+                      size: 18,
+                      color: nyx.muted,
+                    ),
                   ],
                 ),
               ),

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../domain/models/character_expression.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_document_fields.dart';
 import 'character_offline_assets.dart';
 import 'character_offline_image.dart';
@@ -102,9 +101,6 @@ String? characterExpressionImageExtension(Uint8List bytes) {
     fields['assets'] = kept;
   }
   final bytes = Uint8List.fromList(utf8.encode(jsonEncode(root)));
-  if (bytes.length > maxCardDocumentBytes) {
-    throw const FormatException('Character document too large');
-  }
   return (bytes: bytes, removedPaths: Set.unmodifiable(removed));
 }
 

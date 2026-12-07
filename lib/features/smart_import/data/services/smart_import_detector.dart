@@ -4,19 +4,14 @@ import 'dart:typed_data';
 
 import 'package:nyx/features/chat_resources/data/services/quick_phrase_codec.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper.dart';
-import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
-import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
-import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/data/services/character_archive_reader.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/nyxcard_document_codec.dart';
 import 'package:nyx/features/library/data/services/png_character_metadata.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
-import 'package:nyx/features/library/domain/models/character_import_limits.dart';
 import 'package:nyx/features/model_settings/data/services/model_configuration_exchange.dart';
-import 'package:nyx/features/plugins/data/services/plugin_archive_validator.dart';
 import 'package:nyx/features/stories/data/services/chat_jsonl_codec.dart';
+import 'package:nyx/features/stories/data/services/chat_export_document.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import 'smart_import_json_probe.dart';
@@ -24,11 +19,12 @@ import 'smart_import_json_probe.dart';
 /// 优先级：PNG/ZIP → 原生 format → 角色 spec → JSONL 首行 →
 /// 酒馆助手单文件脚本 → 旧角色卡 → prompts 预设 → entries 世界书 → findRegex 正则。
 /// Nyx 信封不降级；作者 format 扩展仅随明确 V2/V3 spec 兼容；ZIP 中角色优先。
-SmartImportDetection detectSmartImport(Uint8List bytes) {
-  if (bytes.length > maxCardFileBytes) {
-    throw const SmartImportException(SmartImportIssue.tooLarge);
-  }
+SmartImportDetection detectSmartImport(
+  Uint8List bytes, {
+  bool nativeOnly = false,
+}) {
   if (isPng(bytes)) {
+    if (nativeOnly) return const SmartImportDetection(SmartImportKind.unknown);
     return inspectCharacterPng(bytes) == null
         ? const SmartImportDetection(
             SmartImportKind.unknown,
@@ -46,18 +42,17 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     try {
       final archive = CharacterArchiveReader(bytes);
       if (archive.containsFile('card.json')) {
-        return const SmartImportDetection(SmartImportKind.character);
+        if (!nativeOnly ||
+            probeSmartJson(archive.readFile('card.json')!).format ==
+                nyxCardDocumentFormat) {
+          return const SmartImportDetection(SmartImportKind.character);
+        }
+        return const SmartImportDetection(SmartImportKind.unknown);
       }
       if (archive.containsFile('manifest.json') &&
           archive.filePaths.any(
             (path) => path.endsWith('.js') || path.endsWith('.mjs'),
           )) {
-        const limits = PluginPackageLimits();
-        if (archive.entryCount > limits.fileCount ||
-            archive.uncompressedBytes > limits.totalBytes ||
-            archive.largestFileBytes > limits.fileBytes) {
-          throw const SmartImportException(SmartImportIssue.tooLarge);
-        }
         return const SmartImportDetection(SmartImportKind.plugin);
       }
       return const SmartImportDetection(
@@ -82,41 +77,23 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       unknownReason: SmartImportUnknownReason.unrecognized,
     );
   }
-  final markers = probeSmartJson(
-    Uint8List.sublistView(
-      clean,
-      0,
-      clean.length > maxCardDocumentBytes ? maxCardDocumentBytes : clean.length,
-    ),
-  );
+  final markers = probeSmartJson(clean);
   if (markers.hasFormat) {
     final kind = switch (markers.format) {
       nyxCardDocumentFormat => SmartImportKind.character,
       QuickPhraseCodec.format => SmartImportKind.quickPhrase,
       ResourceBundleMapper.format => SmartImportKind.resourceBundle,
+      ChatExportDocument.nativeFormat => SmartImportKind.chatHistory,
       'nyx-model-configuration' => SmartImportKind.modelConfiguration,
       _ => SmartImportKind.unknown,
     };
-    if (kind == SmartImportKind.character &&
-        bytes.length > maxCardDocumentBytes) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
-    }
     if (kind == SmartImportKind.modelConfiguration &&
         bytes.length > ModelConfigurationExchange.maxBytes) {
       throw const SmartImportException(SmartImportIssue.tooLarge);
     }
-    if (kind == SmartImportKind.quickPhrase &&
-        bytes.length > QuickPhraseCodec.maxBytes) {
-      throw const QuickPhraseExchangeException(
-        QuickPhraseExchangeIssue.tooLarge,
-      );
-    }
-    if (kind == SmartImportKind.resourceBundle &&
-        bytes.length > ResourceBundleMapper.maxBytes) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
     if (kind != SmartImportKind.unknown) return SmartImportDetection(kind);
   }
+  if (nativeOnly) return const SmartImportDetection(SmartImportKind.unknown);
   // 未知 format 是另一种交换信封，不按同时出现的 spec 猜测为角色卡。
   if (markers.hasFormat) {
     return const SmartImportDetection(
@@ -132,17 +109,11 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       spec: markers.spec,
     );
     if (cardFormat != null) {
-      if (bytes.length > maxCardDocumentBytes) {
-        throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
-      }
       return const SmartImportDetection(SmartImportKind.character);
     }
     // 未来的角色卡 spec 交给角色导入器报告不支持，不回退成其他资源。
     final spec = markers.spec;
     if (spec is String && spec.startsWith('chara_card_')) {
-      if (bytes.length > maxCardDocumentBytes) {
-        throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
-      }
       return const SmartImportDetection(SmartImportKind.character);
     }
     if (spec != 'lorebook_v3') {
@@ -174,10 +145,6 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     } on FormatException {
       // A pretty-printed JSON document is not a JSONL header.
     }
-  }
-  // 原生格式和 JSONL 有各自的预算；普通 JSON 不在扫描范围之外解码。
-  if (bytes.length > maxCardDocumentBytes) {
-    throw const SmartImportException(SmartImportIssue.tooLarge);
   }
   final Object? root;
   try {
@@ -215,12 +182,6 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     kind = SmartImportKind.regex;
   } else {
     kind = SmartImportKind.unknown;
-  }
-  if ((kind == SmartImportKind.preset ||
-          kind == SmartImportKind.worldbook ||
-          kind == SmartImportKind.regex) &&
-      bytes.length > ResourceImportFiles.maxFileBytes) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
   return SmartImportDetection(kind);
 }

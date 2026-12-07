@@ -1,5 +1,7 @@
 // 声明卡片运行时所需的纯会话端口；状态、授权与持久化仍由聊天 owner 负责。
 import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -104,6 +106,20 @@ abstract interface class ChatCardSessionHost {
     required int expectedRevision,
     required bool Function() isCurrent,
   });
+
+  PersonaRepository? get personaRepository;
+  PersonaLibrary get personaLibrary;
+  bool get personasUnavailable;
+  Future<PersonaLibrary> savePersonaLibrary(
+    PersonaLibrary library, {
+    required bool Function() isCurrent,
+  });
+  Future<bool> setSessionPersona(
+    ChatSessionSettingsToken token,
+    String? personaId, {
+    required bool Function() isCurrent,
+  });
+  Future<void> refreshPersonas();
 
   Future<int> commitCardWorldbookSettings(
     ChatSessionSettingsToken token,

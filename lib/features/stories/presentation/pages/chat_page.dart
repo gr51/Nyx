@@ -21,6 +21,8 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
+    show NyxPluginConversationScopePorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
@@ -36,11 +38,13 @@ import '../services/chat_page_actions.dart';
 import '../services/chat_sdk_card_surface_runtime.dart';
 import '../services/chat_session_contribution.dart';
 
+import '../widgets/chat_default_plugin_picker.dart';
 import '../widgets/chat_page_composer_panels.dart';
 import '../widgets/chat_page_drawers.dart';
 import '../widgets/chat_page_header_section.dart';
 
 import '../../domain/models/chat_group.dart';
+import '../../domain/models/chat_plugin_grant.dart';
 import 'chat_group_settings_page.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -158,8 +162,8 @@ class ChatPage extends StatefulWidget {
     this.pluginStateRepository,
     this.pluginNetworkTransport,
     this.nativePlugins,
+    this.conversationScopeOwnerFactory,
     this.sessionContributionFactory,
-    this.cardSurfaceRuntimes = const [],
     this.registerBackupWriter,
     this.tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
   }) : assert((connectionRepository == null) == (generationRepository == null)),
@@ -232,11 +236,13 @@ class ChatPage extends StatefulWidget {
   final List<ChatNativePluginRegistration> Function(String sessionId)?
   nativePlugins;
 
+  /// 应用通过公开资源端口为每个宿主装配独立变量 owner，不在聊天层解释兼容正文。
+  final NyxPluginConversationScopePorts Function(ChatNativePluginHost host)?
+  conversationScopeOwnerFactory;
+
   /// 应用选择会话功能所有者，页面只协调它的生命周期及通用投影。
   final ChatSessionContributionFactory? sessionContributionFactory;
 
-  /// 应用装配层筛选后的卡片展示插件，空集合保留完整原生聊天。
-  final List<ChatCardSurfaceRuntime> cardSurfaceRuntimes;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)?
   registerBackupWriter;
   final ChatWorldbookTokenizerProvider tokenizerProvider;
@@ -248,6 +254,7 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _cardSurfacesKey = GlobalKey<ChatCompatibilitySurfacePoolState>();
+  final _conversationKey = GlobalKey();
   final _historyKey = GlobalKey();
   final _sessionDrawerKey = GlobalKey();
   final _draft = TextEditingController();
@@ -488,6 +495,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         connections: widget.connectionRepository!,
         generation: widget.generationRepository!,
         sessions: widget.sessionRepository!,
+        pluginPackages: widget.pluginPackageRepository,
+        selectDefaultPlugins: (installations) async {
+          if (!mounted) return null;
+          return showDialog<List<ChatPluginGrant>>(
+            context: context,
+            builder: (_) => ChatDefaultPluginPicker(
+              installations: installations,
+            ),
+          );
+        },
         characters: widget.characterRepository,
         resources: widget.resourceRepository,
         regexMatcher: widget.regexMatcher,
@@ -630,11 +647,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         oldWidget.pluginStateRepository != widget.pluginStateRepository ||
         oldWidget.pluginPackageRepository != widget.pluginPackageRepository ||
         oldWidget.pluginNetworkTransport != widget.pluginNetworkTransport ||
-        oldWidget.tableRepository != widget.tableRepository;
+        oldWidget.tableRepository != widget.tableRepository ||
+        oldWidget.conversationScopeOwnerFactory !=
+            widget.conversationScopeOwnerFactory;
     if (oldWidget.sessionContributionFactory !=
         widget.sessionContributionFactory) {
       _disposeSessionContribution();
       _createSessionContribution();
+    }
+    if (oldWidget.pluginPackageRepository != widget.pluginPackageRepository) {
+      _model?.updatePluginPackages(widget.pluginPackageRepository);
     }
     if (repositoriesChanged) {
       _clearNativeRuntimeChanges();
@@ -1376,9 +1398,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context: () => context,
       packages: widget.pluginPackageRepository,
       characters: widget.characterRepository,
+      connections: widget.connectionRepository!,
+      display: _display,
+      regexMatcher: widget.regexMatcher,
       plugins: byId.values.toList(growable: false),
       networkTransport: widget.pluginNetworkTransport,
       interactionService: _pluginInteractions,
+      conversationScopeOwnerFactory: widget.conversationScopeOwnerFactory,
       isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,
     );
     _nativePluginHost = host;
@@ -1411,19 +1437,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ChatNativePluginHost host,
     ChatSession session,
   ) async {
-    final character = session.character;
-    const prefix = 'requires:';
-    final requires = character.tags
-        .where((tag) => tag.startsWith(prefix))
-        .map((tag) => tag.substring(prefix.length).trim())
-        .firstOrNull;
-    final missing = await host.attachCardRuntime(
-      NyxCardRuntimeRequest(
-        cardId: character.id,
-        protocol: character.runtimeProtocol.name,
-        requires: requires,
-      ),
-    );
+    final request = chatCardRuntimeRequest(session);
+    var missing = await host.attachCardRuntime(request);
+    if (missing != null) {
+      final activation = _pluginExecutionController?.pendingActivation(missing);
+      if (activation != null) {
+        await activation;
+        if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
+          return;
+        }
+        missing = await host.attachCardRuntime(request);
+      }
+    }
     if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
       return;
     }
@@ -1451,6 +1476,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (host == null) return conversation;
     return PluginSlotScope(
       registry: host.registry,
+      readSandboxCard: () {
+        final session = _model?.currentSession;
+        if (!mounted ||
+            !identical(_nativePluginHost, host) ||
+            !host.isCurrent ||
+            session?.id != host.sessionId) {
+          return null;
+        }
+        return (
+          cardId: session!.character.id,
+          protocol: session.character.runtimeProtocolId,
+        );
+      },
       onSuggestionSelected: (text, data) {
         if (!mounted ||
             !identical(_nativePluginHost, host) ||
@@ -1674,16 +1712,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     final layout = context.nyx.layoutMode;
     final latest = messages.whereType<ChatDialogueMessage>().lastOrNull;
-    final runtime = _sdkCardSurfaceRuntime;
-    final runtimes = <ChatCardSurfaceRuntime>[
-      ...widget.cardSurfaceRuntimes,
-      runtime,
-    ];
+    final session = model.currentSession;
+    final host = _nativePluginHost;
+    final runtimes = <ChatCardSurfaceRuntime>[];
+    if (session != null && host?.isCurrent == true) {
+      final request = chatCardRuntimeRequest(session);
+      final registry = host!.registry;
+      final resolution = registry.cardRuntimeFor(request);
+      final selected = resolution?.runtime;
+      if (selected is NyxCardRuntimeSurface) {
+        runtimes.add(_sdkCardSurfaceRuntime);
+      } else if (selected is ChatNativeCardRuntime) {
+        runtimes.add(selected.cardSurface);
+      } else if (resolution == null) {
+        // Some native extensions also render content for plain cards.
+        for (final item in registry.cardRuntimes) {
+          if (item.value case ChatNativeCardRuntime(:final cardSurface)) {
+            runtimes.add(cardSurface);
+          }
+        }
+      }
+    }
     return ChatCompatibilitySurfacePool(
       key: _cardSurfacesKey,
       runtimes: runtimes,
       chat: _cardSessionHost!,
       characters: widget.characterRepository,
+      nativeHost: _nativePluginHost,
       display: _display,
       active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,
       inlineLayout: (layout, _nativePluginHost != null),
@@ -1691,10 +1746,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ? (messageKey) => latest.compatibilityMessageKey == messageKey
           : null,
       storageRepository: widget.cardStorageRepository,
+      modelConnectionRepository: widget.connectionRepository,
       readVariables: (session, keys) =>
           widget.readCompatibilityVariables?.call(session) ??
           model.readCompatibilityVariables(session, keys),
-      builder: (_, binding) => buildConversation(binding),
+      builder: (_, binding) => KeyedSubtree(
+        key: _conversationKey,
+        child: buildConversation(binding),
+      ),
     );
   }
 

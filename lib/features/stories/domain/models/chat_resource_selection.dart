@@ -32,6 +32,8 @@ final class ChatResourceSelection {
             this.hiddenResourceIds.length ||
         this.hiddenResourceIds.any((id) => !validId(id)) ||
         (bodyOverrides?.quickPhrases.isNotEmpty ?? false) ||
+        (bodyOverrides?.defaultWorldbookIds.isNotEmpty ?? false) ||
+        (bodyOverrides?.characterWorldbookBindings.isNotEmpty ?? false) ||
         bodyOverrides?.defaultPresetId != null) {
       throw const FormatException('Invalid session resource body overrides');
     }
@@ -88,17 +90,32 @@ final class ChatResourceSelection {
             !base.any((entry) => entry.id == item.id))
           item,
     ];
-    return ResourceCatalogSnapshot(
+    return shared.copyWith(
       revision: shared.revision > (overlay?.revision ?? 0)
           ? shared.revision
           : (overlay?.revision ?? 0),
-      defaultPresetId: hiddenResourceIds.contains(shared.defaultPresetId)
+      defaultPresetId: () => hiddenResourceIds.contains(shared.defaultPresetId)
           ? null
           : shared.defaultPresetId,
+      defaultWorldbookIds: [
+        for (final id in shared.defaultWorldbookIds)
+          if (!hiddenResourceIds.contains(id)) id,
+      ],
+      characterWorldbookBindings: {
+        for (final entry in shared.characterWorldbookBindings.entries)
+          entry.key: CharacterWorldbookBinding(
+            primaryId: hiddenResourceIds.contains(entry.value.primaryId)
+                ? null
+                : entry.value.primaryId,
+            additionalIds: [
+              for (final id in entry.value.additionalIds)
+                if (!hiddenResourceIds.contains(id)) id,
+            ],
+          ),
+      },
       presets: merge(shared.presets, overlay?.presets ?? const []),
       worldbooks: merge(shared.worldbooks, overlay?.worldbooks ?? const []),
       regexRules: merge(shared.regexRules, overlay?.regexRules ?? const []),
-      quickPhrases: shared.quickPhrases,
     );
   }
 

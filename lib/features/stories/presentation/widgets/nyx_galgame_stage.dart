@@ -1,6 +1,7 @@
-// 展示舞台聊天排版，并传递会话保存反馈与输入可用状态。
+// 渲染可调高度的视觉小说舞台与回复区，流式文本跟随末尾并保留手动上翻位置。
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
@@ -14,6 +15,7 @@ import 'galgame_dialogue_box.dart';
 import 'galgame_replies.dart';
 import 'galgame_reply_input.dart';
 import 'galgame_scene.dart';
+import 'chat_resize_grip.dart';
 import 'nyx_streaming_indicator.dart';
 
 class NyxGalgameStage extends StatefulWidget {
@@ -115,14 +117,22 @@ class NyxGalgameStage extends StatefulWidget {
 class _NyxGalgameStageState extends State<NyxGalgameStage> {
   final _ownedReplyFocus = FocusNode();
   final _dialogueScrollController = ScrollController();
+  final _dialogueTextKey = GlobalKey();
+  final _replyEditorKey = GlobalKey();
   FocusNode get _replyFocus => widget.draftFocus ?? _ownedReplyFocus;
   bool _hidden = false;
   bool _replyOpen = false;
+  bool _followDialogueEnd = true;
+  bool _dialogueUserScrolling = false;
+  bool _dialogueFollowScheduled = false;
+  double? _dialogueTextHeight;
+  double? _replyEditorHeight;
 
   @override
   void initState() {
     super.initState();
     _replyOpen = widget.keepReplyOpen;
+    _scheduleDialogueFollow();
   }
 
   @override
@@ -133,11 +143,114 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
         (oldWidget.bottomOverlay == null && widget.bottomOverlay != null)) {
       _replyFocus.unfocus();
     }
-    if ((oldWidget.messageId != widget.messageId ||
-            oldWidget.replyIndex != widget.replyIndex) &&
-        _dialogueScrollController.hasClients) {
-      _dialogueScrollController.jumpTo(0);
+    if (oldWidget.messageId != widget.messageId ||
+        oldWidget.replyIndex != widget.replyIndex) {
+      _followDialogueEnd = true;
+      _dialogueUserScrolling = false;
+      if (_dialogueScrollController.hasClients) {
+        _dialogueScrollController.jumpTo(0);
+      }
     }
+    if (oldWidget.text != widget.text ||
+        oldWidget.isStreaming != widget.isStreaming ||
+        oldWidget.messageId != widget.messageId ||
+        oldWidget.replyIndex != widget.replyIndex) {
+      _scheduleDialogueFollow();
+    }
+  }
+
+  void _scheduleDialogueFollow() {
+    if (!_followDialogueEnd ||
+        _dialogueUserScrolling ||
+        _dialogueFollowScheduled) {
+      return;
+    }
+    _dialogueFollowScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _dialogueFollowScheduled = false;
+      if (!mounted ||
+          !_followDialogueEnd ||
+          _dialogueUserScrolling ||
+          !_dialogueScrollController.hasClients) {
+        return;
+      }
+      final position = _dialogueScrollController.position;
+      if (position.hasContentDimensions && position.extentAfter > 0.5) {
+        _dialogueScrollController.jumpTo(position.maxScrollExtent);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _onDialogueScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _dialogueUserScrolling = true;
+    } else if (notification is UserScrollNotification) {
+      _dialogueUserScrolling = notification.direction != ScrollDirection.idle;
+      if (!_dialogueUserScrolling) {
+        _followDialogueEnd = notification.metrics.extentAfter <= 12;
+        _scheduleDialogueFollow();
+      }
+    } else if (notification is ScrollUpdateNotification &&
+        _dialogueUserScrolling) {
+      _followDialogueEnd = notification.metrics.extentAfter <= 12;
+    } else if (notification is ScrollEndNotification &&
+        _dialogueUserScrolling) {
+      _dialogueUserScrolling = false;
+      _followDialogueEnd = notification.metrics.extentAfter <= 12;
+      _scheduleDialogueFollow();
+    }
+    return false;
+  }
+
+  bool _onDialogueMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth == 0 && !_dialogueUserScrolling) {
+      _scheduleDialogueFollow();
+    }
+    return false;
+  }
+
+  Widget _buildDialogueText(String text, double maximumHeight) {
+    final nyx = context.nyx;
+    final height = math.min(_dialogueTextHeight ?? 168, maximumHeight);
+    final hasExplicitHeight = _dialogueTextHeight != null;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: hasExplicitHeight ? height : 0,
+        maxHeight: height,
+      ),
+      child: SizedBox(
+        key: _dialogueTextKey,
+        height: hasExplicitHeight ? height : null,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onDialogueScroll,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: _onDialogueMetrics,
+            child: Scrollbar(
+              thumbVisibility: true,
+              controller: _dialogueScrollController,
+              child: SingleChildScrollView(
+                controller: _dialogueScrollController,
+                primary: false,
+                padding: const EdgeInsetsDirectional.only(end: 10),
+                child: Text(
+                  text,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: nyx.text,
+                    fontSize: nyx.readingSize,
+                    height: nyx.lineHeight ?? 1.65,
+                    letterSpacing: 0.12,
+                    fontFamily: nyx.readingFontFamily,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -221,9 +334,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      textStyle: Theme.of(
-        context,
-      ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
+      textStyle: Theme.of(context).textTheme.labelMedium
+          ?.copyWith(fontWeight: FontWeight.w500),
     );
     final primaryActionStyle = TextButton.styleFrom(
       backgroundColor: nyx.accent.withValues(alpha: 0.14),
@@ -235,9 +347,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      textStyle: Theme.of(
-        context,
-      ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+      textStyle: Theme.of(context).textTheme.labelMedium
+          ?.copyWith(fontWeight: FontWeight.w600),
     );
     final compactIconStyle = IconButton.styleFrom(
       foregroundColor: nyx.muted.withValues(alpha: 0.76),
@@ -290,7 +401,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             type: MaterialType.transparency,
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onVerticalDragEnd: widget.immersive &&
+              onVerticalDragEnd:
+                  widget.immersive &&
                       !widget.headerVisible &&
                       widget.onToggleHeader != null
                   ? (details) {
@@ -464,257 +576,285 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                             compactHeight ? 2 : 4,
                           ),
                           child: LayoutBuilder(
-                            builder: (context, contentConstraints) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: SingleChildScrollView(
-                                    primary: false,
-                                    reverse: inlineCard == null,
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      spacing: 8,
-                                      children: [
-                                        GalgameDialogueBox(
-                                          speaker: widget.speaker,
-                                          minHeight: compactHeight ? 72 : 96,
-                                          speakerAvatar: context.nyx.showAvatar
-                                              ? widget.speakerAvatar
-                                              : null,
-                                          actions: [
-                                            if (widget.onReveal != null)
-                                              TextButton(
-                                                style: compactActionStyle,
-                                                onPressed: widget.onReveal,
-                                                child: const Text('展开消息'),
-                                              ),
-                                            if (widget.onCopy != null)
-                                              IconButton(
-                                                style: compactIconStyle,
-                                                tooltip: '复制',
-                                                onPressed: widget.onCopy,
-                                                icon: const Icon(
-                                                  Icons.content_copy_rounded,
-                                                ),
-                                              ),
-                                            if (widget.onEdit != null)
-                                              IconButton(
-                                                style: compactIconStyle,
-                                                tooltip: '编辑消息',
-                                                onPressed: widget.onEdit,
-                                                icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                ),
-                                              ),
-                                            TextButton(
-                                              style: compactActionStyle,
-                                              onPressed: () {
-                                                _replyFocus.unfocus();
-                                                widget.onOpenBacklog();
-                                              },
-                                              child: const Text('对话履历'),
-                                            ),
-                                            if (widget.bottomOverlay == null)
-                                              TextButton(
-                                                style:
-                                                    _replyOpen ||
-                                                        widget.inputEnabled
-                                                    ? primaryActionStyle
-                                                    : compactActionStyle,
-                                                onPressed:
-                                                    _replyOpen ||
-                                                        widget.inputEnabled
-                                                    ? _toggleReply
-                                                    : null,
-                                                child: Text(
-                                                  _replyOpen ? '收起' : '回复',
-                                                ),
-                                              ),
-                                            if (widget.onMessageActions != null)
-                                              IconButton(
-                                                style: compactIconStyle,
-                                                tooltip: '消息操作',
-                                                onPressed:
-                                                    widget.onMessageActions,
-                                                icon: const Icon(
-                                                  Icons.more_horiz_rounded,
-                                                ),
-                                              ),
-                                          ],
-                                          dialogue: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            spacing: 8,
-                                            children: [
-                                              if (widget.reasoning
-                                                  case final text?
-                                                  when text.isNotEmpty)
-                                                ChatReasoningPanel(
-                                                  key: ValueKey((
-                                                    widget.messageId,
-                                                    widget.replyIndex,
-                                                  )),
-                                                  text: text,
-                                                  isStreaming:
-                                                      widget.onStop != null &&
-                                                      displayText.isEmpty,
-                                                ),
-                                              if (displayText.isNotEmpty)
-                                                GalgameReplySwipe(
-                                                  onPrevious:
-                                                      widget.onPreviousReply,
-                                                  onNext: widget.onNextReply,
-                                                  child: ConstrainedBox(
-                                                    constraints: BoxConstraints(
-                                                      maxHeight: math.min(
-                                                        168.0,
-                                                        math.max(
-                                                          52.0,
-                                                          constraints
-                                                                  .maxHeight *
-                                                              0.36,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    child: Scrollbar(
-                                                      thumbVisibility: true,
-                                                      controller:
-                                                          _dialogueScrollController,
-                                                      child: SingleChildScrollView(
-                                                        controller:
-                                                            _dialogueScrollController,
-                                                        primary: false,
-                                                        padding:
-                                                            const EdgeInsetsDirectional.only(
-                                                              end: 10,
-                                                            ),
-                                                        child: Text(
-                                                          displayText,
-                                                          style: Theme.of(context)
-                                                              .textTheme
-                                                              .bodyMedium
-                                                              ?.copyWith(
-                                                                color: nyx.text,
-                                                                fontSize: nyx
-                                                                    .readingSize,
-                                                                height:
-                                                                    nyx.lineHeight ??
-                                                                    1.65,
-                                                                letterSpacing:
-                                                                    0.12,
-                                                                fontFamily: nyx
-                                                                    .readingFontFamily,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ?inlineCard,
-                                            ],
-                                          ),
-                                          footer: footerChildren.isEmpty
-                                              ? null
-                                              : Wrap(
-                                                  crossAxisAlignment:
-                                                      WrapCrossAlignment.center,
-                                                  spacing: 4,
-                                                  runSpacing: 4,
-                                                  children: footerChildren,
-                                                ),
-                                        ),
-                                        if (widget.onStop != null &&
-                                            !(widget.reasoning != null &&
-                                                widget.reasoning!.isNotEmpty &&
-                                                displayText.isEmpty))
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 6,
-                                            ),
-                                            child: NyxStreamingIndicator(
-                                              compact: displayText.isNotEmpty,
-                                              label: displayText.isNotEmpty
-                                                  ? '正在生成回复'
-                                                  : widget.nonStreaming
-                                                  ? '正在等待完整回复（非流式）'
-                                                  : '正在等待模型响应',
-                                              showElapsed: displayText.isEmpty,
-                                            ),
-                                          ),
-                                        if (widget.statusLabel != null)
-                                          DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: nyx.surface.withValues(
-                                                alpha: 0.88,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: nyx.border.withValues(
-                                                  alpha: 0.72,
-                                                ),
-                                                width: 0.8,
-                                              ),
-                                            ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 4,
-                                                  ),
-                                              child: Text(
-                                                widget.statusLabel!,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall
-                                                    ?.copyWith(color: nyx.text),
-                                              ),
-                                            ),
-                                          ),
-                                        ?widget.status,
-                                        ?widget.pluginPanel,
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (_replyOpen &&
-                                    widget.bottomOverlay == null) ...[
-                                  const SizedBox(height: 6),
-                                  // 回复区独立于履历滚动；极短视口下仍能滚到发送操作。
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight:
-                                          math.max(
-                                            0,
-                                            contentConstraints.maxHeight - 6,
-                                          ) *
-                                          0.65,
-                                    ),
+                            builder: (context, contentConstraints) {
+                              final dialogueMaximum = math.max(
+                                0.0,
+                                contentConstraints.maxHeight * 0.62,
+                              );
+                              final replyMaximum =
+                                  math.max(
+                                    0.0,
+                                    contentConstraints.maxHeight - 6,
+                                  ) *
+                                  0.65;
+                              // 给把手、内边距和窄屏换行的按钮预留空间。
+                              final editorMaximum = math.max(
+                                0.0,
+                                replyMaximum - 24 - 6 - 42,
+                              );
+                              final replyEditorHeight =
+                                  _replyEditorHeight == null
+                                  ? null
+                                  : math.min(
+                                      _replyEditorHeight!,
+                                      editorMaximum,
+                                    );
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
                                     child: SingleChildScrollView(
                                       primary: false,
-                                      reverse: true,
-                                      child: GalgameReplyInput(
-                                        controller: widget.draft,
-                                        editor: widget.draftEditor,
-                                        onExpand: widget.onExpandDraft,
-                                        onOpenActions: widget.onOpenActions,
-                                        inputEnabled: widget.inputEnabled,
-                                        focusNode: _replyFocus,
-                                        onSubmit: widget.onSubmit == null
-                                            ? null
-                                            : _submitReply,
-                                        onSend: widget.onSend == null
-                                            ? null
-                                            : _sendReply,
+                                      reverse: inlineCard == null,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        spacing: 8,
+                                        children: [
+                                          GalgameDialogueBox(
+                                            speaker: widget.speaker,
+                                            minHeight: compactHeight ? 72 : 96,
+                                            speakerAvatar:
+                                                context.nyx.showAvatar
+                                                ? widget.speakerAvatar
+                                                : null,
+                                            actions: [
+                                              if (widget.onReveal != null)
+                                                TextButton(
+                                                  style: compactActionStyle,
+                                                  onPressed: widget.onReveal,
+                                                  child: const Text('展开消息'),
+                                                ),
+                                              if (widget.onCopy != null)
+                                                IconButton(
+                                                  style: compactIconStyle,
+                                                  tooltip: '复制',
+                                                  onPressed: widget.onCopy,
+                                                  icon: const Icon(
+                                                    Icons.content_copy_rounded,
+                                                  ),
+                                                ),
+                                              if (widget.onEdit != null)
+                                                IconButton(
+                                                  style: compactIconStyle,
+                                                  tooltip: '编辑消息',
+                                                  onPressed: widget.onEdit,
+                                                  icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                  ),
+                                                ),
+                                              TextButton(
+                                                style: compactActionStyle,
+                                                onPressed: () {
+                                                  _replyFocus.unfocus();
+                                                  widget.onOpenBacklog();
+                                                },
+                                                child: const Text('对话履历'),
+                                              ),
+                                              if (widget.bottomOverlay == null)
+                                                TextButton(
+                                                  style:
+                                                      _replyOpen ||
+                                                          widget.inputEnabled
+                                                      ? primaryActionStyle
+                                                      : compactActionStyle,
+                                                  onPressed:
+                                                      _replyOpen ||
+                                                          widget.inputEnabled
+                                                      ? _toggleReply
+                                                      : null,
+                                                  child: Text(
+                                                    _replyOpen ? '收起' : '回复',
+                                                  ),
+                                                ),
+                                              if (widget.onMessageActions !=
+                                                  null)
+                                                IconButton(
+                                                  style: compactIconStyle,
+                                                  tooltip: '消息操作',
+                                                  onPressed:
+                                                      widget.onMessageActions,
+                                                  icon: const Icon(
+                                                    Icons.more_horiz_rounded,
+                                                  ),
+                                                ),
+                                            ],
+                                            dialogue: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              spacing: 8,
+                                              children: [
+                                                ChatResizeGrip(
+                                                  value: _dialogueTextHeight,
+                                                  currentHeight: () =>
+                                                      _dialogueTextKey
+                                                          .currentContext
+                                                          ?.size
+                                                          ?.height,
+                                                  label: '调整剧情对话框高度',
+                                                  maximumFraction: 0.62,
+                                                  maximum: dialogueMaximum,
+                                                  minimum: 52,
+                                                  onChanged: (height) {
+                                                    setState(() {
+                                                      _dialogueTextHeight =
+                                                          height;
+                                                    });
+                                                    _scheduleDialogueFollow();
+                                                  },
+                                                ),
+                                                if (widget.reasoning
+                                                    case final text?
+                                                    when text.isNotEmpty)
+                                                  ChatReasoningPanel(
+                                                    key: ValueKey((
+                                                      widget.messageId,
+                                                      widget.replyIndex,
+                                                    )),
+                                                    text: text,
+                                                    isStreaming:
+                                                        widget.onStop != null &&
+                                                        displayText.isEmpty,
+                                                  ),
+                                                if (displayText.isNotEmpty)
+                                                  GalgameReplySwipe(
+                                                    onPrevious:
+                                                        widget.onPreviousReply,
+                                                    onNext: widget.onNextReply,
+                                                    child: _buildDialogueText(
+                                                      displayText,
+                                                      dialogueMaximum,
+                                                    ),
+                                                  ),
+                                                ?inlineCard,
+                                              ],
+                                            ),
+                                            footer: footerChildren.isEmpty
+                                                ? null
+                                                : Wrap(
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment
+                                                            .center,
+                                                    spacing: 4,
+                                                    runSpacing: 4,
+                                                    children: footerChildren,
+                                                  ),
+                                          ),
+                                          if (widget.onStop != null &&
+                                              !(widget.reasoning != null &&
+                                                  widget
+                                                      .reasoning!
+                                                      .isNotEmpty &&
+                                                  displayText.isEmpty))
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
+                                              child: NyxStreamingIndicator(
+                                                compact: displayText.isNotEmpty,
+                                                label: displayText.isNotEmpty
+                                                    ? '正在生成回复'
+                                                    : widget.nonStreaming
+                                                    ? '正在等待完整回复（非流式）'
+                                                    : '正在等待模型响应',
+                                                showElapsed:
+                                                    displayText.isEmpty,
+                                              ),
+                                            ),
+                                          if (widget.statusLabel != null)
+                                            DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: nyx.surface.withValues(
+                                                  alpha: 0.88,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                border: Border.all(
+                                                  color: nyx.border.withValues(
+                                                    alpha: 0.72,
+                                                  ),
+                                                  width: 0.8,
+                                                ),
+                                              ),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 4,
+                                                    ),
+                                                child: Text(
+                                                  widget.statusLabel!,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: nyx.text,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                          ?widget.status,
+                                          ?widget.pluginPanel,
+                                        ],
                                       ),
                                     ),
                                   ),
+                                  if (_replyOpen &&
+                                      widget.bottomOverlay == null) ...[
+                                    const SizedBox(height: 6),
+                                    // 回复区独立于履历滚动；极短视口下仍能滚到发送操作。
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxHeight: replyMaximum,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          ChatResizeGrip(
+                                            value: replyEditorHeight,
+                                            currentHeight: () => _replyEditorKey
+                                                .currentContext
+                                                ?.size
+                                                ?.height,
+                                            label: '调整剧情回复框高度',
+                                            minimum: 42,
+                                            maximum: editorMaximum,
+                                            maximumFraction: 0.58,
+                                            onChanged: (height) => setState(
+                                              () => _replyEditorHeight = height,
+                                            ),
+                                          ),
+                                          SingleChildScrollView(
+                                            primary: false,
+                                            reverse: true,
+                                            child: GalgameReplyInput(
+                                              controller: widget.draft,
+                                              editor: widget.draftEditor,
+                                              editorHeight: replyEditorHeight,
+                                              editorKey: _replyEditorKey,
+                                              onExpand: widget.onExpandDraft,
+                                              onOpenActions:
+                                                  widget.onOpenActions,
+                                              inputEnabled: widget.inputEnabled,
+                                              focusNode: _replyFocus,
+                                              onSubmit: widget.onSubmit == null
+                                                  ? null
+                                                  : _submitReply,
+                                              onSend: widget.onSend == null
+                                                  ? null
+                                                  : _sendReply,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ),
                       );

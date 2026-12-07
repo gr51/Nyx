@@ -1,4 +1,12 @@
-// 描述导入外部资源文件时可能遇到的问题，供界面给出简短原因。
+// 描述资源导入预览、解析来源的租约和导入错误。
+import 'resource_catalog_snapshot.dart';
+
+final class ResourceImportPreview {
+  const ResourceImportPreview(this.drafts, {this.isCurrent});
+
+  final List<CatalogResource> drafts;
+  final bool Function()? isCurrent;
+}
 
 enum ResourceImportIssue {
   /// The file could not be read or is not JSON text.

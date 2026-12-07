@@ -24,22 +24,21 @@ abstract final class StPresetExporter {
             : ResourceExportIssue.unsupported,
       );
     }
-    if (!ResourceCatalogLimits.validLabel(
-      preset.name,
-      ResourceCatalogLimits.name,
-    )) {
+    if (!ResourceCatalogLimits.validStoredLabel(preset.name)) {
       throw const ResourceExportException(ResourceExportIssue.unsupported);
     }
     if (preset.stSource != null) {
       try {
         final merged = mergeStPreset(preset);
         final original = StPresetDocument.readDocument(preset.stSource!);
-        final bytes = utf8.encode(writeStPresetChanges(
-          preset.stSource!.document,
-          original,
-          merged.document,
-          orderTemplates: merged.orderTemplates,
-        ));
+        final bytes = utf8.encode(
+          writeStPresetChanges(
+            preset.stSource!.document,
+            original,
+            merged.document,
+            orderTemplates: merged.orderTemplates,
+          ),
+        );
         StPresetDocument.read(bytes);
         return Uint8List.fromList(bytes);
       } on ResourceImportException catch (error) {
@@ -60,6 +59,28 @@ abstract final class StPresetExporter {
       }
       identifiers.add(id);
     }
+    final identifiersById = {
+      for (var index = 0; index < preset.prompts.length; index++)
+        preset.prompts[index].id: identifiers[index],
+    };
+    final orderOwners = <String>{};
+    final exportedOrders = <Map<String, Object?>>[];
+    for (final group in preset.promptOrders) {
+      final owner = group.ownerId ?? '100001';
+      if (!orderOwners.add(owner)) {
+        throw const ResourceExportException(ResourceExportIssue.unsupported);
+      }
+      exportedOrders.add({
+        'character_id': owner,
+        'order': [
+          for (final entry in group.entries)
+            {
+              'identifier': identifiersById[entry.promptId],
+              'enabled': entry.enabled,
+            },
+        ],
+      });
+    }
     final sampling = preset.sampling;
     final document = <String, Object?>{
       'prompts': [
@@ -67,16 +88,19 @@ abstract final class StPresetExporter {
           stPromptDocument(preset.prompts[index], identifiers[index]),
       ],
       'prompt_order': [
-        {
-          'character_id': 100001,
-          'order': [
-            for (var index = 0; index < preset.prompts.length; index++)
-              {
-                'identifier': identifiers[index],
-                'enabled': preset.prompts[index].enabled,
-              },
-          ],
-        },
+        if (exportedOrders.isNotEmpty)
+          ...exportedOrders
+        else
+          {
+            'character_id': 100001,
+            'order': [
+              for (var index = 0; index < preset.prompts.length; index++)
+                {
+                  'identifier': identifiers[index],
+                  'enabled': preset.prompts[index].enabled,
+                },
+            ],
+          },
       ],
       'new_chat_prompt': preset.newChatPrompt,
       'new_example_chat_prompt': preset.newExampleChatPrompt,
@@ -94,8 +118,10 @@ abstract final class StPresetExporter {
         'repetition_penalty': sampling.repetitionPenalty,
       if (sampling.stop != null) 'stopping_strings': sampling.stop,
       if (sampling.seed != null) 'seed': sampling.seed,
-      if (preset.contextTokens != null) 'openai_max_context': preset.contextTokens,
+      if (preset.contextTokens != null)
+        'openai_max_context': preset.contextTokens,
     };
+    ensureStPresetDefaultOrder(document, preset, identifiersById);
     final bytes = utf8.encode(jsonEncode(document));
     if (bytes.length > maxBytes) {
       throw const ResourceExportException(ResourceExportIssue.tooLarge);

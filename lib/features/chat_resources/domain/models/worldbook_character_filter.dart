@@ -20,6 +20,9 @@ final class WorldbookCharacterFilter {
       values.every((value) =>
           ResourceCatalogLimits.validLabel(value, ResourceCatalogLimits.keyLength));
 
+  static bool validStoredSelectors(List<String> values) =>
+      values.every(ResourceCatalogLimits.validStoredLabel);
+
   bool allows(WorldbookCharacterContext? character) {
     if (!hasSelectors) return true;
     // 缺少角色上下文不等于未命中排除名单。

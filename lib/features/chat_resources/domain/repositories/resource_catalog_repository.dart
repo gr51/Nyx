@@ -36,13 +36,14 @@ abstract class ResourceCatalogRepository {
   /// The target is the catalog default when useDefaultPreset is true, otherwise
   /// exactly presetId. A null or missing target leaves every preset unchanged.
   /// A generation mode produces a request-only projection, never a catalog edit.
-  /// Implementations without ST-aware data loading retain load().
+  /// Implementations without ST-aware loading retain load() data and attach
+  /// the request-only character context used to resolve shared bindings.
   Future<ResourceCatalogSnapshot> loadForCharacter({
     required String? characterId,
     String? presetId,
     bool useDefaultPreset = true,
     PromptGenerationMode? generationMode,
-  }) => load();
+  }) async => (await load()).copyWith(projectedCharacterId: () => characterId);
 
   /// Projects a detached session-local snapshot through the same preset owner
   /// as [loadForCharacter]. It never reads or publishes the shared catalog.
@@ -90,6 +91,29 @@ abstract class ResourceCatalogRepository {
     const ResourceCatalogException(ResourceCatalogIssue.unsupported),
   );
 
+  /// Publishes the entire batch under catalog CAS and a final synchronous gate.
+  Future<ResourceCatalogSnapshot> appendGuarded(
+    List<CatalogResource> drafts, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
+  /// Replaces only global-source regex rules in the supplied order, in one
+  /// catalog CAS and publication. Other regex sources and catalog defaults stay
+  /// intact. Existing IDs carry their current revision; new IDs use zero.
+  /// Unchanged bodies keep their revision; changed/new bodies receive the new
+  /// catalog revision. Empty items explicitly clear the global-source subset.
+  /// The final synchronous gate runs immediately before atomic publication.
+  Future<ResourceCatalogSnapshot> replaceGlobalRegexCollectionGuarded(
+    List<RegexRule> items, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
   /// Both operations compare the ID, kind and revision of the opened resource.
   /// Concurrent edits to unrelated resources need not invalidate this draft.
   Future<ResourceCatalogSnapshot> update(CatalogResource resource);
@@ -113,4 +137,34 @@ abstract class ResourceCatalogRepository {
     String? id, {
     required int expectedRevision,
   });
+
+  Future<ResourceCatalogSnapshot> setDefaultPresetGuarded(
+    String? id, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
+  /// Replaces ordered shared defaults under catalog CAS and a final gate.
+  Future<ResourceCatalogSnapshot> setDefaultWorldbooksGuarded(
+    List<String> ids, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
+  /// A null primary is an explicit character-owned clear, not legacy fallback.
+  /// Character availability is checked by the caller; IDs and worldbook
+  /// existence are validated again within the serialized catalog edit.
+  Future<ResourceCatalogSnapshot> setCharacterWorldbooksGuarded(
+    String characterId,
+    String? primaryId,
+    List<String> additionalIds, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
 }

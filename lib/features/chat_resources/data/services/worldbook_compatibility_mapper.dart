@@ -90,7 +90,7 @@ abstract final class WorldbookCompatibilityMapper {
       throw const FormatException();
     }
     final storedRestriction = jsonBool(map, 'generationTypeFilter');
-    final storedTriggers = jsonStrings(map, 'triggers', max: 64);
+    final storedTriggers = jsonStrings(map, 'triggers');
     // 旧版本可能把非列表的条件记为无限制；原字段仍在归档里。
     final generation = raw == null
         ? (restricted: storedRestriction, names: storedTriggers)

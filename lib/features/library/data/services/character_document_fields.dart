@@ -15,6 +15,7 @@ const _nyxCardNarrativeKeys = {
   'post_history_instructions',
   'alternate_greetings',
   'tags',
+  'depth_prompt',
 };
 
 Map<String, T> nyxCardNarrativeFields<T>(Map<String, T> fields) => {

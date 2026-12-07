@@ -6,7 +6,6 @@ import 'package:nyx/features/chat_resources/domain/models/character_resource_ado
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
-import 'package:nyx/features/library/domain/models/character_import_limits.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
 import '../../domain/models/smart_import_preview.dart';
@@ -75,7 +74,7 @@ final class SmartImportViewModel extends ChangeNotifier {
       }
       final file = await pickFile(
         extensions: const ['png', 'json', 'jsonl', 'charx', 'nyxcard', 'zip'],
-        maxBytes: maxCardFileBytes,
+        maxBytes: null,
       );
       if (!_current(operation)) {
         return;
@@ -135,13 +134,27 @@ final class SmartImportViewModel extends ChangeNotifier {
       }
       final SmartImportResult outcome;
       if (pending.characterDraft case final draft?) {
-        final saved = await characters.saveImport(draft);
+        final lease = pending.importerIsCurrent;
+        final saved = lease == null
+            ? await characters.saveImport(draft)
+            : await characters.saveImportGuarded(draft, isCurrent: lease);
         if (!_current(operation)) {
           return false;
         }
+        var resourcesLost = false;
+        if (pending.resources.isNotEmpty) {
+          try {
+            await _appendResources(pending);
+          } catch (_) {
+            resourcesLost = true;
+          }
+        }
+        if (!_current(operation)) return false;
         CharacterResourceAdoption adoption;
         try {
-          adoption = await adoptCharacter(draft);
+          adoption = await adoptCharacter(
+            lease == null ? draft : draft.withImportLease(lease),
+          );
         } catch (_) {
           // The character is already committed. Never present a retryable
           // character save failure for an independent resource adoption error.
@@ -152,22 +165,17 @@ final class SmartImportViewModel extends ChangeNotifier {
         }
         outcome = SmartImportResult(
           kind: pending.kind,
-          addedCount: saved.added ? 1 : 0,
+          addedCount: (saved.added ? 1 : 0) +
+              (resourcesLost ? 0 : pending.resources.length),
           skippedCount: saved.added ? 0 : 1,
           character: saved,
           worldbookLost: adoption.worldbookLost,
           regexLost: adoption.regexLost,
+          catalogResourcesLost: resourcesLost,
+          resources: resourcesLost ? const [] : _resourceLocations(pending),
         );
       } else {
-        final revision = pending.expectedRevision;
-        if (revision == null || pending.resources.isEmpty) {
-          throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
-        }
-        await catalog.append(pending.resources, expectedRevision: revision);
-        await adoptPresetCompanionRegexScripts(
-          catalog,
-          pending.resources.whereType<Preset>(),
-        );
+        await _appendResources(pending);
         if (!_current(operation)) {
           return false;
         }
@@ -175,10 +183,7 @@ final class SmartImportViewModel extends ChangeNotifier {
           kind: pending.kind,
           addedCount: pending.resources.length,
           skippedCount: 0,
-          resources: [
-            for (final resource in pending.resources)
-              (id: resource.id, kind: resource.kind),
-          ],
+          resources: _resourceLocations(pending),
         );
       }
       _result = outcome;
@@ -186,7 +191,9 @@ final class SmartImportViewModel extends ChangeNotifier {
       return true;
     } catch (failure) {
       if (_current(operation)) {
-        _error = smartImportSaveFailure(failure, pending.kind);
+        _error = pending.importerIsCurrent?.call() == false
+            ? '导入插件已停用或更新，请重新选择文件。'
+            : smartImportSaveFailure(failure, pending.kind);
         _phase = SmartImportPhase.ready;
       }
       return false;
@@ -199,6 +206,39 @@ final class SmartImportViewModel extends ChangeNotifier {
       }
     }
   }
+
+  Future<void> _appendResources(SmartImportPreview pending) async {
+    final revision = pending.expectedRevision;
+    if (revision == null || pending.resources.isEmpty) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+    }
+    final lease = pending.importerIsCurrent;
+    void checkCurrent() {
+      if (lease?.call() == false) {
+        throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+      }
+    }
+
+    if (lease == null) {
+      await catalog.append(pending.resources, expectedRevision: revision);
+    } else {
+      await catalog.appendGuarded(
+        pending.resources,
+        expectedRevision: revision,
+        checkCurrent: checkCurrent,
+      );
+    }
+    await adoptPresetCompanionRegexScripts(
+      catalog,
+      pending.resources.whereType<Preset>(),
+      checkCurrent: lease == null ? null : checkCurrent,
+    );
+  }
+
+  List<SmartImportedResource> _resourceLocations(SmartImportPreview pending) => [
+    for (final resource in pending.resources)
+      (id: resource.id, kind: resource.kind),
+  ];
 
   /// 清空显示状态；已经发出的仓储写入不可取消，完成前仍保持 busy。
   void reset() {

@@ -139,6 +139,7 @@ final class _ChatSessionSettingsController {
     ChatResourceSelection value, {
     required int expectedRevision,
     required bool Function() isCurrent,
+    void Function(int committedSessionRevision)? onCommitted,
   }) {
     final session = model.currentSession;
     if (session == null ||
@@ -159,6 +160,7 @@ final class _ChatSessionSettingsController {
       expectedRevision: expectedRevision,
       isCurrent: isCurrent,
       resources: value,
+      onCommitted: onCommitted,
     );
   }
 
@@ -452,6 +454,7 @@ final class _ChatSessionSettingsController {
       return false;
     }
     final session = model.currentSession!;
+    model._pluginGrants.remember(session);
     final previous = session.pluginGrants;
     if (listEquals(previous, next)) return !session.saveFailed;
     final completion = Completer<bool>();
@@ -461,7 +464,9 @@ final class _ChatSessionSettingsController {
     var saved = false;
     try {
       saved = await model._trackWrite(model._persistence.save(session));
-      if (!saved) {
+      if (saved) {
+        model._pluginGrants.didSave(session, next);
+      } else {
         session.pluginGrants = previous;
         session.changed(DateTime.now().toUtc());
       }

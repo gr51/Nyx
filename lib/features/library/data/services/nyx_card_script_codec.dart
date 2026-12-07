@@ -77,7 +77,7 @@ abstract final class NyxCardScriptCodec {
 
   static List<String> _paths(Object? raw) {
     if (raw is! List<Object?> ||
-        raw.length > limits.fileCount ||
+        (limits.fileCount != null && raw.length > limits.fileCount!) ||
         raw.any((path) => path is! String)) {
       _invalid();
     }

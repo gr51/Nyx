@@ -4,10 +4,10 @@ import 'dart:typed_data';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
-import '../../domain/models/character_import_limits.dart';
 import '../../domain/repositories/character_repository.dart';
 
 import 'character_document_fields.dart';
+import 'nyxcard_document_codec.dart';
 
 bool sameEditableCharacter(CharacterCard a, CharacterCard b) =>
     jsonEncode(_fields(a)) == jsonEncode(_fields(b)) &&
@@ -17,21 +17,22 @@ Uint8List editCharacterDocument(CharacterCard draft, {
   Uint8List? source,
   CharacterCard? baseline,
 }) {
-  if (draft.creator.length > maxCardLabelLength ||
-      draft.characterVersion.length > maxCardLabelLength ||
-      draft.alternateGreetings.any((text) => text.isNotEmpty && text.trim().isEmpty) ||
+  if (draft.alternateGreetings.any((text) => text.isNotEmpty && text.trim().isEmpty) ||
       (draft.depthPrompt != null && (draft.depthPrompt!.depth < 0 ||
           draft.depthPrompt!.depth > CharacterDepthPrompt.maxDepth))) {
     throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
   }
   final raw = source == null
-      ? <String, dynamic>{'spec': 'chara_card_v3', 'spec_version': '3.0', 'data': <String, dynamic>{}}
+      ? draft.format == CharacterCardFormat.nyxCard
+          ? <String, dynamic>{
+              'format': nyxCardDocumentFormat,
+              'version': nyxCardDocumentVersion,
+              'card': <String, dynamic>{},
+            }
+          : <String, dynamic>{'spec': 'chara_card_v3', 'spec_version': '3.0', 'data': <String, dynamic>{}}
       : jsonDecode(utf8.decode(source)) as Map<String, dynamic>;
   final native = isNyxCardDocument(raw);
   final prompt = draft.depthPrompt;
-  if (native && prompt != null) {
-    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
-  }
   final data = characterDocumentFields(raw);
   final mirrorTavernRoot = !native && !identical(raw, data);
   final previous = baseline == null ? null : _fields(baseline);
@@ -56,26 +57,31 @@ Uint8List editCharacterDocument(CharacterCard draft, {
       }
     }
   }
-  if (!native && prompt != baseline?.depthPrompt) {
-    final rawExtensions = data['extensions'];
-    if (rawExtensions != null && rawExtensions is! Map<String, dynamic>) {
-      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+  if (prompt != baseline?.depthPrompt) {
+    final Map<String, dynamic> depthContainer;
+    if (native) {
+      depthContainer = data;
+    } else {
+      final rawExtensions = data['extensions'];
+      if (rawExtensions != null && rawExtensions is! Map<String, dynamic>) {
+        throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+      }
+      depthContainer =
+          rawExtensions as Map<String, dynamic>? ?? <String, dynamic>{};
+      data['extensions'] = depthContainer;
     }
-    final extensions = rawExtensions as Map<String, dynamic>? ?? <String, dynamic>{};
-    final oldDepth = extensions['depth_prompt'];
-    final depth = oldDepth is Map<String, dynamic> ? Map.of(oldDepth) : <String, dynamic>{};
+    final oldDepth = depthContainer['depth_prompt'];
+    final depth = oldDepth is Map<String, dynamic>
+        ? Map.of(oldDepth)
+        : <String, dynamic>{};
     depth['prompt'] = prompt?.prompt ?? '';
     if (prompt != null) {
       depth['depth'] = prompt.depth;
       depth['role'] = prompt.role.name;
     }
-    extensions['depth_prompt'] = depth;
-    data['extensions'] = extensions;
+    depthContainer['depth_prompt'] = depth;
   }
   final bytes = Uint8List.fromList(utf8.encode(jsonEncode(raw)));
-  if (bytes.length > maxCardDocumentBytes) {
-    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
-  }
   return bytes;
 }
 

@@ -13,15 +13,11 @@ const worldbookSourceMaxBytes = ResourceCatalogLimits.worldbookSource;
 const worldbookSourceMaxDepth = 16;
 
 Map<String, dynamic> readWorldbookJson(List<int> bytes) {
-  if (bytes.length > worldbookSourceMaxBytes) {
-    throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-  }
   final Object? value;
   try {
     value = decodeBoundedResourceJson(
       utf8.decode(bytes),
       maxDepth: worldbookSourceMaxDepth,
-      maxItems: ResourceCatalogLimits.worldbookSourceNodes,
     );
   } on ResourceJsonLimit {
     throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
@@ -33,22 +29,6 @@ Map<String, dynamic> readWorldbookJson(List<int> bytes) {
   if (value is! Map<String, dynamic>) {
     throw const FormatException();
   }
-  var nodes = 0;
-  void check(Object? item) {
-    if (++nodes > ResourceCatalogLimits.worldbookSourceNodes) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
-    if (item is Map<String, dynamic>) {
-      for (final child in item.values) {
-        check(child);
-      }
-    } else if (item is List) {
-      for (final child in item) {
-        check(child);
-      }
-    }
-  }
-  check(value);
   return value;
 }
 
@@ -92,12 +72,12 @@ WorldbookCharacterFilter? decodeWorldbookCharacterFilter(Object? value) {
   List<String>? selectors(String key) {
     if (!value.containsKey(key)) return const [];
     final items = value[key];
-    if (items is! List || items.length > ResourceCatalogLimits.keys ||
+    if (items is! List ||
         items.any((item) => item is! String)) {
       return null;
     }
     final strings = items.cast<String>();
-    return WorldbookCharacterFilter.validSelectors(strings) ? strings : null;
+    return WorldbookCharacterFilter.validStoredSelectors(strings) ? strings : null;
   }
 
   final names = selectors('names');

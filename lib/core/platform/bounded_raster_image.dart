@@ -1,4 +1,5 @@
-// 在原生解码前限制静态栅格输入，并提供无外部内容的 PNG 转码。
+// 校验静态栅格容器，并在解码时缩小大图后转为独立 PNG。
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,7 +12,7 @@ final class RasterImageTooLarge implements Exception {
 }
 
 abstract final class BoundedRasterImage {
-  static const maxBytes = 16 * 1024 * 1024;
+  static const int? maxBytes = null;
   static const maxDimension = 4096;
   static const maxPixels = 12 * 1024 * 1024;
   static const _pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -39,7 +40,6 @@ abstract final class BoundedRasterImage {
     return _withDecodedImage(bytes, (image) async {
       final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
       if (encoded == null) throw const InvalidRasterImage();
-      if (encoded.lengthInBytes > maxBytes) throw const RasterImageTooLarge();
       return encoded.buffer.asUint8List(
         encoded.offsetInBytes,
         encoded.lengthInBytes,
@@ -60,10 +60,17 @@ abstract final class BoundedRasterImage {
       buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       descriptor = await ui.ImageDescriptor.encoded(buffer);
       _checkDimensions(descriptor.width, descriptor.height);
+      final scale = math.min(
+        1.0,
+        math.min(
+          (maxDecodeWidth ?? maxDimension) / descriptor.width,
+          math.min(maxDimension / descriptor.height,
+              math.sqrt(maxPixels / (descriptor.width * descriptor.height))),
+        ),
+      );
       codec = await descriptor.instantiateCodec(
-        targetWidth: maxDecodeWidth != null && descriptor.width > maxDecodeWidth
-            ? maxDecodeWidth
-            : null,
+        targetWidth: math.max(1, (descriptor.width * scale).floor()),
+        targetHeight: math.max(1, (descriptor.height * scale).floor()),
       );
       if (codec.frameCount != 1) throw const InvalidRasterImage();
       image = (await codec.getNextFrame()).image;
@@ -174,16 +181,11 @@ abstract final class BoundedRasterImage {
       bytes.length >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
 
   static void _checkByteLength(Uint8List bytes) {
-    if (bytes.length > maxBytes) throw const RasterImageTooLarge();
+    if (bytes.isEmpty) throw const InvalidRasterImage();
   }
 
   static void _checkDimensions(int width, int height) {
     if (width <= 0 || height <= 0) throw const InvalidRasterImage();
-    if (width > maxDimension ||
-        height > maxDimension ||
-        width * height > maxPixels) {
-      throw const RasterImageTooLarge();
-    }
   }
 
   static void _inspectPng(Uint8List bytes) {

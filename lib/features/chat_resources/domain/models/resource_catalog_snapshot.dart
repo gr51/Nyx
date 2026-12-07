@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import 'preset_prompt.dart';
+import 'preset_prompt_order.dart';
 import 'regex_rule_options.dart';
 import 'regex_script_source.dart';
 import 'st_preset_source.dart';
@@ -32,6 +33,10 @@ final class Preset extends CatalogResource {
     required super.id,
     required super.name,
     required List<PresetPrompt> prompts,
+    List<PresetPromptOrder> promptOrders = const [],
+    this.defaultPromptOrderId,
+    this.selectedPromptOrderId,
+    List<PresetPrompt>? requestPrompts,
     this.sampling = const SamplingParameters(),
     this.contextTokens,
     this.newChatPrompt = '',
@@ -39,10 +44,22 @@ final class Preset extends CatalogResource {
     this.squashSystemMessages = false,
     this.stSource,
     super.revision,
-  }) : prompts = List.unmodifiable(prompts);
+  }) : prompts = List.unmodifiable(prompts),
+       promptOrders = List.unmodifiable(promptOrders),
+       requestPrompts = requestPrompts == null
+           ? null
+           : List.unmodifiable(requestPrompts);
 
-  /// In request order. Exactly one of them is the history.
+  /// Shared definitions. Without promptOrders this is also the request order.
   final List<PresetPrompt> prompts;
+  final List<PresetPromptOrder> promptOrders;
+  final String? defaultPromptOrderId;
+
+  /// Editor choice. Requests resolve an exact owner then the default order.
+  final String? selectedPromptOrderId;
+
+  /// Detached request layout. Mappers and editors always use [prompts].
+  final List<PresetPrompt>? requestPrompts;
   final SamplingParameters sampling;
 
   /// Optional total context window for requests made with this preset.
@@ -69,6 +86,10 @@ final class Preset extends CatalogResource {
   Preset copyWith({
     String? name,
     List<PresetPrompt>? prompts,
+    List<PresetPromptOrder>? promptOrders,
+    String? Function()? defaultPromptOrderId,
+    String? Function()? selectedPromptOrderId,
+    List<PresetPrompt>? requestPrompts,
     SamplingParameters? sampling,
     int? Function()? contextTokens,
     String? newChatPrompt,
@@ -80,6 +101,18 @@ final class Preset extends CatalogResource {
     id: id,
     name: name ?? this.name,
     prompts: prompts ?? this.prompts,
+    promptOrders: promptOrders ?? this.promptOrders,
+    defaultPromptOrderId: defaultPromptOrderId == null
+        ? this.defaultPromptOrderId
+        : defaultPromptOrderId(),
+    selectedPromptOrderId: selectedPromptOrderId == null
+        ? this.selectedPromptOrderId
+        : selectedPromptOrderId(),
+    requestPrompts:
+        requestPrompts ??
+        (prompts == null && promptOrders == null && defaultPromptOrderId == null
+            ? this.requestPrompts
+            : null),
     sampling: sampling ?? this.sampling,
     contextTokens: contextTokens == null ? this.contextTokens : contextTokens(),
     newChatPrompt: newChatPrompt ?? this.newChatPrompt,
@@ -101,8 +134,14 @@ final class Preset extends CatalogResource {
         other.newExampleChatPrompt != newExampleChatPrompt ||
         other.squashSystemMessages != squashSystemMessages ||
         other.stSource != stSource ||
+        other.defaultPromptOrderId != defaultPromptOrderId ||
+        other.selectedPromptOrderId != selectedPromptOrderId ||
+        other.promptOrders.length != promptOrders.length ||
         other.prompts.length != prompts.length) {
       return false;
+    }
+    for (var index = 0; index < promptOrders.length; index++) {
+      if (other.promptOrders[index] != promptOrders[index]) return false;
     }
     for (var index = 0; index < prompts.length; index++) {
       if (other.prompts[index] != prompts[index]) {
@@ -123,6 +162,9 @@ final class Preset extends CatalogResource {
     newExampleChatPrompt,
     squashSystemMessages,
     stSource,
+    defaultPromptOrderId,
+    selectedPromptOrderId,
+    Object.hashAll(promptOrders),
     Object.hashAll(prompts),
   );
 }
@@ -177,7 +219,8 @@ final class Worldbook extends CatalogResource {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, revision, source, Object.hashAll(entries));
+  int get hashCode =>
+      Object.hash(id, name, revision, source, Object.hashAll(entries));
 }
 
 /// Finds text by a regular expression and puts other text in its place:
@@ -233,9 +276,7 @@ final class RegexRule extends CatalogResource {
   ]);
 
   bool get canExecute =>
-      enabled &&
-      placements.isNotEmpty &&
-      scriptType != RegexScriptType.unknown;
+      enabled && placements.isNotEmpty && scriptType != RegexScriptType.unknown;
   final RegexScope scope;
   final bool enabled;
 
@@ -375,6 +416,34 @@ final class QuickPhrase extends CatalogResource {
   );
 }
 
+/// Shared bindings belong to a character, independently of any conversation.
+/// An entry with a null primary explicitly clears the legacy card binding.
+final class CharacterWorldbookBinding {
+  CharacterWorldbookBinding({
+    this.primaryId,
+    List<String> additionalIds = const [],
+  }) : additionalIds = List.unmodifiable(additionalIds);
+
+  final String? primaryId;
+  final List<String> additionalIds;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CharacterWorldbookBinding ||
+        primaryId != other.primaryId ||
+        additionalIds.length != other.additionalIds.length) {
+      return false;
+    }
+    for (var index = 0; index < additionalIds.length; index++) {
+      if (additionalIds[index] != other.additionalIds[index]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(primaryId, Object.hashAll(additionalIds));
+}
+
 final class ResourceCatalogSnapshot {
   ResourceCatalogSnapshot({
     List<Preset> presets = const [],
@@ -382,18 +451,68 @@ final class ResourceCatalogSnapshot {
     List<RegexRule> regexRules = const [],
     List<QuickPhrase> quickPhrases = const [],
     this.defaultPresetId,
+    List<String> defaultWorldbookIds = const [],
+    Map<String, CharacterWorldbookBinding> characterWorldbookBindings =
+        const {},
+    this.projectedCharacterId,
     this.revision = 0,
   }) : presets = List.unmodifiable(presets),
        worldbooks = List.unmodifiable(worldbooks),
        regexRules = List.unmodifiable(regexRules),
-       quickPhrases = List.unmodifiable(quickPhrases);
+       quickPhrases = List.unmodifiable(quickPhrases),
+       defaultWorldbookIds = List.unmodifiable(defaultWorldbookIds),
+       characterWorldbookBindings = Map.unmodifiable(
+         characterWorldbookBindings,
+       );
+
+  static const maxWorldbooksPerBinding = 32;
 
   final List<Preset> presets;
   final List<Worldbook> worldbooks;
   final List<RegexRule> regexRules;
   final List<QuickPhrase> quickPhrases;
   final String? defaultPresetId;
+  final List<String> defaultWorldbookIds;
+  final Map<String, CharacterWorldbookBinding> characterWorldbookBindings;
+
+  /// Request-only owner context supplied by load/projectForCharacter; never
+  /// serialized or copied into a session's resource selection.
+  final String? projectedCharacterId;
   final int revision;
+
+  CharacterWorldbookBinding worldbookBindingForCharacter(
+    String? characterId, {
+    String? legacyPrimaryId,
+  }) =>
+      characterWorldbookBindings[characterId] ??
+      CharacterWorldbookBinding(primaryId: legacyPrimaryId);
+
+  ResourceCatalogSnapshot copyWith({
+    List<Preset>? presets,
+    List<Worldbook>? worldbooks,
+    List<RegexRule>? regexRules,
+    List<QuickPhrase>? quickPhrases,
+    String? Function()? defaultPresetId,
+    List<String>? defaultWorldbookIds,
+    Map<String, CharacterWorldbookBinding>? characterWorldbookBindings,
+    String? Function()? projectedCharacterId,
+    int? revision,
+  }) => ResourceCatalogSnapshot(
+    presets: presets ?? this.presets,
+    worldbooks: worldbooks ?? this.worldbooks,
+    regexRules: regexRules ?? this.regexRules,
+    quickPhrases: quickPhrases ?? this.quickPhrases,
+    defaultPresetId: defaultPresetId == null
+        ? this.defaultPresetId
+        : defaultPresetId(),
+    defaultWorldbookIds: defaultWorldbookIds ?? this.defaultWorldbookIds,
+    characterWorldbookBindings:
+        characterWorldbookBindings ?? this.characterWorldbookBindings,
+    projectedCharacterId: projectedCharacterId == null
+        ? this.projectedCharacterId
+        : projectedCharacterId(),
+    revision: revision ?? this.revision,
+  );
 
   List<CatalogResource> resources(ResourceKind kind) => switch (kind) {
     ResourceKind.preset => presets,

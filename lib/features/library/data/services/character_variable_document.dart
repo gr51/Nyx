@@ -9,7 +9,6 @@ import '../../../stories/domain/models/variable_address.dart';
 import '../../../stories/domain/models/variable_snapshot.dart';
 import '../../../stories/domain/models/variable_values.dart';
 import '../../../stories/domain/services/variable_write_port.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_document_fields.dart';
 import 'character_card_decoder.dart';
 
@@ -159,9 +158,6 @@ final class CharacterVariableDocument {
 
   static Uint8List _encodeRaw(Map<String, dynamic> raw) {
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(raw)));
-    if (bytes.length > maxCardDocumentBytes) {
-      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
-    }
     return bytes;
   }
 

@@ -1,19 +1,14 @@
-// 持有原生卡蓝图、只读 HUD、脚本面板与规则适配，向聊天页提供通用会话贡献。
+// 持有原生卡蓝图、脚本面板与规则适配，向聊天页提供通用会话贡献。
 import 'dart:async';
 
-import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
-import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
-import 'package:nyx/features/stories/domain/services/chat_rule_evaluation.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/presentation/services/chat_session_contribution.dart';
-import 'package:nyx/features/stories/presentation/services/nyx_card_native_plugin_adapter.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_session_settings_token.dart';
 
 import '../widgets/native_card_diagnostics.dart';
@@ -34,25 +29,9 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
   CharacterNativeBlueprintRepository? _repository;
   ChatSessionSettingsToken? _settings;
   Future<NyxCardNativeBlueprint?>? _blueprint;
-  ChatNativePluginRegistration? _registration;
   List<NyxCardNativeDiagnostic> _diagnostics = const [];
   int _load = 0;
   bool _disposed = false;
-
-  // 固定的首方只读入口；卡片只提供显示声明，不声明插件权限。
-  static final _hudRelease = NyxPluginRelease(
-    manifest: PluginManifestV2(
-      id: NyxCardNativePluginAdapter.pluginId,
-      name: 'NyxCard 状态栏',
-      version: '1.0.0',
-      minAppVersion: '1.0.0',
-      contributions: PluginContributionManifest(
-        slots: const {PluginSlotId.chatStatusHud},
-        permissions: const {'variables.read', 'ui.render'},
-      ),
-    ),
-    digest: sha256.convert('nyx:card-native-hud:1.0.0'.codeUnits).toString(),
-  );
 
   bool _isCurrent(int load) {
     final settings = _settings;
@@ -65,10 +44,6 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
         settings != null &&
         owner.model.isSettingsCurrent(settings);
   }
-
-  @override
-  List<ChatNativePluginRegistration> get registrations =>
-      _isCurrent(_load) ? [?_registration] : const [];
 
   @override
   int get diagnosticCount => _isCurrent(_load) ? _diagnostics.length : 0;
@@ -94,7 +69,6 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
     _repository = repository;
     _settings = settings;
     _blueprint = null;
-    _registration = null;
     _diagnostics = const [];
     final load = ++_load;
     if (session == null ||
@@ -119,20 +93,7 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
     }
     if (!_isCurrent(load) || blueprint == null) return;
     _diagnostics = blueprint.diagnostics.toList(growable: false);
-    if (blueprint.statusHud.isNotEmpty) {
-      _registration = NyxCardNativePluginAdapter(blueprint: blueprint)
-          .registration(
-            release: _hudRelease,
-            readProjectedState: () => _isCurrent(load)
-                ? ChatRuleEvaluation.projectedVariables(
-                    owner.model.currentSession!,
-                  )
-                : const {},
-            changes: owner.model,
-            isCurrent: () => _isCurrent(load),
-          );
-    }
-    if (_diagnostics.isNotEmpty || _registration != null) notifyListeners();
+    if (_diagnostics.isNotEmpty) notifyListeners();
   }
 
   @override
@@ -191,7 +152,6 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
     _repository = null;
     _settings = null;
     _blueprint = null;
-    _registration = null;
     _diagnostics = const [];
     super.dispose();
   }

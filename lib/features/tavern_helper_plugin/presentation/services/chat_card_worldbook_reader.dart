@@ -23,6 +23,8 @@ final class ChatCardWorldbookReader {
   ChatCardWorldbookReader._(
     this._books,
     this._primary,
+    this._additionalNames,
+    this._globalNames,
     this._chatNames,
     this._isCurrent,
     this._revisions,
@@ -32,6 +34,8 @@ final class ChatCardWorldbookReader {
 
   final Map<String, Worldbook> _books;
   final String? _primary;
+  final List<String?> _additionalNames;
+  final List<String?> _globalNames;
   final List<String?> _chatNames;
   final bool Function() _isCurrent;
   final Map<String, String> _revisions;
@@ -106,11 +110,14 @@ final class ChatCardWorldbookReader {
     return _books[name] ?? TavernProtocol.fail(TavernError.unavailable);
   }
 
-  /// Loads the real catalog once, retaining only books referenced by the
-  /// captured selection. No book bodies are sent in a synchronous name cache.
+  /// Loads the real catalog once, retaining books bound by defaults, character
+  /// and session, plus explicitly approved resources. [characterId] is the
+  /// current prompt character's opaque ID; the legacy primary remains fallback.
+  /// No book bodies are sent in a synchronous name cache.
   static Future<ChatCardWorldbookReader> load({
     required ResourceCatalogRepository repository,
     required ChatResourceSelection selection,
+    String? characterId,
     required bool Function() isCurrent,
     required bool Function() requestCurrent,
     Set<String> approvedCatalogBookIds = const {},
@@ -131,12 +138,17 @@ final class ChatCardWorldbookReader {
     }
     check();
 
-    final primaryId = selection.characterWorldbookId;
-    // Match resource compilation order: prepend the card book only if the
-    // session did not already select it at an explicit position.
+    final binding = catalog.worldbookBindingForCharacter(
+      characterId ?? catalog.projectedCharacterId,
+      legacyPrimaryId: selection.characterWorldbookId,
+    );
+    final primaryId = binding.primaryId;
+    // Keep the same owner order and de-duplication as resource compilation.
     final scopedIds = {
       if (primaryId != null && !selection.worldbookIds.contains(primaryId))
         primaryId,
+      ...binding.additionalIds,
+      ...catalog.defaultWorldbookIds,
       ...selection.worldbookIds,
       ...approvedCatalogBookIds,
     };
@@ -186,6 +198,8 @@ final class ChatCardWorldbookReader {
     final reader = ChatCardWorldbookReader._(
       Map<String, Worldbook>.of(byName),
       namesById[primaryId],
+      [for (final id in binding.additionalIds) namesById[id]],
+      [for (final id in catalog.defaultWorldbookIds) namesById[id]],
       [for (final id in selection.worldbookIds) namesById[id]],
       isCurrent,
       Map<String, String>.of(revisions),
@@ -203,15 +217,26 @@ final class ChatCardWorldbookReader {
     return List.unmodifiable(_books.keys);
   }
 
-  /// Only `current` is supported. Nyx stores a card primary and separate
-  /// session selections; it has no additional character binding list.
+  List<String> getGlobalWorldbookNames() {
+    _check();
+    return _boundNames(_globalNames);
+  }
+
+  /// The supplied character ID scopes the primary and ordered additional books.
   Map<String, Object?> getCharWorldbookNames(String character) {
     _check();
     if (character != 'current') TavernProtocol.fail(TavernError.unavailable);
     return Map.unmodifiable({
       'primary': _primary,
-      'additional': const <String>[],
+      'additional': _boundNames(_additionalNames),
     });
+  }
+
+  List<String> _boundNames(List<String?> names) {
+    if (names.any((name) => name == null)) {
+      TavernProtocol.fail(TavernError.unavailable);
+    }
+    return List<String>.unmodifiable(names.cast<String>());
   }
 
   /// Projects the singular `current` chat binding only when it is unambiguous.

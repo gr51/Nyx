@@ -9,6 +9,7 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/models/st_preset_source.dart';
+import '../../domain/services/preset_order_projection.dart';
 import 'st_preset_document.dart';
 import 'st_preset_exporter.dart';
 import 'st_preset_fields.dart';
@@ -25,15 +26,24 @@ Preset selectStPresetCharacter(
   PromptGenerationMode? generationMode,
 }) {
   final source = preset.stSource;
+  if (source?.promptIdentifiers != null) {
+    if (generationMode != null) {
+      return projectPresetForOwner(
+        preset,
+        ownerId: characterId,
+        generationMode: generationMode,
+      );
+    }
+    return preset.copyWith(
+      selectedPromptOrderId: () => presetOrderForOwner(preset, characterId)?.id,
+    );
+  }
   if (source == null) {
-    if (generationMode == null) return preset;
-    final prompts = [
-      for (final prompt in preset.prompts)
-        if (prompt.generationTriggers.matches(generationMode)) prompt,
-    ];
-    return prompts.length == preset.prompts.length
-        ? preset
-        : preset.copyWith(prompts: prompts);
+    return projectPresetForOwner(
+      preset,
+      ownerId: characterId,
+      generationMode: generationMode,
+    );
   }
   if (source.characterId == characterId &&
       generationMode == null &&
@@ -41,7 +51,8 @@ Preset selectStPresetCharacter(
     return preset;
   }
   if (characterId != null &&
-      (characterId.isEmpty || characterId.length > StPresetSource.maxCharacterId)) {
+      (characterId.isEmpty ||
+          characterId.length > StPresetSource.maxCharacterId)) {
     throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
 
@@ -61,7 +72,9 @@ Preset selectStPresetCharacter(
   final idsByIdentifier = <String, String>{
     for (final prompt in preset.prompts)
       (baseline.identifiers[prompt.id] ??
-          stPresetIdentifiers[prompt.slot] ?? prompt.id): prompt.id,
+              stPresetIdentifiers[prompt.slot] ??
+              prompt.id):
+          prompt.id,
   };
   final occupied = <String>{
     ...source.promptIds,
@@ -72,7 +85,8 @@ Preset selectStPresetCharacter(
     for (var attempt = 0; attempt < 32; attempt++) {
       final id = newId();
       if (ResourceCatalogLimits.validId(id) &&
-          !occupied.contains(id) && used.add(id)) {
+          !occupied.contains(id) &&
+          used.add(id)) {
         return id;
       }
     }
@@ -81,8 +95,8 @@ Preset selectStPresetCharacter(
 
   final prompts = <PresetPrompt>[];
   for (final prompt in projected.preset.prompts) {
-    final identifier = projected.identifiers[prompt.id] ??
-        stPresetIdentifiers[prompt.slot];
+    final identifier =
+        projected.identifiers[prompt.id] ?? stPresetIdentifiers[prompt.slot];
     final oldId = idsByIdentifier[identifier];
     final String id;
     if (oldId != null && used.add(oldId)) {
@@ -108,8 +122,11 @@ Preset selectStPresetCharacter(
     contextTokens: () => preset.contextTokens,
     prompts: prompts,
     stSource: StPresetSource(
-      document: bytes.length >= 3 &&
-              bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf
+      document:
+          bytes.length >= 3 &&
+              bytes[0] == 0xef &&
+              bytes[1] == 0xbb &&
+              bytes[2] == 0xbf
           ? '${String.fromCharCode(0xfeff)}${utf8.decode(bytes)}'
           : utf8.decode(bytes),
       promptIds: prompts.map((prompt) => prompt.id).toList(),
@@ -122,6 +139,9 @@ Preset selectStPresetCharacter(
 /// Owner IDs are opaque UI choices, not a heuristic mapping to Nyx characters.
 /// The current character must be passed explicitly to selectStPresetCharacter.
 List<String> stPresetOrderOwners(Preset preset) {
+  if (preset.stSource?.promptIdentifiers != null) {
+    return [for (final order in preset.promptOrders) ?order.ownerId];
+  }
   final source = preset.stSource;
   if (source == null) return const [];
   final root = StPresetDocument.readDocument(source);

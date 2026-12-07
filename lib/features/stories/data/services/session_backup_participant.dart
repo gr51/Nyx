@@ -36,6 +36,9 @@ final class SessionBackupParticipant extends FileBackupParticipant {
   }
   @override
   BackupSection get section => BackupSection.sessions;
+  // 会话包含已导入的完整角色和开场，不按旧单文件配额静默跳过记录。
+  @override
+  int? get maxFileBytes => null;
   @override
   List<BackupStorageArea> get areas => [
     BackupStorageArea(archivePath: _sessions, target: Directory('${documents.path}/$_sessions'), isDirectory: true),

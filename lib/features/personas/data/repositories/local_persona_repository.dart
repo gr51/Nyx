@@ -27,7 +27,14 @@ final class LocalPersonaRepository implements PersonaRepository {
 
   @override
   Future<PersonaLibrary> save(PersonaLibrary library) =>
-      _guard(PersonaIssue.save, () async {
+      saveGuarded(library, isCurrent: () => true);
+
+  @override
+  Future<PersonaLibrary> saveGuarded(
+    PersonaLibrary library, {
+    required bool Function() isCurrent,
+  }) => _guard(PersonaIssue.save, () async {
+        if (!isCurrent()) throw const PersonaException(PersonaIssue.conflict);
         PersonaLibraryMapper.validate(library);
         final before = await file.read();
         final current = before == null
@@ -43,6 +50,7 @@ final class LocalPersonaRepository implements PersonaRepository {
         await file.replace(
           expected: before,
           next: PersonaLibraryMapper.encode(next),
+          isCurrent: isCurrent,
         );
         return next;
       });

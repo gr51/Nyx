@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
-import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
@@ -55,8 +54,9 @@ Worldbook importStCharacterWorldbook(
   required String id,
 }) {
   final root = _readImportDocument(bytes);
-  final fields = switch (root['spec']) {
-    'chara_card_v2' || 'chara_card_v3' => root['data'],
+  final fields = switch ((root['format'], root['spec'])) {
+    ('nyxcard', _) => root['card'],
+    (_, 'chara_card_v2' || 'chara_card_v3') => root['data'],
     _ => root,
   };
   final book = fields is Map<String, dynamic> ? fields['character_book'] : null;
@@ -100,9 +100,6 @@ Worldbook _projectWorldbook(
     ],
     _ => throw const ResourceImportException(ResourceImportIssue.unrecognized),
   };
-  if (rawEntries.length > ResourceCatalogLimits.entries) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
-  }
   final ids = <String>{};
   String freshId() {
     for (var attempt = 0; attempt < 32; attempt++) {
@@ -172,9 +169,6 @@ WorldbookEntry projectStWorldbookEntry(
 
   final content = raw['content'];
   final text = content is String ? content.replaceAll('\u0000', '') : '';
-  if (text.length > ResourceCatalogLimits.entryContent) {
-    throw const ResourceImportException(ResourceImportIssue.tooLarge);
-  }
   final position = _position(raw, extensions, fromCard: fromCard);
   final delay = field('delayUntilRecursion', 'delay_until_recursion');
   final disabled = raw['disable'];
@@ -232,10 +226,7 @@ WorldbookEntry projectStWorldbookEntry(
     cooldown: _timing(field('cooldown', 'cooldown')),
     delay: _timing(field('delay', 'delay')),
     ignoreBudget: field('ignoreBudget', 'ignore_budget') == true,
-    group: importLine(
-      field('group', 'group'),
-      max: ResourceCatalogLimits.keyLength,
-    ),
+    group: importLine(field('group', 'group')),
     groupOverride: field('groupOverride', 'group_override') == true,
     groupWeight: importBounded(
       field('groupWeight', 'group_weight'),
@@ -257,10 +248,7 @@ WorldbookEntry projectStWorldbookEntry(
               true)
             source,
       },
-      automationId: importLine(
-        field('automationId', 'automation_id'),
-        max: ResourceCatalogLimits.keyLength,
-      ),
+      automationId: importLine(field('automationId', 'automation_id')),
       vectorized: field('vectorized', 'vectorized') == true,
       useGroupScoring: field('useGroupScoring', 'use_group_scoring') == true,
       characterFilter: character.blocked,
@@ -281,26 +269,12 @@ WorldbookEntry projectStWorldbookEntry(
       raw['triggers'] ??
       (extensions is Map<String, dynamic> ? extensions['triggers'] : null);
   if (value is! List) return (restricted: value != null, names: const []);
-  final supported = {
-    for (final mode in PromptGenerationMode.values)
-      if (value.contains(mode.externalName)) mode.externalName,
-  };
-  const maxNames = 64;
   final names = <String>{};
-  var remainingUnknown = maxNames - supported.length;
   for (final name in value) {
-    if (name is! String ||
-        name.isEmpty ||
-        name.length > ResourceCatalogLimits.keyLength ||
-        _controlCharacters.hasMatch(name)) {
+    if (name is! String || name.isEmpty || _controlCharacters.hasMatch(name)) {
       continue;
     }
-    if (supported.contains(name)) {
-      names.add(name);
-    } else if (remainingUnknown > 0 && names.add(name)) {
-      remainingUnknown--;
-    }
-    if (names.length == maxNames) break;
+    names.add(name);
   }
   return (restricted: value.isNotEmpty, names: names.toList());
 }
@@ -334,7 +308,6 @@ const stMatchFields = <WorldbookMatchSource, (String, String)>{
 // Outlet names are identifiers: never truncate or normalize one into another.
 String stWorldbookOutletName(Object? value) =>
     value is String &&
-        value.length <= ResourceCatalogLimits.keyLength &&
         !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)
     ? value
     : '';
@@ -405,9 +378,8 @@ List<String> _keys(Object? value) {
   };
   return {
     for (final key in raw)
-      if (importLine(key, max: key.length) case final line
-          when line.isNotEmpty &&
-              line.length <= ResourceCatalogLimits.keyLength)
+      if (importLine(key) case final line
+          when line.isNotEmpty)
         line,
-  }.take(ResourceCatalogLimits.keys).toList();
+  }.toList();
 }

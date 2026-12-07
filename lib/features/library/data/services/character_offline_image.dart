@@ -21,16 +21,11 @@ bool isStaticCharacterOfflineImage(String path, Uint8List bytes) =>
       _ => false,
     };
 
-bool _bounded(int width, int height) =>
-    width > 0 &&
-    height > 0 &&
-    width <= BoundedRasterImage.maxDimension &&
-    height <= BoundedRasterImage.maxDimension &&
-    width * height <= BoundedRasterImage.maxPixels;
+bool _bounded(int width, int height) => width > 0 && height > 0;
 
 bool _isPng(Uint8List bytes) {
   try {
-    BoundedRasterImage.validateStoredPng(bytes); // 拒绝 APNG 和超限尺寸。
+    BoundedRasterImage.validateStoredPng(bytes); // 拒绝 APNG 与畸形容器。
     inspectCharacterPng(bytes, readMetadata: false); // 校验块 CRC 和 IDAT。
     return true;
   } on Exception {

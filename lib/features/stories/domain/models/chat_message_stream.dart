@@ -71,7 +71,10 @@ final class ChatMessageStream {
     },
     Map<String, Object?> characterVariables = const {},
   }) : messages = List<ChatMessageRecord>.unmodifiable(messages),
-       chatMetadata = ChatOpaqueData.freeze(chatMetadata),
+       chatMetadata = ChatOpaqueData.freeze(
+         chatMetadata,
+         allowImportSource: true,
+       ),
        characterVariables = ChatOpaqueData.freeze(characterVariables) {
     if (messages.length > maxMessages || turnLinks.length > maxTurns) {
       throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
@@ -79,19 +82,28 @@ final class ChatMessageStream {
     if (this.chatMetadata['variables'] is! Map<String, Object?>) {
       _invalid();
     }
-    ChatOpaqueData.checkTotal([
-      this.chatMetadata,
-      this.characterVariables,
-      for (final message in messages) ...[
-        message.extra,
-        ...message.variables,
-        ...message.swipeInfo,
+    ChatOpaqueData.checkTotal(
+      [
+        this.characterVariables,
+        for (final message in messages) ...[
+          ...message.variables.where(
+            (value) => !message.isOpening || value.isNotEmpty,
+          ),
+          ...message.swipeInfo.where(
+            (value) => !message.isOpening || value.isNotEmpty,
+          ),
+        ],
       ],
-    ]);
+      sourceValues: [
+        this.chatMetadata,
+        for (final message in messages) message.extra,
+      ],
+    );
     final byId = <String, ChatMessageRecord>{};
     final indices = <String, int>{};
     for (final (index, message) in this.messages.indexed) {
-      if (byId.containsKey(message.id)) {
+      if (byId.containsKey(message.id) ||
+          (message.isOpening && message.id != openingMessageId)) {
         _invalid();
       }
       byId[message.id] = message;
@@ -273,7 +285,7 @@ final class ChatMessageStream {
     required DateTime createdAt,
   }) {
     final messages = <ChatMessageRecord>[
-      ChatMessageRecord(
+      ChatMessageRecord.opening(
         id: 'msg-opening',
         role: ChatMessageRole.assistant,
         name: characterName,

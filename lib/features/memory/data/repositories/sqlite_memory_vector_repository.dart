@@ -256,6 +256,21 @@ final class SqliteMemoryVectorRepository implements MemoryVectorRepository {
   }
 
   @override
+  Future<void> deleteSession(String sessionId) async {
+    final db = await _db();
+    await db.transaction(() async {
+      await db.customStatement(
+        'DELETE FROM memory_vector_chunks WHERE session_id = ?',
+        [sessionId],
+      );
+      await db.customStatement(
+        'DELETE FROM memory_vector_index WHERE session_id = ?',
+        [sessionId],
+      );
+    });
+  }
+
+  @override
   Future<void> markAllStale() async {
     final db = await _db();
     await db.customStatement(

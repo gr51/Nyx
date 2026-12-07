@@ -1,7 +1,6 @@
 // 严格读写 v10 世界书双存格式，并只读兼容 v1–v9 的旧投影与时序字段。
 import 'package:nyx/domain/models/prompt_role.dart';
 
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/models/worldbook_entry.dart';
@@ -86,11 +85,7 @@ abstract final class WorldbookMapper {
       source: version >= 10
           ? WorldbookCompatibilityMapper.decodeSource(map['source'])
           : null,
-      entries: jsonList(
-        map,
-        'entries',
-        max: ResourceCatalogLimits.entries,
-      ).map(entry).toList(),
+      entries: jsonList(map, 'entries').map(entry).toList(),
     );
   }
 
@@ -128,12 +123,8 @@ abstract final class WorldbookMapper {
           ? WorldbookCompatibilityMapper.decode(map['compatibility'])
           : const WorldbookEntryCompatibility.none(),
       name: jsonString(map, 'name'),
-      keys: jsonStrings(map, 'keys', max: ResourceCatalogLimits.keys),
-      secondaryKeys: jsonStrings(
-        map,
-        'secondaryKeys',
-        max: ResourceCatalogLimits.keys,
-      ),
+      keys: jsonStrings(map, 'keys'),
+      secondaryKeys: jsonStrings(map, 'secondaryKeys'),
       logic: jsonEnum(WorldbookKeyLogic.values, map, 'logic'),
       content: jsonString(map, 'content'),
       constant: jsonBool(map, 'constant'),
@@ -169,7 +160,7 @@ abstract final class WorldbookMapper {
     });
     return WorldbookEntry(
       id: jsonString(map, 'id'),
-      keys: jsonStrings(map, 'keys', max: 16),
+      keys: jsonStrings(map, 'keys'),
       content: jsonString(map, 'content'),
       constant: jsonBool(map, 'constant'),
       enabled: jsonBool(map, 'enabled'),

@@ -3,6 +3,27 @@ import 'package:material_ui/material_ui.dart';
 
 import 'chat_send_key_scope.dart';
 
+/// 紧凑输入默认随内容增高，用户拖动后由外层给定可填充的有限高度。
+class ChatDraftLayout extends InheritedWidget {
+  const ChatDraftLayout({
+    super.key,
+    required this.fillHeight,
+    required super.child,
+  });
+
+  final bool fillHeight;
+
+  static bool fillsHeightOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<ChatDraftLayout>()
+          ?.fillHeight ??
+      false;
+
+  @override
+  bool updateShouldNotify(ChatDraftLayout oldWidget) =>
+      fillHeight != oldWidget.fillHeight;
+}
+
 class ChatDraftField extends StatelessWidget {
   const ChatDraftField({
     super.key,
@@ -24,6 +45,7 @@ class ChatDraftField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final fillHeight = expanded || ChatDraftLayout.fillsHeightOf(context);
     final sendKey = chatSendKeyBehavior(context, onSend, controller);
     return Focus(
       canRequestFocus: false,
@@ -39,10 +61,10 @@ class ChatDraftField extends StatelessWidget {
           textInputAction: sendKey.action,
           onSubmitted: sendKey.onSubmitted,
           onEditingComplete: sendKey.onEditingComplete,
-          minLines: expanded ? null : 1,
-          maxLines: expanded ? null : 4,
-          expands: expanded,
-          textAlignVertical: expanded
+          minLines: fillHeight ? null : 1,
+          maxLines: fillHeight ? null : 4,
+          expands: fillHeight,
+          textAlignVertical: fillHeight
               ? TextAlignVertical.top
               : TextAlignVertical.center,
           onTapOutside: (_) => focusNode.unfocus(),

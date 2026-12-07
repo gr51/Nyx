@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_offline_catalog.dart';
 import 'package:nyx/core/storage/strict_json.dart';
 
 import 'character_offline_font.dart';
@@ -77,26 +76,17 @@ bool isUsableCharacterOfflineAsset(String path, Uint8List bytes) {
 }
 
 final class CharacterOfflineAssetSelection {
-  static const maxEntries = 63; // 兼容渲染器的第 64 项留给应用样式。
-  static const maxEntryBytes = compatibilityMaxAssetBytes;
-  static final _totalBytes = compatibilityMaxTotalAssetBytes -
-      1 -
-      compatibilityOfflineTextResources.values.fold<int>(
-        0,
-        (total, text) => total + utf8.encode(text).length,
-      );
+  // 供既有会话运行边界引用；素材导入与保存不使用此数量配额。
+  static const maxEntries = 63;
+  static const int? maxEntryBytes = null;
 
   final _files = <String, Uint8List>{};
   final _foldedNames = <String>{};
-  var _usedBytes = 0;
-
-  bool get isFull => _files.length >= maxEntries || _usedBytes >= _totalBytes;
+  bool get isFull => false;
 
   bool canAdd(String path, int length) =>
       !isFull &&
       length > 0 &&
-      length <= maxEntryBytes &&
-      length <= _totalBytes - _usedBytes &&
       isCharacterOfflineAssetPath(path) &&
       !_foldedNames.contains(path.toLowerCase());
 
@@ -104,7 +94,6 @@ final class CharacterOfflineAssetSelection {
     if (!canAdd(path, bytes.length)) return false;
     _files[path] = bytes.asUnmodifiableView();
     _foldedNames.add(path.toLowerCase());
-    _usedBytes += bytes.length;
     return true;
   }
 
@@ -114,9 +103,7 @@ final class CharacterOfflineAssetSelection {
 /// 将逻辑路径保留为纯数据；导入、读出、备份恢复都不拿它们拼接磁盘路径。
 abstract final class CharacterOfflineAssetDocument {
   static const fileName = 'offline-assets.json';
-  static const maxDocumentBytes = 6 * 1024 * 1024; // 素材经 Base64 编码后仍有界。
-  static const _maxBase64Bytes =
-      4 * ((CharacterOfflineAssetSelection.maxEntryBytes + 2) ~/ 3);
+  static const int? maxDocumentBytes = null;
 
   static Uint8List encode(Map<String, Uint8List> files, Uint8List sourceDocument) {
     _checkEntries(files, sourceDocument);
@@ -139,7 +126,7 @@ abstract final class CharacterOfflineAssetDocument {
     final selection = CharacterOfflineAssetSelection();
     for (final entry in raw.entries) {
       final text = entry.value;
-      if (text is! String || text.length > _maxBase64Bytes) _invalid();
+      if (text is! String) _invalid();
       final asset = base64Decode(text);
       if (!selection.add(entry.key, asset) ||
           !isUsableCharacterOfflineAsset(entry.key, asset)) {
@@ -156,7 +143,7 @@ abstract final class CharacterOfflineAssetDocument {
   }
 
   static void _checkEntries(Map<String, Object?> files, Uint8List sourceDocument) {
-    if (files.isEmpty || files.length > CharacterOfflineAssetSelection.maxEntries) {
+    if (files.isEmpty) {
       _invalid();
     }
     final unverified = files.keys.toSet();

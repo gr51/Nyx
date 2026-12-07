@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show TextEditingController;
 import 'package:nyx/core/platform/local_plugin_execution_manager.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
+import 'package:nyx/features/plugins/data/services/bundled_plugin_state_migration.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
@@ -34,6 +36,12 @@ final class _PluginExecutionSlot {
 
   final ChatPluginGrant grant;
   final int serial;
+  late final Future<void> prepared;
+  Completer<void> activation = Completer<void>();
+  List<String> dependencies = const [];
+  String? name;
+  bool script = false;
+  bool started = false;
   ChatPluginExecutionEntry? entry;
   LocalPluginRuntime? runtime;
 }
@@ -52,6 +60,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     )..addListener(_notify);
     model.addListener(_onModel);
     draft.addListener(_onDraft);
+    _installations?.addListener(_onInstallationsChanged);
     _acceptedSerial = model.acceptedTurnSerial;
     _completedSerial = model.completedReplySerial;
     _eventSessionId = model.sessionId;
@@ -64,6 +73,10 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   final _executions = LocalPluginExecutionManager();
   final _slots = <String, _PluginExecutionSlot>{};
   PluginPackageRepository _packages;
+  PluginInstallationRepository? get _installations =>
+      _packages is PluginInstallationRepository
+      ? _packages as PluginInstallationRepository
+      : null;
   PluginSessionStateRepository _states;
   TextEditingController _draft;
   ChatNativePluginHost? _nativeHost;
@@ -72,6 +85,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   ChatSessionReadLease? _readLease;
   List<ChatPluginGrant> _grants = const [];
   int _scopeGeneration = 0;
+  int _startupGeneration = 0;
   int _slotSerial = 0;
   int _acceptedSerial = 0;
   int _completedSerial = 0;
@@ -82,6 +96,13 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   List<ChatPluginExecutionEntry> get entries => List.unmodifiable([
     for (final grant in _grants) ?_slots[grant.id]?.entry,
   ]);
+
+  /// 角色卡预检等待已开始协调的插件声明运行时扩展。
+  Future<void>? pendingActivation(String id) {
+    final activation = _slots[id]?.activation;
+    if (activation == null || activation.isCompleted) return null;
+    return activation.future;
+  }
 
   /// 主题只更新后续上下文快照，不重建脚本文档。
   void setDark(bool dark) => _dark = dark;
@@ -103,7 +124,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       _draft = draft;
       draft.addListener(_onDraft);
     }
-    _packages = packages;
+    if (!identical(packages, _packages)) {
+      _installations?.removeListener(_onInstallationsChanged);
+      _packages = packages;
+      _installations?.addListener(_onInstallationsChanged);
+    }
     _states = states;
     _nativeHost = nativeHost;
     synchronize(force: changed, notify: false);
@@ -115,12 +140,16 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     if (_disposed) return;
     final token = model.captureSettings();
     final readLease = token == null ? null : model.captureReadSession();
-    final grants = token == null
+    final saved = token == null
         ? const <ChatPluginGrant>[]
-        : [
-            for (final grant in model.currentSession!.pluginGrants)
-              if (_authorized(token, grant)) grant,
-          ];
+        : model.currentSession!.pluginGrants;
+    final grants = [
+      if (token != null)
+        for (final grant in saved)
+          if (grant.id != 'nyx-card-rules' &&
+              model.isPluginGrantActive(token, grant))
+            grant,
+    ];
     final scopeChanged =
         force ||
         token?.sessionId != _token?.sessionId ||
@@ -130,41 +159,48 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     if (scopeChanged) {
       _scopeGeneration++;
       generation.cancel();
-      _slots.clear();
-      _executions.clear();
+      for (final id in _slots.keys.toList()) {
+        _removeSlot(id);
+      }
     }
     _token = token;
     _readLease = readLease;
     _grants = grants;
-    final removed = [
+    final removed = {
       for (final slot in _slots.values)
-        if (!grants.contains(slot.grant)) slot,
-    ];
-    for (final slot in removed) {
-      _slots.remove(slot.grant.id);
-      final runtime = slot.runtime;
-      if (runtime != null) _executions.release(runtime);
+        if (!grants.contains(slot.grant)) slot.grant.id,
+    };
+    final dependencies = _dependencies;
+    for (final id in removed.toList()) {
+      removed.addAll(dependentPlugins(id, dependencies));
+    }
+    for (final id in removed) {
+      _removeSlot(id);
     }
     generation.checkCurrent();
     if (token != null && readLease != null) {
-      for (final grant in grants) {
-        if (_slots.containsKey(grant.id)) continue;
-        final slot = _PluginExecutionSlot(grant, ++_slotSerial);
-        _slots[grant.id] = slot;
-        unawaited(_load(slot, token, readLease, _scopeGeneration));
-      }
+      _prepareSlots(token, readLease, _scopeGeneration);
     }
     if (notify) _notify();
   }
 
-  // 批准新授权的保存屏障不会停掉同会话中授权内容未变的已运行插件。
-  bool _authorized(ChatSessionSettingsToken token, ChatPluginGrant grant) =>
-      model.isPluginGrantActive(token, grant) ||
-      (_token?.sessionId == token.sessionId &&
-          _token?.epoch == token.epoch &&
-          _grants.contains(grant) &&
-          model.isSettingsCurrent(token) &&
-          model.currentSession!.pluginGrants.contains(grant));
+  Map<String, List<String>> get _dependencies => {
+    for (final slot in _slots.values) slot.grant.id: slot.dependencies,
+  };
+
+  void _prepareSlots(
+    ChatSessionSettingsToken token,
+    ChatSessionReadLease readLease,
+    int scopeGeneration,
+  ) {
+    for (final grant in _grants) {
+      if (_slots.containsKey(grant.id)) continue;
+      final slot = _PluginExecutionSlot(grant, ++_slotSerial);
+      _slots[grant.id] = slot;
+      slot.prepared = _prepare(slot, token, readLease, scopeGeneration);
+    }
+    unawaited(_startPrepared(token, readLease, scopeGeneration));
+  }
 
   bool _current(
     _PluginExecutionSlot slot,
@@ -176,9 +212,9 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       scopeGeneration == _scopeGeneration &&
       identical(_slots[slot.grant.id], slot) &&
       readLease.isCurrent &&
-      _authorized(token, slot.grant);
+      model.isPluginGrantActive(token, slot.grant);
 
-  Future<void> _load(
+  Future<void> _prepare(
     _PluginExecutionSlot slot,
     ChatSessionSettingsToken token,
     ChatSessionReadLease readLease,
@@ -189,19 +225,13 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     final states = _states;
     final host = _nativeHost;
     bool current() => _current(slot, token, readLease, scopeGeneration);
-    var name = grant.id;
-    LocalPluginRuntime? runtime;
-    if (packages is! PluginPackageVersionReader) {
-      if (current()) {
-        slot.entry = ChatPluginExecutionEntry(grant, name, null);
-        _notify();
-      }
-      return;
-    }
+    slot.name = grant.id;
     try {
       // 授权冻结摘要，工坊升级不会替换仍被本会话引用的版本。
-      final installation = await (packages as PluginPackageVersionReader)
-          .readInstalledVersion(grant.id, grant.digest);
+      final installation = await packages.readInstalledVersion(
+        grant.id,
+        grant.digest,
+      );
       if (!current()) return;
       if (installation.manifest.id != grant.id ||
           installation.digest != grant.digest) {
@@ -213,7 +243,8 @@ final class ChatPluginExecutionController extends ChangeNotifier {
           if (manifest.capabilities.contains(capability)) capability.id,
       };
       if (!approved.containsAll(grant.capabilities)) return;
-      name = manifest.name;
+      slot.name = manifest.name;
+      slot.dependencies = installationDependencyIds(manifest.contributions);
       final files = await packages.readRuntimeFiles(grant.id, grant.digest);
       if (!current()) return;
       final scope = PluginStateScope(
@@ -221,17 +252,36 @@ final class ChatPluginExecutionController extends ChangeNotifier {
         pluginId: grant.id,
         digest: grant.digest,
       );
+      final bundled = packages is PluginInstallationRepository
+          ? packages.bundledCatalog.byId(grant.id)
+          : null;
+      if (bundled != null) {
+        await migrateBundledPluginState(
+          repository: states,
+          entry: bundled,
+          installation: installation,
+          sessionId: token.sessionId,
+          isCurrent: current,
+        );
+        if (!current()) return;
+      }
       final state = grant.capabilities.contains('storage.local')
           ? await states.read(scope)
           : const <String, String>{};
       if (!current()) return;
       final sdk = manifest.abiVersion == PluginApi.abiVersionV2;
+      slot.script = sdk;
       if (sdk && (host == null || !host.isCurrent)) return;
       late final LocalPluginRuntime created;
       final script = sdk
           ? ChatPluginScriptLease(
               host: host!,
-              release: chatScriptRelease(manifest, grant.digest),
+              release: chatScriptRelease(
+                manifest,
+                grant.digest,
+                permissions: grant.capabilities,
+              ),
+              explicitPermissions: grant.capabilities,
               isCurrent: () => current() && identical(_nativeHost, host),
               readAsset: (path) async {
                 if (!current() || !files.containsKey(path)) {
@@ -285,27 +335,131 @@ final class ChatPluginExecutionController extends ChangeNotifier {
               ),
       );
       created.state.addListener(() {
-        if (current() && created.state.value == PluginRuntimeState.ready) {
-          _send(created, 'draft.changed', {'text': _draft.text});
+        if (!current()) return;
+        switch (created.state.value) {
+          case PluginRuntimeState.loading:
+            if (slot.activation.isCompleted) {
+              slot.activation = Completer<void>();
+            }
+            script?.prepare();
+          case PluginRuntimeState.ready:
+            if (!slot.activation.isCompleted) slot.activation.complete();
+            _send(created, 'draft.changed', {'text': _draft.text});
+            unawaited(_startPrepared(token, readLease, scopeGeneration));
+          case PluginRuntimeState.detached:
+          case PluginRuntimeState.failed:
+            if (!slot.activation.isCompleted) slot.activation.complete();
+            // WebView 已同步撤销 SDK 文档。控制器在通知结束后回收下游执行。
+            scheduleMicrotask(() {
+              if (!current() ||
+                  created.state.value == PluginRuntimeState.ready) {
+                return;
+              }
+              _restartDependents(slot, token, readLease, scopeGeneration);
+              unawaited(_startPrepared(token, readLease, scopeGeneration));
+            });
+          case PluginRuntimeState.disposed:
+            break;
         }
       });
-      slot.runtime = runtime = created;
-      await _executions.retain(created);
+      slot.runtime = created;
     } on PluginPackageException catch (failure) {
-      if (failure.code == 'conflict') return;
+      if (failure.code == 'conflict') slot.name = null;
     } on Object {
-      if (runtime != null) {
-        _executions.release(runtime);
-        runtime = null;
+      // 界面显示无法启动的条目，其他插件继续装载。
+    }
+  }
+
+  Future<void> _startPrepared(
+    ChatSessionSettingsToken token,
+    ChatSessionReadLease readLease,
+    int scopeGeneration,
+  ) async {
+    final generation = ++_startupGeneration;
+    final slots = _slots.values.toList();
+    await Future.wait(slots.map((slot) => slot.prepared));
+    if (generation != _startupGeneration) return;
+    final runnable = _nativeHost?.runnablePluginIds;
+    for (final slot in slots) {
+      if (slot.started || !_current(slot, token, readLease, scopeGeneration)) {
+        continue;
+      }
+      if (slot.runtime == null ||
+          (slot.script && runnable?.contains(slot.grant.id) != true)) {
+        if (!slot.activation.isCompleted) slot.activation.complete();
+        if (slot.runtime != null) continue;
+      }
+      if (!slot.script ||
+          slot.runtime == null ||
+          slot.dependencies.every(_readyDependency)) {
+        unawaited(_startSlot(slot, token, readLease, scopeGeneration));
       }
     }
-    if (!current()) {
-      if (runtime != null) _executions.release(runtime);
-      return;
+  }
+
+  bool _readyDependency(String id) {
+    final slot = _slots[id];
+    return slot == null ||
+        _nativeHost?.plugins.any((p) => p.release.manifest.id == id) == true ||
+        slot.runtime?.state.value == PluginRuntimeState.ready;
+  }
+
+  void _restartDependents(
+    _PluginExecutionSlot source,
+    ChatSessionSettingsToken token,
+    ChatSessionReadLease readLease,
+    int scopeGeneration,
+  ) {
+    final active = dependentPlugins(
+      source.grant.id,
+      _dependencies,
+    ).where((id) => _slots[id]?.started == true).toList();
+    if (active.isEmpty) return;
+    for (final id in active) {
+      _removeSlot(id);
     }
-    slot.entry = ChatPluginExecutionEntry(grant, name, runtime);
+    _prepareSlots(token, readLease, scopeGeneration);
     _notify();
   }
+
+  Future<void> _startSlot(
+    _PluginExecutionSlot slot,
+    ChatSessionSettingsToken token,
+    ChatSessionReadLease readLease,
+    int scopeGeneration,
+  ) async {
+    slot.started = true;
+    var runtime = slot.runtime;
+    if (runtime != null) {
+      try {
+        await _executions.retain(runtime);
+      } on Object {
+        _executions.release(runtime);
+        runtime = null;
+        if (!slot.activation.isCompleted) slot.activation.complete();
+      }
+    }
+    final name = slot.name;
+    if (name != null && _current(slot, token, readLease, scopeGeneration)) {
+      slot.entry = ChatPluginExecutionEntry(slot.grant, name, runtime);
+      _notify();
+    }
+  }
+
+  void _removeSlot(String id) {
+    final slot = _slots.remove(id);
+    if (slot == null) return;
+    if (!slot.activation.isCompleted) slot.activation.complete();
+    final runtime = slot.runtime;
+    if (runtime == null) return;
+    if (slot.started) {
+      _executions.release(runtime);
+    } else {
+      runtime.dispose();
+    }
+  }
+
+  void _onInstallationsChanged() => synchronize();
 
   Future<String?> _storage(
     PluginSessionStateRepository states,
@@ -398,10 +552,13 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     _disposed = true;
     model.removeListener(_onModel);
     _draft.removeListener(_onDraft);
+    _installations?.removeListener(_onInstallationsChanged);
     generation.removeListener(_notify);
     generation.dispose();
     _scopeGeneration++;
-    _slots.clear();
+    for (final id in _slots.keys.toList()) {
+      _removeSlot(id);
+    }
     _executions.dispose();
     super.dispose();
   }

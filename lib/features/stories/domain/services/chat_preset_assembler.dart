@@ -6,6 +6,7 @@ import 'package:nyx/domain/services/prompt_macro_variable_resolver.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/preset_order_projection.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
@@ -101,7 +102,10 @@ PreparedPresetRequest preparePresetRequest({
     templateVariables: templateVariables,
     variables: promptVariables,
   ).trim();
-  final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
+  final prompts = presetRequestPrompts(
+    preset,
+    ownerId: character.id,
+  ).where((prompt) => prompt.enabled).toList();
 
   String instruction(PresetPrompt prompt, String cardText) => cardInstruction(
     prompt.cardOverride ? cardText : '',
@@ -154,11 +158,13 @@ PreparedPresetRequest preparePresetRequest({
       case PresetSlot.examples:
         examplePosition = parts.length;
         exampleBeforeHistory = identical(parts, before);
-        final blocks = examplesOverride ?? [
-          ...lore.examplesTop.expand(exampleBlocks),
-          ...exampleBlocks(expand(character.messageExample)),
-          ...lore.examplesBottom.expand(exampleBlocks),
-        ];
+        final blocks =
+            examplesOverride ??
+            [
+              ...lore.examplesTop.expand(exampleBlocks),
+              ...exampleBlocks(expand(character.messageExample)),
+              ...lore.examplesBottom.expand(exampleBlocks),
+            ];
         exampleBlockCount = blocks.length;
         if (blocks.isNotEmpty && includeExampleHeading) {
           final heading = expand(preset.newExampleChatPrompt);
@@ -166,7 +172,8 @@ PreparedPresetRequest preparePresetRequest({
             exampleParts.add((
               role: messageRole(prompt.role),
               text: heading.isEmpty ? block : '$heading\n$block',
-              joins: false, images: const [],
+              joins: false,
+              images: const [],
             ));
           }
         }
@@ -181,7 +188,12 @@ PreparedPresetRequest preparePresetRequest({
             text: text,
           ));
         } else {
-          parts.add((role: messageRole(prompt.role), text: text, joins: true, images: const []));
+          parts.add((
+            role: messageRole(prompt.role),
+            text: text,
+            joins: true,
+            images: const [],
+          ));
         }
     }
   }
@@ -213,15 +225,32 @@ PreparedPresetRequest preparePresetRequest({
         ...leading,
         // 外部贡献已经完成格式化，不能再次执行宏或模板。
         if (extraSystemText != null && extraSystemText.trim().isNotEmpty)
-          (role: ChatMessageRole.system, text: extraSystemText, joins: true, images: const []),
+          (
+            role: ChatMessageRole.system,
+            text: extraSystemText,
+            joins: true,
+            images: const [],
+          ),
         if (newChat.isNotEmpty)
-          (role: ChatMessageRole.system, text: newChat, joins: false, images: const []),
+          (
+            role: ChatMessageRole.system,
+            text: newChat,
+            joins: false,
+            images: const [],
+          ),
         for (final message in injectAtDepth(candidateHistory, notes))
-          (role: message.role, text: message.content, joins: true, images: message.images),
+          (
+            role: message.role,
+            text: message.content,
+            joins: true,
+            images: message.images,
+          ),
         ...trailing,
       ];
       return List.unmodifiable(
-        preset.squashSystemMessages ? _squashed(sequence) : sequence.map(_message),
+        preset.squashSystemMessages
+            ? _squashed(sequence)
+            : sequence.map(_message),
       );
     },
   );
@@ -236,7 +265,9 @@ typedef PreparedPresetRequest = ({
 Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {
   StringBuffer? pending;
   for (final part in parts) {
-    if (part.role == ChatMessageRole.system && part.joins && part.images.isEmpty) {
+    if (part.role == ChatMessageRole.system &&
+        part.joins &&
+        part.images.isEmpty) {
       if (pending == null) {
         pending = StringBuffer(part.text);
       } else {
@@ -268,4 +299,9 @@ ChatMessage _message(_Part part) =>
 
 /// A message to send. [joins] tells whether squashing may merge it with a
 /// neighbouring system message.
-typedef _Part = ({ChatMessageRole role, String text, bool joins, List<ChatImageAttachment> images});
+typedef _Part = ({
+  ChatMessageRole role,
+  String text,
+  bool joins,
+  List<ChatImageAttachment> images,
+});

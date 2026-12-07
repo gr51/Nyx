@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:nyx/core/storage/strict_json.dart';
 
-import '../../domain/models/character_import_limits.dart';
 import '../../domain/models/nyx_card_script_blueprint.dart';
 import 'character_offline_assets.dart';
 import 'character_offline_font.dart';
@@ -18,11 +17,9 @@ final class NyxCardScriptLimitException extends FormatException {
 
 abstract final class CharacterNativeScriptDocument {
   static const fileName = 'native-script-files.json';
-  // 16 MiB 字节经 Base64 编码，另留声明路径及 JSON 信封空间。
-  static const maxDocumentBytes = 23 * 1024 * 1024;
+  static const int? maxDocumentBytes = null;
 
   static NyxCardScriptBlueprint? blueprintOf(Uint8List sourceDocument) {
-    if (sourceDocument.length > maxCardDocumentBytes) _invalid();
     final root = jsonDecode(utf8.decode(sourceDocument));
     if (root is! Map<String, Object?>) _invalid();
     if (root['format'] != nyxCardDocumentFormat) return null;
@@ -49,9 +46,6 @@ abstract final class CharacterNativeScriptDocument {
           entry.key: base64Encode(entry.value),
       },
     })));
-    if (bytes.length > maxDocumentBytes) {
-      throw const NyxCardScriptLimitException();
-    }
     return bytes;
   }
 
@@ -117,8 +111,10 @@ abstract final class CharacterNativeScriptDocument {
         case 'css':
           css += size;
       }
-      if (size > limits.fileBytes || total > limits.totalBytes ||
-          js > limits.jsBytes || css > limits.cssBytes) {
+      if ((limits.fileBytes != null && size > limits.fileBytes!) ||
+          (limits.totalBytes != null && total > limits.totalBytes!) ||
+          (limits.jsBytes != null && js > limits.jsBytes!) ||
+          (limits.cssBytes != null && css > limits.cssBytes!)) {
         throw const NyxCardScriptLimitException();
       }
     }

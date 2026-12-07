@@ -15,8 +15,9 @@ final class ChatPluginScriptLease {
     required this.isCurrent,
     required this.readAsset,
     required this.publishEvent,
+    this.explicitPermissions,
   }) {
-    _register();
+    prepare();
   }
 
   final ChatNativePluginHost host;
@@ -24,12 +25,14 @@ final class ChatPluginScriptLease {
   final bool Function() isCurrent;
   final Future<List<int>> Function(String path) readAsset;
   final Future<bool> Function(Map<String, Object?> event) publishEvent;
+  final Set<String>? explicitPermissions;
   Object _owner = Object();
   NyxPluginScriptBridge? _bridge;
   NyxPluginHostContext? _context;
   Future<NyxPluginScriptBridge>? _attaching;
 
-  void _register() {
+  /// 恢复后的文档在执行前重新登记依赖，即使入口不调用 SDK。
+  void prepare() {
     final owner = _owner;
     host.registerScript(
       ChatNativePluginScriptBinding(
@@ -38,6 +41,7 @@ final class ChatPluginScriptLease {
             identical(owner, _owner) && isCurrent() && host.isCurrent,
         readAsset: readAsset,
         owner: owner,
+        explicitPermissions: explicitPermissions,
       ),
     );
   }
@@ -50,7 +54,7 @@ final class ChatPluginScriptLease {
         host.isCurrent &&
         request.isDocumentCurrent();
     if (!current()) throw StateError('脚本文档已撤销');
-    _register();
+    prepare();
     if (_context?.isCurrent == false) {
       _bridge?.dispose();
       _bridge = null;
@@ -79,6 +83,7 @@ final class ChatPluginScriptLease {
       isDocumentCurrent: current,
       readAsset: readAsset,
       owner: owner,
+      explicitPermissions: explicitPermissions,
     );
     if (!current()) {
       host.detachScript(release.manifest.id, owner: owner);

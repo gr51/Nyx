@@ -4,6 +4,8 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 
+import 'chat_draft_field.dart';
+
 class GalgameReplyInput extends StatelessWidget {
   const GalgameReplyInput({
     super.key,
@@ -13,6 +15,8 @@ class GalgameReplyInput extends StatelessWidget {
     this.onSubmit,
     this.inputEnabled = true,
     this.editor,
+    this.editorHeight,
+    this.editorKey,
     this.onExpand,
     this.onOpenActions,
   });
@@ -23,6 +27,8 @@ class GalgameReplyInput extends StatelessWidget {
   final bool Function(String)? onSubmit;
   final bool inputEnabled;
   final Widget? editor;
+  final double? editorHeight;
+  final Key? editorKey;
   final VoidCallback? onExpand;
   final VoidCallback? onOpenActions;
 
@@ -72,43 +78,55 @@ class GalgameReplyInput extends StatelessWidget {
             ),
             icon: const Icon(Icons.add_rounded, size: 19),
           );
-    final input =
-        editor ??
-        Semantics(
-          label: '消息',
-          child: TextField(
-            controller: controller,
-            enabled: inputEnabled,
-            focusNode: focusNode,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-            minLines: 1,
-            maxLines: 4,
-            onTapOutside: (_) => focusNode.unfocus(),
-            decoration: InputDecoration(
-              hintText: '输入你的台词或动作…',
-              hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-                fontSize: 14,
+    final fillHeight = editorHeight != null;
+    final input = SizedBox(
+      key: editorKey,
+      height: editorHeight,
+      child: ChatDraftLayout(
+        fillHeight: fillHeight,
+        child:
+            editor ??
+            Semantics(
+              label: '消息',
+              child: TextField(
+                controller: controller,
+                enabled: inputEnabled,
+                focusNode: focusNode,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                minLines: fillHeight ? null : 1,
+                maxLines: fillHeight ? null : 4,
+                expands: fillHeight,
+                textAlignVertical: fillHeight
+                    ? TextAlignVertical.top
+                    : TextAlignVertical.center,
+                onTapOutside: (_) => focusNode.unfocus(),
+                decoration: InputDecoration(
+                  hintText: '输入你的台词或动作…',
+                  hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 14,
+                  ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  isDense: true,
+                ),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: colors.onSurface,
+                ),
               ),
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 6,
-                vertical: 6,
-              ),
-              isDense: true,
             ),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontSize: 14,
-              height: 1.45,
-              color: colors.onSurface,
-            ),
-          ),
-        );
+      ),
+    );
     final trailing = <Widget>[
       if (onExpand != null)
         IconButton(

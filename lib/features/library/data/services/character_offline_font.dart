@@ -1,8 +1,7 @@
-// 校验卡包 WOFF/WOFF2 目录、原始长度和声明的解压预算，压缩内容交给 WebView 校验。
+// 校验卡包 WOFF/WOFF2 目录、声明长度与范围，不在导入时解压或执行字体。
 import 'dart:typed_data';
 
 const characterOfflineFontExtensions = {'woff', 'woff2'};
-const _maxDecodedFontBytes = 8 * 1024 * 1024;
 const _glyfTag = 0x676c7966;
 const _locaTag = 0x6c6f6361;
 const _hmtxTag = 0x686d7478;
@@ -25,8 +24,7 @@ bool isCharacterOfflineFont(String extension, Uint8List bytes) {
       tables == 0 ||
       tables > 256 ||
       data.getUint16(14) != 0 ||
-      size < 12 + 16 * tables ||
-      size > _maxDecodedFontBytes) {
+      size < 12 + 16 * tables) {
     return false;
   }
   if (!isWoff2) return _validWoff(bytes, data, tables, size);
@@ -51,7 +49,6 @@ bool _validWoff(Uint8List bytes, ByteData data, int tables, int sfntSize) {
       return false;
     }
     decodedSize += (originalLength + 3) & ~3;
-    if (decodedSize > _maxDecodedFontBytes) return false;
     ranges.add((tableOffset, tableOffset + compressedLength));
   }
   // 声明的 sfnt 长度不得超过目录中各表还原后的总长度。
@@ -75,8 +72,7 @@ bool _validWoff(Uint8List bytes, ByteData data, int tables, int sfntSize) {
         bytes.length,
         minimumOffset: directoryEnd,
       ) ||
-      ((metadataLength == 0) != (originalMetadataLength == 0)) ||
-      originalMetadataLength > _maxDecodedFontBytes - decodedSize) {
+      ((metadataLength == 0) != (originalMetadataLength == 0))) {
     return false;
   }
   ranges.sort((a, b) => a.$1.compareTo(b.$1));
@@ -88,8 +84,6 @@ bool _validWoff(Uint8List bytes, ByteData data, int tables, int sfntSize) {
 
 bool _validWoff2(Uint8List bytes, ByteData data, int tables) {
   var cursor = 48;
-  var decodedSize = 12 + 16 * tables;
-  var streamSize = 0;
   bool? glyfTransformed;
   bool? locaTransformed;
   for (var index = 0; index < tables; index++) {
@@ -120,7 +114,6 @@ bool _validWoff2(Uint8List bytes, ByteData data, int tables) {
     final original = _readBase128(bytes, cursor);
     if (original == null) return false;
     cursor = original.$2;
-    decodedSize += (original.$1 + 3) & ~3;
     var storedLength = original.$1;
     if (transformed) {
       final length = _readBase128(bytes, cursor);
@@ -131,11 +124,6 @@ bool _validWoff2(Uint8List bytes, ByteData data, int tables) {
     }
     if (tag == _glyfTag) glyfTransformed = transformed;
     if (tag == _locaTag) locaTransformed = transformed;
-    streamSize += storedLength;
-    if (decodedSize > _maxDecodedFontBytes ||
-        streamSize > _maxDecodedFontBytes) {
-      return false;
-    }
   }
   if ((glyfTransformed == true || locaTransformed == true) &&
       glyfTransformed != locaTransformed) {
@@ -165,9 +153,7 @@ bool _validWoff2(Uint8List bytes, ByteData data, int tables) {
         bytes.length,
         minimumOffset: cursor,
       ) ||
-      ((metadataLength == 0) != (originalMetadataLength == 0)) ||
-      originalMetadataLength > _maxDecodedFontBytes - decodedSize ||
-      originalMetadataLength > _maxDecodedFontBytes - streamSize) {
+      ((metadataLength == 0) != (originalMetadataLength == 0))) {
     return false;
   }
   ranges.sort((a, b) => a.$1.compareTo(b.$1));

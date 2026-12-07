@@ -16,6 +16,11 @@ import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+
+import '../../domain/services/chat_plugin_authorization.dart';
+
 import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
@@ -115,6 +120,7 @@ import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_message_stream_record_replacement.dart';
+import '../../domain/services/plugin_conversation_mutation.dart';
 import 'chat_branch_controller.dart';
 import '../../domain/services/chat_request_byte_estimator.dart';
 import '../../domain/services/chat_session_read_source.dart';
@@ -140,6 +146,8 @@ part 'chat_message_editor.dart';
 part 'chat_session_settings_controller.dart';
 part 'chat_generation_flow.dart';
 part 'chat_plugin_generation_policy.dart';
+part 'chat_plugin_grants.dart';
+part 'chat_plugin_conversation_writes.dart';
 
 /// 输入控制器只订阅草稿值；不暴露可写通知器，也不转发其他会话通知。
 final class _ChatDraftChanges implements ValueListenable<String> {
@@ -169,6 +177,9 @@ final class ChatViewModel extends ChangeNotifier
     required this._connections,
     required ChatGenerationRepository generation,
     required ChatSessionRepository sessions,
+    PluginPackageRepository? pluginPackages,
+    Future<List<ChatPluginGrant>?> Function(List<PluginInstallation>)?
+    selectDefaultPlugins,
     CharacterCard? initialCharacter,
     this._characters,
     this.resources,
@@ -196,7 +207,8 @@ final class ChatViewModel extends ChangeNotifier
        _runner = ChatGenerationRunner(generation),
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
-       _personas = ChatPersonaBinding(personas) {
+       _personas = ChatPersonaBinding(personas),
+       _selectDefaultPlugins = selectDefaultPlugins {
     final Object? characters = _characters;
     _variables = ChatVariableScope(
       ChatSharedVariableReader(
@@ -217,12 +229,22 @@ final class ChatViewModel extends ChangeNotifier
       _notify();
     });
     _pendingInitialCharacter = initialCharacter;
+    _pluginGrants.attach(pluginPackages);
     ready = loadSessions();
   }
 
   final ModelConnectionRepository _connections;
   final ChatWorldbookTokenizerProvider _tokenizerProvider;
   final CharacterRepository? _characters;
+  final Future<List<ChatPluginGrant>?> Function(List<PluginInstallation>)?
+  _selectDefaultPlugins;
+  late final _pluginGrants = _ChatPluginGrantsOwner(this);
+
+  void updatePluginPackages(PluginPackageRepository? packages) {
+    _pluginGrants.attach(packages);
+    _notify();
+  }
+
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
   final int _defaultMaxTokens;
@@ -346,11 +368,13 @@ final class ChatViewModel extends ChangeNotifier
     ChatResourceSelection value, {
     required int expectedRevision,
     required bool Function() isCurrent,
+    void Function(int committedSessionRevision)? onCommitted,
   }) => _settings.commitCardResourceSelection(
     token,
     value,
     expectedRevision: expectedRevision,
     isCurrent: isCurrent,
+    onCommitted: onCommitted,
   );
 
   /// 脚本扫描设置采用租约与会话 CAS，保存完成后再发布。
@@ -628,16 +652,32 @@ final class ChatViewModel extends ChangeNotifier
     _selectionEpoch++;
     final session = _catalog.find(id)!;
     if (identical(currentSession, session)) _settingsEpoch++;
+    await autoSummary.cancelAndWait();
     final operation = _trackWrite(_persistence.delete(session));
     _notify();
     final deleted = await operation;
-    if (deleted) {
+    if (!deleted) {
+      _notify();
+      return false;
+    }
+    try {
+      await _deleteSessionMemory(id);
+    } finally {
       if (identical(currentSession, session)) _settingsEpoch++;
       _catalog.remove(session);
       _persistence.finishDeletion(id);
+      _notify();
     }
-    _notify();
-    return deleted;
+    return true;
+  }
+
+  Future<void> _deleteSessionMemory(String sessionId) async {
+    final memory = _memory;
+    await Future.wait<void>([
+      if (memory is SessionMemoryDeletion)
+        (memory as SessionMemoryDeletion).deleteSessionMemory(sessionId),
+      if (_memoryVectors != null) _memoryVectors.deleteSession(sessionId),
+    ]);
   }
 
   bool get canEditMessages => canChangeModel;
@@ -1233,6 +1273,16 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
+  /// 发布已成功后，租约失效只阻止确认，不跳过原会话与磁盘结果的同步。
+  bool _canAcknowledgeWrite(bool Function() current) {
+    try {
+      return current();
+    } on Object {
+      // 准入检查可能抛错；磁盘既已提交，异常同样只能拒绝 ACK，不能跳过同步。
+      return false;
+    }
+  }
+
   Future<int> _publishCardScriptStream(
     ChatSession session,
     ChatSessionSettingsToken token,
@@ -1244,6 +1294,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatResourceSelection? resources,
     ChatCharacterOverrides? characterOverrides,
     ChatSamplingOverrides? samplingOverrides,
+    void Function(int committedSessionRevision)? onCommitted,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
     if (characterOverrides != null) {
@@ -1283,7 +1334,7 @@ final class ChatViewModel extends ChangeNotifier
           isCurrent: current,
         ),
       );
-      final active = current();
+      final active = _canAcknowledgeWrite(current);
       // 重命名发出后可能正好切换会话或卸载卡片。磁盘已提交时同步原会话，
       // 但不向失效的卡片回传成功，也不替换新会话或恢复后的对象。
       if (saved && ownsRevision()) {
@@ -1305,6 +1356,9 @@ final class ChatViewModel extends ChangeNotifier
         session.saveFailed = false;
         if (identical(currentSession, session)) _previewEpoch++;
       }
+      // 已完成持久化时先传递真实修订，再让上层复核租约；取消只能拒绝确认，
+      // 不能丢失已提交事实，也不能让本次成功写入被旧修订守卫误判为 stale。
+      if (saved) onCommitted?.call(snapshot.revision);
       if (!active) throw StateError('stale');
       if (!saved) throw StateError('save_failed');
       return snapshot.revision;
@@ -1357,7 +1411,7 @@ final class ChatViewModel extends ChangeNotifier
           expectedRevision: expectedRevision,
           isCurrent: current,
         );
-        final active = current();
+        final active = _canAcknowledgeWrite(current);
         // 已受理的系统重命名不能撤销。只同步原目录中的旧会话对象，
         // 不能把写入结果发布到新会话，也不能给失效租约返回成功。
         if (saved && ownsSession() && session.revision == expectedRevision) {
@@ -1872,8 +1926,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatPluginGrant grant,
   ) =>
       isSettingsCurrent(token) &&
-      !_pluginGrantSaves.containsKey(token.sessionId) &&
-      currentSession!.pluginGrants.contains(grant);
+      _pluginGrants.isActive(currentSession!, grant);
 
   bool canStartPluginGeneration(
     ChatSessionSettingsToken token,
@@ -2215,6 +2268,63 @@ final class ChatViewModel extends ChangeNotifier
 
   /// Chooses who the user is in this conversation; null follows the default.
 
+  Future<PersonaLibrary> savePersonaLibrary(
+    PersonaLibrary library, {
+    required bool Function() isCurrent,
+  }) async {
+    final repository = _personas.repository;
+    if (repository == null) throw StateError('unavailable');
+    final saved = await repository.saveGuarded(library, isCurrent: isCurrent);
+    _personas.library = saved;
+    _personas.failed = false;
+    _personas.apply(sessions);
+    _notify();
+    return saved;
+  }
+
+  /// 以会话 CAS 保存人设引用，成功后才发布当前会话的内存状态。
+  Future<bool> saveSessionPersonaGuarded(
+    String? personaId, {
+    required bool Function() isCurrent,
+  }) async {
+    final session = currentSession;
+    final token = captureSettings();
+    if (session == null || token == null || !isCurrent()) return false;
+    final expectedRevision = session.revision;
+    bool ownsRevision() =>
+        !_retiredAfterRestore &&
+        identical(_catalog.find(token.sessionId), session) &&
+        session.revision == expectedRevision;
+    bool current() =>
+        !_disposeStarted &&
+        isCurrent() &&
+        isSettingsCurrent(token) &&
+        identical(currentSession, session) &&
+        ownsRevision();
+    final candidate = ChatSession.fromSnapshot(session.snapshot())
+      ..personaId = personaId
+      ..changed(DateTime.now().toUtc());
+    final saved = await _trackWrite(
+      _persistence.saveGuarded(
+        session,
+        candidate.snapshot(),
+        expectedRevision: expectedRevision,
+        isCurrent: current,
+      ),
+    );
+    final active = _canAcknowledgeWrite(current);
+    if (saved && ownsRevision()) {
+      session.personaId = personaId;
+      session.revision = candidate.revision;
+      session.updatedAt = candidate.updatedAt;
+      session.savedRevision = candidate.revision;
+      session.saveFailed = false;
+      _personas.apply([session]);
+      _notify();
+    }
+    return saved && active;
+  }
+
   /// Picks up personas edited elsewhere, such as in the workshop.
   Future<void> refreshPersonas() async {
     final epoch = _selectionEpoch;
@@ -2228,6 +2338,8 @@ final class ChatViewModel extends ChangeNotifier
     _personas.apply(sessions);
     _notify();
   }
+
+  PersonaRepository? get personaRepository => _personas.repository;
 
   ChatSession? get currentSession => _catalog.current;
   String? get sessionId => currentSession?.id;
@@ -2408,8 +2520,10 @@ final class ChatViewModel extends ChangeNotifier
     if (selectionAtLoad != _selectionEpoch) {
       return;
     }
+    if (!_catalog.ready) return;
     _personas.apply(sessions);
     for (final session in sessions) {
+      _pluginGrants.remember(session);
       if (!_writesFrozen && session.dirty) {
         unawaited(_trackWrite(_persistence.save(session)));
       }
@@ -2536,6 +2650,8 @@ final class ChatViewModel extends ChangeNotifier
   Future<ChatPromptPreview?> previewCurrentRequest(
     ChatPromptPreviewRequest request,
   ) => _promptInputs.previewCurrentRequest(request);
+
+  int get variableContentRevision => _variables.contentRevision;
 
   VariableSnapshot? readActiveVariableSnapshot(String chatId) {
     final token = captureSettings();
@@ -2753,15 +2869,23 @@ final class ChatViewModel extends ChangeNotifier
   Future<bool> forkMessage(ChatMessageTarget target) =>
       _branches.forkMessage(target);
 
+  /// 插件导入必须在仓库最终发布点仍能检查调用方与格式注册租约。
+  bool get guardedChatImportAvailable =>
+      captureSettings() != null && _catalog.repository is ChatSessionGuardedCreate;
+
   Future<bool> importSession(
     ChatSessionSettingsToken token,
     ChatSessionSnapshot snapshot, {
     required int expectedRevision,
+    bool Function()? canImport,
+    bool select = true,
   }) => _acceptNewSession(
     token,
     snapshot,
     expectedRevision: expectedRevision,
     useLatestCharacter: true,
+    canImport: canImport,
+    select: select,
   );
 
   Future<bool> _acceptNewSession(
@@ -2769,12 +2893,16 @@ final class ChatViewModel extends ChangeNotifier
     ChatSessionSnapshot snapshot, {
     required int expectedRevision,
     required bool useLatestCharacter,
+    bool Function()? canImport,
+    bool select = true,
   }) => _trackWrite(
     _acceptNewSessionStable(
       token,
       snapshot,
       expectedRevision: expectedRevision,
       useLatestCharacter: useLatestCharacter,
+      canImport: canImport,
+      select: select,
     ),
     reportFailure: false,
   );
@@ -2784,8 +2912,11 @@ final class ChatViewModel extends ChangeNotifier
     ChatSessionSnapshot snapshot, {
     required int expectedRevision,
     required bool useLatestCharacter,
+    bool Function()? canImport,
+    bool select = true,
   }) async {
-    if (!isSettingsCurrent(token) ||
+    if (canImport?.call() == false ||
+        !isSettingsCurrent(token) ||
         !canChangeModel ||
         _catalog.find(snapshot.id) != null ||
         currentSession!.revision != expectedRevision ||
@@ -2795,6 +2926,7 @@ final class ChatViewModel extends ChangeNotifier
     final previous = currentSession!;
     final request = ++_selectionEpoch;
     bool current() =>
+        canImport?.call() != false &&
         isSettingsCurrent(token) &&
         request == _selectionEpoch &&
         previous.revision == expectedRevision;
@@ -2836,15 +2968,28 @@ final class ChatViewModel extends ChangeNotifier
       }
       final next = admitted;
       if (next == null || !current()) return false;
-      await _trackWrite(_catalog.repository.save(next));
+      final repository = _catalog.repository;
+      if (repository is ChatSessionGuardedCreate) {
+        final saved = await _trackWrite(
+          (repository as ChatSessionGuardedCreate).createGuarded(
+            next,
+            isCurrent: current,
+          ),
+          reportFailure: false,
+        );
+        if (!saved) return false;
+      } else {
+        if (canImport != null) return false;
+        await _trackWrite(repository.save(next));
+      }
       if (_disposed || _retiredAfterRestore) {
         return false;
       }
       // This write was accepted before freezing. Reconcile the catalog even
       // while frozen so a short snapshot cannot leave disk-only sessions.
-      final select = current();
-      final imported = _catalog.accept(next, select: select);
-      if (select) _settingsEpoch++;
+      final shouldSelect = select && _canAcknowledgeWrite(current);
+      final imported = _catalog.accept(next, select: shouldSelect);
+      if (shouldSelect) _settingsEpoch++;
       _personas.apply([imported]);
       return true;
     } catch (_) {
@@ -2964,24 +3109,14 @@ final class ChatViewModel extends ChangeNotifier
     if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
       return;
     }
-    // Frontend metadata is not a regex capability: a library card can carry
-    // ordinary text-only scoped rules without any HTML or helper scripts.
-    if ((!selected.hasEmbeddedScripts && !selected.isLibraryManaged) ||
-        resources == null) {
-      _createNewSession(
-        selected,
-        consumeUnselectedDraft: consumeUnselectedDraft,
-        openingIndex: openingIndex,
-      );
-      return;
-    }
-    final rules = await _characterScopedRegexRules(selected);
     bool current() =>
         !_disposed &&
         !_writesFrozen &&
         !_retiredAfterRestore &&
         _catalog.ready &&
         request == _selectionEpoch;
+    // 普通文本角色的规则准备可以为空；默认插件快照仍统一经过异步准入。
+    final rules = await _characterScopedRegexRules(selected);
     if (!current()) return;
     final next = _catalog.create(
       selected,
@@ -3003,9 +3138,12 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     if (!current()) return;
+    final grants = await _pluginGrants.defaults(current);
+    if (grants == null || !current()) return;
     _createNewSession(
       selected,
       consumeUnselectedDraft: consumeUnselectedDraft,
+      grants: grants,
       prepared: next,
       openingIndex: openingIndex,
     );
@@ -3014,6 +3152,7 @@ final class ChatViewModel extends ChangeNotifier
   void _createNewSession(
     CharacterCard selected, {
     required bool consumeUnselectedDraft,
+    required List<ChatPluginGrant> grants,
     ChatSession? prepared,
     int openingIndex = 0,
   }) {
@@ -3024,6 +3163,8 @@ final class ChatViewModel extends ChangeNotifier
     final next = prepared ?? _catalog.create(selected, publish: false);
     // 越界序号（角色在选择后被改短）保留默认开场白。
     if (openingIndex != 0) next.selectOpening(openingIndex);
+    next.pluginGrants = ChatPluginGrant.validated(grants);
+    _pluginGrants.beginInitialSave(next);
     _catalog.publishCreated(next);
     _personas.apply([next]);
     if (consumeUnselectedDraft) _transferDraft(next);
@@ -3373,6 +3514,7 @@ final class ChatViewModel extends ChangeNotifier
     _generation._settleImpersonationDraft();
     _disposeStarted = true;
     _disposed = true;
+    _pluginGrants.dispose();
     _cancelStreamingNotify();
     for (final source in _tableExtractionSources.toList()) {
       source.dispose();

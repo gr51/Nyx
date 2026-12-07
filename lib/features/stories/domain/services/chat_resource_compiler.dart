@@ -9,6 +9,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
+import 'package:nyx/features/chat_resources/domain/services/preset_order_projection.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
@@ -86,9 +87,10 @@ final class ChatResourceCompiler {
 
   static const int maxResourcesPerKind = 32;
 
-  /// One preset, the character's own worldbook, and the selected worldbooks
-  /// and rules.
-  static const int maxPins = 2 + maxResourcesPerKind * 2;
+  /// Defaults, one character owner and this session each have a bounded list.
+  static const int maxWorldbookResources =
+      ResourceCatalogSnapshot.maxWorldbooksPerBinding * 2 + maxResourcesPerKind;
+  static const int maxPins = 1 + maxWorldbookResources + maxResourcesPerKind;
 
   /// The resources a turn uses, in effect order: what [selection] and the
   /// global default name, or on a retry exactly what [retryPins] fixed. An
@@ -97,12 +99,21 @@ final class ChatResourceCompiler {
   List<CatalogResource> resolve({
     required ResourceCatalogSnapshot catalog,
     required ChatResourceSelection selection,
+    String? characterId,
     List<ChatResourcePin>? retryPins,
   }) {
     final effective = selection.effectiveCatalog(catalog);
-    return retryPins == null
-        ? _resolveNew(effective, selection)
+    final ownerId = characterId ?? effective.projectedCharacterId;
+    final resources = retryPins == null
+        ? _resolveNew(effective, selection, characterId: ownerId)
         : _resolveRetry(effective, retryPins);
+    return [
+      for (final resource in resources)
+        if (resource is Preset)
+          projectPresetForOwner(resource, ownerId: ownerId)
+        else
+          resource,
+    ];
   }
 
   /// The rules among [resources] that are switched on, in running order.
@@ -137,11 +148,14 @@ final class ChatResourceCompiler {
       messages: _scanMessages(messages, macros, worldbookSettings.includeNames),
       sources: _matchSources(macros),
       character: character,
-      expand: macros == null ? null : (text) => expandMacros(
-        text, macros,
-        variables: promptVariables?.macros,
-        templateVariables: promptVariables?.template,
-      ),
+      expand: macros == null
+          ? null
+          : (text) => expandMacros(
+              text,
+              macros,
+              variables: promptVariables?.macros,
+              templateVariables: promptVariables?.template,
+            ),
       random: random,
       timing: timing,
       settings: worldbookSettings,
@@ -149,7 +163,7 @@ final class ChatResourceCompiler {
       tokenizer: tokenizer,
       messageCount: messageCount,
     );
-    return _compiled(resources, activation);
+    return _compiled(resources, activation, generationMode);
   }
 
   Future<ChatResourceCompileResult> compileAsync({
@@ -179,11 +193,14 @@ final class ChatResourceCompiler {
       messages: _scanMessages(messages, macros, worldbookSettings.includeNames),
       sources: _matchSources(macros),
       character: character,
-      expand: macros == null ? null : (text) => expandMacros(
-        text, macros,
-        variables: promptVariables?.macros,
-        templateVariables: promptVariables?.template,
-      ),
+      expand: macros == null
+          ? null
+          : (text) => expandMacros(
+              text,
+              macros,
+              variables: promptVariables?.macros,
+              templateVariables: promptVariables?.template,
+            ),
       random: random,
       timing: timing,
       messageCount: messageCount,
@@ -192,7 +209,7 @@ final class ChatResourceCompiler {
       tokenizer: tokenizer,
       regexMatcher: regexMatcher,
     );
-    return _compiled(resources, activation);
+    return _compiled(resources, activation, generationMode);
   }
 
   // 旁白/system 没有角色发言者，不添加角色名，避免误激活角色名关键词。
@@ -202,7 +219,9 @@ final class ChatResourceCompiler {
     bool includeNames,
   ) => [
     for (final message in messages)
-      if (!includeNames || macros == null || message.role == ChatMessageRole.system)
+      if (!includeNames ||
+          macros == null ||
+          message.role == ChatMessageRole.system)
         message.content
       else
         '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
@@ -210,22 +229,31 @@ final class ChatResourceCompiler {
 
   Map<WorldbookMatchSource, String> _matchSources(MacroContext? macros) => {
     for (final source in WorldbookMatchSource.values)
-      source: macros?.values[switch (source) {
-        WorldbookMatchSource.personaDescription => MacroValue.persona,
-        WorldbookMatchSource.characterDescription => MacroValue.description,
-        WorldbookMatchSource.characterPersonality => MacroValue.personality,
-        WorldbookMatchSource.characterDepthPrompt => MacroValue.depthPrompt,
-        WorldbookMatchSource.scenario => MacroValue.scenario,
-        WorldbookMatchSource.creatorNotes => MacroValue.creatorNotes,
-      }] ?? '',
+      source:
+          macros?.values[switch (source) {
+            WorldbookMatchSource.personaDescription => MacroValue.persona,
+            WorldbookMatchSource.characterDescription => MacroValue.description,
+            WorldbookMatchSource.characterPersonality => MacroValue.personality,
+            WorldbookMatchSource.characterDepthPrompt => MacroValue.depthPrompt,
+            WorldbookMatchSource.scenario => MacroValue.scenario,
+            WorldbookMatchSource.creatorNotes => MacroValue.creatorNotes,
+          }] ??
+          '',
   };
 
   ChatResourceCompileResult _compiled(
     List<CatalogResource> resources,
     WorldbookActivationResult activation,
+    PromptGenerationMode generationMode,
   ) {
+    final preset = resources.whereType<Preset>().firstOrNull;
     return ChatResourceCompileResult(
-      preset: resources.whereType<Preset>().firstOrNull,
+      preset: preset?.copyWith(
+        requestPrompts: presetRequestPrompts(
+          preset,
+          generationMode: generationMode,
+        ),
+      ),
       lore: activation.lore,
       timing: activation.timing,
       unappliedTokenBudgetBookIds: activation.unappliedTokenBudgetBookIds,
@@ -243,8 +271,9 @@ final class ChatResourceCompiler {
 
   List<CatalogResource> _resolveNew(
     ResourceCatalogSnapshot catalog,
-    ChatResourceSelection selection,
-  ) {
+    ChatResourceSelection selection, {
+    String? characterId,
+  }) {
     if ((selection.presetMode == ChatPresetMode.selected) !=
         (selection.presetId != null)) {
       throw const ChatResourceCompileException(
@@ -260,16 +289,43 @@ final class ChatResourceCompiler {
     final resources = <CatalogResource>[
       if (presetId != null) _lookup(catalog, ResourceKind.preset, presetId),
     ];
-    // The character's own worldbook goes first and is passed over when the
-    // catalog has none; selecting it as well does not send it twice.
-    final own = selection.characterWorldbookId;
-    if (own != null && !selection.worldbookIds.contains(own)) {
-      if (catalog.worldbooks.any((book) => book.id == own)) {
-        resources.add(_lookup(catalog, ResourceKind.worldbook, own));
+    if (characterId != null && !_validId(characterId)) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.invalid,
+        'Invalid character binding owner',
+      );
+    }
+    final binding = catalog.worldbookBindingForCharacter(
+      characterId,
+      legacyPrimaryId: selection.characterWorldbookId,
+    );
+    _checkedIds([?binding.primaryId, ...binding.additionalIds]);
+    final sessionIds = _checkedIds(selection.worldbookIds);
+    final seenBooks = <String>{};
+    void addBook(String id) {
+      if (seenBooks.add(id)) {
+        resources.add(_lookup(catalog, ResourceKind.worldbook, id));
       }
     }
-    for (final id in _checkedIds(selection.worldbookIds)) {
-      resources.add(_lookup(catalog, ResourceKind.worldbook, id));
+
+    // Preserve the legacy primary's explicit session position and tolerate a
+    // deleted legacy card book. An explicit character binding is authoritative,
+    // including a null primary; it never revives the legacy field.
+    final primaryId = binding.primaryId;
+    if (primaryId != null && !sessionIds.contains(primaryId)) {
+      if (catalog.characterWorldbookBindings.containsKey(characterId) ||
+          catalog.worldbooks.any((book) => book.id == primaryId)) {
+        addBook(primaryId);
+      }
+    }
+    for (final id in binding.additionalIds) {
+      addBook(id);
+    }
+    for (final id in _checkedIds(catalog.defaultWorldbookIds)) {
+      addBook(id);
+    }
+    for (final id in sessionIds) {
+      addBook(id);
     }
     // Execution follows this session's explicit order, not workshop defaults.
     for (final id in _checkedIds(selection.regexRuleIds)) {
@@ -306,8 +362,7 @@ final class ChatResourceCompiler {
       counts[pin.kind] = count;
       final most = switch (pin.kind) {
         ResourceKind.preset => 1,
-        // The selected ones and the character's own.
-        ResourceKind.worldbook => maxResourcesPerKind + 1,
+        ResourceKind.worldbook => maxWorldbookResources,
         _ => maxResourcesPerKind,
       };
       if (count > most) {

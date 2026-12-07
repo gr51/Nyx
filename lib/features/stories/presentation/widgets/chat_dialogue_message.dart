@@ -227,46 +227,46 @@ class ChatDialogueMessage extends StatelessWidget {
     final item = speech == null ? null : speechItem(speech.macros());
     final speaking = speech?.controller.speakingKey != null;
     return showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (context) => MessageContextSheet(
-          preview: isHidden || isFolded ? null : visibleText,
-          onCopy: onCopy,
-          onSpeak: item == null
-              ? null
-              : _dismissThen(context, () => speech!.controller.speak([item])),
-          onSpeakAll: speech == null
-              ? null
-              : _dismissThen(
-                  context,
-                  () => speech.controller.speak(speech.conversation()),
-                ),
-          onStopSpeaking: speaking
-              ? _dismissThen(context, speech!.controller.stop)
-              : null,
-          onTranslate: _dismissThen(context, onTranslate),
-          onEdit: onEdit == null
-              ? null
-              : () {
-                  Navigator.pop(context);
-                  onEdit!();
-                },
-          onHide: _dismissThen(context, onHide),
-          onFold: _dismissThen(context, onFold),
-          onDelete: _dismissThen(context, onDelete),
-          onRegenerate: _dismissThen(context, onRegenerate),
-          onContinue: _dismissThen(context, onContinue),
-          onDeleteReply: _dismissThen(context, onDeleteReply),
-          onBookmark: _dismissThen(context, onBookmark),
-          onFork: _dismissThen(context, onFork),
-          onSelectToHere: _dismissThen(context, onSelectToHere),
-          bookmarked: bookmarked,
-          isFolded: isFolded,
-          isHidden: isHidden,
-        ),
-      );
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => MessageContextSheet(
+        preview: isHidden || isFolded ? null : visibleText,
+        onCopy: onCopy,
+        onSpeak: item == null
+            ? null
+            : _dismissThen(context, () => speech!.controller.speak([item])),
+        onSpeakAll: speech == null
+            ? null
+            : _dismissThen(
+                context,
+                () => speech.controller.speak(speech.conversation()),
+              ),
+        onStopSpeaking: speaking
+            ? _dismissThen(context, speech!.controller.stop)
+            : null,
+        onTranslate: _dismissThen(context, onTranslate),
+        onEdit: onEdit == null
+            ? null
+            : () {
+                Navigator.pop(context);
+                onEdit!();
+              },
+        onHide: _dismissThen(context, onHide),
+        onFold: _dismissThen(context, onFold),
+        onDelete: _dismissThen(context, onDelete),
+        onRegenerate: _dismissThen(context, onRegenerate),
+        onContinue: _dismissThen(context, onContinue),
+        onDeleteReply: _dismissThen(context, onDeleteReply),
+        onBookmark: _dismissThen(context, onBookmark),
+        onFork: _dismissThen(context, onFork),
+        onSelectToHere: _dismissThen(context, onSelectToHere),
+        bookmarked: bookmarked,
+        isFolded: isFolded,
+        isHidden: isHidden,
+      ),
+    );
   }
 
   VoidCallback? _dismissThen(BuildContext context, VoidCallback? action) =>
@@ -501,7 +501,9 @@ class ChatDialogueMessage extends StatelessWidget {
                         reasoning!.isNotEmpty &&
                         visibleBody.isEmpty))
                   Padding(
-                    padding: EdgeInsets.only(top: visibleBody.isNotEmpty ? 4 : 0),
+                    padding: EdgeInsets.only(
+                      top: visibleBody.isNotEmpty ? 4 : 0,
+                    ),
                     child: NyxStreamingIndicator(
                       compact: visibleBody.isNotEmpty,
                       label: visibleBody.isNotEmpty
@@ -713,11 +715,6 @@ class ChatDialogueMessage extends StatelessWidget {
               ),
         border: customBorder != null
             ? Border.all(color: Color(customBorder))
-            : isStreaming && !userBubble
-            ? Border.all(
-                color: nyx.accent.withValues(alpha: 0.45),
-                width: 0.9,
-              )
             : userBubble
             ? Border.all(
                 color: nyx.bubbleUser.withValues(alpha: 0.16),
@@ -745,8 +742,8 @@ class ChatDialogueMessage extends StatelessWidget {
         child: interactiveContent,
       ),
     );
-    // 流式阶段暂停离屏毛玻璃重绘，避免气泡边框随增量刷新闪烁与掉帧。
-    final bubbleSurface = nyx.bubbleBlur > 0 && !isStreaming && customFill == null
+    // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何。
+    final bubbleSurface = nyx.bubbleBlur > 0 && customFill == null
         ? ClipRRect(
             borderRadius: bubbleRadius,
             child: BackdropFilter(
@@ -779,7 +776,10 @@ class ChatDialogueMessage extends StatelessWidget {
                     ),
             ),
             child: Row(
-              mainAxisSize: hasInlineCard ? MainAxisSize.max : MainAxisSize.min,
+              // 角色回复从首个增量起占用稳定行宽，避免每批文字重新撑开边框。
+              mainAxisSize: !isUser || hasInlineCard
+                  ? MainAxisSize.max
+                  : MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: nyx.showAvatar ? 10 : 0,
               children: [
@@ -800,13 +800,18 @@ class ChatDialogueMessage extends StatelessWidget {
                     children: [
                       if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
                         _speaker(theme, nyx),
-                      bubbleSurface,
+                      if (isUser)
+                        bubbleSurface
+                      else
+                        SizedBox(width: double.infinity, child: bubbleSurface),
                       if (greetingBar != null ||
                           pager != null ||
                           quickActions != null ||
                           stopSpeaking != null)
                         Wrap(
-                          alignment: atEnd ? WrapAlignment.end : WrapAlignment.start,
+                          alignment: atEnd
+                              ? WrapAlignment.end
+                              : WrapAlignment.start,
                           spacing: 6,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,

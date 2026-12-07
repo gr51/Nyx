@@ -1,7 +1,6 @@
 // 管理导入预览的稳定身份选择，确认后按预览修订原子追加，失败保留草稿。
 import 'package:flutter/foundation.dart';
 
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../data/services/preset_companion_adopter.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
@@ -13,6 +12,7 @@ final class ResourceImportViewModel extends ChangeNotifier {
     required this.expectedRevision,
     required List<CatalogResource> drafts,
     required this.existingCount,
+    this.isCurrent,
   }) : drafts = List.unmodifiable(drafts),
        _selected = {for (final resource in drafts) resource.id};
   final ResourceCatalogRepository repository;
@@ -20,13 +20,13 @@ final class ResourceImportViewModel extends ChangeNotifier {
   final int expectedRevision;
   final int existingCount;
   final List<CatalogResource> drafts;
+  final bool Function()? isCurrent;
   final Set<String> _selected;
   bool busy = false;
   bool _disposed = false;
   String? error;
   bool selected(CatalogResource value) => _selected.contains(value.id);
   int get selectedCount => _selected.length;
-  int get room => ResourceCatalogLimits.resourcesPerKind - existingCount;
   void select(CatalogResource value, bool selected) {
     if (busy || _disposed) return;
     if (selected) {
@@ -39,11 +39,6 @@ final class ResourceImportViewModel extends ChangeNotifier {
 
   Future<bool> confirm() async {
     if (busy || _disposed || _selected.isEmpty) return false;
-    if (_selected.length > room) {
-      error = '所选资源超过剩余容量，请减少选择。';
-      notifyListeners();
-      return false;
-    }
     busy = true;
     error = null;
     notifyListeners();
@@ -52,12 +47,36 @@ final class ResourceImportViewModel extends ChangeNotifier {
         for (final value in drafts)
           if (selected(value)) value,
       ];
-      await repository.append(selectedDrafts, expectedRevision: expectedRevision);
+      final importerIsCurrent = isCurrent;
+      final checkCurrent = importerIsCurrent == null
+          ? null
+          : () {
+              if (_disposed || !importerIsCurrent()) {
+                throw const _ResourceImportLeaseExpired();
+              }
+            };
+      if (checkCurrent == null) {
+        await repository.append(
+          selectedDrafts,
+          expectedRevision: expectedRevision,
+        );
+      } else {
+        checkCurrent();
+        await repository.appendGuarded(
+          selectedDrafts,
+          expectedRevision: expectedRevision,
+          checkCurrent: checkCurrent,
+        );
+      }
       await adoptPresetCompanionRegexScripts(
         repository,
         selectedDrafts.whereType<Preset>(),
+        checkCurrent: checkCurrent,
       );
       return !_disposed;
+    } on _ResourceImportLeaseExpired {
+      if (!_disposed) error = '导入插件已变化，请取消并重新导入。';
+      return false;
     } on ResourceCatalogException catch (failure) {
       if (!_disposed) {
         error = switch (failure.issue) {
@@ -81,4 +100,8 @@ final class ResourceImportViewModel extends ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+}
+
+final class _ResourceImportLeaseExpired implements Exception {
+  const _ResourceImportLeaseExpired();
 }

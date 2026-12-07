@@ -5,7 +5,6 @@ import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
 import '../repositories/local_character_repository.dart';
 import 'character_card_decoder.dart';
 import 'character_native_script_document.dart';
@@ -22,7 +21,7 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
   @override
   BackupSection get section => BackupSection.characters;
   @override
-  int get maxFileBytes => CharacterNativeScriptDocument.maxDocumentBytes;
+  int? get maxFileBytes => null;
   @override
   List<BackupStorageArea> get areas => [
     BackupStorageArea(archivePath: _characters, target: Directory('${documents.path}/$_characters'), isDirectory: true),
@@ -81,11 +80,11 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
     if (card == null) {
       throw const FormatException('Missing character document');
     }
-    final source = await readBackupJsonFile(card, maxCardDocumentBytes);
+    final source = await readBackupJsonFile(card, null);
     decodeCharacterDocument(source, id: prefix.split('/').last);
     if (files['$prefix/$characterOfflinePortraitName'] case final portrait?) {
       inspectCharacterPng(
-        await readBackupFile(portrait, maxCardFileBytes),
+        await readBackupFile(portrait, null),
         readMetadata: false,
       );
     }

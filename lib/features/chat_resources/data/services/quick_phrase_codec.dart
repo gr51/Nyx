@@ -1,4 +1,4 @@
-// 编解码有界纯文本快捷短语，过滤命令与自动执行项，不复制外部身份。
+// 编解码 Nyx 原生纯文本快捷短语，校验正文并为导入条目分配新身份。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -11,29 +11,7 @@ import 'resource_catalog_mapper.dart';
 
 abstract final class QuickPhraseCodec {
   static const format = 'nyx.quick-phrases';
-  static const maxBytes = 1024 * 1024;
-  static const _triggers = {
-    'executeOnStartup',
-    'executeOnUser',
-    'executeOnAi',
-    'executeOnChatChange',
-    'executeOnGroupMemberDraft',
-    'executeOnNewChat',
-    'executeBeforeGeneration',
-  };
-  static const _replyFields = {
-    'id',
-    'icon',
-    'showLabel',
-    'label',
-    'title',
-    'message',
-    'contextList',
-    'preventAutoExecute',
-    'isHidden',
-    'automationId',
-    ..._triggers,
-  };
+  static const int? maxBytes = null;
   static final _unsafe = RegExp(
     r'(^|[\r\n|  ])\s*/|\{\{|\}\}|\{:|:\}|[<>]|```|javascript\s*:|vbscript\s*:',
     caseSensitive: false,
@@ -41,7 +19,6 @@ abstract final class QuickPhraseCodec {
   static final _controls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
   static QuickPhraseImportPreview decode(List<int> bytes) {
-    if (bytes.length > maxBytes) _fail(QuickPhraseExchangeIssue.tooLarge);
     final Object? root;
     try {
       root = ResourceCatalogMapper.decodeJson(bytes);
@@ -49,97 +26,43 @@ abstract final class QuickPhraseCodec {
       _fail(QuickPhraseExchangeIssue.unreadable);
     }
     if (root is! Map<String, dynamic>) _fail(QuickPhraseExchangeIssue.invalid);
-    final native = root.containsKey('format');
-    final List rows;
-    if (native) {
-      if (root['format'] != format ||
-          root['version'] is! int ||
-          root['version'] != 1) {
-        _fail(QuickPhraseExchangeIssue.unsupported);
-      }
-      if (root.length != 3 || root['phrases'] is! List) {
+    if (root['format'] != format ||
+        root['version'] is! int ||
+        root['version'] != 1) {
+      _fail(QuickPhraseExchangeIssue.unsupported);
+    }
+    if (root.length != 3 || root['phrases'] is! List) {
+      _fail(QuickPhraseExchangeIssue.invalid);
+    }
+    final rows = root['phrases'] as List;
+    if (rows.isEmpty) _fail(QuickPhraseExchangeIssue.invalid);
+    final phrases = <QuickPhrase>[];
+    for (final value in rows) {
+      if (value is! Map<String, dynamic> ||
+          value.length != 3 ||
+          value.keys.any(
+            (key) => !{'name', 'actionName', 'text'}.contains(key),
+          )) {
         _fail(QuickPhraseExchangeIssue.invalid);
       }
-      rows = root['phrases'] as List;
-      if (rows.length > ResourceCatalogLimits.resourcesPerKind) {
-        _fail(QuickPhraseExchangeIssue.tooLarge);
-      }
-      if (rows.isEmpty) _fail(QuickPhraseExchangeIssue.invalid);
-    } else {
-      const allowed = {
-        'version',
-        'name',
-        'qrList',
-        'disableSend',
-        'placeBeforeInput',
-        'injectInput',
-        'color',
-        'onlyBorderColor',
-        'idIndex',
-      };
-      if (root['version'] is! int ||
-          root['version'] != 2 ||
-          root['name'] is! String ||
-          root['qrList'] is! List ||
-          root.keys.any((key) => !allowed.contains(key))) {
-        _fail(QuickPhraseExchangeIssue.unsupported);
-      }
-      rows = root['qrList'] as List;
-      if (rows.length > 128) _fail(QuickPhraseExchangeIssue.tooLarge);
+      final name = value['name'];
+      final action = value['actionName'];
+      final text = value['text'];
+      _check(name, action, text);
+      phrases.add(
+        QuickPhrase(
+          id: newOpaqueId(),
+          name: name as String,
+          actionName: action as String,
+          text: text as String,
+        ),
+      );
     }
-    final phrases = <QuickPhrase>[];
-    final skipped = <String>[];
-    for (final (index, value) in rows.indexed) {
-      try {
-        if (value is! Map<String, dynamic>) {
-          _fail(QuickPhraseExchangeIssue.invalid);
-        }
-        if (native &&
-            (value.length != 3 ||
-                value.keys.any(
-                  (key) => !{'name', 'actionName', 'text'}.contains(key),
-                ))) {
-          _fail(QuickPhraseExchangeIssue.invalid);
-        }
-        if (!native &&
-            (value.keys.any((key) => !_replyFields.contains(key)) ||
-                _triggers.any(
-                  (key) => value.containsKey(key) && value[key] != false,
-                ) ||
-                (value.containsKey('automationId') &&
-                    value['automationId'] != '') ||
-                (value.containsKey('contextList') &&
-                    (value['contextList'] is! List ||
-                        (value['contextList'] as List).isNotEmpty)))) {
-          _fail(QuickPhraseExchangeIssue.unsafe);
-        }
-        final name = value[native ? 'name' : 'label'];
-        final action = native ? value['actionName'] : name;
-        final text = value[native ? 'text' : 'message'];
-        _check(name, action, text);
-        phrases.add(
-          QuickPhrase(
-            id: newOpaqueId(),
-            name: name as String,
-            actionName: action as String,
-            text: text as String,
-          ),
-        );
-      } on QuickPhraseExchangeException catch (failure) {
-        if (native) rethrow;
-        skipped.add(
-          '第 ${index + 1} 项：${failure.issue == QuickPhraseExchangeIssue.unsafe ? '含命令或自动执行设置' : '内容无效或超限'}',
-        );
-      }
-    }
-    return QuickPhraseImportPreview(phrases: phrases, skipped: skipped);
+    return QuickPhraseImportPreview(phrases: phrases);
   }
 
   static Uint8List encode(List<QuickPhrase> values) {
     if (values.isEmpty) _fail(QuickPhraseExchangeIssue.invalid);
-    if (values.length > ResourceCatalogLimits.resourcesPerKind) {
-      _fail(QuickPhraseExchangeIssue.tooLarge);
-    }
     for (final value in values) {
       _check(value.name, value.actionName, value.text);
     }
@@ -157,7 +80,6 @@ abstract final class QuickPhraseCodec {
         ],
       }),
     );
-    if (bytes.length > maxBytes) _fail(QuickPhraseExchangeIssue.tooLarge);
     return Uint8List.fromList(bytes);
   }
 
@@ -180,13 +102,8 @@ abstract final class QuickPhraseCodec {
     if (name is! String || action is! String || text is! String) {
       _fail(QuickPhraseExchangeIssue.invalid);
     }
-    if (name.length > ResourceCatalogLimits.name ||
-        action.length > ResourceCatalogLimits.name ||
-        text.length > ResourceCatalogLimits.phrase) {
-      _fail(QuickPhraseExchangeIssue.tooLarge);
-    }
-    if (!ResourceCatalogLimits.validLabel(name, ResourceCatalogLimits.name) ||
-        !ResourceCatalogLimits.validLabel(action, ResourceCatalogLimits.name) ||
+    if (!ResourceCatalogLimits.validStoredLabel(name) ||
+        !ResourceCatalogLimits.validStoredLabel(action) ||
         text.trim().isEmpty ||
         text.contains(_controls) ||
         ![name, action, text].every(_wellFormed)) {

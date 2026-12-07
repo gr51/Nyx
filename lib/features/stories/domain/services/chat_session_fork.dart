@@ -1,7 +1,6 @@
 // 按可追溯尾回合的规范流边界复制消息和全部替代回复，重绑归档身份并保留世界书时钟。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 
-import '../models/chat_message_record.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_message_visibility.dart';
 import '../models/chat_routing.dart';
@@ -97,12 +96,18 @@ ChatSessionSnapshot? forkChatSession(
   final Map<String, Object?>? headerArchive;
   try {
     for (final message in messages) {
-      final rebound = StChatArchiveIdentity.rebindMessage(message.id, message.extra);
+      final rebound = StChatArchiveIdentity.rebindMessage(
+        message.id,
+        message.extra,
+      );
       // 重新绑定原文并保留候选迁移种子，分支窗口不覆盖归档中的源候选。
       messageIds[message.id] = rebound?.id ?? nextId('msg');
       messageExtras[message.id] = rebound?.extra ?? message.extra;
     }
-    headerArchive = StChatArchiveIdentity.header(source.id, stream.chatMetadata);
+    headerArchive = StChatArchiveIdentity.header(
+      source.id,
+      stream.chatMetadata,
+    );
   } on ChatTransferFailure {
     // 未通过源 ID 校验的导入归档不能被当作普通 extra 复制。
     return null;
@@ -111,18 +116,8 @@ ChatSessionSnapshot? forkChatSession(
   final copiedStream = ChatMessageStream(
     messages: [
       for (final message in messages)
-        ChatMessageRecord(
+        message.copyWith(
           id: messageIds[message.id]!,
-          role: message.role,
-          name: message.name,
-          hidden: message.hidden,
-          mes: message.mes,
-          createdAt: message.createdAt,
-          swipes: message.swipes,
-          candidateIds: message.candidateIds,
-          swipeId: message.swipeId,
-          variables: message.variables,
-          swipeInfo: message.swipeInfo,
           extra: messageExtras[message.id]!,
         ),
     ],

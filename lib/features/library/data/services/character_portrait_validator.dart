@@ -19,10 +19,7 @@ Future<CharacterImportDraft> prepareCharacterImportPortrait(
       throw CharacterImportException(issue);
     }
     if (draft.portraitBytes case final portrait?) {
-      if (draft.portraitNeedsNormalization) {
-        return draft.withPortrait(await normalizeCharacterPortrait(portrait));
-      }
-      await validateCharacterPortrait(portrait);
+      return draft.withPortrait(await normalizeCharacterPortrait(portrait));
     }
     return draft;
   } on CharacterImportException {

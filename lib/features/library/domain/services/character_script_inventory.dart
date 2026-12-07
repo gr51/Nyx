@@ -142,8 +142,16 @@ final class CharacterScriptInventory {
         'Unsupported character card format.',
       ),
     };
-    final fields = wrapped ? _asMap(rawCard['data'], r'$.data') : rawCard;
-    final base = wrapped ? r'$.data' : r'$';
+    final base = switch (rawCard['format']) {
+      'nyxcard' => r'$.card',
+      _ when wrapped => r'$.data',
+      _ => r'$',
+    };
+    final fields = switch (base) {
+      r'$.card' => _asMap(rawCard['card'], base),
+      r'$.data' => _asMap(rawCard['data'], base),
+      _ => rawCard,
+    };
     const empty = CharacterScriptInventory._([], []);
     if (!fields.containsKey('extensions')) return empty;
     final extensions = _asMap(fields['extensions'], '$base.extensions');

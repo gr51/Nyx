@@ -15,7 +15,9 @@ function createTavernWriteCoordinator(frame, initial, hooks) {
   const error = code => Object.assign(Error(code), {code});
   let shared = host[key];
   const seed = canonical(initial);
-  const dynamicContextKeys = ['saving', 'generation', 'chatMessageIndices'];
+  // 独立 owner 的只读投影可能在会话 revision 不变时推进；任何消息/变量写入仍保持原 CAS。
+  const ownerContextKeys = ['worldbooks', 'pluginCatalog', 'modelProviders'];
+  const dynamicContextKeys = ['saving', 'generation', 'chatMessageIndices', ...ownerContextKeys];
   const dynamicContext = value => {
     const context = {};
     for (const name of dynamicContextKeys) {
@@ -218,6 +220,13 @@ function createTavernWriteCoordinator(frame, initial, hooks) {
       shared.barriers.push(item); wake(); return pending;
     },
     sync,
+    receiveOwnerContext(patch) {
+      check();
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+          Object.keys(patch).some(name => !ownerContextKeys.includes(name))) throw error('invalid');
+      const context = {...dynamicContext(shared.committed), ...copy(patch)};
+      updateDynamicContext({revision: shared.committed.revision, context});
+    },
     reset(value) {
       if (!owner.isLive() || shared.active || shared.writes.length) throw error('busy');
       const next = canonical(value);

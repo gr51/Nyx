@@ -89,11 +89,6 @@ typedef _PackageInput = ({
           useV3Keyword: metadata.cardFormat == CharacterCardFormat.v3,
         );
   if (portraitPath != null && portrait != null) {
-    if (input.offlineAssets.containsKey(portraitPath) &&
-        portrait.length > CharacterOfflineAssetSelection.maxEntryBytes) {
-      // 手动更换的托管头像也不能在回导时让已有包内离线引用失效。
-      throw const CharacterExportException(CharacterExportIssue.tooLarge);
-    }
     files[portraitPath] = portrait;
   }
   return (

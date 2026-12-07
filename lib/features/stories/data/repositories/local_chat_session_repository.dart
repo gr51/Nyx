@@ -18,6 +18,7 @@ final class LocalChatSessionRepository
         ChatSessionRepository,
         ChatSessionDeletion,
         ChatSessionGuardedWrite,
+        ChatSessionGuardedCreate,
         ChatSessionRestore {
   const LocalChatSessionRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
@@ -85,6 +86,30 @@ final class LocalChatSessionRepository
       return await _enqueue(
         destination,
         () => publication.restoreIfAbsent(root),
+      );
+    } on ChatSessionFailure {
+      rethrow;
+    } catch (_) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.save);
+    }
+  }
+
+  @override
+  Future<bool> createGuarded(
+    ChatSessionSnapshot snapshot, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent()) return false;
+    try {
+      final store = _fileStore;
+      final publication = ChatSessionJsonPublication(store, snapshot);
+      final documents = await store.documents(await _documentsDirectory());
+      if (!isCurrent()) return false;
+      final root = (await store.root(documents, create: true))!;
+      final destination = store.sessionFile(root, snapshot.id);
+      return await _enqueue(
+        destination,
+        () => publication.restoreIfAbsent(root, isCurrent: isCurrent),
       );
     } on ChatSessionFailure {
       rethrow;

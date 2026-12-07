@@ -11,6 +11,10 @@ final class ChatVariableScope {
   ChatSharedVariables _shared = (global: null, character: null);
   String? _characterId;
   int _read = 0;
+  int _contentRevision = 0;
+
+  /// 已发布缓存的版本，读取开始时不递增，供展示订阅者判断内容失效。
+  int get contentRevision => _contentRevision;
 
   /// 会话对象或发言者变化后，旧缓存不再代表当前提示词作用域。
   ChatVariableView view(ChatSession session) => ChatVariableView(
@@ -25,12 +29,14 @@ final class ChatVariableScope {
       _shared = (global: null, character: null);
       _characterId = session?.promptCharacter.id;
       _read++;
+      _contentRevision++;
       return session != null;
     }
     if (session != null && session.promptCharacter.id != _characterId) {
       _characterId = session.promptCharacter.id;
       _shared = (global: _shared.global, character: null);
       _read++;
+      _contentRevision++;
       return true;
     }
     return false;
@@ -47,6 +53,7 @@ final class ChatVariableScope {
     if (read != _read || !isCurrent()) return false;
     _shared = shared;
     _characterId = character.id;
+    _contentRevision++;
     return true;
   }
 

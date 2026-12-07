@@ -31,6 +31,7 @@ class CharacterCard {
     this.characterVersion = '',
     this.hasEmbeddedScripts = false,
     this.runtimeProtocol = CharacterCardRuntimeProtocol.nyxNative,
+    this.declaredRuntimeProtocol,
     this.expressionSprites = const {},
   });
 
@@ -65,6 +66,14 @@ class CharacterCard {
 
   /// 显式脚本协议路由；HTML/脚本存在本身不隐式授予酒馆协议。
   final CharacterCardRuntimeProtocol runtimeProtocol;
+  final String? declaredRuntimeProtocol;
+
+  String get runtimeProtocolId => declaredRuntimeProtocol ?? runtimeProtocol.name;
+
+  static bool isValidRuntimeProtocol(String value) =>
+      value.length <= 128 && _runtimeProtocolPattern.stringMatch(value) == value;
+
+  static final _runtimeProtocolPattern = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]*$');
 
   /// 表情名到托管素材逻辑路径的映射；键为规范化后的 SillyTavern 标签。
   /// 图片字节仍在离线素材侧车里，不进入卡片正文。
@@ -114,6 +123,7 @@ class CharacterCard {
     hasLorebook: hasLorebook,
     hasEmbeddedScripts: hasEmbeddedScripts,
     runtimeProtocol: runtimeProtocol,
+    declaredRuntimeProtocol: declaredRuntimeProtocol,
     portraitPath: portraitPath ?? this.portraitPath,
     expressionSprites: freeze
         ? Map.unmodifiable(expressionSprites)

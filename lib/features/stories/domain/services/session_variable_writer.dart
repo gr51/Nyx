@@ -60,15 +60,12 @@ final class SessionVariableWriter {
       },
     );
     return queue.enqueue(
-      () => runZoned<Future<T>>(
-        () async {
-          if (!isCurrent()) throw StateError('当前变量租约已失效');
-          final result = await operation();
-          if (!isCurrent()) throw StateError('当前变量租约已失效');
-          return result;
-        },
-        zoneValues: {_scopeQueueZoneKey: scopeKey},
-      ),
+      () => runZoned<Future<T>>(() async {
+        if (!isCurrent()) throw StateError('当前变量租约已失效');
+        final result = await operation();
+        if (!isCurrent()) throw StateError('当前变量租约已失效');
+        return result;
+      }, zoneValues: {_scopeQueueZoneKey: scopeKey}),
       isCurrent: isCurrent,
       revoked: revoked,
     );
@@ -95,19 +92,16 @@ final class SessionVariableWriter {
       },
     );
     return queue.enqueue<T>(
-      () => runZoned<Future<T>>(
-        () async {
-          if (!isCurrent()) {
-            throw StateError('当前会话变量租约已失效');
-          }
-          final result = await operation();
-          if (!isCurrent()) {
-            throw StateError('当前会话变量租约已失效');
-          }
-          return result;
-        },
-        zoneValues: {_queueZoneKey: session},
-      ),
+      () => runZoned<Future<T>>(() async {
+        if (!isCurrent()) {
+          throw StateError('当前会话变量租约已失效');
+        }
+        final result = await operation();
+        if (!isCurrent()) {
+          throw StateError('当前会话变量租约已失效');
+        }
+        return result;
+      }, zoneValues: {_queueZoneKey: session}),
       isCurrent: isCurrent,
       revoked: revoked,
     );
@@ -171,20 +165,7 @@ final class SessionVariableWriter {
         final record = message(stream);
         final variables = [...record.variables];
         variables[record.candidateIds.indexOf(candidateId)] = values;
-        final updated = ChatMessageRecord(
-          id: record.id,
-          role: record.role,
-          name: record.name,
-          hidden: record.hidden,
-          mes: record.mes,
-          createdAt: record.createdAt,
-          swipes: record.swipes,
-          candidateIds: record.candidateIds,
-          swipeId: record.swipeId,
-          variables: variables,
-          swipeInfo: record.swipeInfo,
-          extra: record.extra,
-        );
+        final updated = record.copyWith(variables: variables);
         return stream.copyWith(
           messages: [
             for (final item in stream.messages)
@@ -203,16 +184,20 @@ final class SessionVariableWriter {
     Map<String, Object?> current,
     SessionVariableTransform update, {
     SessionVariableCurrent? isCurrent,
-  }) => _withTurn(session, isCurrent: isCurrent, operation: () {
-    final expectedRevision = session.revision;
-    final before = session.messageStream;
-    final values = _transform(current, update);
-    if (session.revision != expectedRevision ||
-        !identical(session.messageStream, before)) {
-      throw StateError('变量变换期间会话已变化');
-    }
-    return values;
-  });
+  }) => _withTurn(
+    session,
+    isCurrent: isCurrent,
+    operation: () {
+      final expectedRevision = session.revision;
+      final before = session.messageStream;
+      final values = _transform(current, update);
+      if (session.revision != expectedRevision ||
+          !identical(session.messageStream, before)) {
+        throw StateError('变量变换期间会话已变化');
+      }
+      return values;
+    },
+  );
 
   SessionVariableWriteResult _prepare(
     ChatSession session, {
@@ -220,24 +205,29 @@ final class SessionVariableWriter {
     required ChatMessageStream Function(
       ChatMessageStream stream,
       Map<String, Object?> values,
-    ) replace,
+    )
+    replace,
     required SessionVariableTransform update,
     required SessionVariableCurrent? isCurrent,
-  }) => _withTurn(session, isCurrent: isCurrent, operation: () {
-    final before = session.messageStream;
-    final expectedRevision = session.revision;
-    final values = _transform(read(before), update);
-    final stream = replace(before, values);
-    if (session.revision != expectedRevision ||
-        !identical(session.messageStream, before)) {
-      throw StateError('变量变换期间会话已变化');
-    }
-    return SessionVariableWriteResult(
-      session: session,
-      stream: stream,
-      expectedRevision: expectedRevision,
-    );
-  });
+  }) => _withTurn(
+    session,
+    isCurrent: isCurrent,
+    operation: () {
+      final before = session.messageStream;
+      final expectedRevision = session.revision;
+      final values = _transform(read(before), update);
+      final stream = replace(before, values);
+      if (session.revision != expectedRevision ||
+          !identical(session.messageStream, before)) {
+        throw StateError('变量变换期间会话已变化');
+      }
+      return SessionVariableWriteResult(
+        session: session,
+        stream: stream,
+        expectedRevision: expectedRevision,
+      );
+    },
+  );
 
   Map<String, Object?> _transform(
     Map<String, Object?> values,

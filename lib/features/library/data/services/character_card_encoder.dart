@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_document_fields.dart';
 import 'character_card_decoder.dart';
 import 'character_card_export_resources.dart';
@@ -38,9 +37,6 @@ CharacterExportDocument encodeNyxCharacterCardExport(
   }
   if (sourceDocument == null) {
     throw const CharacterExportException(CharacterExportIssue.missingSource);
-  }
-  if (sourceDocument.length > maxCardDocumentBytes) {
-    throw const CharacterExportException(CharacterExportIssue.tooLarge);
   }
   try {
     final decoded = decodeCharacterDocument(sourceDocument, id: card.id);
@@ -312,9 +308,6 @@ final class _BoundedExportBytes extends ByteConversionSinkBase {
 
   @override
   void add(List<int> chunk) {
-    if (chunk.length > maxCardDocumentBytes - bytes.length) {
-      throw const CharacterExportException(CharacterExportIssue.tooLarge);
-    }
     bytes.add(chunk);
   }
 

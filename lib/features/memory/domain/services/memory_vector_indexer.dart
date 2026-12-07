@@ -25,16 +25,17 @@ final class MemoryVectorIndexer {
   final Future<MemoryEmbedder?> Function() resolveEmbedder;
   final MemoryChunker chunker;
   final _sessions = <String, Future<void>>{};
+  final _deleting = <String>{};
   bool _closed = false;
 
   /// 在当前发送完成后 unawaited 调用；同一会话内串行，避免索引交错。
   void scheduleIndex(ChatSession session, {List<String> summaries = const []}) {
-    if (_closed) return;
+    if (_closed || _deleting.contains(session.id)) return;
     final previous = _sessions[session.id] ?? Future<void>.value();
     final snapshot = ChatSession.fromSnapshot(session.snapshot());
     final summarySnapshot = List<String>.of(summaries);
     final run = previous.then<void>((_) async {
-      if (_closed) return;
+      if (_closed || _deleting.contains(session.id)) return;
       try {
         await index(snapshot, summaries: summarySnapshot);
       } catch (_) {
@@ -54,7 +55,7 @@ final class MemoryVectorIndexer {
     ChatSession session, {
     List<String> summaries = const [],
   }) async {
-    if (_closed) return;
+    if (_closed || _deleting.contains(session.id)) return;
     final encoder = await resolveEmbedder();
     if (_closed || encoder == null) return;
     final sources = _sources(session, summaries);
@@ -106,6 +107,19 @@ final class MemoryVectorIndexer {
     );
   }
 
+  /// 先封锁新索引，再等待该会话已接收的索引任务，最后删除派生向量。
+  Future<void> deleteSession(String sessionId) async {
+    if (_closed) return;
+    _deleting.add(sessionId);
+    try {
+      await _sessions[sessionId];
+      await vectors.deleteSession(sessionId);
+      _sessions.remove(sessionId);
+    } finally {
+      _deleting.remove(sessionId);
+    }
+  }
+
   Future<List<MemoryRecallHit>> recall({
     required String sessionId,
     required String query,
@@ -116,6 +130,7 @@ final class MemoryVectorIndexer {
     bool deferLimitToInjection = false,
   }) async {
     if (_closed ||
+        _deleting.contains(sessionId) ||
         !settings.isValid ||
         !settings.enabled ||
         (currentSession != null && currentSession.id != sessionId)) {

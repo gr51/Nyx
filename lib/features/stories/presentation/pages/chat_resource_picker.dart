@@ -355,7 +355,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               ),
             ),
           ),
-        if (selectedPreset != null && selectedPreset.stSource != null)
+        if (selectedPreset != null &&
+            (selectedPreset.stSource != null ||
+                selectedPreset.promptOrders.isNotEmpty))
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: PresetCompatibilityNotice(

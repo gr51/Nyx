@@ -72,10 +72,13 @@ class CharacterImportViewModel extends ChangeNotifier {
   Future<SavedCharacter?> confirm() async {
     final draft = _draft;
     if (_disposed || busy || draft == null) return null;
+    final lease = draft.importerIsCurrent;
     _begin(CharacterImportPhase.saving);
     try {
       if (_disposed) return null;
-      final saved = await _repository.saveImport(draft);
+      final saved = lease == null
+          ? await _repository.saveImport(draft)
+          : await _repository.saveImportGuarded(draft, isCurrent: lease);
       if (_disposed) return null;
       try {
         await _afterSave?.call(draft);
@@ -85,7 +88,9 @@ class CharacterImportViewModel extends ChangeNotifier {
       return saved;
     } on Exception {
       if (_disposed) return null;
-      _error = '无法保存角色卡，请检查设备存储后重试。';
+      _error = lease?.call() == false
+          ? '导入插件已停用或更新，请重新选择文件。'
+          : '无法保存角色卡，请检查设备存储后重试。';
       return null;
     } finally {
       _end();

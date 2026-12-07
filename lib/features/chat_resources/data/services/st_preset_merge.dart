@@ -1,9 +1,13 @@
-// 对照导入基线回写 Nyx 编辑，仅修改对应 ST 字段及选中角色的顺序。
+// 对照导入基线回写共享提示词和所有者顺序，并在格式边界表达默认组。
+import 'dart:convert';
+
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/preset_prompt_order.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_export_repository.dart';
 import 'st_preset_document.dart';
 import 'st_preset_fields.dart';
+import 'st_preset_normalizer.dart';
 import 'st_preset_projection.dart';
 
 StPresetMerge mergeStPreset(Preset preset) {
@@ -11,9 +15,199 @@ StPresetMerge mergeStPreset(Preset preset) {
   if (source == null) {
     _unsupported();
   }
+  if (source.promptIdentifiers != null) return _mergeNativeOrders(preset);
   final baseline = StPresetDocument.baseline(source);
   return _Merge(preset, baseline).apply();
 }
+
+StPresetMerge _mergeNativeOrders(Preset preset) {
+  final source = preset.stSource!;
+  final root = StPresetDocument.readDocument(source);
+  final compiled = compileStPresetOrders(
+    root,
+    name: preset.name,
+    id: preset.id,
+    promptIdentifiers: source.promptIdentifiers!,
+  );
+  final baseline = compiled.preset;
+  if (preset.promptOrders.any((group) => group.ownerId == null) &&
+      preset.promptOrders.any((group) => group.ownerId == '100001')) {
+    _unsupported();
+  }
+  final old = {for (final prompt in baseline.prompts) prompt.id: prompt};
+  final current = {for (final prompt in preset.prompts) prompt.id: prompt};
+  final definitions = root['prompts'] as List;
+  final identifiers = <String, String>{};
+  final occupied = <String>{
+    for (final value in definitions.whereType<Map<String, dynamic>>())
+      if (value['identifier'] is String) value['identifier'] as String,
+    for (final owner in (root['prompt_order'] as List?) ?? const [])
+      for (final item in (owner as Map)['order'] as List)
+        (item as Map)['identifier'] as String,
+  };
+  for (final prompt in preset.prompts) {
+    final previous = old[prompt.id];
+    if (previous != null && previous.slot != prompt.slot) _unsupported();
+    final identifier =
+        source.promptIdentifiers![prompt.id] ??
+        stPresetIdentifiers[prompt.slot] ??
+        prompt.id;
+    if ((prompt.slot == null && stPresetSlots.containsKey(identifier)) ||
+        (previous == null && !occupied.add(identifier))) {
+      _unsupported();
+    }
+    identifiers[prompt.id] = identifier;
+    if (previous == null) {
+      definitions.add(stPromptDocument(prompt, identifier));
+    } else if (_fieldsChanged(prompt, previous)) {
+      final matches = definitions
+          .whereType<Map<String, dynamic>>()
+          .where((value) => value['identifier'] == identifier)
+          .toList();
+      if (matches.length > 1) _unsupported();
+      final definition =
+          matches.firstOrNull ?? stPromptDocument(prompt, identifier);
+      if (matches.isEmpty) definitions.add(definition);
+      _patchPrompt(definition, prompt, previous);
+    }
+  }
+  final removed = <String>{
+    for (final prompt in baseline.prompts)
+      if (!current.containsKey(prompt.id)) ?compiled.identifiers[prompt.id],
+  };
+  definitions.removeWhere(
+    (value) => value is Map && removed.contains(value['identifier']),
+  );
+  final orders = (root['prompt_order'] as List?) ?? <dynamic>[];
+  final owners = preset.promptOrders.map((group) => group.ownerId).toSet();
+  final oldOwners = baseline.promptOrders.map((group) => group.ownerId).toSet();
+  orders.removeWhere(
+    (value) =>
+        oldOwners.contains('${(value as Map)['character_id']}') &&
+        !owners.contains('${value['character_id']}'),
+  );
+  for (final value in orders.cast<Map<String, dynamic>>()) {
+    (value['order'] as List).removeWhere(
+      (entry) => removed.contains((entry as Map)['identifier']),
+    );
+  }
+  final known = compiled.identifiers.values.whereType<String>().toSet();
+  for (final group in preset.promptOrders) {
+    final before = baseline.promptOrders
+        .where((value) => value.ownerId == group.ownerId)
+        .firstOrNull;
+    if (before != null && _sameEntries(before.entries, group.entries)) continue;
+    final owner = group.ownerId ?? '100001';
+    var target = orders
+        .cast<Map<String, dynamic>>()
+        .where((value) => '${value['character_id']}' == owner)
+        .firstOrNull;
+    if (target == null) {
+      target = {'character_id': owner, 'order': <dynamic>[]};
+      orders.add(target);
+    }
+    final entries = (target['order'] as List).cast<Map<String, dynamic>>();
+    final byIdentifier = <String, Map<String, dynamic>>{};
+    for (final entry in entries) {
+      if (byIdentifier.containsKey(entry['identifier'])) _unsupported();
+      byIdentifier[entry['identifier'] as String] = entry;
+    }
+    final previousEntries = {
+      for (final entry in before?.entries ?? <PresetPromptOrderEntry>[])
+        entry.promptId: entry,
+    };
+    final replacement = <Map<String, dynamic>>[];
+    for (final entry in group.entries) {
+      final identifier = identifiers[entry.promptId];
+      if (identifier == null) _unsupported();
+      final value =
+          byIdentifier[identifier] ??
+          {'identifier': identifier, 'enabled': entry.enabled};
+      if (previousEntries[entry.promptId]?.enabled != entry.enabled) {
+        value['enabled'] = entry.enabled;
+      }
+      replacement.add(value);
+    }
+    final pending = replacement.iterator;
+    final mergedEntries = <dynamic>[];
+    for (final entry in entries) {
+      if (known.contains(entry['identifier'])) {
+        if (pending.moveNext()) mergedEntries.add(pending.current);
+      } else {
+        mergedEntries.add(entry);
+      }
+    }
+    while (pending.moveNext()) {
+      mergedEntries.add(pending.current);
+    }
+    target['order'] = mergedEntries;
+  }
+  if (root.containsKey('prompt_order') || orders.isNotEmpty) {
+    root['prompt_order'] = orders;
+  }
+  _patchPresetSettings(root, preset, baseline);
+  return StPresetMerge(
+    root,
+    ensureStPresetDefaultOrder(root, preset, identifiers, baseline: baseline),
+  );
+}
+
+Map<String, String> ensureStPresetDefaultOrder(
+  Map<String, dynamic> root,
+  Preset preset,
+  Map<String, String> identifiers, {
+  Preset? baseline,
+}) {
+  final selected = preset.promptOrders
+      .where((group) => group.id == preset.defaultPromptOrderId)
+      .firstOrNull;
+  if (selected == null) return const {};
+  final orders = (root['prompt_order'] as List?) ?? <dynamic>[];
+  Map<String, dynamic>? orderFor(String owner) => orders
+      .cast<Map<String, dynamic>>()
+      .where((value) => '${value['character_id']}' == owner)
+      .firstOrNull;
+  final shared = orderFor('100001') ?? orderFor('100000');
+  final target = orderFor(selected.ownerId ?? '100001');
+  final previousDefault = baseline?.promptOrders
+      .where((group) => group.id == baseline.defaultPromptOrderId)
+      .firstOrNull;
+  // 未编辑的合成默认组保持归档中缺少共享顺序的原始表达。
+  if (shared == null &&
+      selected.ownerId == null &&
+      previousDefault?.ownerId == null &&
+      previousDefault != null &&
+      _sameEntries(previousDefault.entries, selected.entries)) {
+    return const {};
+  }
+  final desired =
+      target ??
+      {
+        'character_id': selected.ownerId ?? '100001',
+        'order': [
+          for (final entry in selected.entries)
+            {
+              'identifier': identifiers[entry.promptId],
+              'enabled': entry.enabled,
+            },
+        ],
+      };
+  if (shared != null &&
+      jsonEncode(shared['order']) == jsonEncode(desired['order'])) {
+    return const {};
+  }
+  if (orderFor('100001') != null) _unsupported();
+  orders.add({...desired, 'character_id': '100001'});
+  root['prompt_order'] = orders;
+  return selected.ownerId == null ? const {} : {'100001': selected.ownerId!};
+}
+
+bool _sameEntries(
+  List<PresetPromptOrderEntry> a,
+  List<PresetPromptOrderEntry> b,
+) =>
+    a.length == b.length &&
+    Iterable.generate(a.length).every((i) => a[i] == b[i]);
 
 /// Copy hints let the writer reuse opaque source fragments even when a shared
 /// order is cloned under a new owner instead of edited in place.
@@ -36,7 +230,9 @@ final class _Merge {
     // that the returned mutable tree never aliases a retained projection.
     final root = StPresetDocument.readDocument(source);
     final definitions = root['prompts'] as List;
-    final old = {for (final prompt in baseline.preset.prompts) prompt.id: prompt};
+    final old = {
+      for (final prompt in baseline.preset.prompts) prompt.id: prompt,
+    };
     final current = {for (final prompt in preset.prompts) prompt.id: prompt};
     final identifiers = <String, String>{};
     final occupied = <String>{
@@ -53,8 +249,10 @@ final class _Merge {
       if (previous != null && previous.slot != prompt.slot) {
         _unsupported();
       }
-      final identifier = baseline.identifiers[prompt.id] ??
-          stPresetIdentifiers[prompt.slot] ?? prompt.id;
+      final identifier =
+          baseline.identifiers[prompt.id] ??
+          stPresetIdentifiers[prompt.slot] ??
+          prompt.id;
       if (prompt.slot == null && stPresetSlots.containsKey(identifier)) {
         _unsupported();
       }
@@ -66,8 +264,10 @@ final class _Merge {
       if (previous == null) {
         definitions.add(stPromptDocument(prompt, identifier));
       } else if (prompt != previous) {
-        final matches = definitions.whereType<Map<String, dynamic>>()
-            .where((item) => item['identifier'] == identifier).toList();
+        final matches = definitions
+            .whereType<Map<String, dynamic>>()
+            .where((item) => item['identifier'] == identifier)
+            .toList();
         if (matches.length > 1) {
           _unsupported();
         }
@@ -87,10 +287,13 @@ final class _Merge {
     final orders = (root['prompt_order'] as List?) ?? <dynamic>[];
     final orderTemplates = <String, String>{};
     final selectedIndex = baseline.orderIndex;
-    final existingIndex = selectedIndex != null &&
-        (source.characterId == null ||
-            '${(orders[selectedIndex] as Map)['character_id']}' == source.characterId)
-        ? selectedIndex : null;
+    final existingIndex =
+        selectedIndex != null &&
+            (source.characterId == null ||
+                '${(orders[selectedIndex] as Map)['character_id']}' ==
+                    source.characterId)
+        ? selectedIndex
+        : null;
     for (final previous in old.values) {
       if (current.containsKey(previous.id)) {
         continue;
@@ -127,10 +330,13 @@ final class _Merge {
         // shared order used by all the other characters.
         owner = {
           'character_id': source.characterId ?? 100001,
-          'order': selectedIndex == null ? <dynamic>[] : [
-            for (final item in (orders[selectedIndex] as Map)['order'] as List)
-              Map<String, dynamic>.from(item as Map),
-          ],
+          'order': selectedIndex == null
+              ? <dynamic>[]
+              : [
+                  for (final item
+                      in (orders[selectedIndex] as Map)['order'] as List)
+                    Map<String, dynamic>.from(item as Map),
+                ],
         };
         if (selectedIndex != null) {
           orderTemplates['${owner['character_id']}'] =
@@ -150,15 +356,18 @@ final class _Merge {
       }
       Map<String, dynamic> entry(PresetPrompt prompt) {
         final identifier = identifiers[prompt.id]!;
-        final result = byIdentifier[identifier] ?? <String, dynamic>{
-          'identifier': identifier,
-          'enabled': prompt.enabled,
-        };
+        final result =
+            byIdentifier[identifier] ??
+            <String, dynamic>{
+              'identifier': identifier,
+              'enabled': prompt.enabled,
+            };
         if (old[prompt.id]?.enabled != prompt.enabled) {
           result['enabled'] = prompt.enabled;
         }
         return result;
       }
+
       if (reordered) {
         final known = baseline.identifiers.values.whereType<String>().toSet();
         final pending = preset.prompts.map(entry).iterator;
@@ -187,45 +396,76 @@ final class _Merge {
         }
       }
     }
-    _patchSettings(root);
+    _patchPresetSettings(root, preset, baseline.preset);
     return StPresetMerge(root, orderTemplates);
   }
+}
 
-  void _patchSettings(Map<String, dynamic> root) {
-    final previous = baseline.preset;
-    void set(String key, Object? value, Object? before) {
-      if (value != before) {
-        if (value == null) {
-          root.remove(key);
-        } else {
-          root[key] = value;
-        }
+void _patchPresetSettings(
+  Map<String, dynamic> root,
+  Preset preset,
+  Preset previous,
+) {
+  void set(String key, Object? value, Object? before) {
+    if (value != before) {
+      if (value == null) {
+        root.remove(key);
+      } else {
+        root[key] = value;
       }
-    }
-    set('new_chat_prompt', preset.newChatPrompt, previous.newChatPrompt);
-    set('new_example_chat_prompt', preset.newExampleChatPrompt, previous.newExampleChatPrompt);
-    set('squash_system_messages', preset.squashSystemMessages, previous.squashSystemMessages);
-    set('temperature', preset.sampling.temperature, previous.sampling.temperature);
-    set('top_p', preset.sampling.topP, previous.sampling.topP);
-    set('frequency_penalty', preset.sampling.frequencyPenalty, previous.sampling.frequencyPenalty);
-    set('presence_penalty', preset.sampling.presencePenalty, previous.sampling.presencePenalty);
-    set('openai_max_tokens', preset.sampling.maxTokens, previous.sampling.maxTokens);
-    set('openai_max_context', preset.contextTokens, previous.contextTokens);
-    set('top_k', preset.sampling.topK, previous.sampling.topK);
-    set('min_p', preset.sampling.minP, previous.sampling.minP);
-    set('repetition_penalty', preset.sampling.repetitionPenalty, previous.sampling.repetitionPenalty);
-    set('seed', preset.sampling.seed, previous.sampling.seed);
-    if (!_sameStop(preset.sampling.stop, previous.sampling.stop)) {
-      set(stPresetStopKey(root), preset.sampling.stop, previous.sampling.stop);
     }
   }
 
-  static bool _sameStop(List<String>? a, List<String>? b) =>
-      a == null || b == null
-          ? a == b
-          : a.length == b.length &&
-                [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((v) => v);
+  set('new_chat_prompt', preset.newChatPrompt, previous.newChatPrompt);
+  set(
+    'new_example_chat_prompt',
+    preset.newExampleChatPrompt,
+    previous.newExampleChatPrompt,
+  );
+  set(
+    'squash_system_messages',
+    preset.squashSystemMessages,
+    previous.squashSystemMessages,
+  );
+  set(
+    'temperature',
+    preset.sampling.temperature,
+    previous.sampling.temperature,
+  );
+  set('top_p', preset.sampling.topP, previous.sampling.topP);
+  set(
+    'frequency_penalty',
+    preset.sampling.frequencyPenalty,
+    previous.sampling.frequencyPenalty,
+  );
+  set(
+    'presence_penalty',
+    preset.sampling.presencePenalty,
+    previous.sampling.presencePenalty,
+  );
+  set(
+    'openai_max_tokens',
+    preset.sampling.maxTokens,
+    previous.sampling.maxTokens,
+  );
+  set('openai_max_context', preset.contextTokens, previous.contextTokens);
+  set('top_k', preset.sampling.topK, previous.sampling.topK);
+  set('min_p', preset.sampling.minP, previous.sampling.minP);
+  set(
+    'repetition_penalty',
+    preset.sampling.repetitionPenalty,
+    previous.sampling.repetitionPenalty,
+  );
+  set('seed', preset.sampling.seed, previous.sampling.seed);
+  if (!_sameStop(preset.sampling.stop, previous.sampling.stop)) {
+    set(stPresetStopKey(root), preset.sampling.stop, previous.sampling.stop);
+  }
 }
+
+bool _sameStop(List<String>? a, List<String>? b) => a == null || b == null
+    ? a == b
+    : a.length == b.length &&
+          [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((v) => v);
 
 bool _fieldsChanged(PresetPrompt prompt, PresetPrompt previous) =>
     prompt.name != previous.name ||

@@ -20,8 +20,9 @@ import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
     as quick_phrase_files;
 import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
+import 'package:nyx/features/chat_resources/data/services/imported_character_resources.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
-import 'package:nyx/features/chat_resources/data/services/st_preset_compatibility.dart';
+import 'package:nyx/features/chat_resources/domain/services/native_preset_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -118,7 +119,7 @@ class NyxApp extends StatefulWidget {
     this.resourceBackupService,
     this.pickQuickPhraseImport = quick_phrase_files.pickQuickPhraseImport,
     this.resourceImportFiles = const ResourceImportFiles(),
-    this.presetCompatibility = const StPresetCompatibility(),
+    this.presetCompatibility = const NativePresetCompatibility(),
     this.regexMatcher,
     this.pluginPackageRepository,
     this.pluginStateRepository,
@@ -162,7 +163,7 @@ class NyxApp extends StatefulWidget {
 
   /// 为空时在应用自己的后台 isolate 里匹配。
   final RegexMatcher? regexMatcher;
-  final PluginPackageRepository? pluginPackageRepository;
+  final PluginInstallationRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
   final PersonaRepository personaRepository;
 
@@ -215,6 +216,7 @@ class _NyxAppState extends State<NyxApp> {
         rules: widget.ruleRepository,
         cardStorage: widget.cardStorageRepository,
         plugins: _dependencies.plugins,
+        pluginStates: _dependencies.pluginStates,
       );
 
   @override
@@ -375,6 +377,7 @@ class _NyxAppState extends State<NyxApp> {
 
   @override
   void dispose() {
+    _shell.pluginImports.dispose();
     _usageStatsLifecycle?.dispose();
     unawaited(_shutdownApp());
     super.dispose();
@@ -498,31 +501,48 @@ class _NyxAppState extends State<NyxApp> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     var worldbookLost = false;
     var regexLost = false;
+    var catalogResourcesLost = false;
     final saved = await _showImportSheet<SavedCharacter>(
       CharacterImportSheet(
         pickCard: widget.characterImportFiles.pickCard,
         pickPortrait: widget.characterImportFiles.pickPortrait,
         repository: _dependencies.characters,
         afterSave: (draft) async {
-          final adoption = await CharacterResourceAdopter(
-            _dependencies.resources,
-          ).adopt(draft);
-          worldbookLost = adoption.worldbookLost;
-          regexLost = adoption.regexLost;
+          try {
+            await adoptImportedCharacterResources(
+              _dependencies.resources,
+              draft,
+            );
+          } catch (_) {
+            catalogResourcesLost = true;
+          }
+          try {
+            final adoption = await CharacterResourceAdopter(
+              _dependencies.resources,
+            ).adopt(draft);
+            worldbookLost = adoption.worldbookLost;
+            regexLost = adoption.regexLost;
+          } catch (_) {
+            worldbookLost = draft.card.hasLorebook;
+            regexLost = true;
+          }
         },
       ),
       enableDrag: false,
     );
     if (saved != null && mounted && (messenger?.mounted ?? false)) {
       final outcome = saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中';
+      final lost = [
+        if (worldbookLost) '世界书',
+        if (regexLost) '正则',
+        if (catalogResourcesLost) '附带资源',
+      ];
       messenger!.showSnackBar(
         SnackBar(
           content: Text(
-            worldbookLost || regexLost
-                ? '$outcome，${[if (worldbookLost) '世界书', if (regexLost) '正则'].join('、')}未能完整导入'
-                : outcome,
+            lost.isNotEmpty ? '$outcome，${lost.join('、')}未能完整导入' : outcome,
           ),
-          action: worldbookLost || regexLost
+          action: lost.isNotEmpty
               ? SnackBarAction(
                   label: '重新导入',
                   onPressed: () {
@@ -652,7 +672,7 @@ class _NyxAppState extends State<NyxApp> {
           resourceExportRepository: dependencies.resourceExports,
           resourceBackupService: dependencies.resourceBackup,
           pickQuickPhraseImport: widget.pickQuickPhraseImport,
-          onImportResource: widget.resourceImportFiles.pick,
+          onImportResourceWithLease: widget.resourceImportFiles.pickWithLease,
           regexMatcher: dependencies.regex,
           pluginPackageRepository: dependencies.plugins,
           personaRepository: widget.personaRepository,
@@ -766,7 +786,7 @@ class _NyxHome extends ConsumerWidget {
   ) => PersonaAvatarScope(
     repository: personaAvatars,
     child: ListenableBuilder(
-      listenable: shell.plugins,
+      listenable: shell.pluginChanges,
       builder: (context, _) {
         final plugins = dependencies.pluginComposition.forEnabled(
           shell.plugins.enabledBuiltinIds,
@@ -795,7 +815,6 @@ class _NyxHome extends ConsumerWidget {
           nativePlugins: (_) => plugins.registrations,
           sessionContributionFactory: NativeCardSessionContribution.new,
           pluginNetworkTransport: const HttpPluginNetworkTransport(),
-          cardSurfaceRuntimes: plugins.cardSurfaces,
           registerBackupWriter: dependencies.backupLifecycle.register,
           tokenizerProvider: dependencies.tokenizerProvider,
           onOpenCharacters: () =>

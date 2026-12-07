@@ -1,10 +1,9 @@
-// 封装会话目录检查、有界读取及同目录临时文件发布，失败时保留未提交数据。
+// 封装会话目录检查、完整文档读取及同目录临时文件发布，失败时保留未提交数据。
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import '../../domain/models/chat_session_failure.dart';
-import 'chat_session_mapper.dart';
 
 /// Small IO boundary; tests can fail publication without touching committed data.
 class ChatSessionFileStore {
@@ -72,21 +71,7 @@ class ChatSessionFileStore {
         FileSystemEntityType.file) {
       throw const ChatSessionFailure(ChatSessionFailureKind.invalidRecord);
     }
-    if (await file.length() > ChatSessionMapper.maxFileBytes) {
-      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
-    }
-    final bytes = BytesBuilder(copy: false);
-    // Bound the actual read too, in case a file grows after the length check.
-    await for (final chunk in file.openRead(
-      0,
-      ChatSessionMapper.maxFileBytes + 1,
-    )) {
-      bytes.add(chunk);
-      if (bytes.length > ChatSessionMapper.maxFileBytes) {
-        throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
-      }
-    }
-    return bytes.takeBytes();
+    return file.readAsBytes();
   }
 
   Future<File> stage(Directory root, String id, List<int> bytes) async {

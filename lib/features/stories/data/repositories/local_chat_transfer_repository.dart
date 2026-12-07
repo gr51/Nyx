@@ -1,48 +1,117 @@
-// 经统一文档选择保存边界交换 JSONL，编码后再次核对冻结快照身份。
+// 经文档选择器和插件注册表导入聊天，并管理冻结快照的文件保存。
 import 'dart:isolate';
+
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/smart_import/data/services/smart_import_json_probe.dart';
+
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_session_failure.dart';
 import '../../domain/models/chat_transfer_failure.dart';
 import '../../domain/repositories/chat_transfer_repository.dart';
-import '../services/chat_jsonl_codec.dart';
+import '../services/chat_export_document.dart';
+import '../services/chat_import_draft_codec.dart';
 
-final class LocalChatTransferRepository implements ChatTransferRepository {
-  const LocalChatTransferRepository({this.pickFile = pickLocalFile, this.saveDocument = saveLocalDocument,
-    this.now = DateTime.now});
+final class LocalChatTransferRepository
+    implements ChatImportSelectionRepository {
+  const LocalChatTransferRepository({
+    this.pickFile = pickLocalFile,
+    this.saveDocument = saveLocalDocument,
+    this.now = DateTime.now,
+  });
   final PickLocalFile pickFile;
   final SaveLocalDocument saveDocument;
   final DateTime Function() now;
   @override
   Future<ChatSessionSnapshot?> pick(CharacterCard character) async {
-    try {
-      final file = await pickFile(extensions: const ['jsonl'], maxBytes: ChatJsonlCodec.maxBytes);
-      if (file == null) return null;
-      final time = now();
-      return await Isolate.run(() => ChatJsonlCodec.decode(file.bytes, character: character, now: time));
-    } on ChatTransferFailure { rethrow; }
-    on LocalDocumentTooLarge { throw const ChatTransferFailure(ChatTransferIssue.tooLarge); }
-    on ChatSessionFailure catch (error) {
-      throw ChatTransferFailure(error.kind == ChatSessionFailureKind.tooLarge ? ChatTransferIssue.tooLarge : ChatTransferIssue.malformed);
-    } catch (_) { throw const ChatTransferFailure(ChatTransferIssue.unreadable); }
+    final selection = await pickImport(character);
+    if (selection == null) return null;
+    if (!selection.isCurrent()) {
+      throw const ChatTransferFailure(ChatTransferIssue.stale);
+    }
+    return selection.snapshot;
   }
+
   @override
-  Future<ChatTransferResult> export(ChatSessionSnapshot snapshot, {
-    required String userName, required bool Function() canSave}) async {
+  Future<ChatImportSelection?> pickImport(CharacterCard character) async {
+    try {
+      final file = await pickFile(
+        extensions: const ['json', 'jsonl'],
+        maxBytes: ChatImportDraftCodec.maxFileBytes,
+      );
+      if (file == null) return null;
+      if (probeSmartJson(file.bytes).format ==
+          ChatExportDocument.nativeFormat) {
+        final draft = await ChatImportDraftCodec.decodeNative(file.bytes);
+        final snapshot = await draft.materialize(character, now());
+        return (snapshot: snapshot, isCurrent: () => true);
+      }
+      final resolved = await NyxImporterRegistry.instance.resolveWithLease(
+        file.name,
+        file.bytes,
+        accepts: (result) => result.chat != null,
+      );
+      if (resolved == null) {
+        throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+      }
+      final snapshot = await resolved.result.chat!.materialize(
+        character,
+        now(),
+      );
+      if (!resolved.isCurrent()) {
+        throw const ChatTransferFailure(ChatTransferIssue.stale);
+      }
+      return (snapshot: snapshot, isCurrent: resolved.isCurrent);
+    } on ChatTransferFailure {
+      rethrow;
+    } on LocalDocumentTooLarge {
+      throw const ChatTransferFailure(ChatTransferIssue.tooLarge);
+    } on ChatSessionFailure catch (error) {
+      throw ChatTransferFailure(
+        error.kind == ChatSessionFailureKind.tooLarge
+            ? ChatTransferIssue.tooLarge
+            : ChatTransferIssue.malformed,
+      );
+    } on FormatException {
+      throw const ChatTransferFailure(ChatTransferIssue.malformed);
+    } catch (_) {
+      throw const ChatTransferFailure(ChatTransferIssue.unreadable);
+    }
+  }
+
+  @override
+  Future<ChatTransferResult> export(
+    ChatSessionSnapshot snapshot, {
+    required String userName,
+    required bool Function() canSave,
+  }) async {
     if (!canSave()) return ChatTransferResult.stale;
-    final bytes = await Isolate.run(() => ChatJsonlCodec.encode(snapshot, userName: userName));
+    final bytes = await Isolate.run(
+      () => ChatExportDocument.encodeNative((
+        snapshot: snapshot,
+        userName: userName,
+      )),
+    );
     if (!canSave()) return ChatTransferResult.stale;
     try {
-      final result = await saveDocument(suggestedName: 'chat-${snapshot.id}.jsonl', mimeType: 'application/json', bytes: bytes);
-      return result == LocalDocumentSaveResult.saved ? ChatTransferResult.saved : ChatTransferResult.cancelled;
+      final result = await saveDocument(
+        suggestedName: 'chat-${snapshot.id}.nyx-chat.json',
+        mimeType: 'application/json',
+        bytes: bytes,
+      );
+      return result == LocalDocumentSaveResult.saved
+          ? ChatTransferResult.saved
+          : ChatTransferResult.cancelled;
     } on LocalDocumentSaveException catch (error) {
       throw ChatTransferFailure(switch (error.issue) {
         LocalDocumentSaveIssue.unavailable => ChatTransferIssue.unavailable,
         LocalDocumentSaveIssue.busy => ChatTransferIssue.busy,
         LocalDocumentSaveIssue.failed => ChatTransferIssue.save,
       });
-    } catch (_) { throw const ChatTransferFailure(ChatTransferIssue.save); }
+    } catch (_) {
+      throw const ChatTransferFailure(ChatTransferIssue.save);
+    }
   }
 }

@@ -32,9 +32,8 @@ ResourceCatalogSnapshot prepareCatalogAppend(
   final added = [
     for (final resource in drafts) resource.withRevision(revision),
   ];
-  final next = ResourceCatalogSnapshot(
+  final next = current.copyWith(
     revision: revision,
-    defaultPresetId: current.defaultPresetId,
     presets: [...current.presets, ...added.whereType<Preset>()],
     worldbooks: [...current.worldbooks, ...added.whereType<Worldbook>()],
     regexRules: [...current.regexRules, ...added.whereType<RegexRule>()],
