@@ -104,6 +104,7 @@ final class ChatTurnPlanner {
     bool hasCurrentUserMessage = true,
     bool handlesWorldbooks = false,
     bool handlesRegex = false,
+    Future<List<String>> Function(List<String> texts, String stage)? regexRewrite,
     MacroContext? macros,
     CharacterCard? character,
     ChatPromptVariables? promptVariables,
@@ -129,27 +130,29 @@ final class ChatTurnPlanner {
       characterId: character?.id,
       retryPins: retryPins,
     );
-    final rules = handlesRegex
-        ? const <RegexRule>[]
-        : ChatResourceCompiler.rulesOf(resources);
+    final rules = ChatResourceCompiler.rulesOf(resources);
     final worldbookCharacter = character == null
         ? null
         : _worldbookCharacter(character);
     try {
       var kept = messages;
-      if (!handlesRegex &&
-          hasCurrentUserMessage &&
+      if (hasCurrentUserMessage &&
           (rewriteUserMessage ?? retryPins == null) &&
           messages.isNotEmpty) {
         final written = messages.last.content;
-        final rewritten = await _rewriter.rewriteOne(
-          written,
-          rules,
-          stage: RegexStage.message,
-          placement: RegexPlacement.userInput,
-          depth: 0,
-          macros: macros,
-        );
+        final plugin = handlesRegex && regexRewrite != null
+            ? await _pluginRewrite(regexRewrite, [written], 'message')
+            : null;
+        final rewritten = plugin != null
+            ? plugin.first
+            : await _rewriter.rewriteOne(
+                written,
+                rules,
+                stage: RegexStage.message,
+                placement: RegexPlacement.userInput,
+                depth: 0,
+                macros: macros,
+              );
         // A message rewritten to nothing would leave nothing to answer.
         if (rewritten != written && rewritten.trim().isNotEmpty) {
           kept = [
@@ -175,13 +178,12 @@ final class ChatTurnPlanner {
         tokenizer: tokenizer,
         hasCurrentUserMessage: hasCurrentUserMessage,
         handlesWorldbooks: handlesWorldbooks,
-        handlesRegex: handlesRegex,
         regexMatcher: _matcher,
         messageCount: messageCount,
       );
       final lore = compiled.lore;
-      final sent = await _rewriter.rewrite(
-        [
+      final promptTexts =
+          <({String text, RegexPlacement placement, int? depth})>[
           for (final (index, message) in kept.indexed)
             (
               text: message.content,
@@ -206,11 +208,22 @@ final class ChatTurnPlanner {
               placement: RegexPlacement.worldInfo,
               depth: block.depth,
             ),
-        ],
-        rules,
-        stage: RegexStage.prompt,
-        macros: macros,
-      );
+      ];
+      final plugin = handlesRegex && regexRewrite != null
+          ? await _pluginRewrite(
+              regexRewrite,
+              [for (final item in promptTexts) item.text],
+              'prompt',
+            )
+          : null;
+      final sent =
+          plugin ??
+          await _rewriter.rewrite(
+            promptTexts,
+            rules,
+            stage: RegexStage.prompt,
+            macros: macros,
+          );
       // The same order they were handed over in.
       var next = kept.length;
       List<String> take(int count) => sent.sublist(next, next += count);
@@ -325,4 +338,18 @@ final class _NoMatcher implements RegexMatcher {
   @override
   Future<List<List<RegexHit>>> find(RegexPattern pattern, List<String> texts) =>
       throw const RegexFailure(RegexFailureKind.timeout);
+}
+
+/// 插件改写失败或长度不一致时回退宿主正则，不中断请求。
+Future<List<String>?> _pluginRewrite(
+  Future<List<String>> Function(List<String> texts, String stage) rewrite,
+  List<String> texts,
+  String stage,
+) async {
+  try {
+    final result = await rewrite(texts, stage);
+    return result.length == texts.length ? result : null;
+  } on Object {
+    return null;
+  }
 }

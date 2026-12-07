@@ -179,7 +179,6 @@ final class ChatResourceCompiler {
     PromptGenerationMode generationMode = PromptGenerationMode.normal,
     bool hasCurrentUserMessage = true,
     bool handlesWorldbooks = false,
-    bool handlesRegex = false,
     RegexMatcher? regexMatcher,
     WorldbookTokenizer? tokenizer,
   }) async {
@@ -195,7 +194,6 @@ final class ChatResourceCompiler {
         resources,
         WorldbookActivationResult(const ActivatedLore.none(), timing),
         generationMode,
-        handlesRegex: handlesRegex,
       );
     }
     final activation = await evaluateWorldbooksAsync(
@@ -254,9 +252,8 @@ final class ChatResourceCompiler {
   ChatResourceCompileResult _compiled(
     List<CatalogResource> resources,
     WorldbookActivationResult activation,
-    PromptGenerationMode generationMode, {
-    bool handlesRegex = false,
-  }) {
+    PromptGenerationMode generationMode,
+  ) {
     final preset = resources.whereType<Preset>().firstOrNull;
     return ChatResourceCompileResult(
       preset: preset?.copyWith(
@@ -268,7 +265,7 @@ final class ChatResourceCompiler {
       lore: activation.lore,
       timing: activation.timing,
       unappliedTokenBudgetBookIds: activation.unappliedTokenBudgetBookIds,
-      rules: handlesRegex ? const [] : rulesOf(resources),
+      rules: rulesOf(resources),
       pins: [
         for (final resource in resources)
           ChatResourcePin(

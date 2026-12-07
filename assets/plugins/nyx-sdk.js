@@ -356,6 +356,12 @@ export function createNyxSdk(transport, legacyGeneration) {
       }
       delete copy.attach; delete copy.buildSurface;
     }
+    if (typeof copy.rewrite === 'function') {
+      const rewrite = copy.rewrite, inner = typeof fn === 'function' ? fn : callbacks.get(fn);
+      fn = (args, guard, signal, scoped) => args && args.phase === 'rewrite'
+        ? rewrite(args, guard, signal) : inner?.(args, guard, signal, scoped);
+      delete copy.rewrite;
+    }
     if (operation === 'extensions.registerExporter' && copy.includeConversation === true) {
       const exporter = typeof fn === 'function' ? fn : callbacks.get(fn);
       if (!exporter) throw makeError('invalid_arguments');

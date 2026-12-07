@@ -568,7 +568,8 @@ final class _ScriptExporter implements NyxConversationExporter {
   }) async => _scriptBytes(await conversationCallback(document, isCurrent));
 }
 
-final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
+final class _ScriptCardRuntime
+    implements NyxCardRuntimeSurface, NyxCardTextRewriter {
   _ScriptCardRuntime(
     this.pluginId,
     Set<String> protocols,
@@ -585,12 +586,29 @@ final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
   )
   callback;
   final bool renderSurface;
+  NyxCardRuntimeRequest? _request;
+
+  @override
+  Future<List<String>> rewriteTexts(
+    List<String> texts, {
+    required String stage,
+  }) async {
+    final request = _request;
+    if (request == null) throw StateError('card runtime not attached');
+    final result = await callback(request, {
+      'phase': 'rewrite',
+      'stage': stage,
+      'texts': texts,
+    });
+    return _scriptStrings(result);
+  }
 
   @override
   Future<NyxRenderedContent?> buildSurface(
     NyxCardRuntimeRequest request,
   ) async {
     if (!renderSurface) return null;
+    _request = request;
     final result = await callback(request, {
       'phase': 'surface',
       'cardId': request.cardId,
@@ -602,6 +620,7 @@ final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
 
   @override
   Future<void> attach(NyxCardRuntimeRequest request) async {
+    _request = request;
     await callback(request, {
       'cardId': request.cardId,
       'protocol': request.protocol,

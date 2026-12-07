@@ -3414,6 +3414,16 @@ final class ChatNativePluginHost
   bool get cardRuntimeHandlesRegex =>
       _activeCardRuntimeResolution()?.handlesRegex ?? false;
 
+  NyxCardTextRewriter? get cardRuntimeTextRewriter {
+    final resolution = _activeCardRuntimeResolution();
+    final runtime = resolution?.runtime;
+    return resolution != null &&
+            resolution.handlesRegex &&
+            runtime is NyxCardTextRewriter
+        ? runtime as NyxCardTextRewriter
+        : null;
+  }
+
   /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
   Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) {
     if (!isCurrent) {
