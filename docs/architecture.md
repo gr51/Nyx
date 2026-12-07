@@ -16,11 +16,10 @@ Nyx 是本地优先的原生角色扮演应用，当前构建目标为 Android�
 | `plugins/bundled/` | 八项预装 ESM 插件的源码、manifest 和可信目录 |
 | `assets/plugins/bundled/` | 由插件源码生成的八项可安装 TPG 工件 |
 | `lib/features/native_card_plugins/` | NyxCard 蓝图、规则授权、诊断与卡内 ESM 承载，生产装配仍注入此贡献 |
-| `lib/features/tavern_format_plugin/`、`tavern_helper_plugin/`、`mvu_plugin/` | 旧 Dart 插件源码与历史数据映射。当前三项酒馆插件入口从 TPG 安装版本加载 |
 
 `lib/features/plugins/` 定义供扩展使用的 SDK 和宿主设施。`plugins/bundled/` 下每个目录定义一个具体插件包，包之间通过 manifest 声明依赖。
 
-历史酒馆 Dart 源码仍保留在工程中。数据层继续负责旧存档迁移，例如 `PresetMapper` 读取历史预设时调用 `migrateStPresetOrders` 升级顺序组。文件级图包含这些保留源码与数据迁移关系。
+旧酒馆 Dart 插件源码已删除，三项酒馆插件只从 TPG 安装版本加载。数据层继续负责旧存档迁移，例如 `PresetMapper` 读取历史预设时调用 `migrateStPresetOrders` 升级顺序组。
 
 ## 本体业务与扩展
 

@@ -33,7 +33,7 @@
 - 工件：`tool/pack_bundled_plugins.py` 连跑两次产物 0 字节差异；8 个 TPG 的成员与源码一致、摘要与生成目录一致，当前摘要未出现在历史摘要中。
 - 撤销：误新增的 `test/features/plugins/tavern_preset_variables_test.mjs`（sha256 `8193d95d…`）已删除且未入库；临时分析输出 `analyze.txt` 已删除。
 - 测试：按用户要求删除全部自动化测试（`test/`、`android/app/src/test/`、`scripts/test.ps1`），后续只做人工验收，不再新增测试。
-- 未做：设备验收（P5）、退役实现清理（C1—C5）与原生游玩主线（N1—N6）。
+- 未做：设备验收（P5）与原生游玩主线（N1—N6）；退役清理见第 1 节记录。
 
 ### 本轮插件源码的交接状态
 
@@ -59,6 +59,15 @@
 | C3 | 保留现役业务与历史数据读取 | 保留 `NativeCardSessionContribution`、规则授权、脚本面板、原生蓝图、存档迁移、启停偏好和卸载墓碑 |
 | C4 | 同步文档 | 移除已删源码对应的旧说明与失效链接；不将尚未删除写成已删除 |
 | C5 | 交接旧测试依赖影响 | 逐项列出仍导入退役实现的测试路径及原因；不修改测试、不加 analyzer 排除项掩盖 |
+
+### 退役清理结果（2026-12-08）
+
+- C1 已完成：删除 `lib/features/tavern_helper_plugin/`、`tavern_format_plugin/`、`mvu_plugin/`、`phone_plugin/`，删除前逐个核对仓库内导入，除目录自身与隔离门禁外无调用方；删除后 `flutter analyze lib tool` 0 错误 0 警告。
+- C2 已完成：动态事件 Dart 实现 `dynamic_story_events_native_plugin.dart` 与 `dynamic_story_events_extensions.dart` 未被任何组合点装配，随旧实现删除；旧 Slash 执行器 `chat_card_slash_commands.dart` 仅由退役的助手目录导入，已删除。`triggerSlash`、`/send`、`/trigger` 的 pipe 与原子语义仍未迁移（P1），只记在能力说明，不伪造迁移。
+- C2 待确认：`lib/features/native_card_plugins/` 的开场选择、编队与状态栏三个 Dart 插件及 `buildNativeCardBuiltinPlugins()` 没有生产构造点，`app.dart` 只注入 `NativeCardSessionContribution`。按 C3 保留，不计为生产装配，是否删除留给后续决定。
+- C3 保留：`NativeCardSessionContribution`、规则授权、脚本面板、原生蓝图、存档迁移（`PresetMapper` 顺序组升级）、启停偏好与卸载墓碑均在现役路径。
+- C4 已完成：`architecture.md`、`native-plugin-public-extensions.md`、`plugin-capability-audit.md` 移除旧目录说明，能力审计更新为本轮真实检查结果；源码图工具已按用户要求删除，不再生成。
+- C5 已完成：自动化测试已整体删除，仓库内不存在导入退役实现的测试路径，无需 analyzer 排除项。
 
 ## 2. 原生游玩主线
 
@@ -113,7 +122,7 @@
 ## 推进顺序
 
 1. 完成 D0—D5，建立可说明的提交基线。
-2. 执行 C1—C5，删除无现役用途的旧实现。
+2. 执行 C1—C5，删除无现役用途的旧实现（已完成，见第 1 节）。
 3. 主会话按 N1—N6 推进原生游玩；插件会话按 P 项独立推进，先交接共享文件。
 4. 原生契约稳定后推进 A1—A5 的制卡工具与助手。
 

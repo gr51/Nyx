@@ -2,11 +2,7 @@
 import 'dart:io';
 
 const _pluginDirs = {
-  'features/tavern_format_plugin/',
-  'features/phone_plugin/',
   'features/native_card_plugins/',
-  'features/mvu_plugin/',
-  'features/tavern_helper_plugin/',
 };
 const _compositionRoots = {
   'lib/app/di/',
@@ -14,8 +10,7 @@ const _compositionRoots = {
   // 内置目录是插件注册的唯一组合点。
   'lib/features/plugins/domain/services/builtin_native_plugin_catalog.dart',
 };
-/// MVU 插件自身的实现不算核心残留；插件目录内的符号由该插件持有。
-const _mvuPluginRoot = 'lib/features/mvu_plugin/';
+/// MVU 符号只允许出现在会话变量领域；插件侧实现在预装 ESM 包内。
 const _mvuSymbols = {
   'stat_data',
   'UpdateVariable',
@@ -54,8 +49,7 @@ Future<void> main(List<String> args) async {
       }
       for (final symbol in _mvuSymbols) {
         if (line.contains(symbol) &&
-            !relative.startsWith('lib/features/stories/domain/variables/') &&
-            !relative.startsWith(_mvuPluginRoot)) {
+            !relative.startsWith('lib/features/stories/domain/variables/')) {
           mvu++;
           report.add('MVU 残留 $relative：$line');
         }

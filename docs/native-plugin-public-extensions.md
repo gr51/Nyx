@@ -110,7 +110,7 @@ export async function activate(ctx) {
 
 接口定义分别位于 `plugins/domain/extensions`、`rules/domain/services`、`smart_import/domain/services`。插件不应直接操作 `ReplyVariableProjection.install`、`RuleImportInterpreters.instance` 或 `NativeStatusHudSources.instance`；注册租约、失败回滚和撤销由公开目录管理。
 
-当前生产 MVU 来自 `plugins/bundled/nyx-tavern-mvu/` 生成的 TPG 安装包。包通过公开接口登记变量更新语法、初始变量解释和状态宏来源，宿主将描述编译为同步消费者。`lib/features/mvu_plugin/` 保留旧 Dart 实现源码。
+当前生产 MVU 来自 `plugins/bundled/nyx-tavern-mvu/` 生成的 TPG 安装包。包通过公开接口登记变量更新语法、初始变量解释和状态宏来源，宿主将描述编译为同步消费者；旧 Dart 实现已删除。
 
 ## 卡与界面承载
 

@@ -57,7 +57,7 @@
 
 外部同步扩展的描述、限额、默认值及失败处理见 `native-plugin-public-extensions.md`。merge-patch 协议提供通用 JSON 变量更新。MVU 运算符由使用同一公开注册接口的 MVU 包定义。
 
-生产助手通过 `runtime-bridge.js` 装配作者 API，经 `public-dispatch.js` 进入公开 SDK。五项 `importRaw*`、全局正则有序集合替换、显示格式化与指定楼层刷新已补齐生产接线。`resource-client.js` 的 `missingContracts` 只保留当前原生模型或所有权契约不提供的能力：头像写入与托管 URI、角色与世界书的跨所有者原子提交、部分世界书设置与人设字段、角色正则启用设置，以及删除角色时同步删除聊天。不可用项仍明确报错，不将参数静默丢弃或伪装成功。
+生产助手通过 `runtime-bridge.js` 装配作者 API，经 `public-dispatch.js` 进入公开 SDK。五项 `importRaw*`、全局正则有序集合替换、显示格式化与指定楼层刷新已补齐生产接线。`resource-client.js` 的 `missingContracts` 只保留当前原生模型或所有权契约不提供的能力：头像写入与托管 URI、角色与世界书的跨所有者原子提交、部分世界书设置与人设字段、角色正则启用设置，以及删除角色时同步删除聊天。不可用项仍明确报错，不将参数静默丢弃或伪装成功。旧 Dart Slash 执行器已随退役目录删除；`triggerSlash`／`triggerSlashWithResult`、`/send`、`/trigger` 的 pipe 与原子语义尚未迁移（P1），当前不提供，也不在核心硬编码酒馆命令。
 
 ## 所有权与生产入口
 
@@ -68,7 +68,7 @@
 - `lib/features/plugins/domain/services/plugin_domain_extension_bindings.dart` 约束会话发布、注册身份与撤销。
 - `lib/features/plugins/data/services/nyx_declarative_extensions.dart` 将有界同步 JSON 描述编译为现有领域处理器。
 - `lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart` 与 `assets/plugins/nyx-sdk.js` 将外部 ESM 描述接入同一注册目录。
-- `plugins/bundled/nyx-tavern-mvu/index.js` 通过 `nyx.extensions` 注册投影、导入解释和 HUD 来源，生产从真实 TPG 安装版本加载。`lib/features/mvu_plugin/` 保留旧 Dart 实现源码。
+- `plugins/bundled/nyx-tavern-mvu/index.js` 通过 `nyx.extensions` 注册投影、导入解释和 HUD 来源，生产从真实 TPG 安装版本加载；旧 Dart 实现已从仓库删除。
 
 ### 业务所有者与页面协调
 
@@ -121,7 +121,7 @@
 
 ## 本次补齐的验证状态
 
-上述追加接线尚未取得命令行检查结果：当前命令运行器连 `pwd` 都在初始化时退出，报 Bash 第 80 行单引号未闭合（unexpected EOF）。因此没有执行测试，也未能执行 Dart 分析、JS 语法检查、`git diff --check` 或 `tool/pack_bundled_plugins.py`。本次新增源码尚未同步到 TPG 与生成摘要，不能据此声称安装工件已更新。下面的历史检查结果不覆盖本次追加改动。
+上述追加接线已实际检查：`flutter analyze lib tool` 0 错误、0 警告、6 条 info；63 个 JS 文件 `node --check` 通过；8 个 TPG 由打包工具重新生成，ZIP 成员与源码一致、目录摘要与历史摘要一致，重复打包 0 差异；生产源码 `git diff --check` 通过。设备交互、安装升级和沙箱运行时行为仍未验收。
 
 ## 上次已记录的验证结果
 
@@ -136,6 +136,6 @@
 | 生产源码 `git diff --check` | 通过，Git 提示工作树换行转换 |
 | 测试文件指纹 | 470 个文件与本轮起点一致 |
 
-测试工作由用户负责。该表仅为历史基线，不代表本次新增接线已验证。
+测试工作由用户负责。该表仅为历史基线，不代表本次新增接线已验证。2026-12-08 晚些时候已按用户要求删除全部自动化测试与退役 Dart 插件目录，测试指纹不再作为门禁。
 
 设备验收范围包括纯逻辑包执行、HTML 点击及导航限制、卡表面更新、两个会话同时启用同一包、候选切换与停止／续写、生成取消、激活中途失败、旧文档重载、同 ID 注册替换，以及停用或卸载后的句柄和异步结果失效。设备执行结果待用户记录。
