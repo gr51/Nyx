@@ -26,6 +26,8 @@ function scanHistory(messages, turn) {
 
 export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
   const ownedKeys = new Set();
+  const effects = new Map();
+  let effectsCard = null;
   const encoder = new TextEncoder();
   let serial = 0;
   let tail = Promise.resolve();
@@ -60,6 +62,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           const [messages, selection] = await Promise.all([sdk.chat.readMessages(1024), sdk.resources.selection()]);
           check();
           if (selection.characterId !== cardId()) return fragments;
+          if (effectsCard !== selection.characterId) { effectsCard = selection.characterId; effects.clear(); }
           const sessionIds = selection.worldbookIds ?? [];
           const ids = [...new Set([
             ...(selection.characterWorldbookId && !sessionIds.includes(selection.characterWorldbookId) ? [selection.characterWorldbookId] : []),
@@ -79,7 +82,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           const blocks = activateWorldbook(entries, history.messages, history.userText, {
             scanDepth: settings.worldbookScanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
             recursive: settings.worldbookRecursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
-            seed: Math.random(),
+            state: effects, turn: turn.messageCount, seed: Math.random(),
           });
           const latest = await sdk.resources.selection();
           check();
