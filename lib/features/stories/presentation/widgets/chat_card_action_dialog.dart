@@ -1,6 +1,6 @@
 // 由原生会话确认卡片提案，用户可编辑回复或明确选择续写后再使用模型。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
 
 Future<String?> confirmChatCardAction(
   BuildContext context,

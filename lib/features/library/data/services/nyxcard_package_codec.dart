@@ -4,7 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
 import 'package:nyx/core/platform/local_document_port.dart';
 
 import '../../domain/models/character_card.dart';

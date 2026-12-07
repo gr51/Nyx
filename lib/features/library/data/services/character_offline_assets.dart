@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
 import 'package:nyx/core/storage/strict_json.dart';
 
 import 'character_offline_font.dart';

@@ -2,10 +2,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_failure.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_script_sandbox.dart';
 

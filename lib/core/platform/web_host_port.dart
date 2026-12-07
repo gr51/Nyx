@@ -1,7 +1,7 @@
 // 定义卡片与插件 Web 宿主的纯 Dart 控制命令及可选共享能力契约。
-import 'compatibility/background_scripts.dart';
-import 'compatibility/compatibility_assets.dart';
-import 'compatibility/compatibility_projection.dart';
+import 'script_sandbox/background_scripts.dart';
+import 'script_sandbox/compatibility_assets.dart';
+import 'script_sandbox/compatibility_projection.dart';
 import 'web_host_lifecycle.dart';
 
 export 'web_host_lifecycle.dart';

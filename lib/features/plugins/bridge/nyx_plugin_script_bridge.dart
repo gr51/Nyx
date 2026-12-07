@@ -4,21 +4,21 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
-import '../../../chat_resources/data/services/resource_catalog_mapper.dart';
-import '../../../chat_resources/domain/models/resource_catalog_snapshot.dart';
-import '../../../chat_resources/domain/repositories/resource_catalog_repository.dart';
-import '../../../library/data/services/nyx_character_import.dart';
-import '../../../stories/data/services/chat_import_draft_codec.dart';
-import '../../../tables/domain/models/table_batch.dart';
-import '../../../tables/domain/models/table_row.dart';
-import '../../domain/extensions/nyx_plugin_extensions.dart';
-import 'nyx_declarative_extensions.dart';
-import '../../domain/models/plugin_abi_v2.dart';
-import '../../domain/models/plugin_package.dart';
-import '../../domain/repositories/plugin_file_repository.dart';
-import '../../domain/repositories/plugin_session_state_repository.dart';
-import '../../domain/services/nyx_event_bus.dart';
-import '../../domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/library/data/services/nyx_character_import.dart';
+import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
+import 'package:nyx/features/tables/domain/models/table_batch.dart';
+import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/plugins/data/services/nyx_declarative_extensions.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_file_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 part 'nyx_plugin_script_bridge_bytes.dart';
 part 'nyx_plugin_script_bridge_data.dart';

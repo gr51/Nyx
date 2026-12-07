@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
-import 'compatibility/android_compatibility_view.dart'
+import 'script_sandbox/android_compatibility_view.dart'
     show compatibilitySurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
 import 'web_host_port.dart';

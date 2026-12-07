@@ -1,8 +1,8 @@
 // 从当前会话的可见消息中提取供插件沙箱使用的文档和消息身份。
 import 'dart:convert';
 
-import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
-import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';

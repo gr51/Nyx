@@ -1,6 +1,6 @@
 // 将卡片源码折叠为阅读提示，并清理会话列表中的常见元标记；不改存储原文。
-import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
-import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_failure.dart';
+import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
 
 import '../../domain/services/reply_variable_projection.dart';
 

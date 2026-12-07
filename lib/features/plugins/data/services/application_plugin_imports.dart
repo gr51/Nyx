@@ -14,7 +14,7 @@ import '../../domain/repositories/plugin_package_repository.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../../domain/services/nyx_event_bus.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
-import 'nyx_plugin_script_bridge.dart';
+import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart';
 
 final class ApplicationPluginImports implements BackupWriterLifecycleOwner {
   ApplicationPluginImports(this._packages, this._states);

@@ -5,12 +5,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/compatibility/android_compatibility_view.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
-import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/core/platform/script_sandbox/android_compatibility_view.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_surface.dart';
+import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
 import 'package:nyx/core/platform/web_host_port.dart';
 
 import '../../domain/services/nyx_plugin_sdk.dart';

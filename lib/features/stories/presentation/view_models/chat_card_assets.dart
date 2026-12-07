@@ -1,8 +1,8 @@
 // 为兼容卡片面装配当前角色的托管静态素材和获准会话的应用包脚本。
 import 'dart:typed_data';
 
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_offline_catalog.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/compatibility_offline_catalog.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 

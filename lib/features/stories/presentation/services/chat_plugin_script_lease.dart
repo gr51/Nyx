@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
-import 'package:nyx/features/plugins/data/services/nyx_plugin_script_bridge.dart';
+import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
