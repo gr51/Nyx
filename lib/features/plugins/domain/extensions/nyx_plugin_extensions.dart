@@ -127,7 +127,10 @@ abstract interface class NyxCardRuntime {
 
 /// 可选的文本改写扩展；声明 handlesRegex 的运行时接管提示词阶段的正则。
 abstract interface class NyxCardTextRewriter {
-  Future<List<String>> rewriteTexts(List<String> texts, {required String stage});
+  Future<List<String>> rewriteTexts(
+    List<({String text, String placement, int? depth})> texts, {
+    required String stage,
+  });
 }
 
 /// 可选的卡片界面扩展；与执行实例分离，未提供时保留宿主会话界面。

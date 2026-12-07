@@ -104,7 +104,11 @@ final class ChatTurnPlanner {
     bool hasCurrentUserMessage = true,
     bool handlesWorldbooks = false,
     bool handlesRegex = false,
-    Future<List<String>> Function(List<String> texts, String stage)? regexRewrite,
+    Future<List<String>> Function(
+      List<({String text, String placement, int? depth})> texts,
+      String stage,
+    )?
+    regexRewrite,
     MacroContext? macros,
     CharacterCard? character,
     ChatPromptVariables? promptVariables,
@@ -141,7 +145,11 @@ final class ChatTurnPlanner {
           messages.isNotEmpty) {
         final written = messages.last.content;
         final plugin = handlesRegex && regexRewrite != null
-            ? await _pluginRewrite(regexRewrite, [written], 'message')
+            ? await _pluginRewrite(
+                regexRewrite,
+                [(text: written, placement: 'userInput', depth: 0)],
+                'message',
+              )
             : null;
         final rewritten = plugin != null
             ? plugin.first
@@ -212,7 +220,14 @@ final class ChatTurnPlanner {
       final plugin = handlesRegex && regexRewrite != null
           ? await _pluginRewrite(
               regexRewrite,
-              [for (final item in promptTexts) item.text],
+              [
+                for (final item in promptTexts)
+                  (
+                    text: item.text,
+                    placement: item.placement.name,
+                    depth: item.depth,
+                  ),
+              ],
               'prompt',
             )
           : null;
@@ -342,8 +357,12 @@ final class _NoMatcher implements RegexMatcher {
 
 /// 插件改写失败或长度不一致时回退宿主正则，不中断请求。
 Future<List<String>?> _pluginRewrite(
-  Future<List<String>> Function(List<String> texts, String stage) rewrite,
-  List<String> texts,
+  Future<List<String>> Function(
+    List<({String text, String placement, int? depth})> texts,
+    String stage,
+  )
+  rewrite,
+  List<({String text, String placement, int? depth})> texts,
   String stage,
 ) async {
   try {

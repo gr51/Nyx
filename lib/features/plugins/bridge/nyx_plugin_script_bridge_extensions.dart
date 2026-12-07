@@ -590,7 +590,7 @@ final class _ScriptCardRuntime
 
   @override
   Future<List<String>> rewriteTexts(
-    List<String> texts, {
+    List<({String text, String placement, int? depth})> texts, {
     required String stage,
   }) async {
     final request = _request;
@@ -598,7 +598,14 @@ final class _ScriptCardRuntime
     final result = await callback(request, {
       'phase': 'rewrite',
       'stage': stage,
-      'texts': texts,
+      'texts': [
+        for (final item in texts)
+          {
+            'text': item.text,
+            'placement': item.placement,
+            'depth': item.depth,
+          },
+      ],
     });
     return _scriptStrings(result);
   }

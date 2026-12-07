@@ -6,6 +6,7 @@ import {resolveStaticCardReply} from './static-card-reply.js';
 import {renderStaticCardDocument} from './static-document.js';
 import {backgroundScripts} from './scripts.js';
 import {createWorldbookPromptProcessor} from './worldbook-prompt.js';
+import {createRegexRewriter} from './regex-rewrite.js';
 
 const protocols = Object.freeze(['tavernCompatibility']);
 
@@ -20,6 +21,7 @@ export async function activate({sdk: nyx, root}) {
   };
   const dispatch = createPublicDispatcher(() => !closed);
   const worldbooks = createWorldbookPromptProcessor(nyx, () => !closed && semanticsTakeover, () => attachedCardId);
+  const rewriteTexts = createRegexRewriter(nyx, () => !closed && semanticsTakeover);
   const dispose = async () => {
     if (closed) return;
     closed = true;
@@ -56,6 +58,7 @@ export async function activate({sdk: nyx, root}) {
     const cardRuntime = {
       protocols,
       attach(request) { check(request); attachedCardId = request.cardId; },
+      rewrite: rewriteTexts,
       async buildSurface(request, guard, signal, scopedCall) {
         check(request);
         if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
@@ -94,7 +97,7 @@ export async function activate({sdk: nyx, root}) {
         semanticsTakeover = enabled;
         attachedCardId = null;
         nextCard = await nyx.extensions.registerCardRuntime({...cardRuntime,
-          ...(enabled ? {handlesWorldbooks: true} : {}),
+          ...(enabled ? {handlesWorldbooks: true, handlesRegex: true} : {}),
         });
       } catch (error) {
         semanticsTakeover = previous;

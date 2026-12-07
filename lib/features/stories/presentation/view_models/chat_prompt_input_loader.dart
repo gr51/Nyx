@@ -356,7 +356,11 @@ final class _ChatPromptInputLoader {
         model._cardRuntimeHandlesWorldbooks?.call() ?? false;
     final handlesRegex = model._cardRuntimeHandlesRegex?.call() ?? false;
     final rewriter = model._cardRuntimeTextRewriter?.call();
-    Future<List<String>> Function(List<String>, String)? regexRewrite;
+    Future<List<String>> Function(
+      List<({String text, String placement, int? depth})>,
+      String,
+    )?
+    regexRewrite;
     if (rewriter != null) {
       regexRewrite = (texts, stage) =>
           rewriter.rewriteTexts(texts, stage: stage);
