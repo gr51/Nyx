@@ -33,13 +33,26 @@ export function createSlashApi({api, fail}) {
       if (name === 'trigger') {
         const generated = await api.generate({});
         if (typeof generated === 'string' && generated) {
-          await api.createChatMessages([{role: 'assistant', content: generated}]);
+          await api.createChatMessages([{role: 'assistant', message: generated}]);
           pipe = generated;
         } else pipe = '';
         continue;
       }
       if (name === 'send') {
-        await api.createChatMessages([{role: 'user', content: argument}]);
+        await api.createChatMessages([{role: 'user', message: argument}]);
+        pipe = '';
+        continue;
+      }
+      if (name === 'sys' || name === 'comment') {
+        await api.createChatMessages([{role: 'system', message: argument, is_hidden: name === 'comment'}]);
+        pipe = '';
+        continue;
+      }
+      if (name === 'sendas') {
+        const index = argument.indexOf('=');
+        if (index <= 0) fail('invalid');
+        await api.createChatMessages([{role: 'assistant', name: argument.slice(0, index).trim(),
+          message: argument.slice(index + 1)}]);
         pipe = '';
         continue;
       }
