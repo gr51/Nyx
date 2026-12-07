@@ -6,6 +6,7 @@ import {createStateApi} from './state-api.js';
 import {createLocalApi} from './local-api.js';
 import {createScriptApi} from './script-api.js';
 import {createGenerationApi} from './generation-api.js';
+import {createSlashApi} from './slash.js';
 import {createResourceApi} from './resource-client.js';
 import {createDocumentRuntime} from './document-runtime.js';
 
@@ -59,6 +60,7 @@ function installRuntime(seed, factories, version) {
   const api = {...author.api, ...state.api, ...resources.api, ...scripts.api, ...local.api};
   const generation = factories.generation({check, fail, clone, request, readSnapshot: state.readSnapshot, flush, api, author});
   Object.assign(api, generation.api);
+  Object.assign(api, createSlashApi({api, fail}));
   const messageId = () => {
     check(); const index = window.__nyxCardMessageIndex;
     if (!Number.isSafeInteger(index) || index < 0 || index >= state.readSnapshot().messages.length) fail('not_found');
