@@ -873,13 +873,20 @@ final class _PluginHostRun {
 /// 执行实例独占的 Pigeon 控制端；分配与释放由平台管理器完成。
 final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
   _PluginHostBinding(this._suffix)
-    : host = web_host.NyxPluginHostApi(messageChannelSuffix: _suffix);
+    : host = web_host.NyxPluginHostApi(messageChannelSuffix: _suffix) {
+    // 原生创建可能在 listen 之前回调；先注册处理器，关闭状态下回错误应答。
+    web_host.NyxPluginHostCallbackApi.setUp(
+      this,
+      messageChannelSuffix: _suffix,
+    );
+  }
 
   static final _manager = web_host.NyxPluginRuntimeManagerApi();
   final String _suffix;
   final web_host.NyxPluginHostApi host;
   Future<void>? _allocation;
   bool _closed = false;
+  int _pending = 0;
   Future<Object?> Function(String method, String arguments)? _receive;
 
   Future<void> allocate() => _allocation ??= _manager.create(_suffix);
@@ -888,30 +895,34 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
     Future<Object?> Function(String method, String arguments) receive,
   ) {
     _receive = receive;
-    web_host.NyxPluginHostCallbackApi.setUp(
-      this,
-      messageChannelSuffix: _suffix,
-    );
   }
 
   void close() {
     if (_closed) return;
     _closed = true;
     _receive = null;
-    web_host.NyxPluginHostCallbackApi.setUp(
-      null,
-      messageChannelSuffix: _suffix,
-    );
+    unawaited(_teardown());
+  }
+
+  /// 通道在进程内保持注册；关闭后回调统一回错误应答，
+  /// 不再注销处理器，避免在途 Pigeon 调用收到 null 回复。
+  Future<void> _teardown() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (_pending > 0 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     // 原生 create/dispose 同在主线程串行提交；回收不等待可能丢失的 create 回执。
-    unawaited(_manager.dispose(_suffix).catchError((Object _) {}));
+    await _manager.dispose(_suffix).catchError((Object _) {});
   }
 
   Future<Object?> _dispatch(String method, String arguments) {
-    final receive = _receive;
-    if (receive == null) {
+    if (_closed || _receive == null) {
       throw PlatformException(code: 'stale_or_denied');
     }
-    return receive(method, arguments);
+    _pending++;
+    return Future<Object?>.sync(() => _receive!(method, arguments)).whenComplete(
+      () => _pending--,
+    );
   }
 
   @override
