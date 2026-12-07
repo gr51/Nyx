@@ -56,6 +56,26 @@ export function createSlashApi({api, fail}) {
         pipe = '';
         continue;
       }
+      if (name === 'stop') {
+        api.stopAllGeneration();
+        pipe = '';
+        continue;
+      }
+      if (name === 'listvar') {
+        pipe = Object.keys(api.getVariables()).join(' ');
+        continue;
+      }
+      if (name === 'mulvar' || name === 'divvar') {
+        const index = argument.indexOf('=');
+        if (index <= 0) fail('invalid');
+        const key = argument.slice(0, index).trim(), value = Number(argument.slice(index + 1));
+        if (!Number.isFinite(value) || name === 'divvar' && value === 0) fail('invalid');
+        const current = api.getVariables();
+        const next = String(Number(current[key] ?? 0) * (name === 'mulvar' ? value : 1 / value));
+        api.replaceVariables({...current, [key]: next});
+        pipe = next;
+        continue;
+      }
       fail('unsupported');
     }
     return pipe;
