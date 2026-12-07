@@ -5,11 +5,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-Future<void> writeTakeoverDebug(Map<String, Object?> values) async {
+Future<void> writeTakeoverDebug(
+  Map<String, Object?> values, {
+  String name = 'nyx-takeover-debug.json',
+}) async {
   if (!kDebugMode) return;
   try {
     final directory = await getApplicationDocumentsDirectory();
-    final file = File('${directory.path}/nyx-takeover-debug.json');
+    final file = File('${directory.path}/$name');
     await file.writeAsString(
       jsonEncode({...values, 'at': DateTime.now().toIso8601String()}),
       flush: true,

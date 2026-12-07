@@ -172,6 +172,19 @@ final class _ChatPromptInputLoader {
       nativeInjections = List<NyxPromptInjection>.unmodifiable(
         native ? model._nativePluginInjections?.call() ?? const [] : const [],
       );
+      if (kDebugMode && native) {
+        unawaited(
+          writeTakeoverDebug(name: 'nyx-injection-debug.json', {
+            'sessionId': session.id,
+            'injected': nativeInjections.length,
+            'worldbookInjections': nativeInjections
+                .where((item) => item.key.startsWith('tavern-worldbook:'))
+                .length,
+            'promptFragments': nativePrompts.length,
+            'activePlugins': model._debugActivePlugins?.call() ?? const [],
+          }),
+        );
+      }
       if (native) {
         model._nativePromptSnapshots[attempt] = nativeInjections;
       }
