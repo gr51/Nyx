@@ -9,6 +9,7 @@ import android.os.Message
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.webkit.*
 import android.widget.FrameLayout
 import androidx.webkit.WebMessageCompat
@@ -219,7 +220,10 @@ internal class LocalPluginRuntime(
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<android.net.Uri>>, p: FileChooserParams): Boolean {
                 cb.onReceiveValue(null); return true
             }
-            override fun onConsoleMessage(message: ConsoleMessage) = true
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                Log.w("NyxPluginConsole", "${message.message()} @${message.sourceId()}:${message.lineNumber()}")
+                return true
+            }
             override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
                 callback.onCustomViewHidden()
             }

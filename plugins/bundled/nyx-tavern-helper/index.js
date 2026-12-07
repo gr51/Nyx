@@ -12,6 +12,8 @@ const protocols = Object.freeze(['tavernCompatibility']);
 
 export async function activate({sdk: nyx, root}) {
   const registrations = [];
+  const step = async value => { try { await nyx.storage.set('debug.step', value); } catch (_) {} };
+  await step('start');
   let closed = false, semanticsTakeover = false, attachedCardId = null;
   let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
   let settingsTail = Promise.resolve();
@@ -84,6 +86,7 @@ export async function activate({sdk: nyx, root}) {
         };
       },
     };
+    await step('card');
     const applySettings = async () => {
       const enabled = await nyx.settings.get('semanticsTakeover') === true;
       if (closed || cardRegistration && enabled === semanticsTakeover) return;
@@ -116,15 +119,21 @@ export async function activate({sdk: nyx, root}) {
       }
       try { await oldCard?.dispose(); } catch (_) {}
     };
-    registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置', iconName: 'settings'}));
-    unsubscribeSettings = await nyx.settings.subscribe(() => {
-      const cleared = worldbooks.clear();
-      settingsTail = settingsTail.then(() => cleared).then(applySettings).catch(() => {});
-    });
+    try {
+      registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置'}));
+    } catch (_) {}
+    try {
+      unsubscribeSettings = await nyx.settings.subscribe(() => {
+        const cleared = worldbooks.clear();
+        settingsTail = settingsTail.then(() => cleared).then(applySettings).catch(() => {});
+      });
+    } catch (_) {}
     settingsTail = settingsTail.then(applySettings);
     await settingsTail;
+    await step('ready');
     return {dispose};
   } catch (error) {
+    console.error('[nyx-tavern-helper] activate failed', error);
     await dispose();
     throw error;
   }

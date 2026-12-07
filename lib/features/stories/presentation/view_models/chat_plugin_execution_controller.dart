@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/platform/takeover_debug.dart';
 import 'package:flutter/widgets.dart' show TextEditingController;
 import 'package:nyx/core/platform/local_plugin_execution_manager.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
@@ -225,6 +226,16 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     final states = _states;
     final host = _nativeHost;
     bool current() => _current(slot, token, readLease, scopeGeneration);
+    void debug(String reason) {
+      if (kDebugMode) {
+        unawaited(
+          writeTakeoverDebug(
+            {'plugin': grant.id, 'reason': reason},
+            name: 'nyx-plugin-debug.json',
+          ),
+        );
+      }
+    }
     slot.name = grant.id;
     try {
       // 授权冻结摘要，工坊升级不会替换仍被本会话引用的版本。
@@ -232,21 +243,23 @@ final class ChatPluginExecutionController extends ChangeNotifier {
         grant.id,
         grant.digest,
       );
-      if (!current()) return;
+      if (!current()) return debug('stale_before_install');
       if (installation.manifest.id != grant.id ||
           installation.digest != grant.digest) {
-        return;
+        return debug('digest_mismatch');
       }
       final manifest = installation.manifest;
       final approved = {
         for (final capability in installation.grantedCapabilities)
           if (manifest.capabilities.contains(capability)) capability.id,
       };
-      if (!approved.containsAll(grant.capabilities)) return;
+      if (!approved.containsAll(grant.capabilities)) {
+        return debug('capability_not_approved');
+      }
       slot.name = manifest.name;
       slot.dependencies = installationDependencyIds(manifest.contributions);
       final files = await packages.readRuntimeFiles(grant.id, grant.digest);
-      if (!current()) return;
+      if (!current()) return debug('stale_after_files');
       final scope = PluginStateScope(
         sessionId: token.sessionId,
         pluginId: grant.id,
@@ -271,7 +284,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       if (!current()) return;
       final sdk = manifest.abiVersion == PluginApi.abiVersionV2;
       slot.script = sdk;
-      if (sdk && (host == null || !host.isCurrent)) return;
+      if (sdk && (host == null || !host.isCurrent)) return debug('host_missing');
       late final LocalPluginRuntime created;
       final script = sdk
           ? ChatPluginScriptLease(
@@ -336,6 +349,14 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       );
       created.state.addListener(() {
         if (!current()) return;
+        if (kDebugMode) {
+          unawaited(
+            writeTakeoverDebug(
+              {'plugin': grant.id, 'state': created.state.value.name, 'error': created.failure},
+              name: 'nyx-plugin-debug.json',
+            ),
+          );
+        }
         switch (created.state.value) {
           case PluginRuntimeState.loading:
             if (slot.activation.isCompleted) {

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
+import 'takeover_debug.dart';
 import 'script_sandbox/android_sandbox_view.dart'
     show sandboxSurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
@@ -580,6 +581,14 @@ class LocalPluginRuntime
         hostRun.adapter.publishLifecycle(WebHostLifecycleState.ready);
         unawaited(_drainEvents(run));
       } else {
+        if (kDebugMode) {
+          unawaited(
+            writeTakeoverDebug(
+              {'status': status, 'detail': m.toString()},
+              name: 'nyx-runtime-debug.json',
+            ),
+          );
+        }
         _failRun(
           run,
           const {
