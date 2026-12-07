@@ -396,6 +396,17 @@ final class _ChatPromptInputLoader {
           'regex': handlesRegex,
           'rewriter': rewriter != null,
           'activePlugins': model._debugActivePlugins?.call() ?? const [],
+          'grants': [
+            for (final grant in session.pluginGrants)
+              {
+                'id': grant.id,
+                'digest': grant.digest,
+                'active': switch (model.captureSettings()) {
+                  final token? => model.isPluginGrantActive(token, grant),
+                  null => false,
+                },
+              },
+          ],
         }),
       );
     }
