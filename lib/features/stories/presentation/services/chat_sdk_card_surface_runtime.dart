@@ -9,7 +9,7 @@ import '../widgets/chat_inline_card_scope.dart';
 import '../widgets/chat_markdown_body.dart';
 import 'chat_card_surface_runtime.dart';
 import 'chat_conversation_sandbox.dart';
-import 'chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 
 /// SDK 运行时表面适配器保持稳定身份，宿主变化只替换其当前 registry。
 final class ChatSdkCardSurfaceRuntime implements ChatCardSurfaceRuntime {

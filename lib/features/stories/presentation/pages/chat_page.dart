@@ -32,7 +32,7 @@ import 'package:nyx/features/stories/domain/repositories/card_storage_repository
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
-import '../services/chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 import '../services/chat_card_session_adapter.dart';
 import '../services/chat_page_actions.dart';
 import '../services/chat_sdk_card_surface_runtime.dart';

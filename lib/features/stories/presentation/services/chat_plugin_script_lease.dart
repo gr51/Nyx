@@ -5,7 +5,7 @@ import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/features/plugins/data/services/nyx_plugin_script_bridge.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
-import 'chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 
 /// 安装插件和原生卡脚本只共享能力接线，不感知任何特定插件业务。
 final class ChatPluginScriptLease {

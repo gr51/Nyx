@@ -15,7 +15,7 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_re
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/services/chat_session_read_source.dart';
-import '../services/chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 import '../services/chat_plugin_script_lease.dart';
 import '../services/chat_script_release.dart';
 import 'chat_plugin_generation_controller.dart';

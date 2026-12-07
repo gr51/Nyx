@@ -13,7 +13,7 @@ import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_session_routes.dart';
 
-import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/presentation/services/chat_plugin_script_lease.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 

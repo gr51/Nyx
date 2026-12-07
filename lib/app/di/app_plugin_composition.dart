@@ -1,6 +1,6 @@
 // 为显式注入的原生 SDK 扩展缓存注册配置，预装业务插件由包运行时加载。
-import 'package:nyx/features/plugins/domain/services/builtin_native_plugin_catalog.dart';
-import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/plugins/public/nyx_plugin_public.dart';
 
 final class AppPluginComposition {
   AppPluginComposition({BuiltinNativePluginCatalog? catalog})
