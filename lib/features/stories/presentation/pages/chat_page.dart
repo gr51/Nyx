@@ -544,6 +544,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         cardRuntimeHandlesRegex: () =>
             _nativePluginHost?.cardRuntimeHandlesRegex ?? false,
         cardRuntimeTextRewriter: () => _nativePluginHost?.cardRuntimeTextRewriter,
+        debugActivePlugins: () =>
+            _nativePluginHost?.debugActivePluginIds ?? const [],
       );
       _model = _chatScope!.read(chatViewModelProvider(create));
       _createSessionContribution();

@@ -384,10 +384,19 @@ final class _ChatPromptInputLoader {
         model._cardRuntimeHandlesWorldbooks?.call() ?? false;
     final handlesRegex = model._cardRuntimeHandlesRegex?.call() ?? false;
     final rewriter = model._cardRuntimeTextRewriter?.call();
-    if (kDebugMode && (handlesWorldbooks || handlesRegex)) {
+    if (kDebugMode) {
       debugPrint(
         'NYX_TAKEOVER worldbooks=$handlesWorldbooks regex=$handlesRegex '
         'rewriter=${rewriter != null}',
+      );
+      unawaited(
+        writeTakeoverDebug({
+          'sessionId': session.id,
+          'worldbooks': handlesWorldbooks,
+          'regex': handlesRegex,
+          'rewriter': rewriter != null,
+          'activePlugins': model._debugActivePlugins?.call() ?? const [],
+        }),
       );
     }
     Future<List<String>> Function(

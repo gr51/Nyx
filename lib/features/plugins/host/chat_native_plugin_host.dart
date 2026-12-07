@@ -3425,6 +3425,9 @@ final class ChatNativePluginHost
   bool get cardRuntimeHandlesRegex =>
       _activeCardRuntimeResolution()?.handlesRegex ?? false;
 
+  List<String> get debugActivePluginIds =>
+      registry.activePluginIds.toList(growable: false);
+
   NyxCardTextRewriter? get cardRuntimeTextRewriter {
     final resolution = _activeCardRuntimeResolution();
     final runtime = resolution?.runtime;

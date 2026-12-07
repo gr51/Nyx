@@ -12,6 +12,7 @@ import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/core/platform/takeover_debug.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
@@ -200,6 +201,7 @@ final class ChatViewModel extends ChangeNotifier
     this._cardRuntimeHandlesWorldbooks,
     this._cardRuntimeHandlesRegex,
     this._cardRuntimeTextRewriter,
+    this._debugActivePlugins,
     this._tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _defaultMaxTokens = generation is ChatGenerationDefaults
@@ -321,6 +323,7 @@ final class ChatViewModel extends ChangeNotifier
   final bool Function()? _cardRuntimeHandlesWorldbooks;
   final bool Function()? _cardRuntimeHandlesRegex;
   final NyxCardTextRewriter? Function()? _cardRuntimeTextRewriter;
+  final List<String> Function()? _debugActivePlugins;
 
   bool get cardRuntimeHandlesRegex => _cardRuntimeHandlesRegex?.call() ?? false;
 
