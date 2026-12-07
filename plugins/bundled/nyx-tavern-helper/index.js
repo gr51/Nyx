@@ -5,21 +5,30 @@ import {fail} from './protocol.js';
 import {resolveStaticCardReply} from './static-card-reply.js';
 import {renderStaticCardDocument} from './static-document.js';
 import {backgroundScripts} from './scripts.js';
+import {createWorldbookPromptProcessor} from './worldbook-prompt.js';
 
 const protocols = Object.freeze(['tavernCompatibility']);
 
 export async function activate({sdk: nyx, root}) {
   const registrations = [];
-  let closed = false;
+  let closed = false, semanticsTakeover = false, attachedCardId = null;
+  let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
+  let settingsTail = Promise.resolve();
   const check = request => {
     if (closed) fail('stale_context');
     if (!protocols.includes(request.protocol)) fail('unsupported');
   };
   const dispatch = createPublicDispatcher(() => !closed);
+  const worldbooks = createWorldbookPromptProcessor(nyx, () => !closed && semanticsTakeover, () => attachedCardId);
   const dispose = async () => {
     if (closed) return;
     closed = true;
     dispatch.dispose();
+    try { await unsubscribeSettings?.(); } catch (_) {}
+    await settingsTail.catch(() => {});
+    try { await worldbooks.clear(); } catch (_) {}
+    try { await promptRegistration?.dispose(); } catch (_) {}
+    try { await cardRegistration?.dispose(); } catch (_) {}
     for (const registration of registrations.reverse()) {
       try { await registration.dispose(); } catch (_) {}
     }
@@ -44,9 +53,9 @@ export async function activate({sdk: nyx, root}) {
         return renderStaticCardDocument(request, signal, () => !closed);
       },
     }));
-    registrations.push(await nyx.extensions.registerCardRuntime({
+    const cardRuntime = {
       protocols,
-      attach(request) { check(request); },
+      attach(request) { check(request); attachedCardId = request.cardId; },
       async buildSurface(request, guard, signal, scopedCall) {
         check(request);
         if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
@@ -71,7 +80,46 @@ export async function activate({sdk: nyx, root}) {
           backgroundScripts: backgroundScripts(document?.content),
         };
       },
-    }));
+    };
+    const applySettings = async () => {
+      const enabled = await nyx.settings.get('semanticsTakeover') === true;
+      if (closed || cardRegistration && enabled === semanticsTakeover) return;
+      const previous = semanticsTakeover, previousCard = attachedCardId;
+      let nextPrompt = null, nextCard;
+      try {
+        if (enabled && !promptRegistration) nextPrompt = await nyx.extensions.registerPromptProcessor({
+          id: 'tavern-worldbooks', priority: 0, callback: worldbooks.process,
+        });
+        if (closed) { await nextPrompt?.dispose(); return; }
+        semanticsTakeover = enabled;
+        attachedCardId = null;
+        nextCard = await nyx.extensions.registerCardRuntime({...cardRuntime,
+          ...(enabled ? {handlesWorldbooksAndRegex: true} : {}),
+        });
+      } catch (error) {
+        semanticsTakeover = previous;
+        attachedCardId = previousCard;
+        try { await nextPrompt?.dispose(); } catch (_) {}
+        throw error;
+      }
+      const oldCard = cardRegistration;
+      cardRegistration = nextCard;
+      if (nextPrompt) promptRegistration = nextPrompt;
+      if (closed || !enabled) {
+        const oldPrompt = promptRegistration;
+        promptRegistration = null;
+        await worldbooks.clear();
+        try { await oldPrompt?.dispose(); } catch (_) {}
+      }
+      try { await oldCard?.dispose(); } catch (_) {}
+    };
+    registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置', iconName: 'settings'}));
+    unsubscribeSettings = await nyx.settings.subscribe(() => {
+      const cleared = worldbooks.clear();
+      settingsTail = settingsTail.then(() => cleared).then(applySettings).catch(() => {});
+    });
+    settingsTail = settingsTail.then(applySettings);
+    await settingsTail;
     return {dispose};
   } catch (error) {
     await dispose();

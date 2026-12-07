@@ -1,0 +1,108 @@
+// 在本轮处理器内读取会话世界书并异步注入，清理失败或取消后遗留的一次性片段。
+import {activateWorldbook} from './worldbook-engine.js';
+import {worldbookDto} from './resources.js';
+
+const prefix = 'tavern-worldbook:';
+const sameTurn = (left, right) => left && right && left.userText === right.userText &&
+  left.generationMode === right.generationMode && left.messageCount === right.messageCount;
+function keyPart(value) {
+  const source = String(value), encoded = source.replace(/[^A-Za-z0-9_.:-]/g, character => `_${character.charCodeAt(0).toString(16)}_`);
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) hash = Math.imul(hash ^ source.charCodeAt(index), 16777619);
+  return `${encoded.slice(0, 39)}_${(hash >>> 0).toString(16)}`;
+}
+
+function scanHistory(messages, turn) {
+  const visible = messages.filter(message => !message.hidden && typeof message.text === 'string' && message.text.length);
+  if (turn.generationMode === 'continue') return {messages: visible, userText: null};
+  const count = Math.max(0, turn.messageCount - 1);
+  if (!count) return {messages: [], userText: turn.userText};
+  if (messages.length < 1024) return {messages: visible.slice(0, count), userText: turn.userText};
+  const recent = visible.slice();
+  if (turn.generationMode === 'regenerate' && recent[recent.length - 1]?.role === 'assistant') recent.pop();
+  if (recent[recent.length - 1]?.role === 'user' && recent[recent.length - 1].text === turn.userText) recent.pop();
+  return {messages: recent.slice(-count), userText: turn.userText};
+}
+
+export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
+  const ownedKeys = new Set();
+  const encoder = new TextEncoder();
+  let serial = 0;
+  let tail = Promise.resolve();
+  const enqueue = work => {
+    const result = tail.then(work);
+    tail = result.catch(() => {});
+    return result;
+  };
+  const clear = async () => {
+    for (const key of [...ownedKeys]) {
+      try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
+    }
+  };
+  return {
+    clear() { serial++; return enqueue(clear); },
+    process({fragments}, guard, signal) {
+      const currentSerial = ++serial;
+      return enqueue(async () => {
+        const check = () => {
+          guard?.();
+          if (!isCurrent() || currentSerial !== serial || signal?.aborted) throw new Error('stale_context');
+        };
+        const inserted = [];
+        try {
+          check();
+          await clear();
+          check();
+          if (ownedKeys.size) return fragments;
+          const [settings, turn] = await Promise.all([sdk.settings.read(), sdk.chat.turn()]);
+          check();
+          if (settings.semanticsTakeover !== true || !turn || !cardId()) return fragments;
+          const [messages, selection] = await Promise.all([sdk.chat.readMessages(1024), sdk.resources.selection()]);
+          check();
+          if (selection.characterId !== cardId()) return fragments;
+          const sessionIds = selection.worldbookIds ?? [];
+          const ids = [...new Set([
+            ...(selection.characterWorldbookId && !sessionIds.includes(selection.characterWorldbookId) ? [selection.characterWorldbookId] : []),
+            ...(selection.characterAdditionalWorldbookIds ?? []), ...(selection.defaultWorldbookIds ?? []), ...sessionIds,
+          ])];
+          const entries = [];
+          for (const id of ids) {
+            const document = await sdk.resources.get('worldbook', id, {scope: 'session'});
+            check();
+            if (document) entries.push(...worldbookDto(document)
+              .filter(entry => typeof entry.content === 'string' && encoder.encode(JSON.stringify(entry.content)).length <= 60 * 1024)
+              .map(entry => ({...entry, bookId: id})));
+          }
+          const history = scanHistory(messages, turn);
+          // sdk.settings 键：semanticsTakeover 默认 false；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
+          // worldbookRecursive=true、worldbookMaxRecursionDepth=8。设置页写入沿用 sdk.settings.set。
+          const blocks = activateWorldbook(entries, history.messages, history.userText, {
+            scanDepth: settings.worldbookScanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
+            recursive: settings.worldbookRecursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
+            seed: Math.random(),
+          });
+          const latest = await sdk.resources.selection();
+          check();
+          if (JSON.stringify(selection) !== JSON.stringify(latest)) return fragments;
+          for (const block of blocks) {
+            if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
+            check();
+            const key = `${prefix}${keyPart(block.bookId)}:${keyPart(block.entryId)}`;
+            ownedKeys.add(key);
+            inserted.push(key);
+            await sdk.prompt.inject({key, content: block.text, position: block.position,
+              role: block.role, depth: block.depth, order: block.order, ephemeral: true});
+            check();
+          }
+          if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
+          check();
+        } catch (_) {
+          for (const key of inserted) {
+            try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
+          }
+        }
+        return fragments;
+      });
+    },
+  };
+}
