@@ -46,6 +46,17 @@ extension _ScriptData on NyxPluginScriptBridge {
           }
           return null;
         });
+      case 'chat.turn':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        final turn = await _host.chat.turn();
+        _check();
+        return turn == null
+            ? null
+            : {
+                'userText': turn.userText,
+                'generationMode': turn.generationMode,
+                'messageCount': turn.messageCount,
+              };
       case 'chat.readMessages':
         final messages = [
           for (final m in await _host.chat.readMessages(

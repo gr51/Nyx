@@ -109,20 +109,47 @@ final class _ChatPromptInputLoader {
     required bool Function() isCurrent,
     bool includeNativePlugins = true,
   }) async {
-    // 在任何异步读取前冻结本轮使用的原生插件输入。
-    final native = includeNativePlugins && session.id == model.sessionId;
-    final nativeInjections = List<NyxPromptInjection>.unmodifiable(
-      native ? model._nativePluginInjections?.call() ?? const [] : const [],
-    );
-    if (native) {
-      model._nativePromptSnapshots[attempt] = nativeInjections;
+    if (!isCurrent()) {
+      throw const ChatFailure(ChatFailureKind.interrupted);
     }
-    final nativeVariables = VariableValues(
-      native ? model._nativePluginVariables?.call() ?? const {} : const {},
-    );
-    final nativePrompts = List<String>.unmodifiable(
-      native ? await model._nativePluginPrompts?.call() ?? const [] : const [],
-    );
+    final native = includeNativePlugins && session.id == model.sessionId;
+    final endTurn = native
+        ? model._beginNativePluginTurn?.call(
+            NyxPluginTurnContext(
+              userText: attempt.text,
+              generationMode: attempt.promptMode.externalName,
+              messageCount: session.worldbookMessageCountFor(
+                ChatTurn(
+                  id: attempt.retryId ?? '__pending-resources__',
+                  userText: attempt.text,
+                ),
+              ),
+            ),
+            isCurrent,
+          )
+        : null;
+    late final VariableValues nativeVariables;
+    late final List<String> nativePrompts;
+    late final List<NyxPromptInjection> nativeInjections;
+    try {
+      nativeVariables = VariableValues(
+        native ? model._nativePluginVariables?.call() ?? const {} : const {},
+      );
+      nativePrompts = List<String>.unmodifiable(
+        native ? await model._nativePluginPrompts?.call() ?? const [] : const [],
+      );
+      if (!isCurrent()) {
+        throw const ChatFailure(ChatFailureKind.interrupted);
+      }
+      nativeInjections = List<NyxPromptInjection>.unmodifiable(
+        native ? model._nativePluginInjections?.call() ?? const [] : const [],
+      );
+      if (native) {
+        model._nativePromptSnapshots[attempt] = nativeInjections;
+      }
+    } finally {
+      endTurn?.call();
+    }
     if (!isCurrent()) {
       throw const ChatFailure(ChatFailureKind.interrupted);
     }

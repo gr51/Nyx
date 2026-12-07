@@ -15,8 +15,7 @@ import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
-import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/public/nyx_plugin_public.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 
 import '../../domain/services/chat_plugin_authorization.dart';
@@ -193,6 +192,7 @@ final class ChatViewModel extends ChangeNotifier
     this._authorizeNativeCardRules,
     GlobalVariableRepository? globalVariables,
     this._nativePluginPrompts,
+    this._beginNativePluginTurn,
     this._nativePluginInjections,
     this._consumeNativePluginEphemeral,
     this._nativePluginVariables,
@@ -295,6 +295,11 @@ final class ChatViewModel extends ChangeNotifier
 
   final MemoryVectorIndexer? _memoryVectors;
   final FutureOr<List<String>> Function()? _nativePluginPrompts;
+  final void Function() Function(
+    NyxPluginTurnContext context,
+    bool Function() isCurrent,
+  )?
+  _beginNativePluginTurn;
   final List<NyxPromptInjection> Function()? _nativePluginInjections;
   final void Function(List<NyxPromptInjection> used)?
   _consumeNativePluginEphemeral;

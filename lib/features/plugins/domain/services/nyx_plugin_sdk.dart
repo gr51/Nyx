@@ -10,6 +10,8 @@ import '../extensions/nyx_plugin_extensions.dart';
 import '../models/plugin_abi_v2.dart';
 import '../models/nyx_generation_options.dart';
 export '../models/nyx_generation_options.dart';
+import '../models/nyx_plugin_turn_context.dart';
+export '../models/nyx_plugin_turn_context.dart';
 import '../models/plugin_package.dart';
 import '../models/plugin_version.dart';
 import '../repositories/plugin_session_state_repository.dart';
@@ -178,6 +180,10 @@ abstract interface class NyxPluginHostPorts {
     NyxPluginAccess access,
     NyxPluginNetworkRequest request,
   );
+}
+
+abstract interface class NyxPluginTurnPorts {
+  Future<NyxPluginTurnContext?> readTurnContext(NyxPluginAccess access);
 }
 
 /// 可选的同步动作快照端口；来源身份由可信宿主在启动动作前固定。
@@ -797,6 +803,10 @@ final class NyxPluginHostContext {
         ]),
       ),
       (text) => _write('chat.write', () => ports.setDraft(access, text)),
+      () => call('chat.read', () async {
+        if (ports is! NyxPluginTurnPorts) return null;
+        return (ports as NyxPluginTurnPorts).readTurnContext(access);
+      }),
     );
     prompt = NyxPluginPrompt._(
       access,
@@ -1507,11 +1517,18 @@ final class NyxPluginVariables {
 }
 
 final class NyxPluginChat {
-  NyxPluginChat._(this._access, this._ports, this._read, this.setDraft);
+  NyxPluginChat._(
+    this._access,
+    this._ports,
+    this._read,
+    this.setDraft,
+    this.turn,
+  );
   final NyxPluginAccess _access;
   final NyxPluginHostPorts _ports;
   final Future<List<NyxPluginMessage>> Function(int limit) _read;
   final Future<void> Function(String text) setDraft;
+  final Future<NyxPluginTurnContext?> Function() turn;
   NyxPluginExtendedChatPorts get _extended =>
       _ports is NyxPluginExtendedChatPorts
       ? _ports as NyxPluginExtendedChatPorts

@@ -125,6 +125,15 @@ export function createPublicDispatcher(isLive) {
       case 'scripts.snapshot': keys(args, []); return scriptsSnapshot(context);
       case 'scripts.replace': case 'script.buttons': return replaceScripts(context, envelope, method, args);
       case 'context.read': keys(args, []); return snapshot(context);
+      case 'chat.turn': {
+        keys(args, []);
+        const turn = await call('chat.turn');
+        if (turn === null) return null;
+        keys(turn, ['userText', 'generationMode', 'messageCount']);
+        if (!['normal', 'regenerate', 'continue', 'impersonate'].includes(turn.generationMode)) fail('invalid_response');
+        return Object.freeze({userText: text(turn.userText), generationMode: turn.generationMode,
+          messageCount: integer(turn.messageCount)});
+      }
       case 'resources.replaceCollection': {
         keys(args, ['kind', 'scope', 'items', 'expectedCatalogRevision']);
         if (args.kind !== 'regex' || args.scope !== 'global' || !Array.isArray(args.items) || args.items.length > 128) fail('invalid');

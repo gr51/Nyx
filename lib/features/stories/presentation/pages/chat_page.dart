@@ -21,7 +21,7 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
+import 'package:nyx/features/plugins/public/nyx_plugin_public.dart'
     show NyxPluginConversationScopePorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
@@ -522,6 +522,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         initialCharacter: widget.initialCharacter,
         nativePluginPrompts: () =>
             _nativePluginHost?.activePromptContributions() ?? const [],
+        beginNativePluginTurn: (turn, isCurrent) =>
+            _nativePluginHost?.beginPromptTurn(
+              turn,
+              isRequestCurrent: isCurrent,
+            ) ??
+            () {},
         // 卡片脚本注入与原生插件注入共用同一入口；端口按当前会话与授权实时投影。
         nativePluginInjections: () => [
           ...?_nativePluginHost?.activePromptInjections(),

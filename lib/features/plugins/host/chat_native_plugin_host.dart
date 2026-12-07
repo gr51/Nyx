@@ -124,6 +124,7 @@ final class ChatNativePluginHost
         NyxPluginConversationRevisionPorts,
         NyxPluginConversationHistoryPorts,
         NyxPluginExtendedChatPorts,
+        NyxPluginTurnPorts,
         NyxPluginPromptPorts,
         NyxPluginPromptLedgerPorts,
         NyxPluginRawGenerationPorts,
@@ -514,6 +515,12 @@ final class ChatNativePluginHost
   late final PluginPromptInjectionLedger promptInjectionLedger =
       PluginPromptInjectionLedger(sessionId: sessionId);
   final _promptLeases = <NyxPluginAccess>{};
+  ({
+    NyxPluginTurnContext context,
+    Object token,
+    bool Function() isCurrent,
+  })?
+  _promptTurn;
   late final _tableService = TablePluginService(
     sessionId: sessionId,
     repository: _tables,
@@ -543,6 +550,33 @@ final class ChatNativePluginHost
       identical(model.currentSession, _session) &&
       model.sessionId == sessionId &&
       model.captureSettings() != null;
+
+  NyxPluginTurnContext? get currentPromptTurn {
+    final turn = _promptTurn;
+    return isCurrent && turn != null && turn.isCurrent() ? turn.context : null;
+  }
+
+  VoidCallback beginPromptTurn(
+    NyxPluginTurnContext context, {
+    required bool Function() isRequestCurrent,
+  }) {
+    if (!isCurrent || !isRequestCurrent()) return () {};
+    final token = Object();
+    _promptTurn = (
+      context: context,
+      token: token,
+      isCurrent: isRequestCurrent,
+    );
+    return () {
+      if (identical(_promptTurn?.token, token)) _promptTurn = null;
+    };
+  }
+
+  @override
+  Future<NyxPluginTurnContext?> readTurnContext(NyxPluginAccess access) async {
+    _require(access, 'chat.read');
+    return currentPromptTurn;
+  }
 
   /// 页面在确有会话与状态仓库时才调用；不会为展示用聊天创建存储或计时器。
   Future<void> start() => _starting ??= Future<void>.microtask(() async {
@@ -3450,7 +3484,12 @@ final class ChatNativePluginHost
 
   /// 片段依次经过提示词处理器；处理器抛错时沿用上一步结果。
   Future<List<String>> activePromptContributions() async {
-    if (!isCurrent) return const [];
+    final turn = _promptTurn;
+    bool current() =>
+        isCurrent &&
+        (turn == null ||
+            identical(_promptTurn?.token, turn.token) && turn.isCurrent());
+    if (!current()) return const [];
     var fragments = promptInjectionLedger.activeLegacy();
     for (final item in registry.promptProcessors.toList(growable: false)) {
       bool registered() => registry.promptProcessors.any(
@@ -3459,16 +3498,17 @@ final class ChatNativePluginHost
             identical(current.value, item.value),
       );
       try {
+        if (!current()) return const [];
         if (!registered()) continue;
         final processed = await item.value.process(List.of(fragments));
-        if (!isCurrent) return const [];
+        if (!current()) return const [];
         if (registered()) fragments = List.unmodifiable(processed);
       } on Object {
-        if (!isCurrent) return const [];
+        if (!current()) return const [];
         continue;
       }
     }
-    return isCurrent ? fragments : const [];
+    return current() ? fragments : const [];
   }
 
   void consumeEphemeralPrompts(List<NyxPromptInjection> used) {
@@ -3519,6 +3559,7 @@ final class ChatNativePluginHost
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _promptTurn = null;
     model.removeListener(_onChatChanged);
     unawaited(_resourceCatalogChanges?.cancel());
     _resourceCatalogChanges = null;

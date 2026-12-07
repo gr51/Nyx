@@ -139,7 +139,7 @@ function installRuntime(seed, factories, version) {
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
   window.Nyx = Object.freeze({apiVersion: '1.0.0', call: request, flush, supports: method => !closed &&
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',
-      'regex.format', 'imports.raw', 'models.list', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
+      'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
   window.addEventListener('pagehide', close, {once: true}); window.addEventListener('unload', close, {once: true});
   timer = setTimeout(refresh, 1500);
 }
