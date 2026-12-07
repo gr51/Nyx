@@ -30,6 +30,14 @@ export function createSlashApi({api, fail}) {
         pipe = '';
         continue;
       }
+      if (name === 'trigger') {
+        const generated = await api.generate({});
+        if (typeof generated === 'string' && generated) {
+          await api.createChatMessages([{role: 'assistant', content: generated}]);
+          pipe = generated;
+        } else pipe = '';
+        continue;
+      }
       if (name === 'send') {
         await api.createChatMessages([{role: 'user', content: argument}]);
         pipe = '';
