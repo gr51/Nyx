@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
-SOURCE_ROOTS = ('lib', 'android', 'assets', 'pigeons', 'tool', 'scripts')
-EXTENSIONS = {'.dart', '.kt', '.java', '.js', '.ts', '.cjs', '.mjs', '.xml', '.kts', '.gradle', '.ps1', '.sh', '.py', '.html', '.css'}
+SOURCE_ROOTS = ('lib', 'android', 'assets', 'plugins', 'pigeons', 'tool', 'scripts')
+EXTENSIONS = {'.dart', '.kt', '.java', '.js', '.ts', '.cjs', '.mjs', '.xml', '.kts', '.gradle', '.ps1', '.sh', '.py', '.html', '.css', '.json', '.tpg'}
 EXCLUDED_PARTS = {'build', '.gradle', '.cxx', '.dart_tool', '.git', '__pycache__', 'node_modules', 'test', 'tests', 'androidTest', 'testFixtures'}
-LANGUAGES = {'.dart': 'Dart', '.kt': 'Kotlin', '.java': 'Java', '.js': 'JavaScript', '.ts': 'TypeScript', '.xml': 'Android XML', '.kts': 'Gradle Kotlin', '.gradle': 'Gradle', '.ps1': 'PowerShell', '.sh': 'Shell', '.py': 'Python', '.html': 'HTML', '.css': 'CSS', '.cjs': 'JavaScript', '.mjs': 'JavaScript'}
+LANGUAGES = {'.dart': 'Dart', '.kt': 'Kotlin', '.java': 'Java', '.js': 'JavaScript', '.ts': 'TypeScript', '.xml': 'Android XML', '.kts': 'Gradle Kotlin', '.gradle': 'Gradle', '.ps1': 'PowerShell', '.sh': 'Shell', '.py': 'Python', '.html': 'HTML', '.css': 'CSS', '.cjs': 'JavaScript', '.mjs': 'JavaScript', '.json': 'JSON', '.tpg': 'TPG artifact'}
 
 
 def source_files(root: Path) -> list[Path]:
@@ -17,6 +18,13 @@ def source_files(root: Path) -> list[Path]:
         for path in (root / directory).rglob('*'):
             relative = path.relative_to(root)
             if not path.is_file() or path.is_symlink() or path.suffix not in EXTENSIONS:
+                continue
+            if path.suffix == '.json' and not (
+                relative.parts[:2] == ('plugins', 'bundled')
+                and path.name in {'manifest.json', 'catalog.json'}
+            ):
+                continue
+            if path.suffix == '.tpg' and relative.parts[:3] != ('assets', 'plugins', 'bundled'):
                 continue
             if any(part in EXCLUDED_PARTS for part in relative.parts):
                 continue
@@ -71,11 +79,28 @@ def declarations(text: str, language: str) -> list[dict]:
 
 def record(root: Path, path: Path) -> dict:
     relative = path.relative_to(root).as_posix()
-    text = path.read_text(encoding='utf-8-sig', errors='replace')
-    generated = '/generated/' in relative or '.g.' in path.name or path.name == 'GeneratedPluginRegistrant.java'
+    raw = path.read_bytes()
+    artifact = path.suffix == '.tpg'
+    text = '' if artifact else raw.decode('utf-8-sig', errors='replace')
+    generated = artifact or '/generated/' in relative or '.g.' in path.name or path.name == 'GeneratedPluginRegistrant.java'
     vendor = '/vendor/' in relative
     purpose = first_comment(text)
-    if vendor:
+    language = LANGUAGES[path.suffix]
+    resource_declarations = []
+    purpose_source = 'header' if purpose and not generated and not vendor else 'metadata'
+    if artifact:
+        purpose = f'{path.stem} 的可安装预装包，包含 manifest 与插件脚本。'
+        purpose_source = 'package'
+    elif relative.startswith('plugins/bundled/') and path.name == 'manifest.json':
+        manifest = json.loads(text)
+        purpose = f"{manifest['name']} 的安装身份、入口、能力和依赖声明"
+        purpose_source = 'manifest'
+        language = 'Plugin manifest'
+        resource_declarations = [{'name': manifest['id'], 'qualified': manifest['id'], 'kind': 'RESOURCE', 'line': 1}]
+    elif relative == 'plugins/bundled/catalog.json':
+        purpose = '预装包默认启用状态、可信历史摘要和旧会话状态摘要目录'
+        purpose_source = 'catalog'
+    elif vendor:
         purpose = '随应用提供的第三方 JavaScript 库：' + path.name
     elif generated:
         purpose = ('Pigeon 生成的平台通信协议与序列化实现' if 'platform/generated' in relative or 'Api.g.kt' in relative else '工具生成的运行支持代码')
@@ -88,11 +113,10 @@ def record(root: Path, path: Path) -> dict:
             purpose = 'Android 构建与插件配置：' + path.name
         else:
             purpose = '无文件级说明；具体职责见下方声明与依赖'
-    language = LANGUAGES[path.suffix]
     return {
         'id': relative, 'path': relative, 'name': path.name, 'directory': path.parent.relative_to(root).as_posix(),
-        'language': language, 'purpose': purpose, 'purposeSource': 'header' if first_comment(text) and not generated and not vendor else 'metadata',
-        'generated': generated, 'vendor': vendor, 'lines': len(text.splitlines()), 'bytes': path.stat().st_size,
-        'sha256': hashlib.sha256(text.encode()).hexdigest(),
-        'declarations': [] if vendor or language == 'Dart' else declarations(text, language),
+        'language': language, 'purpose': purpose, 'purposeSource': purpose_source,
+        'generated': generated, 'vendor': vendor, 'isArtifact': artifact, 'lines': len(text.splitlines()), 'bytes': len(raw),
+        'sha256': hashlib.sha256(raw).hexdigest(), 'hashMode': 'binary' if artifact else 'raw',
+        'declarations': resource_declarations or ([] if vendor or language == 'Dart' else declarations(text, language)),
     }

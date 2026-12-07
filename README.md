@@ -36,6 +36,8 @@ lib/
   domain/ data/    # 两个以上 feature 共用的领域模型与数据实现
   features/<name>/ # 按功能切块，块内分 presentation / domain / data
 android/           # 唯一平台工程
+plugins/bundled/   # 八项预装 ESM 插件源码、manifest 与可信目录
+assets/plugins/   # JS SDK 与预装插件 TPG 工件
 pigeons/           # 平台通道定义
 test/              # 镜像 lib/ 的路径
 ```

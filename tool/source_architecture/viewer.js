@@ -1,6 +1,15 @@
 // 提供全源码架构图的本地搜索、平移缩放、关系筛选、文件定义和主调度链浏览。
 'use strict';
 const DATA = JSON.parse(document.getElementById('architecture-data').textContent);
+const downloads = JSON.parse(document.getElementById('architecture-downloads').textContent);
+for (const link of document.querySelectorAll('[data-download]')) {
+  link.addEventListener('click', () => {
+    if (link.href.startsWith('blob:')) return;
+    const file = downloads[link.dataset.download];
+    const bytes = Uint8Array.from(atob(file.base64), character => character.charCodeAt(0));
+    link.href = URL.createObjectURL(new Blob([bytes], {type: file.mime}));
+  });
+}
 const byId = new Map(DATA.nodes.map(n => [n.id, n]));
 const byKey = new Map(DATA.nodes.map(n => [n.key, n]));
 const outgoing = new Map(), incoming = new Map();
@@ -88,7 +97,7 @@ function drawEdges() {
 function fileButton(n, selectedClass='') { return `<button class="file-hit ${selectedClass}" data-file="${escapeHtml(n.id)}">${escapeHtml(n.name)}<small>${escapeHtml(n.directory)}</small></button>`; }
 function renderList() {
   const nodes=scopePaths();
-  document.getElementById('match-count').textContent=`${nodes.length.toLocaleString()} / ${DATA.nodes.length.toLocaleString()} 个源码文件`;
+  document.getElementById('match-count').textContent=`${nodes.length.toLocaleString()} / ${DATA.nodes.length.toLocaleString()} 个文件`;
   const grouped=new Map();
   for(const n of nodes){if(!grouped.has(n.group))grouped.set(n.group,[]);grouped.get(n.group).push(n);}
   list.innerHTML=[...grouped.entries()].map(([g,ns])=>`<div class="group-title">${escapeHtml(g)} <span class="count">${ns.length}</span></div>${ns.map(n=>fileButton(n,selected===n.id?'selected':'')).join('')}`).join('');
@@ -105,27 +114,27 @@ function selectFile(id, focus=true) {
   const n=byId.get(id); if(!n)return;
   selected=id; activeFlow=null;
   const outs=outgoing.get(id)||[], ins=incoming.get(id)||[];
-  detail.innerHTML=`<h2>${escapeHtml(n.name)}</h2><div class="path">${escapeHtml(n.path)}</div><div class="chips"><span class="chip">${escapeHtml(n.language)}</span><span class="chip">${n.lines.toLocaleString()} 行</span><span class="chip">${n.declarations.length} 个声明</span>${n.generated?'<span class="chip">生成代码</span>':''}${n.vendor?'<span class="chip">随包第三方源码</span>':''}</div><p>${escapeHtml(n.purpose)}</p><a class="download" href="../../${encodeURI(n.path)}" target="_blank" rel="noopener">打开源码文件</a><h3>声明与定义</h3>${n.declarations.length?`<details open><summary>全部 ${n.declarations.length} 个声明</summary>${n.declarations.map(d=>`<div class="decl"><b>L${d.line}</b> ${escapeHtml(d.signature||d.qualified)}<br><span>${escapeHtml(d.kind)}${d.doc?' · '+escapeHtml(d.doc):''}</span></div>`).join('')}</details>`:'<p class="empty">'+(n.vendor?'第三方库保留文件级节点，压缩内部符号不作为应用接口展开。':'此文件没有可提取的具名声明。')+'</p>'}<h3>调用 / 引用其他文件（${outs.length}）</h3>${outs.map(e=>relationHTML(e,'out')).join('')||'<p class="empty">没有项目内跨文件关系。</p>'}<h3>被哪些文件调用 / 引用（${ins.length}）</h3>${ins.map(e=>relationHTML(e,'in')).join('')||'<p class="empty">没有项目内入向关系。</p>'}${n.external?.length?`<details><summary>外部依赖（${n.external.length}）</summary><div class="path">${n.external.map(escapeHtml).join('<br>')}</div></details>`:''}`;
-  tooltip.textContent=`${n.path} · 已高亮相邻文件；方向为“调用/引用方 → 目标定义文件”`;
+  detail.innerHTML=`<h2>${escapeHtml(n.name)}</h2><div class="path">${escapeHtml(n.path)}</div><div class="chips"><span class="chip">${escapeHtml(n.language)}</span><span class="chip">${n.isArtifact?n.bytes.toLocaleString()+' 字节':n.lines.toLocaleString()+' 行'}</span><span class="chip">${n.declarations.length} 个声明</span>${n.generated?'<span class="chip">'+(n.isArtifact?'生成工件':'生成代码')+'</span>':''}${n.vendor?'<span class="chip">随包第三方源码</span>':''}</div><p>${escapeHtml(n.purpose)}</p><a class="download" href="../../${encodeURI(n.path)}" target="_blank" rel="noopener">打开文件</a><h3>声明与定义</h3>${n.declarations.length?`<details open><summary>全部 ${n.declarations.length} 个声明</summary>${n.declarations.map(d=>`<div class="decl"><b>L${d.line}</b> ${escapeHtml(d.signature||d.qualified)}<br><span>${escapeHtml(d.kind)}${d.doc?' · '+escapeHtml(d.doc):''}</span></div>`).join('')}</details>`:'<p class="empty">'+(n.vendor?'第三方库保留文件级节点，压缩内部符号不作为应用接口展开。':'此文件没有可提取的具名声明。')+'</p>'}<h3>调用 / 引用其他文件（${outs.length}）</h3>${outs.map(e=>relationHTML(e,'out')).join('')||'<p class="empty">没有项目内跨文件关系。</p>'}<h3>被哪些文件调用 / 引用（${ins.length}）</h3>${ins.map(e=>relationHTML(e,'in')).join('')||'<p class="empty">没有项目内入向关系。</p>'}${n.external?.length?`<details><summary>外部依赖（${n.external.length}）</summary><div class="path">${n.external.map(escapeHtml).join('<br>')}</div></details>`:''}`;
+  tooltip.textContent=`${n.path} · 已高亮相邻文件，方向为“调用/引用方 → 目标定义文件”`;
   if(focus)focusNode(n);
   drawEdges();renderList();
   const row=list.querySelector('.selected');if(row)row.scrollIntoView({block:'nearest'});
 }
 function overviewDetails() {
-  detail.innerHTML=`<h2>从文件到调度关系</h2><p>图上每个矩形都是一个源码文件。按真实目录分组，文件内显示职责与主要声明。点击文件可展开全部定义、调用方、被调用方及源码行号。</p><div class="chips"><span class="chip">${DATA.nodes.length.toLocaleString()} 个文件</span><span class="chip">${DATA.edges.length.toLocaleString()} 对文件关系</span><span class="chip">${DATA.declarationCount.toLocaleString()} 个声明</span></div><h3>主要调度链</h3>${DATA.flows.map((f,i)=>`<button class="flow-button" data-flow="${i}">${escapeHtml(f.name)}</button>`).join('')}<h3>读取方式</h3><p>滚轮缩放，拖动画布平移。左侧按文件名、路径、职责或符号检索；目录筛选可直接跳到对应模块。全图始终保留每一个文件节点。</p><div class="legend"><span><i></i>静态调用 / 构造</span><span><i class="dashed"></i>继承 / 实现</span><span><i class="dotted"></i>通道 / 回调</span></div><h3>提取依据</h3><p>Dart 使用 analyzer 解析声明和静态目标；Kotlin/Java 使用源码声明与限定符匹配，标为符号引用。跨语言通道和动态装配以人工核对的绑定代码补充。接口调用箭头指向接口声明，实际实现由装配关系补充。</p><p>导入不等于调用；函数引用表示回调候选，不表示已经执行。图展示源码关系，不记录运行时调用次数。</p><p>实线边框为自有源码，长虚线为生成源码，点线为随包第三方脚本。无依赖的文件也保留在图中。</p><details><summary>范围与快照</summary><p>${escapeHtml(DATA.scope)}</p><p>${escapeHtml(DATA.snapshot)}</p></details>`;
+  detail.innerHTML=`<h2>从文件到调度关系</h2><p>图上每个矩形对应一个源码文件或预装 TPG 工件。按真实目录分组，文件内显示职责与主要声明。点击文件可展开全部定义、调用方、被调用方及源码行号。</p><div class="chips"><span class="chip">${DATA.nodes.length.toLocaleString()} 个文件</span><span class="chip">${DATA.edges.length.toLocaleString()} 对文件关系</span><span class="chip">${DATA.declarationCount.toLocaleString()} 个声明</span></div><h3>主要调度链</h3>${DATA.flows.map((f,i)=>`<button class="flow-button" data-flow="${i}">${escapeHtml(f.name)}</button>`).join('')}<h3>读取方式</h3><p>滚轮缩放，拖动画布平移。左侧按文件名、路径、职责或符号检索，目录筛选可直接跳到对应模块。全图始终保留每一个文件节点。</p><div class="legend"><span><i></i>静态调用 / 构造</span><span><i class="dashed"></i>继承 / 实现</span><span><i class="dotted"></i>通道 / 回调</span></div><h3>提取依据</h3><p>Dart 使用 analyzer 解析声明和静态目标。Kotlin/Java 使用唯一类型名匹配，标为符号引用。插件 ESM 导入、manifest 入口与依赖、TPG 实际成员由生成器提取。跨语言通道和动态装配使用核对过的源码锚点。接口调用箭头指向接口声明，实际实现由装配关系补充。</p><p>导入关系来自模块声明，函数引用表示可传递或注册的函数。调用计数记录源码出现次数，具体调度由主要调度链说明。</p><p>实线边框为自有源码，长虚线为生成源码，点线为随包第三方脚本。无依赖的文件也保留在图中。</p><details><summary>范围与快照</summary><p>${escapeHtml(DATA.scope)}</p><p>${escapeHtml(DATA.snapshot)}</p></details>`;
 }
 function showFlow(index) {
   const flow=DATA.flows[index];if(!flow)return;
   selected=null;activeFlow=flow;
   const ns=flow.paths.map(id=>byId.get(id)).filter(Boolean);
-  detail.innerHTML=`<h2>${escapeHtml(flow.name)}</h2><p>${escapeHtml(flow.description)}</p>${flow.paths.map((id,i)=>`<div class="flow-step"><b>${i+1}</b><button data-file="${escapeHtml(id)}">${escapeHtml(id)}</button></div>`).join('')}<p>步骤按这条调度路径排列；点击文件查看完整定义与其他依赖。</p><button id="return-overview">返回总览说明</button>`;
+  detail.innerHTML=`<h2>${escapeHtml(flow.name)}</h2><p>${escapeHtml(flow.description)}</p>${flow.paths.map((id,i)=>`<div class="flow-step"><b>${i+1}</b><button data-file="${escapeHtml(id)}">${escapeHtml(id)}</button></div>`).join('')}<p>步骤按这条调度路径排列，点击文件查看完整定义与其他依赖。</p><button id="return-overview">返回总览说明</button>`;
   if(ns.length){const x=Math.min(...ns.map(n=>n.x)),y=Math.min(...ns.map(n=>n.y));fitBounds({x,y,w:Math.max(...ns.map(n=>n.x+n.w))-x,h:Math.max(...ns.map(n=>n.y+n.h))-y});}
   tooltip.textContent=flow.name;drawEdges();
 }
 function renderTable(nodes) {
   document.getElementById('table-body').innerHTML=nodes.map(n=>`<tr><td><button data-file="${escapeHtml(n.id)}">${escapeHtml(n.path)}</button></td><td>${escapeHtml(n.purpose)}</td><td>${escapeHtml(n.language)}</td><td>${n.declarations.length}</td></tr>`).join('');
 }
-function resetSelection(){selected=null;activeFlow=null;overviewDetails();drawEdges();renderList();tooltip.textContent='每个矩形代表一个源码文件 · 点击查看定义和调用 · 滚轮缩放 / 拖动平移';}
+function resetSelection(){selected=null;activeFlow=null;overviewDetails();drawEdges();renderList();tooltip.textContent='每个矩形代表一个源码或工件文件 · 点击查看定义和调用 · 滚轮缩放 / 拖动平移';}
 for(const group of DATA.groups){const o=document.createElement('option');o.value=group.name;o.textContent=`${group.name} (${group.count})`;filter.append(o);}
 search.addEventListener('input',renderList);
 search.addEventListener('keydown',e=>{if(e.key==='Enter'){const n=scopePaths()[0];if(n)selectFile(n.id);}});

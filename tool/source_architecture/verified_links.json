@@ -1,42 +1,1901 @@
 {
   "edges": [
-    {"source":"lib/app/widgets/startup_recovery_gate.dart","target":"lib/app/app.dart","kind":"binding","label":"恢复成功后调用 buildApp；main.dart:47 绑定为创建 NyxApp。","line":42},
-    {"source":"lib/app/app.dart","target":"lib/features/stories/presentation/pages/chat_page.dart","kind":"binding","label":"向 ChatPage 注入会话仓库、原生插件注册回调和卡片展示实现。","line":787},
-    {"source":"lib/features/stories/presentation/pages/chat_page.dart","target":"lib/features/stories/presentation/view_models/chat_view_model.dart","kind":"binding","label":"会话级 ProviderContainer 向 chatViewModelProvider 提供 ChatViewModel 工厂。","line":502},
-    {"source":"lib/app/di/app_plugin_composition.dart","target":"lib/features/plugins/domain/services/builtin_native_plugin_catalog.dart","kind":"binding","label":"登记 manifest、入口函数和卡片展示对象；44—84 行绑定具体插件入口。","line":15},
-    {"source":"lib/features/plugins/domain/services/nyx_plugin_sdk.dart","target":"lib/features/stories/presentation/services/chat_native_plugin_host.dart","kind":"event","label":"reconcile 调用注入的 _startPlugin；宿主119—122行绑定启动闭包。","line":2168},
-    {"source":"lib/features/stories/presentation/services/chat_native_plugin_host.dart","target":"lib/features/plugins/domain/services/builtin_native_plugin_catalog.dart","kind":"binding","label":"builtinRegistrations 将目录 startPlugin 保存为 registration.start。","line":144},
-    {"source":"lib/features/plugins/domain/services/builtin_native_plugin_catalog.dart","target":"lib/features/tavern_helper_plugin/tavern_helper_native_plugin.dart","kind":"binding","label":"校验插件身份后调用 entry.entrypoint；app_plugin_composition.dart:65—66 绑定具体入口。","line":104},
-    {"source":"lib/features/plugins/domain/services/nyx_plugin_sdk.dart","target":"lib/features/stories/presentation/services/chat_native_plugin_host.dart","kind":"event","label":"chat.setDraft 经守卫调用 ports.setDraft；宿主118行注入 this，597—600行转至 ChatViewModel。","line":536},
-    {"source":"assets/plugins/nyx-sdk.js","target":"android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt","kind":"channel","label":"SDK 调用注入的 transport.call；PluginBootstrap:243 注入传输对象。","line":33},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt","kind":"event","label":"嵌入 SDK transport 回调外层 send('sdk','sdk.invoke',…)。","line":18},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt","kind":"channel","label":"NyxBridge.postMessage 发送 plugin.request；目标265—282行安装消息桥。","line":39},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","kind":"channel","label":"SDK 请求调用生成的 NyxPluginHostCallbackApi.sdk。","line":413},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","target":"lib/core/platform/generated/web_host.g.dart","kind":"channel","label":"NyxPluginHostCallbackApi.sdk 按视图后缀匹配 Dart:1935 接收通道。","line":2101},
-    {"source":"lib/core/platform/generated/web_host.g.dart","target":"lib/core/platform/local_plugin_runtime.dart","kind":"event","label":"生成处理器调用 api.sdk；运行时859行注册绑定，891—892行转给接收函数。","line":1944},
-    {"source":"lib/core/platform/local_plugin_runtime.dart","target":"lib/features/stories/presentation/services/chat_plugin_script_lease.dart","kind":"event","label":"验证会话和文档租约后调用 onSdk；chat_plugin_panels.dart:356 绑定 script.invoke。","line":509},
-    {"source":"pigeons/web_host.dart","target":"lib/core/platform/generated/web_host.g.dart","kind":"generated","label":"ConfigurePigeon.dartOut 指定 Dart 通道生成产物。","line":11},
-    {"source":"pigeons/web_host.dart","target":"android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","kind":"generated","label":"ConfigurePigeon.kotlinOut 指定 Kotlin 通道生成产物。","line":13},
-    {"source":"pigeons/local_documents.dart","target":"lib/core/platform/generated/local_documents.g.dart","kind":"generated","label":"ConfigurePigeon.dartOut 指定本地文档 Dart 产物。","line":11},
-    {"source":"pigeons/local_documents.dart","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt","kind":"generated","label":"ConfigurePigeon.kotlinOut 指定本地文档 Kotlin 产物。","line":13},
-    {"source":"lib/core/platform/generated/local_documents.g.dart","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt","kind":"channel","label":"pickDocument 使用同名 BasicMessageChannel；Kotlin:823 接收，无实例后缀。","line":705},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt","kind":"event","label":"生成处理器调用 api.pickDocument；LocalDocumentSavePlugin:47—48 创建并注册实现。","line":829},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/MainActivity.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt","kind":"binding","label":"configureFlutterEngine 按需向 FlutterEngine.plugins 添加文档插件。","line":70},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt","kind":"binding","label":"引擎附着时向 NyxLocalDocumentsHostApi 默认通道注册 DocumentsPigeonHostApi。","line":48},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt","kind":"event","label":"dispatch 回调由插件47行绑定为 ::dispatchOperation，进入 SAF 选择和读写。","line":103},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/MainActivity.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt","kind":"binding","label":"注册 app.nyx/compatibility_surface 共享平台视图工厂。","line":160},
-    {"source":"lib/core/platform/compatibility/android_compatibility_view.dart","target":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt","kind":"channel","label":"initExpensiveAndroidView 使用与工厂 TYPE 匹配的平台视图类型。","line":136},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt","kind":"binding","label":"按创建参数 kind=plugin 选择 LocalPluginView。","line":56},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilityPigeonHost.kt","kind":"binding","label":"CompatibilityPlatformView 注入 ::dispatchCommand、脚本完成及取消回调。","line":129},
-    {"source":"android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilityPigeonHost.kt","target":"android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","kind":"binding","label":"按视图后缀注册 NyxWebHostControlApi；生成处理器1683行分发 start。","line":33},
-    {"source":"lib/core/platform/generated/web_host.g.dart","target":"android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","kind":"channel","label":"NyxWebHostControlApi.start 按视图后缀匹配 Kotlin:1678 接收通道。","line":1543}
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/MainActivity.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt",
+      "kind": "binding",
+      "label": "引擎登记本地文档插件。",
+      "anchor": "LocalDocumentSavePlugin(",
+      "line": 45
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/MainActivity.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntimeManager.kt",
+      "kind": "binding",
+      "label": "Flutter 引擎登记独立插件运行管理器。",
+      "anchor": "LocalPluginRuntimeManager(",
+      "line": 51
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt",
+      "kind": "binding",
+      "label": "kind=plugin 时创建执行实例的可见挂载面。",
+      "anchor": "LocalPluginView(",
+      "line": 56
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt",
+      "kind": "binding",
+      "label": "文档插件创建受控宿主并注入 dispatchOperation。",
+      "anchor": "DocumentsPigeonHostApi(",
+      "line": 47
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt",
+      "kind": "event",
+      "label": "生成通道调用文档宿主 pickDocument。",
+      "anchor": "api.pickDocument(",
+      "line": 830
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt",
+      "kind": "channel",
+      "label": "执行实例通过 NyxPluginHostCallbackApi.sdk 回到 Dart。",
+      "anchor": "callbacks.sdk(",
+      "line": 409
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntimeManager.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt",
+      "kind": "binding",
+      "label": "管理器分配执行实例及独占 Pigeon 控制通道。",
+      "anchor": "= LocalPluginRuntime(",
+      "line": 33
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt",
+      "kind": "binding",
+      "label": "可见平台视图只 attachSurface/detachSurface 现有执行实例。",
+      "anchor": "attachSurface(",
+      "line": 27
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt",
+      "kind": "channel",
+      "label": "NyxBridge WebMessage 发送到执行实例拥有的消息桥。",
+      "anchor": "NyxBridge",
+      "line": 39
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt",
+      "kind": "event",
+      "label": "sdk transport 进入外层 sdk.invoke 消息传输。",
+      "anchor": "sdk.invoke",
+      "line": 18
+    },
+    {
+      "source": "android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt",
+      "target": "lib/core/platform/generated/web_host.g.dart",
+      "kind": "channel",
+      "label": "NyxPluginHostCallbackApi.sdk 按 runtime 后缀匹配 Dart 回调通道。",
+      "anchor": "fun sdk(",
+      "line": 2161
+    },
+    {
+      "source": "assets/plugins/nyx-sdk.js",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt",
+      "kind": "channel",
+      "label": "JS SDK transport 由 Android bootstrap 注入。",
+      "anchor": "transport.call(",
+      "line": 39
+    },
+    {
+      "source": "assets/plugins/nyx-sdk.js",
+      "target": "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+      "kind": "event",
+      "label": "ESM onStaticDocument 接收宿主文档地址及逐调用 scoped SDK。",
+      "anchor": "if (phase === 'staticDocument')",
+      "line": 375
+    },
+    {
+      "source": "assets/plugins/nyx-sdk.js",
+      "target": "lib/features/plugins/data/services/nyx_plugin_script_bridge_resources.dart",
+      "kind": "event",
+      "label": "资源更新字节传输携带可选 expectedSessionRevision。",
+      "anchor": "expectedSessionRevision: options.expectedSessionRevision",
+      "line": 576
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/app/di/app_dependencies.dart",
+      "kind": "binding",
+      "label": "应用装配共享仓库和生产端口。",
+      "anchor": "AppDependencies",
+      "line": 190
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/app/di/app_shell_scope.dart",
+      "kind": "binding",
+      "label": "应用外壳持有首屏加载和可重建生命周期。",
+      "anchor": "AppShellScope(",
+      "line": 208
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+      "kind": "binding",
+      "label": "生产智能导入入口注入 CharacterResourceAdopter.adopt。",
+      "anchor": "CharacterResourceAdopter(",
+      "line": 436
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/features/chat_resources/domain/services/native_preset_compatibility.dart",
+      "kind": "binding",
+      "label": "默认预设编辑与角色选择使用原生通用顺序服务。",
+      "anchor": "const NativePresetCompatibility()",
+      "line": 122
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/features/native_card_plugins/presentation/services/native_card_session_contribution.dart",
+      "kind": "binding",
+      "label": "NyxCard 会话基础贡献读取当前卡蓝图，协调规则授权、诊断与卡内 ESM 挂载。",
+      "anchor": "sessionContributionFactory: NativeCardSessionContribution.new",
+      "line": 816
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/features/smart_import/presentation/view_models/character_import_view_model.dart",
+      "kind": "binding",
+      "label": "专用角色导入注入 afterSave，依次收编显式资源与原生随卡资源。",
+      "anchor": "afterSave: (draft) async",
+      "line": 510
+    },
+    {
+      "source": "lib/app/app.dart",
+      "target": "lib/features/stories/presentation/pages/chat_page.dart",
+      "kind": "binding",
+      "label": "向 ChatPage 注入会话仓库、插件安装仓库和 SDK 宿主依赖。",
+      "anchor": "ChatPage(",
+      "line": 794
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/dynamic-story-events-native.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/dynamic-story-events-native.tpg'",
+      "line": 463
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx-phone.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx-phone.tpg'",
+      "line": 360
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-format.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx-tavern-format.tpg'",
+      "line": 53
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-helper.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx-tavern-helper.tpg'",
+      "line": 101
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-mvu.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx-tavern-mvu.tpg'",
+      "line": 127
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx_opening_selector.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx_opening_selector.tpg'",
+      "line": 184
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx_roster_selector.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx_roster_selector.tpg'",
+      "line": 240
+    },
+    {
+      "source": "lib/app/di/app_bundled_plugins.dart",
+      "target": "assets/plugins/bundled/nyx_status_hud.tpg",
+      "kind": "asset",
+      "label": "可信目录绑定预装工件 assetPath 和原始字节 digest。",
+      "anchor": "assetPath: 'assets/plugins/bundled/nyx_status_hud.tpg'",
+      "line": 295
+    },
+    {
+      "source": "lib/app/di/app_dependencies.dart",
+      "target": "lib/app/di/app_bundled_plugins.dart",
+      "kind": "binding",
+      "label": "安装仓库注入打包生成的可信预装工件目录。",
+      "anchor": "bundledCatalog: appBundledPlugins",
+      "line": 202
+    },
+    {
+      "source": "lib/app/di/app_dependencies.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "kind": "binding",
+      "label": "生产依赖创建安装仓库，提供预装包及本地安装版本。",
+      "anchor": "LocalPluginPackageRepository(",
+      "line": 201
+    },
+    {
+      "source": "lib/app/di/app_shell_scope.dart",
+      "target": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "kind": "binding",
+      "label": "外壳创建应用导入服务，并在 load、备份冻结和 dispose 时管理实例。",
+      "anchor": "ApplicationPluginImports(",
+      "line": 41
+    },
+    {
+      "source": "lib/app/widgets/startup_recovery_gate.dart",
+      "target": "lib/app/app.dart",
+      "kind": "binding",
+      "label": "恢复完成后调用 buildApp，main.dart 将此闭包绑定到 NyxApp。",
+      "anchor": "widget.buildApp",
+      "line": 41
+    },
+    {
+      "source": "lib/core/platform/compatibility/android_compatibility_view.dart",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt",
+      "kind": "channel",
+      "label": "Flutter 通过 app.nyx/compatibility_surface 创建共享平台视图。",
+      "anchor": "initExpensiveAndroidView(",
+      "line": 134
+    },
+    {
+      "source": "lib/core/platform/generated/local_documents.g.dart",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt",
+      "kind": "channel",
+      "label": "pickDocument 通过同名 Pigeon 文档通道进入 Android。",
+      "anchor": "Future<LocalDocumentTransferResult> pickDocument",
+      "line": 705
+    },
+    {
+      "source": "lib/core/platform/generated/web_host.g.dart",
+      "target": "lib/core/platform/local_plugin_runtime.dart",
+      "kind": "event",
+      "label": "生成接收处理器分发 api.sdk 到执行实例的 _PluginHostBinding。",
+      "anchor": "api.sdk(",
+      "line": 2004
+    },
+    {
+      "source": "lib/core/platform/local_plugin_runtime.dart",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntimeManager.kt",
+      "kind": "channel",
+      "label": "NyxPluginRuntimeManagerApi.create/dispose 管理独立执行实例。",
+      "anchor": "_manager.create(",
+      "line": 885
+    },
+    {
+      "source": "lib/core/platform/local_plugin_runtime.dart",
+      "target": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "kind": "event",
+      "label": "执行实例校验会话、能力和文档租约后调用控制器注入的 onSdk。",
+      "anchor": "final handle = onSdk",
+      "line": 523
+    },
+    {
+      "source": "lib/core/platform/local_plugin_runtime.dart",
+      "target": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "kind": "event",
+      "label": "所属运行终止时同步调用文档撤销回调，释放脚本租约及注册。",
+      "anchor": "onDocumentRevoked?.call()",
+      "line": 312
+    },
+    {
+      "source": "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart",
+      "target": "lib/features/chat_resources/data/services/resource_catalog_work.dart",
+      "kind": "binding",
+      "label": "目录加载及会话覆盖投影共用通用角色预设投影。",
+      "anchor": "projectResourceCatalog(",
+      "line": 106
+    },
+    {
+      "source": "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+      "target": "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart",
+      "kind": "binding",
+      "label": "缺失资源经 appendGuarded 和 revision CAS 添加，保留同 ID 已有修改。",
+      "anchor": "catalog.appendGuarded(",
+      "line": 91
+    },
+    {
+      "source": "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+      "target": "lib/features/chat_resources/data/services/native_character_resources.dart",
+      "kind": "binding",
+      "label": "NyxCard resources v1 按最终角色身份解码与校验。",
+      "anchor": "readNativeCharacterResources(",
+      "line": 55
+    },
+    {
+      "source": "lib/features/chat_resources/data/services/preset_mapper.dart",
+      "target": "lib/features/chat_resources/data/services/st_preset_migration.dart",
+      "kind": "binding",
+      "label": "读取历史单顺序预设时，先保留既有编辑并升级为通用顺序模型。",
+      "anchor": "migrateStPresetOrders(preset)",
+      "line": 199
+    },
+    {
+      "source": "lib/features/chat_resources/data/services/resource_catalog_work.dart",
+      "target": "lib/features/chat_resources/domain/services/preset_order_projection.dart",
+      "kind": "binding",
+      "label": "发送投影按精确 owner 或显式默认顺序组生成 requestPrompts，并应用生成动作条件。",
+      "anchor": "projectPresetForOwner(",
+      "line": 70
+    },
+    {
+      "source": "lib/features/chat_resources/data/services/st_preset_migration.dart",
+      "target": "lib/features/chat_resources/data/services/st_preset_normalizer.dart",
+      "kind": "binding",
+      "label": "历史原文在数据边界编译全部所有者顺序与原文身份绑定。",
+      "anchor": "compileStPresetOrders(",
+      "line": 24
+    },
+    {
+      "source": "lib/features/chat_resources/domain/services/native_preset_compatibility.dart",
+      "target": "lib/features/chat_resources/domain/services/preset_order_projection.dart",
+      "kind": "binding",
+      "label": "角色选择按精确 owner 或显式默认组决定编辑选中组。",
+      "anchor": "presetOrderForOwner(",
+      "line": 29
+    },
+    {
+      "source": "lib/features/chat_resources/presentation/pages/preset_editor_page.dart",
+      "target": "lib/features/chat_resources/domain/services/preset_order_projection.dart",
+      "kind": "binding",
+      "label": "编辑保存把正文合回共享定义，把顺序与开关合回当前选中组。",
+      "anchor": "mergePresetEditorPrompts(",
+      "line": 85
+    },
+    {
+      "source": "lib/features/library/data/services/character_import_files.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "专用角色导入先解析 NyxCard，再向注册导入器请求转换。",
+      "anchor": "resolveWithLease(",
+      "line": 41
+    },
+    {
+      "source": "lib/features/library/presentation/view_models/character_editor_view_model.dart",
+      "target": "lib/features/library/data/repositories/local_character_repository.dart",
+      "kind": "binding",
+      "label": "普通角色编辑器默认创建 NyxCard，通过原生仓库保存新建与编辑结果。",
+      "anchor": "await repository.saveCard(",
+      "line": 316
+    },
+    {
+      "source": "lib/features/native_card_plugins/presentation/services/native_card_session_contribution.dart",
+      "target": "lib/features/native_card_plugins/presentation/widgets/native_card_script_panel.dart",
+      "kind": "binding",
+      "label": "原生蓝图包含卡内 ESM 时构建当前卡片脚本面板。",
+      "anchor": "return NativeCardScriptPanel(",
+      "line": 131
+    },
+    {
+      "source": "lib/features/native_card_plugins/presentation/widgets/native_card_script_panel.dart",
+      "target": "lib/core/platform/local_plugin_runtime.dart",
+      "kind": "binding",
+      "label": "当前卡片 ESM 创建独立执行实例，onSdk 绑定同一脚本租约。",
+      "anchor": "onSdk: lease.invoke",
+      "line": 183
+    },
+    {
+      "source": "lib/features/native_card_plugins/presentation/widgets/native_card_script_panel.dart",
+      "target": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "kind": "binding",
+      "label": "原生卡内 ESM 复用当前会话脚本租约和 SDK 权限检查。",
+      "anchor": "final lease = ChatPluginScriptLease(",
+      "line": 156
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/dynamic-story-events-native.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx-phone.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-format.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-helper.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx-tavern-mvu.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx_opening_selector.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx_roster_selector.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "assets/plugins/bundled/nyx_status_hud.tpg",
+      "kind": "asset",
+      "label": "安装仓库按 entry.assetPath 读取工件，核验 digest 和清单后发布。",
+      "anchor": "await _readBundledAsset(entry.assetPath)",
+      "line": 235
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "lib/app/di/app_bundled_plugins.dart",
+      "kind": "binding",
+      "label": "仅可信 appProvided 历史摘要命中 previousDigests 时自动发布预装新版本。",
+      "anchor": "entry.previousDigests.contains(existing.digest)",
+      "line": 144
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "lib/features/plugins/data/services/plugin_bundled_bootstrap.dart",
+      "kind": "binding",
+      "label": "安装、卸载、初始化共用串行队列和锁，保存一次性预装处理及卸载墓碑。",
+      "anchor": "_bootstrap = PluginBundledBootstrap(",
+      "line": 34
+    },
+    {
+      "source": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "target": "lib/features/plugins/data/services/plugin_package_storage.dart",
+      "kind": "binding",
+      "label": "经过验证的 TPG 发布成真实安装版本，运行按 digest 读取已安装文件。",
+      "anchor": "await _storage.publish(",
+      "line": 137
+    },
+    {
+      "source": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "target": "lib/core/platform/local_plugin_runtime.dart",
+      "kind": "binding",
+      "label": "声明 applicationImportEntry 的启用包创建独立应用级执行实例。",
+      "anchor": "_runtime = LocalPluginRuntime(",
+      "line": 251
+    },
+    {
+      "source": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "kind": "binding",
+      "label": "观察已启用安装集合及安装版本，重新核对传递依赖与授权。",
+      "anchor": "_packages.addListener(",
+      "line": 46
+    },
+    {
+      "source": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "target": "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+      "kind": "binding",
+      "label": "仅允许导入注册、撤销、回调、宿主身份与私有字节传输操作。",
+      "anchor": "NyxPluginScriptBridge(",
+      "line": 271
+    },
+    {
+      "source": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "向导入注册表发布 readiness，导入入口等待本轮应用插件完成装配。",
+      "anchor": "applicationReady =",
+      "line": 38
+    },
+    {
+      "source": "lib/features/plugins/data/services/application_plugin_imports.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "应用导入入口要求传递依赖启用且安装版本满足声明范围。",
+      "anchor": "installationDependencyAcceptsVersion(",
+      "line": 71
+    },
+    {
+      "source": "lib/features/plugins/data/services/bundled_plugin_state_migration.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_session_state_repository.dart",
+      "kind": "binding",
+      "label": "迁移使用 readSnapshot 与 mergeMissing，generation CAS 仅补齐缺失键。",
+      "anchor": "await atomic.mergeMissing(",
+      "line": 60
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "binding",
+      "label": "脚本桥将公开操作映射为当前 NyxPluginHostContext 能力。",
+      "anchor": "NyxPluginHostContext",
+      "line": 35
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+      "target": "lib/features/library/data/services/nyx_character_import.dart",
+      "kind": "binding",
+      "label": "脚本导入结果由宿主再次 decodeNyxCharacterImport 后进入业务仓库。",
+      "anchor": "decodeNyxCharacterImport(",
+      "line": 516
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "SDK extensions.registerImporter 将脚本回调登记为 NyxImporter。",
+      "anchor": "registerImporter(",
+      "line": 172
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+      "kind": "binding",
+      "label": "脚本回调映射到通用 NyxScriptSandboxRuntime 协议提供者。",
+      "anchor": "Future<void> attach(NyxScriptSandboxRequest request)",
+      "line": 635
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+      "kind": "binding",
+      "label": "公开静态文档接口映射到脚本 staticDocument 回调，文档与结果按字节传输。",
+      "anchor": "Future<String?> renderStaticDocument(",
+      "line": 658
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_resources.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_character_documents.dart",
+      "kind": "binding",
+      "label": "角色展示读取经公开 SDK 返回已完成条件、模板与格式化的状态投影，并编码文档字节。",
+      "anchor": "_host.characters.documents.presentation()",
+      "line": 145
+    },
+    {
+      "source": "lib/features/plugins/data/services/nyx_plugin_script_bridge_resources.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "binding",
+      "label": "脚本桥解码资源更新参数并传递三项修订。",
+      "anchor": "final document = await resources.update(",
+      "line": 98
+    },
+    {
+      "source": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "target": "lib/features/plugins/domain/models/plugin_version.dart",
+      "kind": "binding",
+      "label": "安装清单映射共用版本范围判断，历史 ID 列表接受任意依赖版本。",
+      "anchor": "acceptsPluginDependencyVersion(",
+      "line": 279
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_character_documents.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "event",
+      "label": "角色展示 SDK 调用注入的当前会话端口，宿主复核变量读取能力和异步租约。",
+      "anchor": ".readCharacterPresentation(_access)",
+      "line": 76
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+      "kind": "event",
+      "label": "注册表按协议创建连接，每次调用向提供者传递宿主绑定身份和撤销信号。",
+      "anchor": "await _registration.runtime.handleMessage(",
+      "line": 2650
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+      "kind": "event",
+      "label": "静态文档处理按连接、消息帧和逐调用租约交给可选提供者。",
+      "anchor": "runtime.renderStaticDocument(request, document)",
+      "line": 2692
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/plugins/domain/models/plugin_version.dart",
+      "kind": "binding",
+      "label": "SDK 协调在激活注册前再次检查声明依赖的实际版本。",
+      "anchor": "if (!acceptsPluginDependencyVersion(",
+      "line": 3190
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_conversation.dart",
+      "kind": "binding",
+      "label": "可选会话修订在准入、排队执行和发布检查中约束资源写入。",
+      "anchor": "revisions is! NyxPluginConversationRevisionPorts",
+      "line": 2061
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "event",
+      "label": "受控 chat.setDraft 通过宿主端口访问当前会话。",
+      "anchor": "ports.setDraft",
+      "line": 794
+    },
+    {
+      "source": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "binding",
+      "label": "资源更新端口在保存后回传实际会话修订，后续检查使用该新修订。",
+      "anchor": "onCommitted: expectedSessionRevision == null",
+      "line": 2049
+    },
+    {
+      "source": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "target": "lib/core/platform/compatibility/compatibility_surface.dart",
+      "kind": "event",
+      "label": "完整静态结果经消息与批次核对后替换展示投影。",
+      "anchor": "await surface.replaceProjection(rendered)",
+      "line": 349
+    },
+    {
+      "source": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "target": "lib/core/platform/compatibility/compatibility_surface.dart",
+      "kind": "binding",
+      "label": "独立前台帧与后台脚本文档由 CompatibilitySurface 承载。",
+      "anchor": "final surface = CompatibilitySurface(",
+      "line": 204
+    },
+    {
+      "source": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "event",
+      "label": "通用独立文档通过 openScriptSandbox 获取已激活来源插件连接。",
+      "anchor": "widget.registry.openScriptSandbox(",
+      "line": 189
+    },
+    {
+      "source": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "event",
+      "label": "静态帧携带消息候选地址，通过批次租约调用来源插件的静态处理器。",
+      "anchor": "await connection.renderStaticDocument(",
+      "line": 299
+    },
+    {
+      "source": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "event",
+      "label": "静态沙箱监听当前会话内容变更，重新生成静态文档。",
+      "anchor": "_contentChanges = registry.sandboxContentChanges.listen(",
+      "line": 102
+    },
+    {
+      "source": "lib/features/smart_import/data/services/smart_import_files.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "原生解析无法识别时，询问已注册导入器并取得当前租约。",
+      "anchor": "resolveWithLease(",
+      "line": 29
+    },
+    {
+      "source": "lib/features/smart_import/presentation/view_models/character_import_view_model.dart",
+      "target": "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+      "kind": "binding",
+      "label": "专用角色入口保存完成后调用生产注入的原生资源收编回调。",
+      "anchor": "await _afterSave?.call(draft)",
+      "line": 84
+    },
+    {
+      "source": "lib/features/smart_import/presentation/view_models/smart_import_view_model.dart",
+      "target": "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+      "kind": "binding",
+      "label": "最终角色保存后调用注入的原生随卡资源收编器。",
+      "anchor": "adoption = await adoptCharacter(",
+      "line": 155
+    },
+    {
+      "source": "lib/features/smart_import/presentation/view_models/smart_import_view_model.dart",
+      "target": "lib/features/library/data/repositories/local_character_repository.dart",
+      "kind": "binding",
+      "label": "角色保存携带导入器 isCurrent 租约，异步转换失效时阻止提交。",
+      "anchor": "saveImportGuarded(",
+      "line": 140
+    },
+    {
+      "source": "lib/features/stories/data/repositories/local_chat_session_repository.dart",
+      "target": "lib/features/stories/data/services/chat_session_json_publication.dart",
+      "kind": "binding",
+      "label": "新会话经共享写入队列进入 restoreIfAbsent，携带同一有效期。",
+      "anchor": "publication.restoreIfAbsent(root, isCurrent: isCurrent)",
+      "line": 112
+    },
+    {
+      "source": "lib/features/stories/data/repositories/local_chat_transfer_repository.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "聊天入口先读 Nyx 原生格式，其他格式交给注册导入器并返回有效期。",
+      "anchor": "resolveWithLease(",
+      "line": 51
+    },
+    {
+      "source": "lib/features/stories/data/repositories/local_chat_transfer_repository.dart",
+      "target": "lib/features/stories/data/services/chat_export_document.dart",
+      "kind": "binding",
+      "label": "默认聊天导出编码 nyx-chat v1，冻结快照后经文档端口保存。",
+      "anchor": "ChatExportDocument.encodeNative(",
+      "line": 92
+    },
+    {
+      "source": "lib/features/stories/data/repositories/local_chat_transfer_repository.dart",
+      "target": "lib/features/stories/data/services/chat_import_draft_codec.dart",
+      "kind": "binding",
+      "label": "识别原生格式后直接解码并物化当前角色的会话快照。",
+      "anchor": "ChatImportDraftCodec.decodeNative(",
+      "line": 47
+    },
+    {
+      "source": "lib/features/stories/data/services/chat_session_json_publication.dart",
+      "target": "lib/features/stories/data/services/chat_session_file_store.dart",
+      "kind": "binding",
+      "label": "暂存前后检查目标不存在，原子发布交给受有效期保护的文件操作。",
+      "anchor": "store.publishGuarded(",
+      "line": 72
+    },
+    {
+      "source": "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "kind": "binding",
+      "label": "授权解析同时查询全局启用集合与仍保留的精确安装版本。",
+      "anchor": "retained: repository.retainedInstallations",
+      "line": 92
+    },
+    {
+      "source": "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "授权候选通过依赖闭包筛选并按依赖就绪顺序返回。",
+      "anchor": "runnableInDependencyOrder(",
+      "line": 60
+    },
+    {
+      "source": "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "会话授权按已保存摘要对应版本检查每项依赖范围。",
+      "anchor": "installationDependencyAcceptsVersion(",
+      "line": 66
+    },
+    {
+      "source": "lib/features/stories/domain/services/chat_preset_assembler.dart",
+      "target": "lib/features/chat_resources/domain/services/preset_order_projection.dart",
+      "kind": "binding",
+      "label": "请求装配共用通用 owner 投影，优先消费已冻结的 requestPrompts。",
+      "anchor": "final prompts = presetRequestPrompts(",
+      "line": 105
+    },
+    {
+      "source": "lib/features/stories/presentation/pages/chat_page.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "binding",
+      "label": "聊天页创建当前会话 SDK 宿主，提供业务端口和扩展注册生命周期。",
+      "anchor": "ChatNativePluginHost(",
+      "line": 1393
+    },
+    {
+      "source": "lib/features/stories/presentation/pages/chat_page.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "binding",
+      "label": "聊天页把可选的通用变量作用域工厂转交当前会话宿主。",
+      "anchor": "conversationScopeOwnerFactory: widget.conversationScopeOwnerFactory",
+      "line": 1406
+    },
+    {
+      "source": "lib/features/stories/presentation/pages/chat_page.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "kind": "binding",
+      "label": "聊天页装配会话插件执行控制器。",
+      "anchor": "ChatPluginExecutionController(",
+      "line": 1333
+    },
+    {
+      "source": "lib/features/stories/presentation/pages/chat_page.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "页面级 ProviderContainer 装配当前 ChatViewModel。",
+      "anchor": "chatViewModelProvider",
+      "line": 537
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+      "target": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "kind": "binding",
+      "label": "卡片协议返回沙箱文档后，由通用 PluginScriptSandbox 承载。",
+      "anchor": "sandbox = PluginScriptSandbox(",
+      "line": 286
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+      "target": "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+      "kind": "binding",
+      "label": "展示帧 ID 映射到原生消息 ID，静态处理和点击使用同一来源身份。",
+      "anchor": "conversationMessageIds: {",
+      "line": 303
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+      "target": "lib/features/stories/presentation/services/chat_sandbox_document_source.dart",
+      "kind": "binding",
+      "label": "从原生消息流选择当前可见文档，取得真实消息 ID、索引和候选。",
+      "anchor": "next = projectChatSandboxDocuments(",
+      "line": 116
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_conversation.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_conversation.dart",
+      "kind": "binding",
+      "label": "会话快照通过注入的通用作用域端口读取额外变量。",
+      "anchor": "await isolatedOwner.readConversationScopes(access)",
+      "line": 78
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_conversation.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_conversation.dart",
+      "kind": "binding",
+      "label": "变量提交转交通用作用域所有者，并传递修订、操作身份和当前有效期。",
+      "anchor": "await owner.commitConversationScope(",
+      "line": 357
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/library/data/repositories/local_character_repository.dart",
+      "kind": "binding",
+      "label": "SDK 角色导入保存冻结调用和格式插件有效期，保存后收编随卡资源。",
+      "anchor": "repository.saveImportGuarded(",
+      "line": 1093
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/library/data/services/nyx_character_import.dart",
+      "kind": "binding",
+      "label": "SDK 角色导入首先解码 Nyx 原生文档。",
+      "anchor": "compute(decodeNyxCharacterImport, document)",
+      "line": 1048
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "binding",
+      "label": "SDK 角色导入的未知格式通过公开注册导入器转换。",
+      "anchor": "NyxImporterRegistry.instance.resolveWithLease(",
+      "line": 1052
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/plugins/domain/models/plugin_version.dart",
+      "kind": "binding",
+      "label": "宿主挂载时共用版本判断，阻止依赖版本不符的运行链。",
+      "anchor": "dependencyAllowed: (release, dependency) => acceptsPluginDependencyVersion(",
+      "line": 580
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "event",
+      "label": "variables.changed 进入当前会话的沙箱内容变更订阅。",
+      "anchor": "eventBus.publish('variables.changed'",
+      "line": 784
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/stories/presentation/services/chat_plugin_resource_service.dart",
+      "kind": "binding",
+      "label": "当前会话资源所有者执行正文与目录 CAS，并传递保存回执。",
+      "anchor": "}) => _resourceService.updateResourceDocument(",
+      "line": 2617
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "setDraft 在 access 与会话状态检查后调用 model.setDraft。",
+      "anchor": "model.setDraft(text)",
+      "line": 1408
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "会话宿主观察共享变量版本，读取发布完成后发送内容变更。",
+      "anchor": "final variableRevision = model.variableContentRevision;",
+      "line": 781
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "plugins/bundled/nyx_status_hud/index.js",
+      "kind": "event",
+      "label": "当前会话变化事件触发普通 HUD 包重新读取展示投影。",
+      "anchor": "eventBus.publish('chat.session.changed'",
+      "line": 777
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "target": "plugins/bundled/nyx_status_hud/index.js",
+      "kind": "event",
+      "label": "资源变化事件触发普通 HUD 包重新载入配置和投影。",
+      "anchor": "eventBus.publish('resources.changed'",
+      "line": 432
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_plugin_resource_service.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "资源覆盖提交复用当前会话原子保存与有效期检查。",
+      "anchor": "onCommitted: onCommitted,",
+      "line": 236
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "target": "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+      "kind": "binding",
+      "label": "文档租约有效时构建 JSON SDK 桥并转发操作。",
+      "anchor": "NyxPluginScriptBridge(",
+      "line": 92
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "target": "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+      "kind": "binding",
+      "label": "挂载脚本文档上下文，撤销时 detachScript 并失效扩展注册。",
+      "anchor": "host.attachScript(",
+      "line": 81
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_sdk_card_surface_runtime.dart",
+      "target": "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+      "kind": "event",
+      "label": "当前角色协议从宿主 registry 选择已挂载的卡片运行时。",
+      "anchor": "host.registry.cardRuntimes",
+      "line": 32
+    },
+    {
+      "source": "lib/features/stories/presentation/services/chat_sdk_card_surface_runtime.dart",
+      "target": "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+      "kind": "binding",
+      "label": "SDK 返回 scriptSandbox surface 时装配当前会话的卡片脚本文档。",
+      "anchor": "ChatConversationSandbox",
+      "line": 313
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "target": "lib/core/platform/local_plugin_runtime.dart",
+      "kind": "binding",
+      "label": "按依赖准备独立执行实例，onSdk 绑定 script.invoke。",
+      "anchor": "onSdk: script?.invoke",
+      "line": 317
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "kind": "binding",
+      "label": "每项授权读取其冻结 digest 对应的保留安装版本及运行文件。",
+      "anchor": "packages.readInstalledVersion(",
+      "line": 231
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "target": "lib/features/plugins/data/services/bundled_plugin_state_migration.dart",
+      "kind": "binding",
+      "label": "进入当前可信安装的初始状态前，迁移同插件旧摘要的当前会话私有状态。",
+      "anchor": "await migrateBundledPluginState(",
+      "line": 259
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "target": "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+      "kind": "binding",
+      "label": "ABI v2 安装包创建脚本租约，冻结 digest 和当前能力集合。",
+      "anchor": "ChatPluginScriptLease(",
+      "line": 277
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "执行集合逐项检查当前会话授权与已落盘基线的有效性。",
+      "anchor": "model.isPluginGrantActive(token, grant)",
+      "line": 150
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "target": "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+      "kind": "binding",
+      "label": "冻结工坊当前启用的安装身份，生成本会话默认候选。",
+      "anchor": "repository.enabledInstallations",
+      "line": 74
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "target": "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+      "kind": "binding",
+      "label": "默认候选及运行授权共用精确摘要、能力和依赖闭包核对。",
+      "anchor": "ChatPluginAuthorization.fromRepository(",
+      "line": 61
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "候选超限或依赖无效时调用注入的默认插件选择器。",
+      "anchor": "model._selectDefaultPlugins",
+      "line": 89
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_prompt_input_loader.dart",
+      "target": "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart",
+      "kind": "binding",
+      "label": "共享目录通过 loadForCharacter 加载本次角色与生成动作的请求投影。",
+      "anchor": "model.resources!.loadForCharacter(",
+      "line": 392
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_prompt_input_loader.dart",
+      "target": "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart",
+      "kind": "binding",
+      "label": "会话覆盖正文通过 projectForCharacter 生成同一通用请求投影。",
+      "anchor": "model.resources!.projectForCharacter(",
+      "line": 406
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_session_settings_controller.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "kind": "binding",
+      "label": "会话设置成功保存授权后发布新的已落盘基线。",
+      "anchor": "model._pluginGrants.didSave(session, next)",
+      "line": 468
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_transfer_view_model.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "kind": "binding",
+      "label": "聊天导入把导入器有效期和当前页面令牌带入 importSession。",
+      "anchor": "await chat.importSession(",
+      "line": 43
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "target": "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+      "kind": "binding",
+      "label": "保存成功后回传新会话修订，回执丢失后的重放从插件文档恢复。",
+      "anchor": "if (saved) onCommitted?.call(snapshot.revision);",
+      "line": 1361
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "target": "lib/features/stories/domain/repositories/chat_session_repository.dart",
+      "kind": "binding",
+      "label": "创建导入会话时要求发布前校验调用和格式插件有效期。",
+      "anchor": "ChatSessionGuardedCreate).createGuarded(",
+      "line": 2965
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "kind": "binding",
+      "label": "新会话创建前取得当前启用安装的默认授权候选。",
+      "anchor": "await _pluginGrants.defaults(current)",
+      "line": 3132
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+      "kind": "binding",
+      "label": "默认授权先写会话并登记初始保存基线，保存成功后才能准入。",
+      "anchor": "_pluginGrants.beginInitialSave(next)",
+      "line": 3158
+    },
+    {
+      "source": "lib/features/stories/presentation/view_models/chat_view_model.dart",
+      "target": "lib/features/stories/presentation/view_models/chat_variable_scope.dart",
+      "kind": "binding",
+      "label": "当前会话公开共享变量缓存发布版本。",
+      "anchor": "int get variableContentRevision => _variables.contentRevision;",
+      "line": 2654
+    },
+    {
+      "source": "lib/main.dart",
+      "target": "lib/app/widgets/startup_recovery_gate.dart",
+      "kind": "binding",
+      "label": "启动恢复门获得恢复任务及 NyxApp 构建闭包。",
+      "anchor": "StartupRecoveryGate(",
+      "line": 42
+    },
+    {
+      "source": "pigeons/local_documents.dart",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt",
+      "kind": "generated",
+      "label": "Pigeon 契约声明 Kotlin 生成通道。",
+      "anchor": "kotlinOut:",
+      "line": 13
+    },
+    {
+      "source": "pigeons/local_documents.dart",
+      "target": "lib/core/platform/generated/local_documents.g.dart",
+      "kind": "generated",
+      "label": "Pigeon 契约声明 Dart 生成通道。",
+      "anchor": "dartOut:",
+      "line": 11
+    },
+    {
+      "source": "pigeons/web_host.dart",
+      "target": "android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt",
+      "kind": "generated",
+      "label": "Pigeon 契约声明 Kotlin 生成通道。",
+      "anchor": "kotlinOut:",
+      "line": 13
+    },
+    {
+      "source": "pigeons/web_host.dart",
+      "target": "lib/core/platform/generated/web_host.g.dart",
+      "kind": "generated",
+      "label": "Pigeon 契约声明 Dart 生成通道。",
+      "anchor": "dartOut:",
+      "line": 11
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/dynamic-story-events-native/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 dynamic-story-events-native，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"dynamic-story-events-native\"",
+      "line": 76
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx-phone/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx-phone，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx-phone\"",
+      "line": 65
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx-tavern-format/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx-tavern-format，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx-tavern-format\"",
+      "line": 3
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx-tavern-helper/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx-tavern-helper，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx-tavern-helper\"",
+      "line": 12
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx-tavern-mvu/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx-tavern-mvu，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx-tavern-mvu\"",
+      "line": 22
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx_opening_selector/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx_opening_selector，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx_opening_selector\"",
+      "line": 31
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx_roster_selector/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx_roster_selector，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx_roster_selector\"",
+      "line": 42
+    },
+    {
+      "source": "plugins/bundled/catalog.json",
+      "target": "plugins/bundled/nyx_status_hud/manifest.json",
+      "kind": "binding",
+      "label": "可信目录声明预装身份 nyx_status_hud，并记录默认启用状态和迁移来源。",
+      "anchor": "\"id\": \"nyx_status_hud\"",
+      "line": 53
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-format/application_import.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "格式安装包经公开 SDK 注册聊天、角色和资源导入器。",
+      "anchor": "sdk.extensions.registerImporter(",
+      "line": 38
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-format/preset.js",
+      "target": "lib/features/chat_resources/data/services/preset_mapper.dart",
+      "kind": "binding",
+      "label": "格式边界输出共享提示定义、全部顺序组和显式默认组，由原生 mapper 解码。",
+      "anchor": "prompts, promptOrders,",
+      "line": 134
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/index.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "助手安装包注册脚本沙箱协议和卡片运行时。",
+      "anchor": "nyx.extensions.registerScriptSandbox(",
+      "line": 28
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/index.js",
+      "target": "plugins/bundled/nyx-tavern-helper/public-dispatch.js",
+      "kind": "event",
+      "label": "沙箱协议处理器把卡片请求交给插件自己的公开 SDK 分发器。",
+      "anchor": "return dispatch.handle(request, signal);",
+      "line": 36
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/index.js",
+      "target": "plugins/bundled/nyx-tavern-helper/runtime-bridge.js",
+      "kind": "binding",
+      "label": "公开卡片运行时把预载快照与作者 API 装配为独立文档脚本字节。",
+      "anchor": "const source = buildHelperBridge(seed);",
+      "line": 63
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/index.js",
+      "target": "plugins/bundled/nyx-tavern-helper/static-document.js",
+      "kind": "event",
+      "label": "助手注册静态回调，在自身运行环境解释文档并生成 HTML/CSS。",
+      "anchor": "return renderStaticCardDocument(request, signal, () => !closed);",
+      "line": 44
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "通过公开资源 SDK 读取当前会话预设，在插件内解释 stSource.document。",
+      "anchor": "context.document('resources.currentPreset')",
+      "line": 161
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "从 host.info 冻结的 pluginId 和 digest 生成插件操作回执身份。",
+      "anchor": "context.call('host.info')",
+      "line": 192
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "变量与幂等回执写回同一预设正文，提交携带资源、目录及会话修订。",
+      "anchor": "context.document('resources.update'",
+      "line": 227
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "target": "plugins/bundled/nyx-tavern-helper/preset-source-json.js",
+      "kind": "binding",
+      "label": "记录原 JSON 的字段与数值片段，变量和元数据写回时沿用未修改的数字 token。",
+      "anchor": "writePresetJson(scope.source, {...source, extensions})",
+      "line": 139
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/public-dispatch.js",
+      "target": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "kind": "binding",
+      "label": "预载、state.read 与 context.read 在助手包内合并当前预设变量作用域。",
+      "anchor": "presetVariables.snapshot(context, snapshot)",
+      "line": 123
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/public-dispatch.js",
+      "target": "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+      "kind": "binding",
+      "label": "preset 变量替换转交包内提交器，其他会话变更使用 conversation.commit。",
+      "anchor": "presetVariables.commit(context, args)",
+      "line": 112
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-helper/static-document.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "静态处理通过逐调用 SDK 读取当前消息候选与变量快照。",
+      "anchor": "context.document('conversation.snapshot')",
+      "line": 14
+    },
+    {
+      "source": "plugins/bundled/nyx-tavern-mvu/index.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "MVU 安装包注册通用回复变量投影、导入规则解释和状态宏来源。",
+      "anchor": "nyx.extensions.",
+      "line": 74
+    },
+    {
+      "source": "plugins/bundled/nyx_status_hud/index.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "状态栏安装包通过公开文档通道读取 characters.documents.presentation。",
+      "anchor": "runtime.readDocument('characters.documents.presentation'",
+      "line": 41
+    },
+    {
+      "source": "plugins/bundled/nyx_status_hud/index.js",
+      "target": "assets/plugins/nyx-sdk.js",
+      "kind": "event",
+      "label": "状态栏安装包通过 ui.register 登记当前原生 HUD 项。",
+      "anchor": "nyx.ui.register({id:`native.",
+      "line": 29
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/dynamic-story-events-native.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx-phone.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx-tavern-format.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx-tavern-helper.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx-tavern-mvu.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx_opening_selector.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx_roster_selector.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "assets/plugins/bundled/nyx_status_hud.tpg",
+      "kind": "generated",
+      "label": "按固定 ZIP 成员顺序生成可安装 TPG，并计算原始字节 SHA-256。",
+      "anchor": "digest = sha256(data).hexdigest()",
+      "line": 74
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "lib/app/di/app_bundled_plugins.dart",
+      "kind": "generated",
+      "label": "打包生成可复现 TPG 并写入当前 digest、清单及迁移来源。",
+      "anchor": "write_atomic(CATALOG,",
+      "line": 111
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/catalog.json",
+      "kind": "binding",
+      "label": "读取预装身份、默认启用状态、可信历史摘要与旧会话摘要。",
+      "anchor": "source_catalog = SOURCE / \"catalog.json\"",
+      "line": 54
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/dynamic-story-events-native/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx-phone/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx-tavern-format/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx-tavern-helper/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx-tavern-mvu/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx_opening_selector/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx_roster_selector/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    },
+    {
+      "source": "tool/pack_bundled_plugins.py",
+      "target": "plugins/bundled/nyx_status_hud/manifest.json",
+      "kind": "binding",
+      "label": "每个预装包的清单与脚本文件共同进入可复现 TPG。",
+      "anchor": "(source / \"manifest.json\")",
+      "line": 69
+    }
   ],
   "flows": [
-    {"name":"启动恢复 → 应用装配 → 聊天入口","paths":["lib/main.dart","lib/app/widgets/startup_recovery_gate.dart","lib/app/app.dart","lib/features/stories/presentation/pages/chat_page.dart","lib/features/stories/presentation/view_models/chat_view_model.dart"],"description":"main 注入恢复任务和应用构建闭包；恢复完成后创建 NyxApp。应用装配 AppDependencies 与 AppShellScope，再向 ChatPage 注入依赖，页面通过会话级 Provider 工厂创建 ChatViewModel。"},
-    {"name":"会话原生插件的动态启动","paths":["lib/features/stories/presentation/pages/chat_page.dart","lib/features/stories/presentation/services/chat_native_plugin_host.dart","lib/features/plugins/domain/services/nyx_plugin_sdk.dart","lib/features/stories/presentation/services/chat_native_plugin_host.dart","lib/features/plugins/domain/services/builtin_native_plugin_catalog.dart","lib/features/tavern_helper_plugin/tavern_helper_native_plugin.dart","lib/features/tavern_helper_plugin/domain/tavern_helper_card_runtime.dart"],"description":"AppPluginComposition 绑定第一方入口；ChatPage 创建会话宿主，运行注册表按依赖顺序回调入口。目录验证身份后执行具体插件，此处以酒馆助手登记卡片运行实现为例。"},
-    {"name":"JS SDK → Android 桥 → Dart → 会话业务","paths":["assets/plugins/nyx-sdk.js","android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt","android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt","android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt","android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","lib/core/platform/generated/web_host.g.dart","lib/core/platform/local_plugin_runtime.dart","lib/features/stories/presentation/services/chat_plugin_script_lease.dart","lib/features/plugins/data/services/nyx_plugin_script_bridge.dart","lib/features/plugins/data/services/nyx_plugin_script_bridge_data.dart","lib/features/plugins/domain/services/nyx_plugin_sdk.dart","lib/features/stories/presentation/services/chat_native_plugin_host.dart","lib/features/stories/presentation/view_models/chat_view_model.dart"],"description":"以 chat.setDraft 为例：JS transport 经 WebMessage 和 Pigeon 回到 Dart；运行时验证租约，ChatPluginScriptLease 调用脚本桥和会话 SDK，最终经受控端口调用 ChatViewModel.setDraft。"},
-    {"name":"Android 平台视图注册与插件挂载","paths":["android/app/src/main/kotlin/app/nyx/nyx/MainActivity.kt","android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt","android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt","android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt"],"description":"主 Activity 安装共享平台视图工厂；Flutter 插件面板创建 AndroidView 并传入 kind=plugin。工厂选中 LocalPluginView，视图按 viewId 注册 Pigeon 控制接口。"},
-    {"name":"WebHost 契约 → 生成通道 → 原生控制","paths":["pigeons/web_host.dart","lib/core/platform/generated/web_host.g.dart","android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt","android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilityPigeonHost.kt","android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt"],"description":"首段为代码生成关系。运行时 start 经匹配视图后缀的通道进入 CompatibilityPigeonHost，再由注入的 dispatchCommand 回到卡片平台视图。"},
-    {"name":"本地文档契约 → Pigeon → Android SAF","paths":["pigeons/local_documents.dart","lib/core/platform/generated/local_documents.g.dart","android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt","android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt","android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt"],"description":"首段为代码生成关系。MainActivity 注册文档插件，插件附着引擎时安装 Pigeon 实现。pickDocument 跨端进入 DocumentsPigeonHostApi，再通过注入的 dispatchOperation 启动 SAF 文档选择与受限读写。"}
+    {
+      "name": "启动恢复与应用导入生命周期",
+      "paths": [
+        "lib/main.dart",
+        "lib/app/widgets/startup_recovery_gate.dart",
+        "lib/app/app.dart",
+        "lib/app/di/app_dependencies.dart",
+        "lib/app/di/app_shell_scope.dart",
+        "lib/features/plugins/data/services/application_plugin_imports.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart"
+      ],
+      "description": "恢复门成功后装配 NyxApp、共享仓库和 AppShellScope。应用导入服务按启用安装包与传递依赖创建独立入口。备份冻结、版本或授权改变、依赖撤销、卸载和作用域销毁会使入口及注册失效。"
+    },
+    {
+      "name": "格式包通过公开 SDK 注册应用导入器",
+      "paths": [
+        "lib/features/plugins/data/services/application_plugin_imports.dart",
+        "plugins/bundled/nyx-tavern-format/manifest.json",
+        "plugins/bundled/nyx-tavern-format/application_import.js",
+        "assets/plugins/nyx-sdk.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart"
+      ],
+      "description": "applicationImportEntry 在应用作用域启动。酒馆格式包注册角色、聊天记录和资源导入器。宿主只开放导入注册、撤销、回调、身份和私有字节传输操作。"
+    },
+    {
+      "name": "旧卡转换为原生角色与随卡资源",
+      "paths": [
+        "lib/features/smart_import/data/services/smart_import_files.dart",
+        "lib/features/library/data/services/character_import_files.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "plugins/bundled/nyx-tavern-format/application_import.js",
+        "plugins/bundled/nyx-tavern-format/character.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "lib/features/library/data/services/nyx_character_import.dart",
+        "lib/features/smart_import/presentation/view_models/smart_import_view_model.dart",
+        "lib/features/smart_import/presentation/view_models/character_import_view_model.dart",
+        "lib/features/library/data/repositories/local_character_repository.dart",
+        "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+        "lib/features/chat_resources/data/services/native_character_resources.dart",
+        "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart"
+      ],
+      "description": "智能导入和专用角色入口都先解析原生格式。无法识别时，注册导入器将 JSON、PNG 或 CHARX 转为 NyxCard。宿主二次解码并通过租约保存角色。两个入口保存后收编世界书和正则 resources v1，原生 mapper 校验后，以最终角色 ID 和原正则索引绑定，revision CAS 仅添加目录缺少的资源。"
+    },
+    {
+      "name": "原生角色新建与 SDK 角色导入",
+      "paths": [
+        "lib/features/library/presentation/view_models/character_editor_view_model.dart",
+        "lib/features/library/data/repositories/local_character_repository.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/library/data/services/nyx_character_import.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "lib/features/chat_resources/data/services/character_resource_adopter.dart",
+        "lib/features/chat_resources/data/services/native_character_resources.dart",
+        "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart"
+      ],
+      "description": "角色编辑器和 SDK 的新建角色默认采用 NyxCard。SDK 导入先执行原生解析，遇到未知格式再询问注册导入器。调用有效期与格式插件有效期共同约束保存，随卡资源通过原生收编入口进入目录。"
+    },
+    {
+      "name": "聊天导入与发布前有效期检查",
+      "paths": [
+        "lib/features/stories/presentation/view_models/chat_transfer_view_model.dart",
+        "lib/features/stories/data/repositories/local_chat_transfer_repository.dart",
+        "lib/features/stories/data/services/chat_import_draft_codec.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "plugins/bundled/nyx-tavern-format/chat.js",
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/domain/repositories/chat_session_repository.dart",
+        "lib/features/stories/data/repositories/local_chat_session_repository.dart",
+        "lib/features/stories/data/services/chat_session_json_publication.dart",
+        "lib/features/stories/data/services/chat_session_file_store.dart"
+      ],
+      "description": "聊天交换入口先识别 Nyx 原生文档，其余格式通过注册导入器转为原生聊天 DTO。导入器有效期随结果进入 ChatViewModel。新会话通过共享写入队列暂存，并两次确认目标不存在，在系统 rename 发出前再次检查当前调用和插件有效期。写入成功后才进入内存会话目录。"
+    },
+    {
+      "name": "酒馆资源与快捷短语转换",
+      "paths": [
+        "lib/features/smart_import/data/services/smart_import_files.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "plugins/bundled/nyx-tavern-format/application_import.js",
+        "plugins/bundled/nyx-tavern-format/quick_phrase.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "lib/features/chat_resources/data/services/resource_catalog_mapper.dart",
+        "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart"
+      ],
+      "description": "格式包应用入口注册预设、世界书、正则和快捷短语转换。酒馆 QR 只转换符合原生快捷短语约束的纯文本条目。回调返回原生资源目录，宿主再次通过 mapper 校验后进入导入预览与保存。"
+    },
+    {
+      "name": "通用预设顺序、编辑与发送投影",
+      "paths": [
+        "plugins/bundled/nyx-tavern-format/application_import.js",
+        "plugins/bundled/nyx-tavern-format/preset.js",
+        "lib/features/chat_resources/data/services/preset_mapper.dart",
+        "lib/features/chat_resources/data/services/st_preset_migration.dart",
+        "lib/features/chat_resources/data/services/st_preset_normalizer.dart",
+        "lib/features/chat_resources/domain/models/resource_catalog_snapshot.dart",
+        "lib/features/chat_resources/domain/models/preset_prompt_order.dart",
+        "lib/features/chat_resources/domain/services/native_preset_compatibility.dart",
+        "lib/features/chat_resources/presentation/pages/preset_editor_page.dart",
+        "lib/features/chat_resources/domain/services/preset_order_projection.dart",
+        "lib/features/chat_resources/data/repositories/local_resource_catalog_repository.dart",
+        "lib/features/chat_resources/data/services/resource_catalog_work.dart",
+        "lib/features/stories/presentation/view_models/chat_prompt_input_loader.dart",
+        "lib/features/stories/domain/services/chat_preset_assembler.dart",
+        "lib/features/stories/domain/services/chat_resource_compiler.dart"
+      ],
+      "description": "格式转换和历史升级在数据边界生成共享提示定义、全部顺序组、原文身份绑定与显式默认组。原生发送按当前角色精确 owner 选择，否则使用默认组，顺序开关和生成触发条件进入 requestPrompts。共享正文和会话覆盖采用同一投影。编辑视图按 selectedPromptOrderId 展开，保存合回共享定义与所选顺序组。"
+    },
+    {
+      "name": "正常聊天生成与注册扩展",
+      "paths": [
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/presentation/view_models/chat_generation_flow.dart",
+        "lib/features/stories/presentation/view_models/chat_prompt_input_loader.dart",
+        "lib/features/stories/domain/services/chat_turn_planner.dart",
+        "lib/features/stories/domain/services/chat_resource_compiler.dart",
+        "lib/features/stories/presentation/view_models/chat_generation_runner.dart",
+        "lib/features/stories/domain/services/chat_generation_service.dart",
+        "lib/features/stories/data/repositories/http_chat_generation_repository.dart",
+        "lib/features/stories/presentation/view_models/chat_session_persistence.dart",
+        "lib/features/stories/data/repositories/local_chat_session_repository.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart"
+      ],
+      "description": "生成前冻结当前会话、资源、采样和插件提示输入，规划请求并先保存已接受的用户回合，再启动 HTTP 生成。流式正文进入当前回复，完成后按原生规则处理并保存，SDK 宿主依据已完成序号分发注册的回复处理器。"
+    },
+    {
+      "name": "会话默认授权快照与保存后准入",
+      "paths": [
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+        "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+        "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+        "lib/features/stories/presentation/widgets/chat_default_plugin_picker.dart",
+        "lib/features/stories/presentation/view_models/chat_session_settings_controller.dart",
+        "lib/features/stories/presentation/view_models/chat_session_persistence.dart",
+        "lib/features/stories/data/repositories/local_chat_session_repository.dart",
+        "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart"
+      ],
+      "description": "新会话从工坊当前启用安装生成默认授权候选，冻结 id、digest 和 capabilities，超限或依赖无效时使用注入选择器。初始保存和设置变更保存成功后，授权进入已落盘基线。运行准入同时核对当前授权、保存基线、工坊启用状态、保留版本、能力及依赖闭包。"
+    },
+    {
+      "name": "会话安装包的依赖启动与运行",
+      "paths": [
+        "lib/features/stories/presentation/pages/chat_page.dart",
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/presentation/view_models/chat_plugin_grants.dart",
+        "lib/features/stories/domain/services/chat_plugin_authorization.dart",
+        "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+        "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "lib/features/plugins/domain/models/plugin_version.dart",
+        "plugins/bundled/nyx-tavern-helper/manifest.json",
+        "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntimeManager.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt"
+      ],
+      "description": "控制器从已保存且当前有效的授权集合读取精确安装版本。应用导入、会话授权、宿主和 SDK 协调共用版本范围判断，并按依赖就绪顺序启动。格式、助手和 MVU 三包独立配置。每个插件拥有独立执行实例和脚本文档租约，停用、卸载、能力或依赖失效释放所属运行及声明依赖方。"
+    },
+    {
+      "name": "JS SDK 进入当前会话业务端口",
+      "paths": [
+        "assets/plugins/nyx-sdk.js",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginSdkBootstrap.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/PluginBootstrap.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt",
+        "lib/core/platform/generated/web_host.g.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_data.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/stories/presentation/view_models/chat_view_model.dart"
+      ],
+      "description": "以 chat.setDraft 为例，JS transport 经执行实例 WebMessage 和 Pigeon 返回 Dart。运行时核验会话、能力和文档租约，脚本桥调用公开 SDK，受控宿主端口再更新当前 ChatViewModel。"
+    },
+    {
+      "name": "卡片协议与旧 API 适配",
+      "paths": [
+        "plugins/bundled/nyx-tavern-helper/index.js",
+        "assets/plugins/nyx-sdk.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "lib/features/plugins/domain/extensions/nyx_plugin_extensions.dart",
+        "lib/features/stories/presentation/services/chat_sdk_card_surface_runtime.dart",
+        "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+        "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+        "lib/core/platform/compatibility/android_compatibility_view.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt",
+        "plugins/bundled/nyx-tavern-helper/runtime-bridge.js",
+        "plugins/bundled/nyx-tavern-helper/resource-client.js",
+        "plugins/bundled/nyx-tavern-helper/public-dispatch.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart"
+      ],
+      "description": "助手包通过 SDK 注册卡片运行时和脚本沙箱协议。宿主按角色 runtime.protocol 查找当前注册，创建卡片内容与脚本环境。runtime-bridge 装配作者 API，旧 API 经 public-dispatch 调用公开 SDK 进入当前会话。resource-client 的 missingContracts 记录五项 importRaw、全局正则集合替换、头像写入与托管 URI、角色与世界书跨所有者提交、部分世界书和人设字段、角色正则启用及删角色同步删除聊天的公开契约缺口。"
+    },
+    {
+      "name": "通用独立沙箱协议与文档租约",
+      "paths": [
+        "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+        "lib/core/platform/compatibility/compatibility_surface.dart",
+        "lib/core/platform/compatibility/android_compatibility_view.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt"
+      ],
+      "description": "插件通过 registerScriptSandbox 提供协议、attach 和 handleMessage。宿主 openScriptSandbox 绑定插件、会话、卡片与沙箱身份。独立前台帧和后台脚本的每次调用核验文档、会话和注册租约，撤销或替换注册会关闭来源连接。"
+    },
+    {
+      "name": "通用静态文档处理与独立脚本授权",
+      "paths": [
+        "lib/features/stories/presentation/services/chat_sandbox_document_source.dart",
+        "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+        "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/domain/extensions/nyx_script_sandbox.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_extensions.dart",
+        "assets/plugins/nyx-sdk.js",
+        "plugins/bundled/nyx-tavern-helper/index.js",
+        "plugins/bundled/nyx-tavern-helper/static-document.js",
+        "plugins/bundled/nyx-tavern-helper/document-runtime.js",
+        "lib/features/stories/presentation/services/chat_conversation_sandbox.dart",
+        "lib/core/platform/compatibility/compatibility_surface.dart"
+      ],
+      "description": "宿主从原生消息流取得真实消息 ID、索引与选中候选，并将消息身份映射到展示帧。助手的 onStaticDocument 通过逐调用 SDK 读取 conversation.snapshot，核对三者后解释变量宏和视口样式，返回有界文档字节。宿主核对消息、候选和批次后发布完整静态投影。作者脚本使用独立卡片授权，静态点击由插件解析为待用户确认的回复。"
+    },
+    {
+      "name": "共享变量刷新与静态文档重读",
+      "paths": [
+        "lib/features/stories/presentation/pages/chat_page.dart",
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/presentation/view_models/chat_variable_scope.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+        "plugins/bundled/nyx-tavern-helper/static-document.js"
+      ],
+      "description": "编辑返回聊天页或应用恢复前台时重新读取共享变量。ChatVariableScope 缓存发布后递增 contentRevision，ChatViewModel 公开变量版本，当前会话宿主发布 variables.changed。沙箱订阅当前会话内容变更，撤销前一批次后重新调用静态处理器读取变量快照。"
+    },
+    {
+      "name": "可选会话变量作用域端口",
+      "paths": [
+        "lib/features/stories/presentation/pages/chat_page.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_conversation.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_conversation.dart"
+      ],
+      "description": "宿主按可选的 conversationScopeOwnerFactory 创建额外变量作用域所有者。SDK 会话快照与变量提交通过通用端口传递当前会话、能力、变量修订、操作身份与有效期，由注入实现持有相应业务。"
+    },
+    {
+      "name": "助手包内预设变量与原子回执",
+      "paths": [
+        "plugins/bundled/nyx-tavern-helper/runtime-bridge.js",
+        "plugins/bundled/nyx-tavern-helper/public-dispatch.js",
+        "plugins/bundled/nyx-tavern-helper/preset-variables.js",
+        "plugins/bundled/nyx-tavern-helper/preset-source-json.js",
+        "assets/plugins/nyx-sdk.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_resources.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_conversation.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/stories/presentation/services/chat_plugin_resource_service.dart",
+        "lib/features/stories/presentation/view_models/chat_view_model.dart",
+        "lib/features/stories/data/repositories/local_chat_session_repository.dart",
+        "lib/features/stories/data/services/chat_session_json_publication.dart",
+        "lib/features/stories/data/services/chat_session_file_store.dart"
+      ],
+      "description": "助手公共分发器把预载和变量快照交给包内 preset-variables.js，以公开 resources.currentPreset 读取当前会话预设并解释 stSource.document。没有来源文档时省略 preset 作用域。scopeOwners.preset 和 presetCatalogRevision 标识当前预设及目录版本，脚本镜像据此识别同沙箱内的切换，提交通过 expectedScopeOwner 与 expectedPresetCatalogRevision 复核目标。数值进入脚本时使用 JavaScript Number，超出安全整数范围的原文整数可能在读取时舍入。preset-source-json.js 对等于原 Number 投影的提交数值沿用原数字 token，对不同数值按新 Number 生成 token，并沿用其他未修改字段的原文片段。变量与幂等回执写入同一预设正文，回执身份使用 host.info 的 pluginId 和安装 digest。resources.update 同时携带正文、目录及会话修订，经通用资源所有者和会话原子保存发布。保存回传实际会话修订，插件在回执重放时核对请求摘要和已保存正文。"
+    },
+    {
+      "name": "NyxCard 原生蓝图与卡内 ESM",
+      "paths": [
+        "lib/app/app.dart",
+        "lib/features/native_card_plugins/presentation/services/native_card_session_contribution.dart",
+        "lib/features/native_card_plugins/presentation/services/native_card_rule_authorization.dart",
+        "lib/features/native_card_plugins/presentation/widgets/native_card_script_panel.dart",
+        "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart"
+      ],
+      "description": "原生卡会话基础贡献读取蓝图，协调规则授权、诊断与卡内 ESM。蓝图中的卡内 ESM 由独立执行实例运行，SDK 请求复用 ChatPluginScriptLease。开局、编队、状态栏、小手机和动态事件按安装包入口注册。"
+    },
+    {
+      "name": "原生 HUD 通过普通安装包登记展示",
+      "paths": [
+        "plugins/bundled/nyx_status_hud/index.js",
+        "assets/plugins/nyx-sdk.js",
+        "lib/features/plugins/data/services/nyx_plugin_script_bridge_resources.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_character_documents.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/library/domain/models/nyx_card_native_blueprint.dart"
+      ],
+      "description": "nyx_status_hud 通过公开文档字节通道读取 characters.documents.presentation。原生业务完成条件、模板与格式化，宿主复核 variables.read 和调用租约，返回当前角色、revision 和 statusHud。安装包通过 ui.register 登记展示，并在 chat.session.changed 和 resources.changed 重新读取。停用或卸载撤销所属展示。"
+    },
+    {
+      "name": "原生聊天导出与本机文档保存",
+      "paths": [
+        "lib/features/stories/presentation/view_models/chat_transfer_view_model.dart",
+        "lib/features/stories/data/repositories/local_chat_transfer_repository.dart",
+        "lib/features/stories/data/services/chat_export_document.dart",
+        "lib/features/stories/data/services/local_readable_transcript_exporter.dart",
+        "lib/features/stories/data/services/readable_transcript_encoder.dart",
+        "lib/core/platform/local_document_save.dart",
+        "lib/core/platform/android_local_document_adapter.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt"
+      ],
+      "description": "聊天导出冻结当前会话快照，默认编码 nyx-chat v1，生成 .nyx-chat.json。TXT 和 Markdown 输出可读正文。编码前后检查会话有效期，文档端口经 Android SAF 保存。导入 nyx-chat 时由原生 DTO 解码并绑定目标角色，再通过受有效期保护的会话创建入口发布。"
+    },
+    {
+      "name": "可信预装升级与当前会话状态迁移",
+      "paths": [
+        "plugins/bundled/catalog.json",
+        "tool/pack_bundled_plugins.py",
+        "assets/plugins/bundled/nyx-tavern-format.tpg",
+        "lib/app/di/app_bundled_plugins.dart",
+        "lib/app/di/app_dependencies.dart",
+        "lib/features/plugins/data/repositories/local_plugin_package_repository.dart",
+        "lib/features/plugins/data/services/plugin_bundled_bootstrap.dart",
+        "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+        "lib/features/plugins/data/services/bundled_plugin_state_migration.dart",
+        "lib/features/plugins/domain/repositories/plugin_session_state_repository.dart",
+        "lib/features/plugins/data/repositories/local_plugin_session_state_repository.dart"
+      ],
+      "description": "可信目录记录默认状态与历史工件摘要，打包工具生成当前 TPG 和 Dart 目录。初始化按一次性账本发布真实安装版本并保留卸载墓碑。安装仓库仅升级命中可信 previousDigests 的 appProvided 旧版。首次读初始状态前，按同一 sessionId 和 pluginId 从历史摘要迁移私有键，以 generation CAS 原子补齐缺失值并写完成标记。"
+    },
+    {
+      "name": "插件可见面挂载与卸载",
+      "paths": [
+        "lib/features/stories/presentation/widgets/chat_plugin_panels.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "lib/core/platform/compatibility/android_compatibility_view.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/compatibility/CompatibilitySurfaceFactory.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginView.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt"
+      ],
+      "description": "插件面板按需挂载运行管理器持有的 WebView。LocalPluginView 只附着和移除可见面。安装包停用、卸载、依赖或授权变化由控制器撤销 SDK 注册及执行实例。"
+    },
+    {
+      "name": "运行终止、文档撤销与旧回调失效",
+      "paths": [
+        "lib/features/stories/presentation/view_models/chat_plugin_execution_controller.dart",
+        "lib/core/platform/local_plugin_runtime.dart",
+        "lib/features/stories/presentation/services/chat_plugin_script_lease.dart",
+        "lib/features/stories/presentation/services/chat_native_plugin_host.dart",
+        "lib/features/plugins/domain/services/nyx_plugin_sdk.dart",
+        "lib/features/plugins/presentation/widgets/plugin_script_sandbox.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/plugins/LocalPluginRuntime.kt"
+      ],
+      "description": "所属运行先进入终态并同步关闭业务准入，清理事件与生成任务，失效文档及 SDK 租约，再异步停止原生实例。注册撤销关闭来源沙箱连接，可见文档释放时同步更新 epoch。原生停止回执和异步结果按所属运行、注册及文档身份核对。"
+    },
+    {
+      "name": "本地文档契约与 Android SAF",
+      "paths": [
+        "pigeons/local_documents.dart",
+        "lib/core/platform/generated/local_documents.g.dart",
+        "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/documents/DocumentsPigeonHostApi.kt",
+        "android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentSavePlugin.kt"
+      ],
+      "description": "Pigeon 契约生成跨端通道。MainActivity 安装文档插件，宿主通过受控 dispatchOperation 调起 SAF 文档选择与读写。"
+    }
   ]
 }
