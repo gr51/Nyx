@@ -62,7 +62,7 @@
 
 ### 退役清理结果（2026-12-08）
 
-- C1 已完成：删除 `lib/features/tavern_helper_plugin/`、`tavern_format_plugin/`、`mvu_plugin/`、`phone_plugin/`，删除前逐个核对仓库内导入，除目录自身与隔离门禁外无调用方；删除后 `flutter analyze lib tool` 0 错误 0 警告。
+- C1 已完成：删除 `lib/features/tavern_helper_plugin/`、`tavern_format_plugin/`、`mvu_plugin/`、`phone_plugin/`，删除前逐个核对仓库内导入，除目录自身外无调用方；删除后 `flutter analyze lib tool` 0 错误 0 警告。
 - C2 已完成：动态事件 Dart 实现 `dynamic_story_events_native_plugin.dart` 与 `dynamic_story_events_extensions.dart` 未被任何组合点装配，随旧实现删除；旧 Slash 执行器 `chat_card_slash_commands.dart` 仅由退役的助手目录导入，已删除。`triggerSlash`、`/send`、`/trigger` 的 pipe 与原子语义仍未迁移（P1），只记在能力说明，不伪造迁移。
 - C2 待确认：`lib/features/native_card_plugins/` 的开场选择、编队与状态栏三个 Dart 插件及 `buildNativeCardBuiltinPlugins()` 没有生产构造点，`app.dart` 只注入 `NativeCardSessionContribution`。按 C3 保留，不计为生产装配，是否删除留给后续决定。
 - C3 保留：`NativeCardSessionContribution`、规则授权、脚本面板、原生蓝图、存档迁移（`PresetMapper` 顺序组升级）、启停偏好与卸载墓碑均在现役路径。
