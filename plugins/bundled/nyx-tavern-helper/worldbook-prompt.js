@@ -87,7 +87,18 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           const latest = await sdk.resources.selection();
           check();
           if (JSON.stringify(selection) !== JSON.stringify(latest)) return fragments;
+          const tokenLimit = Math.max(0, Number(settings.worldbookTokenBudget ?? 8192));
+          let usedTokens = 0;
+          const kept = [];
           for (const block of blocks) {
+            let tokens;
+            try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
+            if (!Number.isFinite(tokens) || tokens < 0) tokens = Math.ceil(block.text.length / 4);
+            if (usedTokens + tokens > tokenLimit) break;
+            usedTokens += tokens;
+            kept.push(block);
+          }
+          for (const block of kept) {
             if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
             check();
             const key = `${prefix}${keyPart(block.bookId)}:${keyPart(block.entryId)}`;

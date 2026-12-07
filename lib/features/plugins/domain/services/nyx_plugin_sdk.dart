@@ -182,6 +182,10 @@ abstract interface class NyxPluginHostPorts {
   );
 }
 
+abstract interface class NyxPluginTokenPorts {
+  Future<int> countPluginTokens(NyxPluginAccess access, String text);
+}
+
 abstract interface class NyxPluginTurnPorts {
   Future<NyxPluginTurnContext?> readTurnContext(NyxPluginAccess access);
 }
@@ -808,6 +812,7 @@ final class NyxPluginHostContext {
         return (ports as NyxPluginTurnPorts).readTurnContext(access);
       }),
     );
+    tokens = NyxPluginTokens._(access, ports);
     prompt = NyxPluginPrompt._(
       access,
       ports,
@@ -1030,6 +1035,7 @@ final class NyxPluginHostContext {
   late final NyxPluginVariables variables;
   late final NyxPluginChat chat;
   late final NyxPluginPrompt prompt;
+  late final NyxPluginTokens tokens;
   late final NyxPluginTables tables;
   late final NyxPluginStorage storage;
   late final NyxPluginGeneration generation;
@@ -1514,6 +1520,21 @@ final class NyxPluginVariables {
   void _requirePermission(String id) {
     _access._check();
   }
+}
+
+final class NyxPluginTokens {
+  const NyxPluginTokens._(this._access, this._ports);
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
+
+  Future<int> count(String text) => _access._call(() async {
+    final ports = _ports;
+    if (ports is! NyxPluginTokenPorts) {
+      throw UnsupportedError('宿主尚未提供分词能力');
+    }
+    _access._check();
+    return (ports as NyxPluginTokenPorts).countPluginTokens(_access, text);
+  });
 }
 
 final class NyxPluginChat {

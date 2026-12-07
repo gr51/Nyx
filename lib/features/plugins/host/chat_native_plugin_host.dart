@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -125,6 +126,7 @@ final class ChatNativePluginHost
         NyxPluginConversationHistoryPorts,
         NyxPluginExtendedChatPorts,
         NyxPluginTurnPorts,
+        NyxPluginTokenPorts,
         NyxPluginPromptPorts,
         NyxPluginPromptLedgerPorts,
         NyxPluginRawGenerationPorts,
@@ -577,6 +579,15 @@ final class ChatNativePluginHost
     _require(access, 'chat.read');
     return currentPromptTurn;
   }
+
+  @override
+  Future<int> countPluginTokens(NyxPluginAccess access, String text) async {
+    _require(access, 'chat.read');
+    return countTokens(text);
+  }
+
+  int countTokens(String text) =>
+      const EstimatedTextTokenCounter().count(text).value;
 
   /// 页面在确有会话与状态仓库时才调用；不会为展示用聊天创建存储或计时器。
   Future<void> start() => _starting ??= Future<void>.microtask(() async {

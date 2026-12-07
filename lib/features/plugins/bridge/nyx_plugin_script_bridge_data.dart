@@ -46,6 +46,13 @@ extension _ScriptData on NyxPluginScriptBridge {
           }
           return null;
         });
+      case 'chat.countTokens':
+        if (a.keys.any((key) => key != 'text')) {
+          throw _failure('invalid_arguments');
+        }
+        final value = _string(a, 'text');
+        if (value.length > 65536) throw _failure('invalid_arguments');
+        return _host.tokens.count(value);
       case 'chat.turn':
         if (a.isNotEmpty) throw _failure('invalid_arguments');
         final turn = await _host.chat.turn();

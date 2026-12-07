@@ -516,6 +516,7 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
     },
     chat: {
+      countTokens(text) { return call('chat.countTokens', {text: String(text)}); },
       turn(...args) {
         if (args.length) throw new TypeError('chat.turn does not accept arguments');
         return mapTask(call('chat.turn'), value => value === null ? null : Object.freeze(value));
