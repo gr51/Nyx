@@ -1,10 +1,10 @@
 // 在作者脚本前安装同源帧传输、旧 WebView 补丁与测高；生成与密钥留在原生宿主，卡片只经消息桥请求。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import org.json.JSONObject
 
 internal fun compatibilityScriptDocument(
-    document: CompatibilityDocument,
+    document: SandboxDocument,
     documentUrl: String,
     bridgeScript: String,
     stylesheet: String?,
@@ -72,7 +72,7 @@ private fun injectedClassicScript(source: String): String {
 }
 
 // JSON 字符串嵌入原生生成的 script 元素时，不允许内容影响 HTML tokenizer。
-private fun compatibilityHtmlString(value: String) = compatibilityQuote(value).replace("<", "\\u003c")
+private fun compatibilityHtmlString(value: String) = sandboxQuote(value).replace("<", "\\u003c")
 
 // 后台和消息文档共用同一传输；后台不安装消息布局和表单观察器，也不借用消息帧身份。
 internal fun compatibilityScriptPrelude(
@@ -82,12 +82,12 @@ internal fun compatibilityScriptPrelude(
     scope: Map<String, Any>,
     backgroundScriptId: String? = null,
 ): String {
-    val sessionId = scope["sessionId"] as? String ?: throw CompatibilityRejection("invalid_input")
+    val sessionId = scope["sessionId"] as? String ?: throw SandboxRejection("invalid_input")
     val epoch = compatibilityInteger(scope["epoch"], 0)
     val generation = compatibilityInteger(scope["generation"], 1)
-    val backgroundScriptLiteral = backgroundScriptId?.let(::compatibilityQuote) ?: "null"
+    val backgroundScriptLiteral = backgroundScriptId?.let(::sandboxQuote) ?: "null"
     val backgroundEnabled = backgroundScriptId != null
-    rejectUnless(CompatibilityResources.identifier.matches(sessionId))
+    rejectUnless(SandboxResources.identifier.matches(sessionId))
     return """
 (() => {
   'use strict';
@@ -148,8 +148,8 @@ internal fun compatibilityScriptPrelude(
     return copy(value);
   });
   const parentWindow = window.parent, send = parentWindow.postMessage.bind(parentWindow);
-  const hostOrigin = new URL(${compatibilityQuote(documentUrl)}).origin;
-  const sessionScope = Object.freeze({sessionId: ${compatibilityQuote(sessionId)},
+  const hostOrigin = new URL(${sandboxQuote(documentUrl)}).origin;
+  const sessionScope = Object.freeze({sessionId: ${sandboxQuote(sessionId)},
     epoch: $epoch, generation: $generation});
   const background = ${backgroundEnabled};
   let mount = null;

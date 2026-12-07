@@ -1,10 +1,10 @@
 // 由卡片与会话标识派生稳定、字符安全的持久 WebView Profile 名，并提供删卡/删会话时的显式清理入口。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import app.nyx.nyx.webview.NyxWebProfileLease
 import java.security.MessageDigest
 
-internal object CompatibilityProfiles {
+internal object SandboxProfiles {
     private const val PREFIX = "nyx-card-"
 
     /**
@@ -12,7 +12,7 @@ internal object CompatibilityProfiles {
      * cardId 为空时只按会话派生；同一会话始终绑定同一张卡，名称在重开后保持不变。
      */
     fun name(cardId: String?, sessionId: String): String {
-        rejectUnless(CompatibilityResources.identifier.matches(sessionId))
+        rejectUnless(SandboxResources.identifier.matches(sessionId))
         if (cardId != null) rejectUnless(cardId.isNotEmpty() && cardId.length <= 256)
         val source = "nyx-card-profile:v1:${cardId ?: ""}:$sessionId"
         val digest = MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8))

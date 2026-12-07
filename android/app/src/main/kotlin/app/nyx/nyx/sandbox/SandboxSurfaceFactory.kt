@@ -1,5 +1,5 @@
 // 注册每会话唯一的 Android 卡片面，隔离 WebView 生命周期并转交固定宿主命令。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -50,16 +50,16 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 // 共享宿主视图唯一工厂；创建参数 kind=plugin 时承载本地插件，其余为酒馆卡片。
-class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+class SandboxSurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
         if (app.nyx.nyx.plugins.LocalPluginView.matches(args)) {
             app.nyx.nyx.plugins.LocalPluginView(context, messenger, args)
         } else {
-            CompatibilityPlatformView(context, messenger, viewId.toString())
+            SandboxPlatformView(context, messenger, viewId.toString())
         }
 
     companion object {
-        const val TYPE = "app.nyx/compatibility_surface"
+        const val TYPE = "app.nyx/sandbox_surface"
         private var wholeDocumentDrawEnabled = false
 
         internal fun ensureWholeDocumentDraw() {
@@ -72,14 +72,14 @@ class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : Plat
         fun registerWith(engine: FlutterEngine) {
             ensureWholeDocumentDraw()
             engine.platformViewsController.registry.registerViewFactory(
-                TYPE, CompatibilitySurfaceFactory(engine.dartExecutor.binaryMessenger),
+                TYPE, SandboxSurfaceFactory(engine.dartExecutor.binaryMessenger),
             )
         }
     }
 }
 
 // 平台视图及通道均在 UI 线程执行；跨引擎也不允许同会话有第二个 surface。
-private object CompatibilityLeases {
+private object SandboxLeases {
     private val owners = mutableMapOf<String, Any>()
 
     fun claim(sessionId: String, owner: Any): Boolean {
@@ -98,7 +98,7 @@ private object CompatibilityLeases {
 }
 
 // 统一处理宿主提示的身份判定、就绪握手与业务回执，不改变业务桥的授权规则。
-private class CompatibilityPromptInteraction(
+private class SandboxPromptInteraction(
     private val isCurrent: (WebView) -> Boolean,
     private val page: String,
     private val readyPrompt: String,
@@ -121,17 +121,17 @@ private class CompatibilityPromptInteraction(
     }
 }
 
-private class CompatibilityPlatformView(
+private class SandboxPlatformView(
     context: Context,
     messenger: BinaryMessenger,
     instanceSuffix: String,
 ) : PlatformView {
-    private val pigeonHost = CompatibilityPigeonHost(
+    private val pigeonHost = SandboxPigeonHost(
         messenger, instanceSuffix, ::dispatchCommand,
         completeScript = { scriptRelay?.completeFromPigeon(it) == true },
         cancelScript = { scriptRelay?.cancelFromPigeon(it) == true },
     )
-    private val container = CompatibilityViewContainer(context)
+    private val container = SandboxViewContainer(context)
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var web: WebView? = null
     @Volatile private var webOwner: NyxWebHostView? = null
@@ -140,21 +140,21 @@ private class CompatibilityPlatformView(
     private var bridgeTransport = "prompt"
     private var surfaceMount = 0L
     @Volatile private var surfaceScope: Triple<String, Long, Long>? = null
-    @Volatile private var resources: CompatibilityResources? = null
+    @Volatile private var resources: SandboxResources? = null
     private var ready = false
     @Volatile private var disposed = false
     private var projectionUpdating = false
-    private val generations = CompatibilityGenerationFence()
-    private val diagnostics = CompatibilityLifecycleDiagnostics(CompatibilityHostKind.CARD)
+    private val generations = SandboxGenerationFence()
+    private val diagnostics = SandboxLifecycleDiagnostics(SandboxHostKind.CARD)
     private val pending = mutableMapOf<MethodChannel.Result, Runnable>()
     private var activationDeadline: Runnable? = null
     private var sampling = false
-    private var flutterVisibleBounds: Pair<CompatibilityResources, JSONObject>? = null
+    private var flutterVisibleBounds: Pair<SandboxResources, JSONObject>? = null
     private var lastStatus: String? = null
     private var statusMonitor: Runnable? = null
     private var pendingHostReady = false
     private var pausedForVisibility = false
-    private var scriptRelay: CompatibilityScriptRelay? = null
+    private var scriptRelay: SandboxScriptRelay? = null
     private var scriptStateRevision = -1L
     private var scriptStateUpdating = false
     private var backgroundWanted = false
@@ -167,7 +167,7 @@ private class CompatibilityPlatformView(
     init {
         pigeonHost.register()
         container.lifecycleChanged = ::updateLifecycle
-        trace(CompatibilityLifecycleEvent.CREATED)
+        trace(SandboxLifecycleEvent.CREATED)
     }
 
     private fun dispatchCommand(method: String, input: Map<String, Any?>, result: MethodChannel.Result) {
@@ -175,28 +175,28 @@ private class CompatibilityPlatformView(
             rejectUnless(!disposed, "unavailable")
             if (web != null && webOwner?.view !== web && method != "start" && method != "stop") {
                 fail("unavailable")
-                throw CompatibilityRejection("unavailable")
+                throw SandboxRejection("unavailable")
             }
             if (projectionUpdating && method !in setOf("start", "stop", "getCapabilities"))
-                throw CompatibilityRejection("busy")
+                throw SandboxRejection("busy")
             when (method) {
                 "getCapabilities" -> {
                     rejectUnless(input.isEmpty())
                     result.success(if (Build.VERSION.SDK_INT >= 26)
-                        mapOf(CompatibilityBackgroundScripts.PROTOCOL to CompatibilityBackgroundScripts.VERSION)
+                        mapOf(SandboxBackgroundScripts.PROTOCOL to SandboxBackgroundScripts.VERSION)
                     else emptyMap<String, Int>())
                 }
                 "start" -> {
                     rejectUnless(Build.VERSION.SDK_INT >= 26, "unavailable")
-                    val rawSession = input["sessionId"] as? String ?: throw CompatibilityRejection("invalid_input")
+                    val rawSession = input["sessionId"] as? String ?: throw SandboxRejection("invalid_input")
                     val rawEpoch = compatibilityInteger(input["epoch"], 0)
                     val rawGeneration = compatibilityInteger(input["generation"], 1)
                     if (!generations.allows(rawSession, rawEpoch, rawGeneration))
-                        throw CompatibilityRejection("invalid_input")
+                        throw SandboxRejection("invalid_input")
                     val nextMount = Math.addExact(surfaceMount, 1L)
                     val nextScope = Triple(rawSession, rawEpoch, rawGeneration)
                     val startSnapshot = LinkedHashMap(input)
-                    val next = CompatibilityResources(startSnapshot, nextMount) { id, epoch, generation ->
+                    val next = SandboxResources(startSnapshot, nextMount) { id, epoch, generation ->
                         val owner = resourceOwner
                         !disposed && owner != null && owner.view != null &&
                             webOwner === owner && web === owner.view && resources?.let { current ->
@@ -206,11 +206,11 @@ private class CompatibilityPlatformView(
                     // start 尚未创建 owner 时仅允许构造候选资源；不可对候选下发可读授权。
                     if (!generations.allows(next.sessionId, next.epoch, next.generation)) {
                         next.close()
-                        throw CompatibilityRejection("invalid_input")
+                        throw SandboxRejection("invalid_input")
                     }
-                    if (!CompatibilityLeases.claim(next.sessionId, this)) {
+                    if (!SandboxLeases.claim(next.sessionId, this)) {
                         next.close()
-                        throw CompatibilityRejection("busy")
+                        throw SandboxRejection("busy")
                     }
                     stop(releaseLease = false)
                     generations.accept(next.sessionId, next.epoch, next.generation)
@@ -220,7 +220,7 @@ private class CompatibilityPlatformView(
                     resourceOwner = null
                     scriptStateRevision = -1L
                     backgroundWanted = next.isBackgroundOnly()
-                    trace(CompatibilityLifecycleEvent.START_ACCEPTED)
+                    trace(SandboxLifecycleEvent.START_ACCEPTED)
                     // 普通卡面等待可见；已授权纯后台面只在 Activity 前台执行。
                     updateLifecycle()
                     result.success(true)
@@ -233,7 +233,7 @@ private class CompatibilityPlatformView(
                 }
                 "setBackgroundScriptsActive" -> {
                     rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "active"))
-                    val active = input["active"] as? Boolean ?: throw CompatibilityRejection("invalid_input")
+                    val active = input["active"] as? Boolean ?: throw SandboxRejection("invalid_input")
                     val current = resources
                     if (current == null || !ready || !current.backgroundRequested || !current.matches(input)) {
                         result.success("unavailable")
@@ -273,7 +273,7 @@ private class CompatibilityPlatformView(
                     val keys = setOf("sessionId", "epoch", "generation", "state", "bridgeScript")
                     rejectUnless(input.keys == keys && current.scriptsEnabled && ready, "unavailable")
                     rejectUnless(pending.size < 16 && !scriptStateUpdating, "busy")
-                    val rawState = input["state"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+                    val rawState = input["state"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
                     val stateRevision = compatibilityInteger(rawState["revision"], 0)
                     val allowRevisionRollback = rawState["allowRevisionRollback"] == true
                     rejectUnless(!rawState.containsKey("allowRevisionRollback") ||
@@ -282,9 +282,9 @@ private class CompatibilityPlatformView(
                         rejectUnless(stateRevision >= scriptStateRevision, "stale")
                     }
                     val stateForSync = rawState.filterKeys { it != "allowRevisionRollback" }
-                    val snapshot = CompatibilityScriptProtocol.json(stateForSync) as? JSONObject
-                        ?: throw CompatibilityRejection("invalid_input")
-                    val bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"])
+                    val snapshot = SandboxScriptProtocol.json(stateForSync) as? JSONObject
+                        ?: throw SandboxRejection("invalid_input")
+                    val bridgeScript = SandboxScriptProtocol.bridgeScript(input["bridgeScript"])
                     rejectUnless(bridgeScript.isNotBlank())
                     scriptStateUpdating = true
                     // 状态修订只在同代 JavaScript 明确接受后发布，false/超时会结束失配宿主。
@@ -306,15 +306,15 @@ private class CompatibilityPlatformView(
                     rejectUnless(input.keys == keys)
                     rejectUnless(pending.size < 16, "busy")
                     val revision = compatibilityInteger(input["revision"], 0)
-                    val frameId = input["frameId"] as? String ?: throw CompatibilityRejection("invalid_input")
-                    rejectUnless(CompatibilityResources.identifier.matches(frameId))
-                    val documentUrl = input["documentUrl"] as? String ?: throw CompatibilityRejection("invalid_input")
+                    val frameId = input["frameId"] as? String ?: throw SandboxRejection("invalid_input")
+                    rejectUnless(SandboxResources.identifier.matches(frameId))
+                    val documentUrl = input["documentUrl"] as? String ?: throw SandboxRejection("invalid_input")
                     if (current.scriptToken(frameId, documentUrl, revision) == null) {
                         result.success(false)
                         return
                     }
                     fun field(key: String): String {
-                        val value = input[key] as? String ?: throw CompatibilityRejection("invalid_input")
+                        val value = input[key] as? String ?: throw SandboxRejection("invalid_input")
                         rejectUnless(value.isNotBlank() && value.length <= 128 &&
                             value.none { it.code < 32 || it.code == 127 })
                         return value
@@ -328,10 +328,10 @@ private class CompatibilityPlatformView(
                     val eventId = field("eventId")
                     val event = field("event")
                     val listenerId = field("listenerId")
-                    val args = input["args"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
+                    val args = input["args"] as? List<*> ?: throw SandboxRejection("invalid_input")
                     rejectUnless(args.size <= 64)
-                    val payloadArgs = CompatibilityScriptProtocol.json(args) as? JSONArray
-                        ?: throw CompatibilityRejection("invalid_input")
+                    val payloadArgs = SandboxScriptProtocol.json(args) as? JSONArray
+                        ?: throw SandboxRejection("invalid_input")
                     val payload = JSONObject().put("sessionId", current.sessionId)
                         .put("epoch", current.epoch).put("generation", current.generation)
                         .put("mount", documentMount).put("documentLeaseId", documentLeaseId)
@@ -352,9 +352,9 @@ private class CompatibilityPlatformView(
                     }
                     rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "top", "height", "width"))
                     fun number(key: String): Double = (input[key] as? Number)?.toDouble()
-                        ?.takeIf { it.isFinite() } ?: throw CompatibilityRejection("invalid_input")
+                        ?.takeIf { it.isFinite() } ?: throw SandboxRejection("invalid_input")
                     val top = number("top"); val height = number("height"); val width = number("width")
-                    val view = web ?: throw CompatibilityRejection("unavailable")
+                    val view = web ?: throw SandboxRejection("unavailable")
                     val density = view.resources.displayMetrics.density.toDouble()
                     rejectUnless(density.isFinite() && density > 0.0)
                     // top 是整块多帧 surface 的逻辑偏移，不能套用单帧高度上限；容许物理像素取整误差。
@@ -376,13 +376,13 @@ private class CompatibilityPlatformView(
                     var args = JSONObject()
                     if (method == "setViewportHeight") {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "height"))
-                        val height = input["height"] as? Number ?: throw CompatibilityRejection("invalid_input")
+                        val height = input["height"] as? Number ?: throw SandboxRejection("invalid_input")
                         rejectUnless(height.toDouble().isFinite() && height.toDouble() in 1.0..8192.0)
                         args.put("height", height)
                     } else {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "id"))
-                        val id = input["id"] as? String ?: throw CompatibilityRejection("invalid_input")
-                        rejectUnless(CompatibilityResources.identifier.matches(id))
+                        val id = input["id"] as? String ?: throw SandboxRejection("invalid_input")
+                        rejectUnless(SandboxResources.identifier.matches(id))
                         if (!current.hasDocument(id)) {
                             result.success(null)
                             return
@@ -399,14 +399,14 @@ private class CompatibilityPlatformView(
                 }
                 else -> result.notImplemented()
             }
-        } catch (error: CompatibilityRejection) {
-            result.error(error.code, "Compatibility operation rejected", null)
+        } catch (error: SandboxRejection) {
+            result.error(error.code, "Sandbox operation rejected", null)
         } catch (_: Exception) {
-            result.error("failed", "Compatibility operation failed", null)
+            result.error("failed", "Sandbox operation failed", null)
         }
     }
 
-    private fun canRun(current: CompatibilityResources) = container.visibleForRendering ||
+    private fun canRun(current: SandboxResources) = container.visibleForRendering ||
         (current.isBackgroundOnly() && backgroundWanted && container.foregroundForScripts)
 
     private fun updateLifecycle() {
@@ -436,43 +436,43 @@ private class CompatibilityPlatformView(
             }
             return
         }
-        if (!CompatibilityNativeStarts.acquire(CompatibilityHostKind.CARD, current.sessionId)) {
-            trace(CompatibilityLifecycleEvent.START_BLOCKED)
+        if (!SandboxNativeStarts.acquire(SandboxHostKind.CARD, current.sessionId)) {
+            trace(SandboxLifecycleEvent.START_BLOCKED)
             fail("unavailable")
             return
         }
         try {
             start(current)
-        } catch (error: CompatibilityRejection) {
+        } catch (error: SandboxRejection) {
             fail(error.code)
         } catch (_: Exception) {
             fail()
         }
     }
 
-    private fun requestHostReload(current: CompatibilityResources, view: WebView) {
+    private fun requestHostReload(current: SandboxResources, view: WebView) {
         if (reloadReported || !current.scriptsEnabled || !ready || !hostCurrent(current, view)) return
         reloadReported = true
         pigeonHost.publish("state", current.scope + mapOf("state" to "reload_requested"))
     }
 
-    private fun hostCurrent(current: CompatibilityResources, view: WebView): Boolean {
+    private fun hostCurrent(current: SandboxResources, view: WebView): Boolean {
         val owner = webOwner ?: return false
         return !disposed && resources === current && web === view && resourceOwner === owner && owner.view === view
     }
 
-    private fun completeReady(current: CompatibilityResources, view: WebView) {
+    private fun completeReady(current: SandboxResources, view: WebView) {
         if (!hostCurrent(current, view) || view.url != current.page || ready) return
         activationDeadline?.let(main::removeCallbacks)
         activationDeadline = null
         ready = true
-        trace(CompatibilityLifecycleEvent.READY)
+        trace(SandboxLifecycleEvent.READY)
         state(current, "ready")
         monitorStatus(current, view)
         syncBackground(current)
     }
 
-    private fun syncBackground(current: CompatibilityResources) {
+    private fun syncBackground(current: SandboxResources) {
         if (!ready || resources !== current || !current.backgroundRequested) {
             finishBackgroundCommand("unavailable")
             return
@@ -513,8 +513,8 @@ private class CompatibilityPlatformView(
                 fail()
                 return
             }
-            val args = compatibilityQuote(JSONObject().put("frames", frames).toString())
-            view.evaluateJavascript("window.__nyxCompatibility.dispatch('setBackgroundFrames',JSON.parse($args))") { raw ->
+            val args = sandboxQuote(JSONObject().put("frames", frames).toString())
+            view.evaluateJavascript("window.__nyxSandbox.dispatch('setBackgroundFrames',JSON.parse($args))") { raw ->
                 if (!hostCurrent(current, view) || backgroundCommand !== deadline) return@evaluateJavascript
                 backgroundCommand = null
                 main.removeCallbacks(deadline)
@@ -537,7 +537,7 @@ private class CompatibilityPlatformView(
         if (completion != null) runCatching { completion(outcome) }
     }
 
-    private fun backgroundPrompt(current: CompatibilityResources, url: String, message: String): Boolean {
+    private fun backgroundPrompt(current: SandboxResources, url: String, message: String): Boolean {
         if (!current.backgroundRequested || !backgroundMounted || !backgroundWanted ||
             !canRun(current) || url != current.page || web?.url != current.page ||
             !message.startsWith(current.backgroundStatusPrompt) || message.length > 1024) return false
@@ -545,7 +545,7 @@ private class CompatibilityPlatformView(
             val payload = JSONObject(message.substring(current.backgroundStatusPrompt.length))
             if (payload.keys().asSequence().toSet() !=
                 setOf("documentKind", "id", "revision", "documentUrl", "nonce", "mount", "state") ||
-                payload.opt("documentKind") != CompatibilityBackgroundScripts.KIND) return false
+                payload.opt("documentKind") != SandboxBackgroundScripts.KIND) return false
             val id = payload.opt("id") as? String ?: return false
             val revision = compatibilityInteger(payload.opt("revision"), 1)
             val documentUrl = payload.opt("documentUrl") as? String ?: return false
@@ -560,22 +560,22 @@ private class CompatibilityPlatformView(
         } catch (_: Exception) { false }
     }
 
-    private fun reportBackground(current: CompatibilityResources, document: CompatibilityBackgroundScripts.Document, status: String) {
+    private fun reportBackground(current: SandboxResources, document: SandboxBackgroundScripts.Document, status: String) {
         val payload = current.scope + document.identity() + ("state" to status)
         pigeonHost.publish("backgroundScriptState", payload)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
-    private fun start(current: CompatibilityResources) {
+    private fun start(current: SandboxResources) {
         sampling = false
         lastStatus = null
         pendingHostReady = false
-        CompatibilitySurfaceFactory.ensureWholeDocumentDraw()
+        SandboxSurfaceFactory.ensureWholeDocumentDraw()
         // 按卡+会话派生稳定的持久 Profile；正常关闭只归还租约，localStorage 等数据留到显式清理。
         val profile = NyxWebProfileLease.acquirePersistent(
-            CompatibilityProfiles.name(cardId = null, sessionId = current.sessionId))
-            ?: throw CompatibilityRejection("web_profile_unavailable")
+            SandboxProfiles.name(cardId = null, sessionId = current.sessionId))
+            ?: throw SandboxRejection("web_profile_unavailable")
         var host: NyxWebHostView? = null
         val view = NyxWebHostView.create(container.context, profile) { configured ->
             host = NyxWebHostView.forView(configured)
@@ -591,7 +591,7 @@ private class CompatibilityPlatformView(
             }
         }.let { owner ->
             host = owner
-            owner.view ?: throw CompatibilityRejection("unavailable")
+            owner.view ?: throw SandboxRejection("unavailable")
         }
         webOwner = host
         resourceOwner = host
@@ -606,11 +606,11 @@ private class CompatibilityPlatformView(
         }
         fun hostCurrent() = !disposed && web === view && resources === current &&
             webOwner === activeOwner && resourceOwner === activeOwner && activeOwner.view === view
-        scriptRelay = CompatibilityScriptRelay(main, current, view,
+        scriptRelay = SandboxScriptRelay(main, current, view,
             publishEvent = pigeonHost::publish,
         ) { hostCurrent() && !projectionUpdating }
         val bridgeResult = NyxWebMessageBridge.install(
-            view, "NyxCompatibilityMessages", current.sessionId, current.epoch, current.generation,
+            view, "NyxSandboxMessages", current.sessionId, current.epoch, current.generation,
             setOf(current.origin), setOf("host.ready", "script.request", "script.cancel"),
             isSessionCurrent = { id, epoch, generation -> hostCurrent() &&
                 current.sessionId == id && current.epoch == epoch && current.generation == generation },
@@ -637,7 +637,7 @@ private class CompatibilityPlatformView(
             }
             is NyxWebMessageBridge.InstallResult.Failed -> when (bridgeResult.reason) {
                 NyxWebMessageBridge.InstallFailure.UNSUPPORTED -> bridgeTransport = "prompt"
-                else -> throw CompatibilityRejection("unavailable")
+                else -> throw SandboxRejection("unavailable")
             }
         }
         current.setNativeTransport(bridgeTransport, current.surfaceMount)
@@ -650,7 +650,7 @@ private class CompatibilityPlatformView(
         view.isLongClickable = false
         view.setOnLongClickListener { true }
         view.setDownloadListener { _, _, _, _, _ -> }
-        val promptInteraction = CompatibilityPromptInteraction(
+        val promptInteraction = SandboxPromptInteraction(
             isCurrent = { it === view && hostCurrent() && view.url == current.page },
             page = current.page,
             readyPrompt = if (bridgeTransport == "prompt") current.hostReadyPrompt else "",
@@ -730,8 +730,8 @@ private class CompatibilityPlatformView(
                 if (hostCurrent() && ready && current.loadedFrameUrl(url)) {
                     val args = JSONObject().put("token", current.frameReloadToken)
                         .put("revision", current.revision).put("url", url)
-                    v.evaluateJavascript("window.__nyxCompatibility.dispatch('requestFrameReload',JSON.parse(" +
-                        compatibilityQuote(args.toString()) + "))", null)
+                    v.evaluateJavascript("window.__nyxSandbox.dispatch('requestFrameReload',JSON.parse(" +
+                        sandboxQuote(args.toString()) + "))", null)
                 }
                 return true
             }
@@ -759,7 +759,7 @@ private class CompatibilityPlatformView(
             }
             override fun onRendererGone(view: WebView, didCrash: Boolean) {
                 if (view === web && resources === current) {
-                    trace(CompatibilityLifecycleEvent.RENDERER_GONE, didCrash)
+                    trace(SandboxLifecycleEvent.RENDERER_GONE, didCrash)
                     fail("renderer_gone", rendererGone = true, didCrash = didCrash)
                 }
             }
@@ -773,11 +773,11 @@ private class CompatibilityPlatformView(
         }
         activationDeadline = deadline
         main.postDelayed(deadline, 15000)
-        trace(CompatibilityLifecycleEvent.LOAD_STARTED)
+        trace(SandboxLifecycleEvent.LOAD_STARTED)
         view.loadUrl(current.page)
     }
 
-    private fun monitorStatus(current: CompatibilityResources, view: WebView) {
+    private fun monitorStatus(current: SandboxResources, view: WebView) {
         statusMonitor?.let(main::removeCallbacks)
         val monitor = object : Runnable {
             override fun run() {
@@ -790,7 +790,7 @@ private class CompatibilityPlatformView(
         main.post(monitor)
     }
 
-    private fun evaluate(current: CompatibilityResources, method: String, args: JSONObject,
+    private fun evaluate(current: SandboxResources, method: String, args: JSONObject,
                          result: MethodChannel.Result, onAccepted: (() -> Unit)? = null) {
         val view = web
         val expectedRevision = current.revision
@@ -799,25 +799,25 @@ private class CompatibilityPlatformView(
         val frameToken = frameId?.let { current.frameToken(it) }
         if (view == null || webOwner?.view !== view || resources !== current || pending.size >= 16) {
             if (synchronizing && resources === current) fail()
-            result.error("busy", "Compatibility operation unavailable", null)
+            result.error("busy", "Sandbox operation unavailable", null)
             return
         }
         val deadline = Runnable {
             if (pending.remove(result) != null) {
                 if (synchronizing && resources === current && web === view) fail()
-                result.error("failed", "Compatibility operation timed out", null)
+                result.error("failed", "Sandbox operation timed out", null)
             }
         }
         pending[result] = deadline
         if (!main.postDelayed(deadline, 3000)) {
             pending.remove(result)
             if (synchronizing && resources === current) fail()
-            result.error("unavailable", "Compatibility operation unavailable", null)
+            result.error("unavailable", "Sandbox operation unavailable", null)
             return
         }
         try {
-            val script = "window.__nyxCompatibility.dispatch(${compatibilityQuote(method)}," +
-                "JSON.parse(${compatibilityQuote(CompatibilityScriptProtocol.encode(args))}))"
+            val script = "window.__nyxSandbox.dispatch(${sandboxQuote(method)}," +
+                "JSON.parse(${sandboxQuote(SandboxScriptProtocol.encode(args))}))"
             view.evaluateJavascript(script) { raw ->
                 if (pending.remove(result) == null) {
                     return@evaluateJavascript
@@ -841,9 +841,9 @@ private class CompatibilityPlatformView(
                                 "height" to decoded.getDouble("height"),
                                 "viewportHeight" to decoded.getDouble("viewportHeight"),
                             )
-                            else -> throw CompatibilityRejection("failed")
+                            else -> throw SandboxRejection("failed")
                         }
-                        else -> throw CompatibilityRejection("failed")
+                        else -> throw SandboxRejection("failed")
                     }
                     if (synchronizing) {
                         if (value != true) {
@@ -859,26 +859,26 @@ private class CompatibilityPlatformView(
                     result.success(value)
                 } catch (_: Exception) {
                     if (synchronizing && resources === current) fail()
-                    result.error("failed", "Compatibility result rejected", null)
+                    result.error("failed", "Sandbox result rejected", null)
                 }
             }
         } catch (_: Exception) {
             if (pending.remove(result) != null) {
                 main.removeCallbacks(deadline)
                 if (synchronizing && resources === current) fail()
-                result.error("failed", "Compatibility operation failed", null)
+                result.error("failed", "Sandbox operation failed", null)
             }
         }
     }
 
-    private fun state(current: CompatibilityResources, value: String, didCrash: Boolean? = null) {
+    private fun state(current: SandboxResources, value: String, didCrash: Boolean? = null) {
         val failed = value != "ready"
         val payload = current.scope + mapOf("state" to if (failed) "failed" else "ready", "reason" to value) +
             (didCrash?.let { mapOf("didCrash" to it) } ?: emptyMap())
         pigeonHost.publish("state", payload)
     }
 
-    private fun sampleStatus(current: CompatibilityResources) {
+    private fun sampleStatus(current: SandboxResources) {
         if (sampling || resources !== current || !ready) return
         val view = web?.takeIf { hostCurrent(current, it) } ?: return
         sampling = true
@@ -892,8 +892,8 @@ private class CompatibilityPlatformView(
             args.put("visibleBounds", JSONObject().put("top", bounds.top)
                 .put("height", bounds.height()).put("width", view.width))
         }
-        val script = "window.__nyxCompatibility.dispatch('readStatus',JSON.parse(" +
-            compatibilityQuote(args.toString()) + "))"
+        val script = "window.__nyxSandbox.dispatch('readStatus',JSON.parse(" +
+            sandboxQuote(args.toString()) + "))"
         try {
             view.evaluateJavascript(script) { raw ->
                 if (!hostCurrent(current, view) || !ready) return@evaluateJavascript
@@ -947,7 +947,7 @@ private class CompatibilityPlatformView(
         } catch (_: Exception) { sampling = false }
     }
 
-    private fun relayAction(current: CompatibilityResources, action: JSONObject) {
+    private fun relayAction(current: SandboxResources, action: JSONObject) {
         if (current.scriptsEnabled) return
         val id = action.opt("id") as? String ?: return
         val url = action.opt("url") as? String ?: return
@@ -969,7 +969,7 @@ private class CompatibilityPlatformView(
 
     private fun fail(reason: String = "failed", rendererGone: Boolean = false, didCrash: Boolean? = null) {
         val current = resources ?: return
-        if (!rendererGone) trace(CompatibilityLifecycleEvent.LOAD_FAILED)
+        if (!rendererGone) trace(SandboxLifecycleEvent.LOAD_FAILED)
         stop()
         state(current, reason, didCrash)
     }
@@ -997,7 +997,7 @@ private class CompatibilityPlatformView(
         val revokedBackground = previous?.revokeBackground().orEmpty()
         scriptRelay?.close()
         scriptRelay = null
-        if (view != null) trace(CompatibilityLifecycleEvent.DISPOSED)
+        if (view != null) trace(SandboxLifecycleEvent.DISPOSED)
         val retiringBridge = messageBridge
         messageBridge = null
         bridgeTransport = "prompt"
@@ -1018,7 +1018,7 @@ private class CompatibilityPlatformView(
         scriptStateUpdating = false
         projectionUpdating = false
         if (previous != null) {
-            if (releaseLease) CompatibilityLeases.release(previous.sessionId, this)
+            if (releaseLease) SandboxLeases.release(previous.sessionId, this)
             for (document in revokedBackground) reportBackground(previous, document, "revoked")
         }
         if (backgroundCompletion != null) {
@@ -1040,7 +1040,7 @@ private class CompatibilityPlatformView(
         if (retiringResourceOwner !== retiringOwner) runCatching { retiringResourceOwner?.dispose() }
     }
 
-    private fun trace(event: CompatibilityLifecycleEvent, didCrash: Boolean? = null) {
+    private fun trace(event: SandboxLifecycleEvent, didCrash: Boolean? = null) {
         diagnostics.record(event, resources?.generation ?: 0, container.visibleForRendering, didCrash)
     }
 

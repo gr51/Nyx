@@ -5,11 +5,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/script_sandbox/android_compatibility_view.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_surface.dart';
+import 'package:nyx/core/platform/script_sandbox/android_sandbox_view.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_surface.dart';
 import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
 import 'package:nyx/core/platform/web_host_port.dart';
 
@@ -41,14 +41,14 @@ final class PluginScriptSandbox extends StatefulWidget {
   final String protocol;
   final NyxScriptSandboxDocument document;
   final bool Function() isCurrent;
-  final CompatibilityProjection? conversationProjection;
+  final SandboxProjection? conversationProjection;
   final Map<String, String> conversationMessageIds;
-  final CompatibilityAssets? conversationAssets;
-  final CompatibilityBackgroundScriptSet? conversationScripts;
-  final bool Function(CompatibilityFrame)? isFrameCurrent;
+  final SandboxAssets? conversationAssets;
+  final SandboxBackgroundScriptSet? conversationScripts;
+  final bool Function(SandboxFrame)? isFrameCurrent;
   final ValueChanged<bool>? onFailureChanged;
   final bool staticMode;
-  final ValueChanged<CompatibilityAction>? onAction;
+  final ValueChanged<SandboxAction>? onAction;
 
   @override
   State<PluginScriptSandbox> createState() => _PluginScriptSandboxState();
@@ -60,10 +60,10 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   StreamSubscription<int>? _changes;
   StreamSubscription<void>? _contentChanges;
   NyxScriptSandboxConnection? _connection;
-  CompatibilitySurface? _surface;
+  SandboxSurface? _surface;
   Completer<void>? _staticBatch;
-  CompatibilityProjection? _staticOriginal;
-  CompatibilityProjection? _staticRendered;
+  SandboxProjection? _staticOriginal;
+  SandboxProjection? _staticRendered;
   int _epoch = 0;
   bool _visible = true;
   bool _failed = false;
@@ -201,20 +201,20 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         unawaited(_refreshStatic());
         return;
       }
-      final surface = CompatibilitySurface(
+      final surface = SandboxSurface(
         sessionId: widget.registry.sessionId,
         epoch: epoch,
         ownerKey: _owner,
         projection: projection,
-        assets: widget.conversationAssets ?? CompatibilityAssets(),
+        assets: widget.conversationAssets ?? SandboxAssets(),
         externalResourcesEnabled: document.externalResourcesEnabled,
         isCurrent: current,
         buildBridgeScript: () => _bridge(document.bridgeScript),
         enabledScriptMethods: const {'sandbox.message'},
-        backgroundScriptSet: CompatibilityBackgroundScriptSet([
+        backgroundScriptSet: SandboxBackgroundScriptSet([
           ...?widget.conversationScripts?.scripts,
           for (final script in document.backgroundScripts)
-            CompatibilityBackgroundScript(
+            SandboxBackgroundScript(
               id: script.id,
               content: script.source,
               initialData: script.initialData,
@@ -279,7 +279,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     final batch = Completer<void>();
     _staticBatch = batch;
     final epoch = _epoch;
-    CompatibilityProjection? original;
+    SandboxProjection? original;
     bool current() =>
         _current &&
         epoch == _epoch &&
@@ -314,13 +314,13 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         if (html == null) throw const FormatException();
         (documents[frame.sourceMessageId] ??= []).add(html);
       }
-      final rendered = CompatibilityProjection(
+      final rendered = SandboxProjection(
         messages: [
           for (final message in projection.messages)
             if (!documents.containsKey(message.id))
               message
             else
-              CompatibilityMessage(
+              SandboxMessage(
                 id: message.id,
                 text: message.text,
                 selection: message.selection,
@@ -363,7 +363,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     }
   }
 
-  CompatibilityFrame? _originalStaticFrame(CompatibilityFrame frame) {
+  SandboxFrame? _originalStaticFrame(SandboxFrame frame) {
     if (!_current || _staticRendered?.frames.any(frame.sameAs) != true) {
       return null;
     }
@@ -376,25 +376,25 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     return original;
   }
 
-  CompatibilitySurface _createStaticSurface(
+  SandboxSurface _createStaticSurface(
     NyxScriptSandboxConnection connection,
-    CompatibilityProjection projection,
+    SandboxProjection projection,
     int epoch,
   ) {
     bool current() =>
         _current && epoch == _epoch && identical(_connection, connection);
-    return CompatibilitySurface(
+    return SandboxSurface(
       sessionId: widget.registry.sessionId,
       epoch: epoch,
       ownerKey: _owner,
       projection: projection,
-      assets: widget.conversationAssets ?? CompatibilityAssets(),
+      assets: widget.conversationAssets ?? SandboxAssets(),
       isCurrent: current,
       onAction: (action) {
         final original = _originalStaticFrame(action.frame);
         if (!current() || original == null) return;
         widget.onAction?.call(
-          CompatibilityAction(
+          SandboxAction(
             frame: original,
             kind: action.kind,
             text: action.text,
@@ -418,7 +418,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     );
   }
 
-  void _bindSurface(CompatibilitySurface surface) {
+  void _bindSurface(SandboxSurface surface) {
     _surface = surface;
     surface.state.addListener(_changed);
     surface.diagnosticRevision.addListener(_changed);
@@ -433,14 +433,14 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     });
   }
 
-  CompatibilityProjection _projection(NyxScriptSandboxDocument document) {
+  SandboxProjection _projection(NyxScriptSandboxDocument document) {
     if (document.useConversationDocuments) {
       final projection = widget.conversationProjection;
       if (projection == null || widget.conversationAssets == null) {
         throw const FormatException();
       }
       if (!widget.staticMode) return projection;
-      return CompatibilityProjection(
+      return SandboxProjection(
         messages: projection.messages,
         renderDepth: projection.renderDepth,
         forwardStaticClickHandlers: _connection?.handlesStaticClicks == true,
@@ -448,9 +448,9 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     }
     final html = detectFrontendDocument(document.html);
     if (html == null) throw const FormatException();
-    return CompatibilityProjection(
+    return SandboxProjection(
       messages: [
-        CompatibilityMessage(
+        SandboxMessage(
           id: 'sandbox-content',
           text: html,
           documents: [html],
@@ -491,7 +491,7 @@ $source
         : heights.fold<double>(0, (sum, value) => sum + value);
     setState(() {
       _height = height.clamp(40, 8192).toDouble();
-      _setFailed(surface?.state.value == CompatibilitySurfaceState.failed);
+      _setFailed(surface?.state.value == SandboxSurfaceState.failed);
     });
   }
 
@@ -545,7 +545,7 @@ $source
     return SizedBox(
       height: _height,
       width: double.infinity,
-      child: AndroidCompatibilityView(
+      child: AndroidSandboxView(
         key: ValueKey((_owner, epoch)),
         gestureRecognizers: {
           Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),

@@ -3,7 +3,7 @@ import 'dart:async';
 
 const compatibilityScriptMaxTimeout = Duration(seconds: 30);
 
-enum CompatibilityScriptRevocation {
+enum SandboxScriptRevocation {
   cancelled,
   timeout,
   stale,
@@ -12,17 +12,17 @@ enum CompatibilityScriptRevocation {
 }
 
 /// 交给宿主的只读租约。动作提交前仍须检查 [isCurrent]。
-final class CompatibilityScriptLease {
-  CompatibilityScriptLease._(this.identity, this._expiresAt, this._now);
+final class SandboxScriptLease {
+  SandboxScriptLease._(this.identity, this._expiresAt, this._now);
 
   /// 由平台租约签发，不能用作者 params 中的 document/request id 替代。
-  final CompatibilityScriptIdentity identity;
+  final SandboxScriptIdentity identity;
   final Duration _expiresAt;
   final Duration Function() _now;
 
-  final _ended = Completer<CompatibilityScriptRevocation?>();
+  final _ended = Completer<SandboxScriptRevocation?>();
   bool Function()? _check;
-  CompatibilityScriptRevocation? _reason;
+  SandboxScriptRevocation? _reason;
 
   bool isCurrent() => _check?.call() ?? false;
 
@@ -39,17 +39,17 @@ final class CompatibilityScriptLease {
 
   /// 撤销时给出原因；请求正常结束（包括宿主错误）时给出 null。
   /// 撤销不等待宿主 Future，也不替宿主停止已经启动的工作。
-  Future<CompatibilityScriptRevocation?> get ended => _ended.future;
-  CompatibilityScriptRevocation? get revocation => _reason;
+  Future<SandboxScriptRevocation?> get ended => _ended.future;
+  SandboxScriptRevocation? get revocation => _reason;
 
-  void _close(CompatibilityScriptRevocation? reason) {
+  void _close(SandboxScriptRevocation? reason) {
     _check = null;
     _reason = reason;
     _ended.complete(reason);
   }
 }
 
-typedef CompatibilityScriptIdentity = ({
+typedef SandboxScriptIdentity = ({
   String sessionId,
   int epoch,
   int generation,
@@ -67,7 +67,7 @@ const _maxSafeInteger = 9007199254740991;
 /// 平台签发的租约标识格式；表面与工作预算共用同一校验，不复制正则。
 bool isCompatibilityLeaseId(String value) => _leaseId.hasMatch(value);
 
-CompatibilityScriptIdentity? readCompatibilityScriptIdentity(
+SandboxScriptIdentity? readCompatibilityScriptIdentity(
   Map<Object?, Object?> value,
 ) {
   final session = value['sessionId'];
@@ -117,33 +117,33 @@ CompatibilityScriptIdentity? readCompatibilityScriptIdentity(
   );
 }
 
-final class CompatibilityScriptLeaseRejection implements Exception {
-  const CompatibilityScriptLeaseRejection(this.code);
+final class SandboxScriptLeaseRejection implements Exception {
+  const SandboxScriptLeaseRejection(this.code);
 
   final String code;
 }
 
 final class _ScriptJob {
   _ScriptJob(this.identity, Duration expiresAt, Duration Function() now)
-    : lease = CompatibilityScriptLease._(identity, expiresAt, now);
+    : lease = SandboxScriptLease._(identity, expiresAt, now);
 
-  final CompatibilityScriptIdentity identity;
-  final CompatibilityScriptLease lease;
+  final SandboxScriptIdentity identity;
+  final SandboxScriptLease lease;
   final outcome = Completer<({Object? value, String? errorCode})>();
   Timer? timer;
 }
 
 /// 在可能并存的表面之间共用，避免替换表面后遗忘尚未结束的旧工作。
-final class CompatibilityScriptWorkBudget {
+final class SandboxScriptWorkBudget {
   int _working = 0;
 }
 
 /// 活动请求可立即撤销；只有宿主工作实际结束后才归还工作配额。
-final class CompatibilityScriptLeaseRegistry {
-  CompatibilityScriptLeaseRegistry({
-    CompatibilityScriptWorkBudget? workBudget,
+final class SandboxScriptLeaseRegistry {
+  SandboxScriptLeaseRegistry({
+    SandboxScriptWorkBudget? workBudget,
     Duration Function()? monotonicNow,
-  }) : _budget = workBudget ?? CompatibilityScriptWorkBudget(),
+  }) : _budget = workBudget ?? SandboxScriptWorkBudget(),
        _now = monotonicNow ?? _clock();
 
   static const _capacity = 16;
@@ -161,7 +161,7 @@ final class CompatibilityScriptLeaseRegistry {
     'unavailable',
     'not_found',
   };
-  final CompatibilityScriptWorkBudget _budget;
+  final SandboxScriptWorkBudget _budget;
   final Duration Function() _now;
   final _active = <int, _ScriptJob>{};
   int _generation = 0;
@@ -174,30 +174,30 @@ final class CompatibilityScriptLeaseRegistry {
 
   void beginGeneration(int generation) {
     if (generation <= _generation) return;
-    revokeAll(CompatibilityScriptRevocation.stale);
+    revokeAll(SandboxScriptRevocation.stale);
     _generation = generation;
     _highWater = 0;
   }
 
   Future<Object?> run(
-    CompatibilityScriptIdentity identity, {
+    SandboxScriptIdentity identity, {
     Duration? remainingTimeout,
     required bool Function() isCurrent,
-    required Future<Object?> Function(CompatibilityScriptLease) dispatch,
+    required Future<Object?> Function(SandboxScriptLease) dispatch,
   }) async {
     final id = identity.requestId;
     if (identity.generation != _generation || id <= _highWater) {
-      throw const CompatibilityScriptLeaseRejection('stale');
+      throw const SandboxScriptLeaseRejection('stale');
     }
     // 容量拒绝也消耗序号，防止等到配额释放后重放同一个原生请求。
     _highWater = id;
     if (_budget._working >= _capacity || _active.length >= _capacity) {
-      throw const CompatibilityScriptLeaseRejection('busy');
+      throw const SandboxScriptLeaseRejection('busy');
     }
     if (_active.values.any(
       (job) => job.identity.requestLeaseId == identity.requestLeaseId,
     )) {
-      throw const CompatibilityScriptLeaseRejection('stale');
+      throw const SandboxScriptLeaseRejection('stale');
     }
     final timeout =
         remainingTimeout == null ||
@@ -205,7 +205,7 @@ final class CompatibilityScriptLeaseRegistry {
         ? compatibilityScriptMaxTimeout
         : remainingTimeout;
     if (timeout <= Duration.zero) {
-      throw const CompatibilityScriptLeaseRejection('timeout');
+      throw const SandboxScriptLeaseRejection('timeout');
     }
     final expiresAt = _now() + timeout;
     final job = _ScriptJob(identity, expiresAt, _now);
@@ -226,14 +226,14 @@ final class CompatibilityScriptLeaseRegistry {
       _revoke(
         job,
         _now() >= expiresAt
-            ? CompatibilityScriptRevocation.timeout
-            : CompatibilityScriptRevocation.stale,
+            ? SandboxScriptRevocation.timeout
+            : SandboxScriptRevocation.stale,
       );
       return false;
     };
     job.timer = Timer(
       timeout,
-      () => _revoke(job, CompatibilityScriptRevocation.timeout),
+      () => _revoke(job, SandboxScriptRevocation.timeout),
     );
     _budget._working++;
     if (job.lease.isCurrent()) {
@@ -244,12 +244,12 @@ final class CompatibilityScriptLeaseRegistry {
     try {
       final outcome = await job.outcome.future;
       if (!job.lease.isCurrent()) {
-        throw CompatibilityScriptLeaseRejection(
-          (job.lease.revocation ?? CompatibilityScriptRevocation.stale).name,
+        throw SandboxScriptLeaseRejection(
+          (job.lease.revocation ?? SandboxScriptRevocation.stale).name,
         );
       }
       if (outcome.errorCode case final code?) {
-        throw CompatibilityScriptLeaseRejection(code);
+        throw SandboxScriptLeaseRejection(code);
       }
       return outcome.value;
     } finally {
@@ -259,7 +259,7 @@ final class CompatibilityScriptLeaseRegistry {
 
   Future<void> _dispatch(
     _ScriptJob job,
-    Future<Object?> Function(CompatibilityScriptLease) dispatch,
+    Future<Object?> Function(SandboxScriptLease) dispatch,
   ) async {
     try {
       final value = await dispatch(job.lease);
@@ -280,14 +280,14 @@ final class CompatibilityScriptLeaseRegistry {
   }
 
   void revoke(
-    CompatibilityScriptIdentity identity,
-    CompatibilityScriptRevocation reason,
+    SandboxScriptIdentity identity,
+    SandboxScriptRevocation reason,
   ) {
     final job = _active[identity.requestId];
     if (job != null && job.identity == identity) _revoke(job, reason);
   }
 
-  void revokeAll(CompatibilityScriptRevocation reason, {String? frameId}) {
+  void revokeAll(SandboxScriptRevocation reason, {String? frameId}) {
     for (final job in _active.values.toList()) {
       if (frameId == null || job.identity.frameId == frameId) {
         _revoke(job, reason);
@@ -295,14 +295,14 @@ final class CompatibilityScriptLeaseRegistry {
     }
   }
 
-  void _revoke(_ScriptJob job, CompatibilityScriptRevocation reason) {
+  void _revoke(_ScriptJob job, SandboxScriptRevocation reason) {
     if (!_finish(job, reason)) return;
     if (!job.outcome.isCompleted) {
       job.outcome.complete((value: null, errorCode: reason.name));
     }
   }
 
-  bool _finish(_ScriptJob job, [CompatibilityScriptRevocation? reason]) {
+  bool _finish(_ScriptJob job, [SandboxScriptRevocation? reason]) {
     final id = job.identity.requestId;
     if (!identical(_active[id], job)) return false;
     _active.remove(id);

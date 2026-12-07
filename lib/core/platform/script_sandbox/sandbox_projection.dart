@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import 'compatibility_failure.dart';
+import 'sandbox_failure.dart';
 import 'frontend_document_detector.dart';
 
 final _identifier = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
@@ -16,8 +16,8 @@ const compatibilityMobileMaxActiveFrames = 8;
 
 bool isCompatibilityIdentifier(String value) => _identifier.hasMatch(value);
 
-class CompatibilityMessage {
-  CompatibilityMessage({
+class SandboxMessage {
+  SandboxMessage({
     required this.id,
     required this.text,
     this.selection = 0,
@@ -31,25 +31,25 @@ class CompatibilityMessage {
         selection > 1023 ||
         (messageIndex != null &&
             (messageIndex! < 0 || messageIndex! > 1000000))) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
     _boundedMessageBytes(text);
     final blocks = this.documents;
     if (blocks != null) {
       if (blocks.length > _maxFrames) {
-        throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+        throw const SandboxException(SandboxIssue.inputTooLarge);
       }
       var bytes = 0;
       for (final block in blocks) {
         bytes += _boundedMessageBytes(block);
         if (bytes > _maxProjectionBytes) {
-          throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+          throw const SandboxException(SandboxIssue.inputTooLarge);
         }
         final normalized = block
             .replaceAll('\r\n', '\n')
             .replaceAll('\r', '\n');
         if (detectFrontendDocument(block) != normalized.trim()) {
-          throw const CompatibilityException(CompatibilityIssue.invalidInput);
+          throw const SandboxException(SandboxIssue.invalidInput);
         }
       }
     }
@@ -67,11 +67,11 @@ class CompatibilityMessage {
   final String variablesJson;
 
   @override
-  String toString() => 'CompatibilityMessage(<redacted>)';
+  String toString() => 'SandboxMessage(<redacted>)';
 }
 
-class CompatibilityFrame {
-  const CompatibilityFrame._({
+class SandboxFrame {
+  const SandboxFrame._({
     required this.messageId,
     required this.sourceMessageId,
     required this.document,
@@ -96,7 +96,7 @@ class CompatibilityFrame {
     'variables': variablesJson,
   };
 
-  bool sameAs(CompatibilityFrame other) =>
+  bool sameAs(SandboxFrame other) =>
       messageId == other.messageId &&
       sourceMessageId == other.sourceMessageId &&
       document == other.document &&
@@ -105,23 +105,23 @@ class CompatibilityFrame {
       variablesJson == other.variablesJson;
 
   @override
-  String toString() => 'CompatibilityFrame(<redacted>)';
+  String toString() => 'SandboxFrame(<redacted>)';
 }
 
-class CompatibilityProjection {
-  CompatibilityProjection({
-    required List<CompatibilityMessage> messages,
+class SandboxProjection {
+  SandboxProjection({
+    required List<SandboxMessage> messages,
     this.renderDepth = compatibilityMobileMaxActiveFrames,
     this.forwardStaticClickHandlers = false,
   }) : messages = List.unmodifiable(messages) {
     if (this.messages.length > 128) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     if (renderDepth < 0 ||
         renderDepth > 16 ||
         this.messages.map((message) => message.id).toSet().length !=
             this.messages.length) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
     var textBytes = 0;
     var payloadBytes = 0;
@@ -142,25 +142,25 @@ class CompatibilityProjection {
       }
       if (textBytes > _maxProjectionBytes ||
           payloadBytes > _maxProjectionBytes) {
-        throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+        throw const SandboxException(SandboxIssue.inputTooLarge);
       }
     }
   }
 
-  final List<CompatibilityMessage> messages;
+  final List<SandboxMessage> messages;
 
   /// 最近 N 条消息（包括非 HTML 消息）；0 表示不创建任何 iframe。
   final int renderDepth;
 
   /// 由静态宿主在挂载时选择，将真实点击的属性原文交还宿主解释。
   final bool forwardStaticClickHandlers;
-  late final List<CompatibilityFrame> frames = _selectFrames();
+  late final List<SandboxFrame> frames = _selectFrames();
 
-  List<CompatibilityFrame> _selectFrames() {
+  List<SandboxFrame> _selectFrames() {
     final start = messages.length > renderDepth
         ? messages.length - renderDepth
         : 0;
-    final frames = <CompatibilityFrame>[];
+    final frames = <SandboxFrame>[];
     final ids = <String>{};
     var bytes = 0;
     for (final message in messages.skip(start)) {
@@ -171,17 +171,17 @@ class CompatibilityProjection {
         final document = documents[index];
         bytes += utf8.encode(document).length + variableBytes;
         if (frames.length >= _maxFrames || bytes > _maxProjectionBytes) {
-          throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+          throw const SandboxException(SandboxIssue.inputTooLarge);
         }
         // 首块沿用既有帧地址；其余地址按源消息和块序号派生，正文更新不改地址。
         final id = index == 0
             ? message.id
             : 'block_${sha256.convert(utf8.encode('${message.id}:$index'))}';
         if (!ids.add(id)) {
-          throw const CompatibilityException(CompatibilityIssue.invalidInput);
+          throw const SandboxException(SandboxIssue.invalidInput);
         }
         frames.add(
-          CompatibilityFrame._(
+          SandboxFrame._(
             messageId: id,
             sourceMessageId: message.id,
             document: document,
@@ -195,7 +195,7 @@ class CompatibilityProjection {
     return List.unmodifiable(frames);
   }
 
-  bool sameAs(CompatibilityProjection other) =>
+  bool sameAs(SandboxProjection other) =>
       forwardStaticClickHandlers == other.forwardStaticClickHandlers &&
       frames.length == other.frames.length &&
       List.generate(
@@ -206,11 +206,11 @@ class CompatibilityProjection {
 
 int _boundedMessageBytes(String text) {
   if (text.length > compatibilityMaxMessageBytes) {
-    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    throw const SandboxException(SandboxIssue.inputTooLarge);
   }
   final bytes = utf8.encode(text).length;
   if (bytes > compatibilityMaxMessageBytes) {
-    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    throw const SandboxException(SandboxIssue.inputTooLarge);
   }
   return bytes;
 }
@@ -218,12 +218,12 @@ int _boundedMessageBytes(String text) {
 String _encodeVariables(Map<String, Map<String, Object?>> tables) {
   const scopes = {'global', 'character', 'chat', 'message'};
   if (!tables.keys.every(scopes.contains)) {
-    throw const CompatibilityException(CompatibilityIssue.invalidInput);
+    throw const SandboxException(SandboxIssue.invalidInput);
   }
   var count = 0;
   Object? copy(Object? value, int depth) {
     if (depth > 16 || ++count > 8192) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     if (value == null ||
         value is bool ||
@@ -238,12 +238,12 @@ String _encodeVariables(Map<String, Map<String, Object?>> tables) {
       final keys = value.keys.toList()..sort();
       return {for (final key in keys) key: copy(value[key], depth + 1)};
     }
-    throw const CompatibilityException(CompatibilityIssue.invalidInput);
+    throw const SandboxException(SandboxIssue.invalidInput);
   }
 
   final encoded = jsonEncode(copy(tables, 0));
   if (utf8.encode(encoded).length > 64 * 1024) {
-    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    throw const SandboxException(SandboxIssue.inputTooLarge);
   }
   return encoded;
 }

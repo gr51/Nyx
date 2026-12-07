@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-import 'compatibility_failure.dart';
+import 'sandbox_failure.dart';
 
 const compatibilityScriptAssetOrigin = 'https://nyx-compat-scripts.invalid';
 const compatibilityScriptAssetMime = 'text/javascript';
@@ -48,8 +48,8 @@ bool _validAlias(String url) {
 
 /// 只能由审核过来源和许可证的宿主构造；摘要必须来自预先固定的清单。
 /// 摘要用来绑定字节，不替代审核，也不授予卡片脚本执行权限。
-final class CompatibilityScriptAsset {
-  factory CompatibilityScriptAsset.reviewed({
+final class SandboxScriptAsset {
+  factory SandboxScriptAsset.reviewed({
     required String name,
     required String mime,
     required String version,
@@ -60,7 +60,7 @@ final class CompatibilityScriptAsset {
   }) {
     if (bytes.length > compatibilityMaxScriptAssetBytes ||
         aliases.length > compatibilityMaxScriptAliases) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     if (bytes.isEmpty ||
         name.length > 240 ||
@@ -75,13 +75,13 @@ final class CompatibilityScriptAsset {
         !_matches(_digest, sha256Hex) ||
         aliases.any((url) => !_validAlias(url)) ||
         aliases.toSet().length != aliases.length) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
     final snapshot = Uint8List.fromList(bytes).asUnmodifiableView();
     if (sha256.convert(snapshot).toString() != sha256Hex) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
-    return CompatibilityScriptAsset._(
+    return SandboxScriptAsset._(
       name,
       mime,
       version,
@@ -92,7 +92,7 @@ final class CompatibilityScriptAsset {
     );
   }
 
-  const CompatibilityScriptAsset._(
+  const SandboxScriptAsset._(
     this.name,
     this.mime,
     this.version,
@@ -123,42 +123,42 @@ final class CompatibilityScriptAsset {
   };
 
   @override
-  String toString() => 'CompatibilityScriptAsset(<redacted>)';
+  String toString() => 'SandboxScriptAsset(<redacted>)';
 }
 
-final class CompatibilityScriptManifest {
-  const CompatibilityScriptManifest.empty()
+final class SandboxScriptManifest {
+  const SandboxScriptManifest.empty()
     : entries = const [],
       byteLength = 0,
       aliases = const {},
       _urls = const {};
 
-  factory CompatibilityScriptManifest.reviewed(
-    List<CompatibilityScriptAsset> entries,
+  factory SandboxScriptManifest.reviewed(
+    List<SandboxScriptAsset> entries,
   ) {
     if (entries.length > compatibilityMaxScriptAssets) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     var byteLength = 0;
     final registeredAliases = <String>{};
-    final urls = <String, CompatibilityScriptAsset>{};
+    final urls = <String, SandboxScriptAsset>{};
     for (final entry in entries) {
       byteLength += entry.bytes.length;
       if (byteLength > compatibilityMaxTotalScriptAssetBytes) {
-        throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+        throw const SandboxException(SandboxIssue.inputTooLarge);
       }
       for (final url in [entry.url, ...entry.aliases]) {
         if (urls.containsKey(url)) {
-          throw const CompatibilityException(CompatibilityIssue.invalidInput);
+          throw const SandboxException(SandboxIssue.invalidInput);
         }
         urls[url] = entry;
       }
       registeredAliases.addAll(entry.aliases);
       if (registeredAliases.length > compatibilityMaxScriptAliases) {
-        throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+        throw const SandboxException(SandboxIssue.inputTooLarge);
       }
     }
-    return CompatibilityScriptManifest._(
+    return SandboxScriptManifest._(
       List.unmodifiable(entries),
       byteLength,
       Set.unmodifiable(registeredAliases),
@@ -166,20 +166,20 @@ final class CompatibilityScriptManifest {
     );
   }
 
-  const CompatibilityScriptManifest._(
+  const SandboxScriptManifest._(
     this.entries,
     this.byteLength,
     this.aliases,
     this._urls,
   );
 
-  final List<CompatibilityScriptAsset> entries;
+  final List<SandboxScriptAsset> entries;
   final int byteLength;
   final Set<String> aliases;
-  final Map<String, CompatibilityScriptAsset> _urls;
+  final Map<String, SandboxScriptAsset> _urls;
 
   /// 只按原始地址查找；此方法不代表当前脚本权限已开启。
-  CompatibilityScriptAsset? find(String url) =>
+  SandboxScriptAsset? find(String url) =>
       url.length <= 512 ? _urls[url] : null;
 
   List<Map<String, Object>> toPlatform() => [
@@ -187,5 +187,5 @@ final class CompatibilityScriptManifest {
   ];
 
   @override
-  String toString() => 'CompatibilityScriptManifest(<redacted>)';
+  String toString() => 'SandboxScriptManifest(<redacted>)';
 }

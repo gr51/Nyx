@@ -13,15 +13,15 @@ import '../android_web_host_adapter.dart';
 import '../generated/web_host.g.dart' as web_host;
 import '../web_host_port.dart';
 import 'background_scripts.dart';
-import 'compatibility_assets.dart';
-import 'compatibility_projection.dart';
-import 'compatibility_script_lease.dart';
-import 'compatibility_visible_bounds.dart';
+import 'sandbox_assets.dart';
+import 'sandbox_projection.dart';
+import 'sandbox_script_lease.dart';
+import 'sandbox_visible_bounds.dart';
 
-const compatibilitySurfaceViewType = 'app.nyx/compatibility_surface';
+const sandboxSurfaceViewType = 'app.nyx/sandbox_surface';
 
-class AndroidCompatibilityView extends StatefulWidget {
-  const AndroidCompatibilityView({
+class AndroidSandboxView extends StatefulWidget {
+  const AndroidSandboxView({
     super.key,
     required this.gestureRecognizers,
     required this.onHostCreated,
@@ -31,12 +31,12 @@ class AndroidCompatibilityView extends StatefulWidget {
   final ValueChanged<WebHostPort> onHostCreated;
 
   @override
-  State<AndroidCompatibilityView> createState() =>
-      _AndroidCompatibilityViewState();
+  State<AndroidSandboxView> createState() =>
+      _AndroidSandboxViewState();
 }
 
-class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
-  AndroidCompatibilityWebHost? _host;
+class _AndroidSandboxViewState extends State<AndroidSandboxView> {
+  AndroidSandboxWebHost? _host;
   Timer? _boundsTimer;
   Rect? _lastBounds;
   WebHostInstance? _lastBoundsInstance;
@@ -123,7 +123,7 @@ class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
 
   @override
   Widget build(BuildContext context) => PlatformViewLink(
-    viewType: compatibilitySurfaceViewType,
+    viewType: sandboxSurfaceViewType,
     surfaceFactory: (context, controller) => AndroidViewSurface(
       controller: controller as AndroidViewController,
       gestureRecognizers: widget.gestureRecognizers,
@@ -133,7 +133,7 @@ class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
       final controller =
           PlatformViewsService.initExpensiveAndroidView(
               id: params.id,
-              viewType: compatibilitySurfaceViewType,
+              viewType: sandboxSurfaceViewType,
               layoutDirection: TextDirection.ltr,
               creationParamsCodec: const StandardMessageCodec(),
               onFocus: () => params.onFocusChanged(true),
@@ -141,7 +141,7 @@ class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
             ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
             ..addOnPlatformViewCreatedListener((id) {
               if (context.mounted) {
-                final host = AndroidCompatibilityWebHost(id);
+                final host = AndroidSandboxWebHost(id);
                 _host = host;
                 _lastBounds = null;
                 widget.onHostCreated(host);
@@ -154,13 +154,13 @@ class _AndroidCompatibilityViewState extends State<AndroidCompatibilityView> {
 }
 
 /// 将 Android Pigeon 合同适配为共享 WebView 宿主端口。
-final class AndroidCompatibilityWebHost
+final class AndroidSandboxWebHost
     implements
         WebHostPort,
         WebHostLifecyclePort,
         WebHostViewportPort,
         WebHostMessagePort {
-  AndroidCompatibilityWebHost(int viewId)
+  AndroidSandboxWebHost(int viewId)
     : _viewId = viewId,
       _bindingName = '$viewId',
       _control = web_host.NyxWebHostControlApi(messageChannelSuffix: '$viewId');
@@ -463,7 +463,7 @@ final class AndroidCompatibilityWebHost
 
   /// 身份包含真实平台 viewId；仅启动路径可安装新 scope，旧能力调用不能换绑。
   WebHostInstance sharedInstance(WebHostScope scope) {
-    final instance = (scope: scope, instanceId: 'compatibility-$_viewId');
+    final instance = (scope: scope, instanceId: 'sandbox-$_viewId');
     final previous = _sharedInstance;
     if (previous == instance) return instance;
     final latest = _latestScopes[scope.sessionId];
@@ -473,7 +473,7 @@ final class AndroidCompatibilityWebHost
                 scope.generation <= latest.generation))) {
       return previous != null && previous.scope.sessionId == scope.sessionId
           ? previous
-          : (scope: latest, instanceId: 'compatibility-$_viewId');
+          : (scope: latest, instanceId: 'sandbox-$_viewId');
     }
     if (previous != null &&
         previous.scope.sessionId == scope.sessionId &&
@@ -782,7 +782,7 @@ final class AndroidCompatibilityWebHost
 
   @override
   Future<bool> supportsBackgroundScripts() async =>
-      CompatibilityBackgroundScriptSet.supports({
+      SandboxBackgroundScriptSet.supports({
         'backgroundScriptProtocol':
             (await _control.getCapabilities()).backgroundScriptProtocol,
       });
@@ -790,12 +790,12 @@ final class AndroidCompatibilityWebHost
   @override
   Future<bool> start(
     WebHostScope scope, {
-    required CompatibilityProjection projection,
-    required CompatibilityAssets assets,
+    required SandboxProjection projection,
+    required SandboxAssets assets,
     required bool externalResourcesEnabled,
     String? bridgeScript,
     Set<String>? enabledScriptMethods,
-    CompatibilityBackgroundScriptSet? backgroundScriptSet,
+    SandboxBackgroundScriptSet? backgroundScriptSet,
     List<String> backgroundScripts = const [],
   }) async {
     final instance = sharedInstance(scope);
@@ -811,7 +811,7 @@ final class AndroidCompatibilityWebHost
         backgroundScriptSet?.scripts ??
         [
           for (var index = 0; index < backgroundScripts.length; index++)
-            CompatibilityBackgroundScript(
+            SandboxBackgroundScript(
               id: 'legacy-$index',
               content: backgroundScripts[index],
             ),
@@ -924,7 +924,7 @@ final class AndroidCompatibilityWebHost
   Future<bool> syncProjection(
     WebHostScope scope, {
     required int revision,
-    required CompatibilityProjection projection,
+    required SandboxProjection projection,
     String? bridgeScript,
   }) async {
     if (_sharedInstance?.scope != scope || revision <= _revision) {

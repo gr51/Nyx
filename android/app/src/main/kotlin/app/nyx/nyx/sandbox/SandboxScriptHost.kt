@@ -1,9 +1,9 @@
 // 宿主只按真实 WindowProxy、同源页地址、会话代次与 mount 识别帧并转交白名单请求，响应绑定文档实例及投影版本。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 internal val compatibilityScriptHost = """
   const scriptsEnabled = initial.scriptsEnabled === true, scriptPending = new Map();
-  const scriptKnownMethods = new Set(${CompatibilityMethodCatalog.methods.joinToString(prefix = "[", postfix = "]") { "'$it'" }});
+  const scriptKnownMethods = new Set(${SandboxMethodCatalog.methods.joinToString(prefix = "[", postfix = "]") { "'$it'" }});
   // 初始方法表由原生宿主提供，作者消息只能请求表内的方法。
   const scriptMethods = new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?
     initial.enabledMethods.filter(method => scriptKnownMethods.has(method)) : []);

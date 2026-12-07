@@ -6,14 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
-import 'script_sandbox/android_compatibility_view.dart'
-    show compatibilitySurfaceViewType;
+import 'script_sandbox/android_sandbox_view.dart'
+    show sandboxSurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
 import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
 
 /// 插件与卡片共用同一宿主平台视图类型，创建参数 kind 选择插件实现。
-const localPluginViewType = compatibilitySurfaceViewType;
+const localPluginViewType = sandboxSurfaceViewType;
 const localPluginCreationParams = <String, Object?>{'kind': 'plugin'};
 const localPluginCreationParamsCodec = StandardMessageCodec();
 const localPluginMaxContextUnits = 262144;

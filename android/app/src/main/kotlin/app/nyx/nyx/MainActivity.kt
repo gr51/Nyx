@@ -135,8 +135,8 @@ private class ActivityPlatformViews : FlutterPlugin, ActivityAware {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val messenger = binding.binaryMessenger
-        register(binding, app.nyx.nyx.compatibility.CompatibilitySurfaceFactory.TYPE,
-            app.nyx.nyx.compatibility.CompatibilitySurfaceFactory(messenger))
+        register(binding, app.nyx.nyx.sandbox.SandboxSurfaceFactory.TYPE,
+            app.nyx.nyx.sandbox.SandboxSurfaceFactory(messenger))
         register(binding, app.nyx.nyx.plugins.SandboxHtmlViewFactory.TYPE,
             app.nyx.nyx.plugins.SandboxHtmlViewFactory(messenger))
     }

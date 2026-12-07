@@ -1,8 +1,8 @@
 // 统一兼容方法、旧别名与能力键；各边界从同一词表派生既有准入范围。
 
 /// 别名接入哪些边界由协议定义，不从脚本参数扩展。
-final class CompatibilityMethodAlias {
-  const CompatibilityMethodAlias(
+final class SandboxMethodAlias {
+  const SandboxMethodAlias(
     this.name, {
     this.bridge = true,
     this.passthrough = false,
@@ -16,8 +16,8 @@ final class CompatibilityMethodAlias {
   final bool capability;
 }
 
-final class CompatibilityMethodDefinition {
-  const CompatibilityMethodDefinition(
+final class SandboxMethodDefinition {
+  const SandboxMethodDefinition(
     this.id, {
     this.operation,
     this.bridgeOperation = true,
@@ -32,313 +32,313 @@ final class CompatibilityMethodDefinition {
   final bool bridgePassthrough;
   final bool androidOperation;
   final bool surfaceOperation;
-  final List<CompatibilityMethodAlias> aliases;
+  final List<SandboxMethodAlias> aliases;
   String get hostOperation => operation ?? id;
 }
 
 /// 只定义协议词汇；可用能力仍由当前会话宿主逐次计算和授权。
-abstract final class CompatibilityMethodCatalog {
-  static const methods = <CompatibilityMethodDefinition>[
+abstract final class SandboxMethodCatalog {
+  static const methods = <SandboxMethodDefinition>[
     // 通用沙箱消息只在可信调用方显式启用时传输，不授予任何兼容业务方法。
-    CompatibilityMethodDefinition('sandbox.message'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('sandbox.message'),
+    SandboxMethodDefinition(
       'state.persist',
       operation: 'state.flush',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'chat.messages.get',
       operation: 'chat.get',
       bridgePassthrough: true,
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'chat.history',
       operation: 'chat.history',
       bridgePassthrough: true,
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('ui.popup', androidOperation: true),
-    CompatibilityMethodDefinition('ui.notice', androidOperation: true),
-    CompatibilityMethodDefinition('ui.notice.clear', androidOperation: true),
-    CompatibilityMethodDefinition('chat.draft.get'),
-    CompatibilityMethodDefinition('chat.draft.set'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('ui.popup', androidOperation: true),
+    SandboxMethodDefinition('ui.notice', androidOperation: true),
+    SandboxMethodDefinition('ui.notice.clear', androidOperation: true),
+    SandboxMethodDefinition('chat.draft.get'),
+    SandboxMethodDefinition('chat.draft.set'),
+    SandboxMethodDefinition(
       'chat.messages.set',
       operation: 'chat.set',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'chat.messages.create',
       operation: 'chat.create',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'chat.messages.delete',
       operation: 'chat.delete',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'chat.messages.rotate',
       operation: 'chat.rotate',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('vars.get'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('vars.get'),
+    SandboxMethodDefinition(
       'vars.replace',
-      aliases: [CompatibilityMethodAlias('vars.set', android: true)],
+      aliases: [SandboxMethodAlias('vars.set', android: true)],
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.get',
       operation: 'worldbook.get',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.document',
       operation: 'worldbook.document',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.replace',
       operation: 'worldbook.replace',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.entries',
       operation: 'worldbook.entries',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.settings',
       operation: 'worldbook.settings',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.settings.set',
       operation: 'worldbook.settings.set',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.character',
       operation: 'worldbook.character',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.names',
       operation: 'worldbook.names',
       androidOperation: true,
       bridgePassthrough: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.characterNames',
       operation: 'worldbook.characterNames',
       androidOperation: true,
       bridgeOperation: false,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.chatName',
       operation: 'worldbook.chatName',
       androidOperation: true,
       bridgePassthrough: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'resource.worldbook.globalNames',
       operation: 'worldbook.globalNames',
       androidOperation: true,
       bridgePassthrough: true,
     ),
-    CompatibilityMethodDefinition('character.get'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('character.get'),
+    SandboxMethodDefinition(
       'character.catalog',
       operation: 'character.catalog',
       bridgePassthrough: true,
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('character.create', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('character.create', androidOperation: true),
+    SandboxMethodDefinition(
       'character.createOrReplace',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('character.delete', androidOperation: true),
-    CompatibilityMethodDefinition('character.update', androidOperation: true),
-    CompatibilityMethodDefinition('character.import', androidOperation: true),
-    CompatibilityMethodDefinition('chat.import', androidOperation: true),
-    CompatibilityMethodDefinition('preset.import', androidOperation: true),
-    CompatibilityMethodDefinition('worldbook.import', androidOperation: true),
-    CompatibilityMethodDefinition('script.info', androidOperation: true),
-    CompatibilityMethodDefinition('script.name', androidOperation: true),
-    CompatibilityMethodDefinition('script.trees', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('character.delete', androidOperation: true),
+    SandboxMethodDefinition('character.update', androidOperation: true),
+    SandboxMethodDefinition('character.import', androidOperation: true),
+    SandboxMethodDefinition('chat.import', androidOperation: true),
+    SandboxMethodDefinition('preset.import', androidOperation: true),
+    SandboxMethodDefinition('worldbook.import', androidOperation: true),
+    SandboxMethodDefinition('script.info', androidOperation: true),
+    SandboxMethodDefinition('script.name', androidOperation: true),
+    SandboxMethodDefinition('script.trees', androidOperation: true),
+    SandboxMethodDefinition(
       'script.trees.replace',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'script.trees.update',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('script.info.replace', androidOperation: true),
-    CompatibilityMethodDefinition('file.read', androidOperation: true),
-    CompatibilityMethodDefinition('file.write', androidOperation: true),
-    CompatibilityMethodDefinition('file.delete', androidOperation: true),
-    CompatibilityMethodDefinition('extension.catalog', androidOperation: true),
-    CompatibilityMethodDefinition('extension.install', androidOperation: true),
-    CompatibilityMethodDefinition('extension.uninstall', androidOperation: true),
-    CompatibilityMethodDefinition('extension.reinstall', androidOperation: true),
-    CompatibilityMethodDefinition('extension.update', androidOperation: true),
-    CompatibilityMethodDefinition('worldbook.character.replace', androidOperation: true),
-    CompatibilityMethodDefinition('worldbook.character.rebind', androidOperation: true),
-    CompatibilityMethodDefinition('worldbook.global.rebind', androidOperation: true),
-    CompatibilityMethodDefinition('preset.proxy.names', androidOperation: true),
-    CompatibilityMethodDefinition('version.frontend.update', androidOperation: true),
-    CompatibilityMethodDefinition('version.helper.update', androidOperation: true),
-    CompatibilityMethodDefinition('message.displayed', androidOperation: true),
-    CompatibilityMethodDefinition('model.list', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('script.info.replace', androidOperation: true),
+    SandboxMethodDefinition('file.read', androidOperation: true),
+    SandboxMethodDefinition('file.write', androidOperation: true),
+    SandboxMethodDefinition('file.delete', androidOperation: true),
+    SandboxMethodDefinition('extension.catalog', androidOperation: true),
+    SandboxMethodDefinition('extension.install', androidOperation: true),
+    SandboxMethodDefinition('extension.uninstall', androidOperation: true),
+    SandboxMethodDefinition('extension.reinstall', androidOperation: true),
+    SandboxMethodDefinition('extension.update', androidOperation: true),
+    SandboxMethodDefinition('worldbook.character.replace', androidOperation: true),
+    SandboxMethodDefinition('worldbook.character.rebind', androidOperation: true),
+    SandboxMethodDefinition('worldbook.global.rebind', androidOperation: true),
+    SandboxMethodDefinition('preset.proxy.names', androidOperation: true),
+    SandboxMethodDefinition('version.frontend.update', androidOperation: true),
+    SandboxMethodDefinition('version.helper.update', androidOperation: true),
+    SandboxMethodDefinition('message.displayed', androidOperation: true),
+    SandboxMethodDefinition('model.list', androidOperation: true),
+    SandboxMethodDefinition(
       'macro.like.register',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'macro.like.unregister',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('persona.get'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('persona.get'),
+    SandboxMethodDefinition(
       'persona.catalog',
       operation: 'persona.catalog',
       bridgePassthrough: true,
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('persona.create', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('persona.create', androidOperation: true),
+    SandboxMethodDefinition(
       'persona.createOrReplace',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('persona.update', androidOperation: true),
-    CompatibilityMethodDefinition('persona.delete', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('persona.update', androidOperation: true),
+    SandboxMethodDefinition('persona.delete', androidOperation: true),
+    SandboxMethodDefinition(
       'persona.default.set',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('preset.get'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('preset.get'),
+    SandboxMethodDefinition(
       'preset.catalog',
       operation: 'preset.catalog',
       bridgePassthrough: true,
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('preset.create', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('preset.create', androidOperation: true),
+    SandboxMethodDefinition(
       'preset.createOrReplace',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('preset.update', androidOperation: true),
-    CompatibilityMethodDefinition('preset.delete', androidOperation: true),
-    CompatibilityMethodDefinition('preset.default.set', androidOperation: true),
-    CompatibilityMethodDefinition('preset.session.set', androidOperation: true),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('preset.update', androidOperation: true),
+    SandboxMethodDefinition('preset.delete', androidOperation: true),
+    SandboxMethodDefinition('preset.default.set', androidOperation: true),
+    SandboxMethodDefinition('preset.session.set', androidOperation: true),
+    SandboxMethodDefinition(
       'preset.session.merge',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition('session.resources'),
-    CompatibilityMethodDefinition('resource.document'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('session.resources'),
+    SandboxMethodDefinition('resource.document'),
+    SandboxMethodDefinition(
       'commands.execute',
       operation: 'slash.trigger',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'generation.start',
       operation: 'generate.start',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'generation.raw',
       operation: 'generate.raw',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'generation.cancel',
       operation: 'generate.cancel',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'storage.entries.set',
       operation: 'storage.set',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'storage.entries.remove',
       operation: 'storage.remove',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'storage.entries.clear',
       operation: 'storage.clear',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'storage.entries.reset',
       operation: 'storage.reset',
       androidOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'event.subscribe',
       aliases: [
-        CompatibilityMethodAlias('events.subscribe', passthrough: true),
+        SandboxMethodAlias('events.subscribe', passthrough: true),
       ],
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'event.unsubscribe',
       aliases: [
-        CompatibilityMethodAlias('events.unsubscribe', passthrough: true),
+        SandboxMethodAlias('events.unsubscribe', passthrough: true),
       ],
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'event.emit',
-      aliases: [CompatibilityMethodAlias('events.emit', passthrough: true)],
+      aliases: [SandboxMethodAlias('events.emit', passthrough: true)],
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'event.emitAndWait',
       aliases: [
-        CompatibilityMethodAlias('events.emitAndWait', passthrough: true),
+        SandboxMethodAlias('events.emitAndWait', passthrough: true),
       ],
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'event.ack',
       aliases: [
-        CompatibilityMethodAlias(
+        SandboxMethodAlias(
           'events.ack',
           bridge: false,
           capability: false,
         ),
       ],
     ),
-    CompatibilityMethodDefinition('prompt.inject'),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition('prompt.inject'),
+    SandboxMethodDefinition(
       'regex.format',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'regex.read',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'regex.replace',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition(
+    SandboxMethodDefinition(
       'regex.import',
       androidOperation: true,
       surfaceOperation: true,
     ),
-    CompatibilityMethodDefinition('script.buttons.set'),
+    SandboxMethodDefinition('script.buttons.set'),
   ];
 
   /// 桥内同步镜像或上下文方法，不作为异步业务宿主的授权方法。

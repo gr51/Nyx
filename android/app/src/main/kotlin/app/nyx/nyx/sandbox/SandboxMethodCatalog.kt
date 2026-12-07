@@ -1,8 +1,8 @@
-// 从 Dart 兼容方法词表生成 Android 传输目录；运行 tool/generate_compatibility_method_catalog.dart 更新。
+// 从 Dart 沙箱方法词表生成 Android 传输目录；运行 tool/generate_sandbox_method_catalog.dart 更新。
 // GENERATED CODE - DO NOT MODIFY BY HAND.
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
-internal object CompatibilityMethodCatalog {
+internal object SandboxMethodCatalog {
     val methods: Set<String> = setOf(
         "character.catalog",
         "character.create",

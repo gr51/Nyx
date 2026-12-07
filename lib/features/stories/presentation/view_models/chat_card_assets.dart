@@ -1,12 +1,12 @@
 // 为兼容卡片面装配当前角色的托管静态素材和获准会话的应用包脚本。
 import 'dart:typed_data';
 
-import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_offline_catalog.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_offline_catalog.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
-Future<CompatibilityAssets> loadChatCardAssets(
+Future<SandboxAssets> loadChatCardAssets(
   CharacterRepository? repository,
   CharacterCard character, {
   bool includeBundledScripts = false,
@@ -35,5 +35,5 @@ Future<CompatibilityAssets> loadChatCardAssets(
   );
   return scripts.entries.isEmpty
       ? assets
-      : CompatibilityAssets(files: assets.files, scriptManifest: scripts);
+      : SandboxAssets(files: assets.files, scriptManifest: scripts);
 }

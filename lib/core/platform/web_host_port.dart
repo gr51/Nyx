@@ -1,7 +1,7 @@
 // 定义卡片与插件 Web 宿主的纯 Dart 控制命令及可选共享能力契约。
 import 'script_sandbox/background_scripts.dart';
-import 'script_sandbox/compatibility_assets.dart';
-import 'script_sandbox/compatibility_projection.dart';
+import 'script_sandbox/sandbox_assets.dart';
+import 'script_sandbox/sandbox_projection.dart';
 import 'web_host_lifecycle.dart';
 
 export 'web_host_lifecycle.dart';
@@ -77,12 +77,12 @@ abstract interface class WebHostPort {
   /// [enabledScriptMethods] 由可信调用方提供，只限制传输，不代替业务授权。
   Future<bool> start(
     WebHostScope scope, {
-    required CompatibilityProjection projection,
-    required CompatibilityAssets assets,
+    required SandboxProjection projection,
+    required SandboxAssets assets,
     required bool externalResourcesEnabled,
     String? bridgeScript,
     Set<String>? enabledScriptMethods,
-    CompatibilityBackgroundScriptSet? backgroundScriptSet,
+    SandboxBackgroundScriptSet? backgroundScriptSet,
     List<String> backgroundScripts = const [],
   });
 
@@ -91,7 +91,7 @@ abstract interface class WebHostPort {
   Future<bool> syncProjection(
     WebHostScope scope, {
     required int revision,
-    required CompatibilityProjection projection,
+    required SandboxProjection projection,
     String? bridgeScript,
   });
 

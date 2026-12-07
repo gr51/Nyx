@@ -1,7 +1,7 @@
 // 从当前会话的可见消息中提取供插件沙箱使用的文档和消息身份。
 import 'dart:convert';
 
-import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_projection.dart';
 import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
@@ -11,7 +11,7 @@ import 'package:nyx/features/stories/presentation/view_models/chat_display_text.
 typedef ChatSandboxDocumentProjection = ({
   String? messageKey,
   String? messageId,
-  CompatibilityProjection projection,
+  SandboxProjection projection,
 });
 
 /// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
@@ -49,7 +49,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   return (
     messageKey: null,
     messageId: null,
-    projection: CompatibilityProjection(messages: const [], renderDepth: 1),
+    projection: SandboxProjection(messages: const [], renderDepth: 1),
   );
 }
 
@@ -75,7 +75,7 @@ ChatSandboxDocumentProjection? _projectMessage(
   final index = messageId == null ? -1 : stream.indexOfId(messageId);
   if (messageId == null || index < 0) return null;
   final swipe = stream.messageAt(index)?.swipeId ?? turn?.selectedReply ?? 0;
-  final message = CompatibilityMessage(
+  final message = SandboxMessage(
     id: base64Url.encode(utf8.encode(key)).replaceAll('=', ''),
     selection: swipe,
     messageIndex: index,
@@ -85,6 +85,6 @@ ChatSandboxDocumentProjection? _projectMessage(
   return (
     messageKey: key,
     messageId: messageId,
-    projection: CompatibilityProjection(messages: [message], renderDepth: 1),
+    projection: SandboxProjection(messages: [message], renderDepth: 1),
   );
 }

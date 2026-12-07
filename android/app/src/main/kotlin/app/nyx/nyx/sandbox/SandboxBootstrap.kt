@@ -1,9 +1,9 @@
 // 自有宿主管理卡片投影与同源父子外壳；默认静态，显式授权后仅允许沙箱内本地脚本。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import org.json.JSONObject
 
-internal fun compatibilityQuote(value: String): String {
+internal fun sandboxQuote(value: String): String {
     val quoted = JSONObject.quote(value)
     return buildString(quoted.length) {
         for ((index, char) in quoted.withIndex()) {
@@ -24,7 +24,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
 (() => {
   'use strict';
   if (window !== window.top) return;
-  const initial = JSON.parse(${compatibilityQuote(configuration.toString())});
+  const initial = JSON.parse(${sandboxQuote(configuration.toString())});
   const root = document.getElementById('frames'), slots = new Map();
   // 兼容外壳固定 #nyx-root；作者脚本运行期插入顶层的节点在换卡或关闭时按此根清理，不重载宿主页。
   const shellRoot = document.getElementById('nyx-root') || root;
@@ -40,9 +40,9 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   };
   let stopped = false;
   // 安装结果由可信原生配置给出；对象缺失或发送失败不能降级为第二条通道。
-  const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxCompatibilityMessages : null;
+  const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxSandboxMessages : null;
   // 同源卡帧可读取父页全局；宿主只在闭包内保留桥对象，原生侧仍逐条核对会话、文档、mount 与方法。
-  try { delete window.NyxCompatibilityMessages; } catch (_) {}
+  try { delete window.NyxSandboxMessages; } catch (_) {}
   const nativeReplies = new Map(), nativeMaxBytes = 262144;
   const nativeFits = raw => typeof raw === 'string' && raw.length <= nativeMaxBytes &&
     new TextEncoder().encode(raw).length <= nativeMaxBytes;
@@ -380,7 +380,7 @@ ${compatibilityScriptHost}
       restoreScroll(saved);
     });
   };
-  const characterPrefix = '${CompatibilityResources.ASSET_ORIGIN}/assets/character/';
+  const characterPrefix = '${SandboxResources.ASSET_ORIGIN}/assets/character/';
   const localAsset = raw => {
     if (!raw) return null;
     const name = raw.trim().replace(/^(?:embed(?:d)?ed:\/\/|__asset:|\.\/|\/)/i, '');
@@ -668,7 +668,7 @@ ${compatibilityCardActions}
   };
   window.addEventListener('resize', resize);
 ${compatibilityBackgroundHost}
-  Object.defineProperty(window, '__nyxCompatibility', {value: Object.freeze({
+  Object.defineProperty(window, '__nyxSandbox', {value: Object.freeze({
     dispatch(method, args) {
       if (stopped) return null;
       if (method === 'setBackgroundFrames') return setBackgroundFrames(args);

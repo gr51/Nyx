@@ -1,5 +1,5 @@
 // 为兼容卡片 WebView 提供可见性门禁、有界启动和代次隔离。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import android.content.Context
 import android.os.SystemClock
@@ -8,7 +8,7 @@ import android.view.View
 import android.widget.FrameLayout
 import java.util.concurrent.atomic.AtomicLong
 
-internal class CompatibilityViewContainer(context: Context) : FrameLayout(context) {
+internal class SandboxViewContainer(context: Context) : FrameLayout(context) {
     var lifecycleChanged: (() -> Unit)? = null
     private var attached = false
     @Volatile var visibleForRendering = false
@@ -54,7 +54,7 @@ internal class CompatibilityViewContainer(context: Context) : FrameLayout(contex
 }
 
 // 仅限制调用方请求的启动；不安排计时重试、不创建隐藏 WebView。成功也不清空窗口，防止 ready/crash 循环。
-internal class CompatibilityStartBudget(
+internal class SandboxStartBudget(
     private val now: () -> Long,
     private val limit: Int = 3,
     private val windowMs: Long = 60_000,
@@ -76,21 +76,21 @@ internal class CompatibilityStartBudget(
     }
 }
 
-internal object CompatibilityNativeStarts {
-    private val budget = CompatibilityStartBudget(SystemClock::elapsedRealtime, limit = 16)
-    fun acquire(kind: CompatibilityHostKind, sessionId: String) = budget.acquire("${kind.name}:$sessionId")
+internal object SandboxNativeStarts {
+    private val budget = SandboxStartBudget(SystemClock::elapsedRealtime, limit = 16)
+    fun acquire(kind: SandboxHostKind, sessionId: String) = budget.acquire("${kind.name}:$sessionId")
 }
 
-internal enum class CompatibilityHostKind { CARD }
-internal enum class CompatibilityLifecycleEvent {
+internal enum class SandboxHostKind { CARD }
+internal enum class SandboxLifecycleEvent {
     CREATED, START_ACCEPTED, LOAD_STARTED, READY, SUSPENDED,
     LOAD_FAILED, RENDERER_GONE, START_BLOCKED, DISPOSED,
 }
 
 // 只有固定枚举、进程内序号、数值/布尔字段；不记录会话、源、路径、JS 内容或异常文本。
-internal class CompatibilityLifecycleDiagnostics(private val kind: CompatibilityHostKind) {
+internal class SandboxLifecycleDiagnostics(private val kind: SandboxHostKind) {
     private val mount = serial.incrementAndGet()
-    fun record(event: CompatibilityLifecycleEvent, generation: Long, visible: Boolean,
+    fun record(event: SandboxLifecycleEvent, generation: Long, visible: Boolean,
                didCrash: Boolean? = null) {
         Log.i("NyxWebViewLifecycle", "kind=${kind.name} mount=$mount event=${event.name}" +
             " generation=$generation visible=$visible" +
@@ -100,7 +100,7 @@ internal class CompatibilityLifecycleDiagnostics(private val kind: Compatibility
 }
 
 // 同一个平台视图 stop 后仍拒绝旧代次；新会话由调用方创建新的平台视图。
-internal class CompatibilityGenerationFence {
+internal class SandboxGenerationFence {
     private var session: String? = null
     private var epoch = -1L
     private var generation = -1L

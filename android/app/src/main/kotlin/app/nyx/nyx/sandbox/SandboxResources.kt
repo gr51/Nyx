@@ -1,5 +1,5 @@
 // 为会话文档提供可撤销资源与同源兼容页外壳，并以全局字节预算约束外部资源的 LRU 缓存。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -16,13 +16,13 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class CompatibilityRejection(val code: String) : Exception("Compatibility operation rejected")
+internal class SandboxRejection(val code: String) : Exception("Sandbox operation rejected")
 
 internal fun rejectUnless(condition: Boolean, code: String = "invalid_input") {
-    if (!condition) throw CompatibilityRejection(code)
+    if (!condition) throw SandboxRejection(code)
 }
 
-internal class CompatibilityResources(
+internal class SandboxResources(
     input: Map<*, *>,
     val surfaceMount: Long,
     private val isScopeCurrent: (String, Long, Long) -> Boolean,
@@ -40,13 +40,13 @@ internal class CompatibilityResources(
     val backgroundStatusPrompt = "nyx-background:${UUID.randomUUID()}:"
     // 仅父页闭包与原生持有，用于把被拦截的当前文档导航转成受控重建。
     val frameReloadToken = UUID.randomUUID().toString()
-    private val background: CompatibilityBackgroundScripts
+    private val background: SandboxBackgroundScripts
     val backgroundRequested get() = background.requested
     private val backgroundScripts: List<ByteArray>
     val origin: String
     val page: String
     private var bridgeScript: String
-    private var documents: List<CompatibilityDocument>
+    private var documents: List<SandboxDocument>
     private var files: Map<String, ByteArray>
     private var aliases: Map<String, String>
     private var scripts: Map<String, RegisteredScript>
@@ -59,7 +59,7 @@ internal class CompatibilityResources(
     private lateinit var sharedAssetRouter: NyxWebAssetRouter
     private class RegisteredScript(val mime: String, val bytes: ByteArray, val sha256: String)
 
-    private class DocumentRoute(val url: String, val document: CompatibilityDocument) {
+    private class DocumentRoute(val url: String, val document: SandboxDocument) {
         val unloaded = AtomicBoolean(true)
     }
     private val routes = mutableMapOf<String, DocumentRoute>()
@@ -77,7 +77,7 @@ internal class CompatibilityResources(
             it in required || it in setOf(
                 "scriptsEnabled", "externalResourcesEnabled", "forwardStaticClickHandlers",
                 "bridgeScript", "initialState", "scriptAssets", "backgroundScripts", "enabledMethods",
-                CompatibilityBackgroundScripts.PROTOCOL, CompatibilityBackgroundScripts.REVISION,
+                SandboxBackgroundScripts.PROTOCOL, SandboxBackgroundScripts.REVISION,
             )
         })
         rejectUnless(surfaceMount > 0, "invalid_input")
@@ -88,13 +88,13 @@ internal class CompatibilityResources(
         // 方法表由 Pigeon 强类型字段传入；此处只与协议词表求交，作为唯一放行点。
         enabledMethods = when {
             !scriptsEnabled -> emptySet()
-            else -> CompatibilityScriptProtocol.enabledMethods(
+            else -> SandboxScriptProtocol.enabledMethods(
                 (input["enabledMethods"] as? List<*>).orEmpty().filterIsInstance<String>().toSet())
         }
         rejectUnless(!input.containsKey("externalResourcesEnabled") || input["externalResourcesEnabled"] is Boolean)
         externalResourcesEnabled = input["externalResourcesEnabled"] == true
         rejectUnless(scriptsEnabled || (!input.containsKey("scriptAssets") && !input.containsKey("backgroundScripts")))
-        background = CompatibilityBackgroundScripts(input, scriptsEnabled)
+        background = SandboxBackgroundScripts(input, scriptsEnabled)
         val rawBackground = if (backgroundRequested) null else input["backgroundScripts"]
         backgroundScripts = if (rawBackground == null) emptyList() else {
             rejectUnless(rawBackground is List<*> && rawBackground.size <= 32, "input_too_large")
@@ -108,14 +108,14 @@ internal class CompatibilityResources(
                 bytes
             }
         }
-        bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"] ?: "")
+        bridgeScript = SandboxScriptProtocol.bridgeScript(input["bridgeScript"] ?: "")
         if (input.containsKey("initialState")) {
             rejectUnless(input["initialState"] is Map<*, *>)
-            CompatibilityScriptProtocol.json(input["initialState"])
+            SandboxScriptProtocol.json(input["initialState"])
         }
         rejectUnless(!scriptsEnabled || bridgeScript.isNotBlank())
         sessionId = (input["sessionId"] as? String)?.also { rejectUnless(identifier.matches(it)) }
-            ?: throw CompatibilityRejection("invalid_input")
+            ?: throw SandboxRejection("invalid_input")
         // 同一会话的兼容页沿用稳定来源，持久 Profile 中按来源分区的存储才能在重开后找回。
         origin = stableOrigin(sessionId)
         page = "$origin/surface"
@@ -124,7 +124,7 @@ internal class CompatibilityResources(
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
         documents = compatibilityDocuments(input["frames"])
         documents.forEach { routes[it.id] = DocumentRoute(nextUrl(it.id), it) }
-        val rawFiles = input["files"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+        val rawFiles = input["files"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
         rejectUnless(rawFiles.size <= 64, "input_too_large")
         var assetBytes = 0L
         files = rawFiles.entries.associate { (name, value) ->
@@ -136,7 +136,7 @@ internal class CompatibilityResources(
             rejectUnless(bytes.size <= 524288 && assetBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
             (name as String) to bytes.copyOf()
         }
-        val rawAliases = input["aliases"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+        val rawAliases = input["aliases"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
         rejectUnless(rawAliases.size <= 64, "input_too_large")
         aliases = rawAliases.entries.associate { (url, name) ->
             rejectUnless(url is String && validAlias(url) && name is String && name in files)
@@ -171,22 +171,22 @@ internal class CompatibilityResources(
     }
 
     private fun registeredScripts(raw: Any?, mediaAliases: Set<String>, mediaBytes: Long): Map<String, RegisteredScript> {
-        val entries = raw as? List<*> ?: throw CompatibilityRejection("invalid_input")
+        val entries = raw as? List<*> ?: throw SandboxRejection("invalid_input")
         rejectUnless(entries.size <= 16, "input_too_large")
         val result = mutableMapOf<String, RegisteredScript>()
         val sha256 = MessageDigest.getInstance("SHA-256")
         var totalBytes = 0L
         var totalAliases = 0
         for (rawEntry in entries) {
-            val entry = rawEntry as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+            val entry = rawEntry as? Map<*, *> ?: throw SandboxRejection("invalid_input")
             rejectUnless(entry.keys == scriptKeys)
-            val name = entry["name"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val type = entry["mime"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val version = entry["version"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val license = entry["licenseId"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val hash = entry["sha256"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val rawBytes = entry["bytes"] as? ByteArray ?: throw CompatibilityRejection("invalid_input")
-            val urls = entry["aliases"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
+            val name = entry["name"] as? String ?: throw SandboxRejection("invalid_input")
+            val type = entry["mime"] as? String ?: throw SandboxRejection("invalid_input")
+            val version = entry["version"] as? String ?: throw SandboxRejection("invalid_input")
+            val license = entry["licenseId"] as? String ?: throw SandboxRejection("invalid_input")
+            val hash = entry["sha256"] as? String ?: throw SandboxRejection("invalid_input")
+            val rawBytes = entry["bytes"] as? ByteArray ?: throw SandboxRejection("invalid_input")
+            val urls = entry["aliases"] as? List<*> ?: throw SandboxRejection("invalid_input")
             rejectUnless(name.length <= 240 && path.matches(name) && name.endsWith(".js") &&
                 type == SCRIPT_MIME && version.length <= 128 && scriptIdentifier.matches(version) &&
                 license.length <= 128 && scriptIdentifier.matches(license) &&
@@ -204,7 +204,7 @@ internal class CompatibilityResources(
             val script = RegisteredScript(type, bytes, hash)
             rejectUnless(result.put("$SCRIPT_ORIGIN/assets/$name", script) == null)
             for (rawUrl in urls) {
-                val url = rawUrl as? String ?: throw CompatibilityRejection("invalid_input")
+                val url = rawUrl as? String ?: throw SandboxRejection("invalid_input")
                 val address = if (url.startsWith("/")) "$origin$url" else url
                 rejectUnless(validScriptAlias(url) && address !in mediaAliases && result.put(address, script) == null)
             }
@@ -231,9 +231,9 @@ internal class CompatibilityResources(
     @Synchronized fun isBackgroundOnly() = scriptsEnabled && backgroundRequested && documents.isEmpty()
     @Synchronized fun frameToken(id: String): Any? = routes[id]
     @Synchronized fun frameUrl(id: String): String? = routes[id]?.url
-    @Synchronized fun frameDocument(id: String): CompatibilityDocument? = routes[id]?.document
+    @Synchronized fun frameDocument(id: String): SandboxDocument? = routes[id]?.document
     @Synchronized fun updateBridgeScript(raw: Any?) {
-        val next = CompatibilityScriptProtocol.bridgeScript(raw)
+        val next = SandboxScriptProtocol.bridgeScript(raw)
         rejectUnless(!scriptsEnabled || next.isNotBlank())
         bridgeScript = next
     }
@@ -252,7 +252,7 @@ internal class CompatibilityResources(
     private fun nextUrl(id: String) = "$origin/frame/$id/${++routeSerial}"
 
     // 宿主按逻辑顺序直接维护 DOM，不移动已挂载 iframe；只保留旧顺序中的最长有序子序列，其余文档换新路由重新插入。
-    private fun keptInLogicalOrder(next: List<CompatibilityDocument>): Set<String> {
+    private fun keptInLogicalOrder(next: List<SandboxDocument>): Set<String> {
         val previous = documents.withIndex().associate { (index, document) -> document.id to index }
         val candidates = next.filter { routes[it.id]?.document == it && it.id in previous }
         val positions = candidates.map { previous.getValue(it.id) }
@@ -274,7 +274,7 @@ internal class CompatibilityResources(
     }
 
     @Synchronized fun rebuildFrame(id: String): JSONObject {
-        val document = documents.firstOrNull { it.id == id } ?: throw CompatibilityRejection("invalid_input")
+        val document = documents.firstOrNull { it.id == id } ?: throw SandboxRejection("invalid_input")
         val route = DocumentRoute(nextUrl(id), document)
         if (routes.put(id, route) != null) revokeScriptReads()
         return document.descriptor(route.url)
@@ -565,7 +565,7 @@ internal class CompatibilityResources(
     private fun revocableScriptStream(bytes: ByteArray, permit: AtomicBoolean): InputStream =
         object : FilterInputStream(bytes.inputStream()) {
             private fun checkPermit() {
-                if (!permit.get()) throw IOException("Compatibility script response revoked")
+                if (!permit.get()) throw IOException("Sandbox script response revoked")
             }
 
             override fun read(): Int {

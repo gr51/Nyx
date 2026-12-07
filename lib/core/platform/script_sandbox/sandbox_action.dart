@@ -1,5 +1,5 @@
 // 描述静态卡片的点击提案及其来源文档，不携带会话写权限或模型设置。
-import 'compatibility_projection.dart';
+import 'sandbox_projection.dart';
 
 const compatibilityReplyTextLimit = 2048;
 const _staticClickHandlerLimit = 2304;
@@ -13,10 +13,10 @@ String? compatibilityStaticClickSource(Object? source) =>
     ? source
     : null;
 
-enum CompatibilityActionKind { reply, continueReply }
+enum SandboxActionKind { reply, continueReply }
 
-final class CompatibilityAction {
-  const CompatibilityAction({
+final class SandboxAction {
+  const SandboxAction({
     required this.frame,
     required this.kind,
     this.text,
@@ -24,16 +24,16 @@ final class CompatibilityAction {
 
   /// 只解析提案内容并绑定已发送的真实帧；不代替宿主的会话、就绪和版本校验。
   /// 保留直接回复的空白；点击属性只在宿主提供解析器时解析。
-  static CompatibilityAction? tryFromPlatform(
+  static SandboxAction? tryFromPlatform(
     Object? value, {
-    required Iterable<CompatibilityFrame> frames,
+    required Iterable<SandboxFrame> frames,
     String? Function(String)? resolveStaticClickHandler,
   }) {
     if (value is! Map<Object?, Object?>) return null;
     final platformKind = value['kind'];
     final kind = switch (platformKind) {
-      'reply' || 'clickHandler' => CompatibilityActionKind.reply,
-      'continue' => CompatibilityActionKind.continueReply,
+      'reply' || 'clickHandler' => SandboxActionKind.reply,
+      'continue' => SandboxActionKind.continueReply,
       _ => null,
     };
     if (kind == null) return null;
@@ -47,7 +47,7 @@ final class CompatibilityAction {
         text = resolveStaticClickHandler(source)?.trim();
         if (text is String && _invalidReplyControl.hasMatch(text)) return null;
       }
-      if (kind == CompatibilityActionKind.reply
+      if (kind == SandboxActionKind.reply
           ? text is! String ||
                 text.trim().isEmpty ||
                 text.length > compatibilityReplyTextLimit ||
@@ -55,7 +55,7 @@ final class CompatibilityAction {
           : text != null) {
         return null;
       }
-      return CompatibilityAction(
+      return SandboxAction(
         frame: frame,
         kind: kind,
         text: text as String?,
@@ -64,7 +64,7 @@ final class CompatibilityAction {
     return null;
   }
 
-  final CompatibilityFrame frame;
-  final CompatibilityActionKind kind;
+  final SandboxFrame frame;
+  final SandboxActionKind kind;
   final String? text;
 }

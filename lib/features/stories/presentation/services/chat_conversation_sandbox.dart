@@ -2,10 +2,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_assets.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_failure.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_projection.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_failure.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_projection.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_script_sandbox.dart';
 
@@ -47,10 +47,10 @@ final class ChatConversationSandbox extends StatefulWidget {
 final class _ChatConversationSandboxState
     extends State<ChatConversationSandbox> {
   var _sandboxKey = GlobalKey();
-  final _backgroundProjection = CompatibilityProjection(messages: const []);
+  final _backgroundProjection = SandboxProjection(messages: const []);
   ChatSandboxDocumentProjection? _document;
   (String, Object)? _slot;
-  Future<CompatibilityAssets?>? _resources;
+  Future<SandboxAssets?>? _resources;
   bool _invalidDocument = false;
   bool _authorizing = false;
   bool _confirmingAction = false;
@@ -117,7 +117,7 @@ final class _ChatConversationSandboxState
         session,
         display: widget.request.display,
       );
-    } on CompatibilityException {
+    } on SandboxException {
       // 超限的文档保留聊天正文，并撤销上一投影的帧请求。
     }
     final invalid = next == null;
@@ -131,7 +131,7 @@ final class _ChatConversationSandboxState
     return changed;
   }
 
-  Future<CompatibilityAssets?> _load() async {
+  Future<SandboxAssets?> _load() async {
     await CardViewAuthorizationStore.ensureLoaded();
     final session = widget.request.chat.currentSession;
     if (!_current || session == null) return null;
@@ -203,17 +203,17 @@ final class _ChatConversationSandboxState
     }
   }
 
-  bool _ownsFrame(CompatibilityFrame frame) =>
+  bool _ownsFrame(SandboxFrame frame) =>
       _current &&
       _slot?.$1 == _document?.messageKey &&
       (_document?.projection.frames.any(frame.sameAs) ?? false);
 
-  Future<void> _confirmAction(CompatibilityAction action) async {
+  Future<void> _confirmAction(SandboxAction action) async {
     if (_confirmingAction || _authorized || !_ownsFrame(action.frame)) return;
     final chat = widget.request.chat;
     final settings = chat.captureSettings();
     if (settings == null) return;
-    final continuing = action.kind == CompatibilityActionKind.continueReply;
+    final continuing = action.kind == SandboxActionKind.continueReply;
     final unavailable = continuing ? '当前回复无法续写' : '当前无法发送回复';
     void showUnavailable() =>
         ScaffoldMessenger.maybeOf(context)
@@ -254,7 +254,7 @@ final class _ChatConversationSandboxState
         messageKey != null ||
         _invalidDocument ||
         widget.document.backgroundScripts.isNotEmpty;
-    return FutureBuilder<CompatibilityAssets?>(
+    return FutureBuilder<SandboxAssets?>(
       future: relevant && widget.isCurrent() ? _resources ??= _load() : null,
       builder: (context, snapshot) {
         Widget? action;

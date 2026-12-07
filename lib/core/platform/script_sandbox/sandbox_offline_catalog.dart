@@ -6,11 +6,11 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
-import 'compatibility_assets.dart';
-import 'compatibility_failure.dart';
-import 'compatibility_script_assets.dart';
+import 'sandbox_assets.dart';
+import 'sandbox_failure.dart';
+import 'sandbox_script_assets.dart';
 
-const _compatibilityBundle = 'assets/compatibility';
+const _sandboxBundle = 'assets/script_sandbox';
 
 // 字节和许可证以 npm 官方固定版本归档为准；需打包的条目标注固定构建器。
 // 别名仅登记摘要相同的完整 ESM 路径，不将打包产物冒充 CDN 原始响应。
@@ -105,13 +105,13 @@ const _bundledScripts = [
 ];
 
 /// 判断已登记的字节是否属于应用包内只支持 ESM 的审核版本。
-bool isCompatibilityBundledModule(CompatibilityScriptAsset script) =>
+bool isCompatibilityBundledModule(SandboxScriptAsset script) =>
     _bundledScripts.any(
       (entry) => entry.name == script.name && entry.sha256 == script.sha256Hex,
     );
 
 /// 将 ESM 本地别名规范为原始登记地址，供浏览器模块导入按完整 URL 匹配。
-String? compatibilityBundledModuleUrl(CompatibilityAssets assets, String url) {
+String? compatibilityBundledModuleUrl(SandboxAssets assets, String url) {
   final script = assets.scriptManifest.find(url);
   return script != null && isCompatibilityBundledModule(script)
       ? script.url
@@ -133,20 +133,20 @@ pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 
 /// 在静态素材占用后的剩余预算内，校验脚本和随包许可证再登记官方 ESM。
 /// 缺失、超预算或校验失败的单项保持未登记，不影响其他本地资源。
-Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
+Future<SandboxScriptManifest> loadCompatibilityBundledScripts({
   required int availableBytes,
   AssetBundle? bundle,
 }) async {
   final source = bundle ?? rootBundle;
-  final entries = <CompatibilityScriptAsset>[];
+  final entries = <SandboxScriptAsset>[];
   var remaining = availableBytes;
   for (final script in _bundledScripts) {
     final itemBytes = script.size + script.licenseSize;
     if (itemBytes > remaining) continue;
     try {
-      final data = await source.load('$_compatibilityBundle/${script.name}');
+      final data = await source.load('$_sandboxBundle/${script.name}');
       final license = await source.load(
-        '$_compatibilityBundle/vendor/${script.license}',
+        '$_sandboxBundle/vendor/${script.license}',
       );
       if (data.lengthInBytes != script.size ||
           license.lengthInBytes != script.licenseSize ||
@@ -171,7 +171,7 @@ Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
         continue;
       }
       entries.add(
-        CompatibilityScriptAsset.reviewed(
+        SandboxScriptAsset.reviewed(
           name: script.name,
           mime: compatibilityScriptAssetMime,
           version: script.version,
@@ -184,22 +184,22 @@ Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
       remaining -= itemBytes;
     } on FlutterError {
       // 发行包中没有该条目，仍可登记其他包内脚本。
-    } on CompatibilityException {
+    } on SandboxException {
       // 不登记校验失败的字节，由依赖盘点报告缺项。
     } on Exception {
       // 资源包载入失败时保持未登记，不影响其他包内脚本。
     }
   }
-  return CompatibilityScriptManifest.reviewed(entries);
+  return SandboxScriptManifest.reviewed(entries);
 }
 
 /// 组装自有样式、角色素材与宿主提供的审核清单。
 /// 脚本是否可加载由运行面的会话授权决定。
-CompatibilityAssets compatibilityOfflineAssets({
+SandboxAssets compatibilityOfflineAssets({
   Map<String, Uint8List> characterResources = const {},
-  CompatibilityScriptManifest reviewedScripts =
-      const CompatibilityScriptManifest.empty(),
-}) => CompatibilityAssets(
+  SandboxScriptManifest reviewedScripts =
+      const SandboxScriptManifest.empty(),
+}) => SandboxAssets(
   files: {
     for (final entry in compatibilityOfflineTextResources.entries)
       entry.key: Uint8List.fromList(utf8.encode(entry.value)),

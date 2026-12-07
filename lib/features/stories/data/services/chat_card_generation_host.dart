@@ -1,7 +1,7 @@
 // 校验角色卡文本生成请求，以原生文档租约和逐次确认约束真实生成。
 import 'dart:async';
 
-import 'package:nyx/core/platform/script_sandbox/compatibility_script_lease.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_script_lease.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_request.dart';
@@ -88,7 +88,7 @@ final class ChatCardGenerationHost {
   Future<Object> dispatch(
     String method,
     Map<String, Object?> params, {
-    required CompatibilityScriptLease lease,
+    required SandboxScriptLease lease,
   }) async {
     final session = _session;
     final token = _token;
@@ -223,7 +223,7 @@ final class ChatCardGenerationHost {
 typedef _Document = ({int epoch, int generation, String frame, String nonce});
 
 final class _GenerationJob {
-  _GenerationJob(this.request, CompatibilityScriptLease lease, this._source)
+  _GenerationJob(this.request, SandboxScriptLease lease, this._source)
     : requestId = lease.identity.requestId {
     void Function()? notify = revoke;
     _detach = () => notify = null;

@@ -1,7 +1,7 @@
 // 从有界消息中识别完整 HTML 或显式围栏片段，交给既有离线渲染器。
 import 'dart:convert';
 
-import 'compatibility_failure.dart';
+import 'sandbox_failure.dart';
 
 // 完整的显示正则模板可超过 256 KiB；不扩大 Dart 的整条消息扫描预算。
 const compatibilityMaxMessageBytes = 1024 * 1024;
@@ -41,7 +41,7 @@ List<String> detectFrontendDocuments(
         return const [];
       }
     }
-    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    throw const SandboxException(SandboxIssue.inputTooLarge);
   }
   final source = _normalizeLines(message);
   final leftTrimmed = source.trimLeft();
@@ -71,7 +71,7 @@ List<String> detectFrontendDocuments(
     final bounded = _boundedDocument(document);
     bytes += utf8.encode(bounded).length;
     if (documents.length >= _maxDocuments || bytes > _maxCorpusBytes) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     documents.add(bounded);
   }
@@ -518,7 +518,7 @@ int? _readDoctypeEnd(String source, int index) {
 String _boundedDocument(String document) {
   if (document.length > compatibilityMaxMessageBytes ||
       utf8.encode(document).length > compatibilityMaxMessageBytes) {
-    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    throw const SandboxException(SandboxIssue.inputTooLarge);
   }
   return document;
 }

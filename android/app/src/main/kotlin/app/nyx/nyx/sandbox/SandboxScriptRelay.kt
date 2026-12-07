@@ -1,5 +1,5 @@
 // 校验受信任主帧的完整脚本身份，经统一请求租约向 Dart 转交并在原传输结算。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import android.os.Handler
 import android.os.SystemClock
@@ -8,16 +8,16 @@ import app.nyx.nyx.webview.NyxWebMessageBridge
 import org.json.JSONObject
 import org.json.JSONTokener
 
-internal class CompatibilityScriptRelay(
+internal class SandboxScriptRelay(
     private val main: Handler,
-    private val current: CompatibilityResources,
+    private val current: SandboxResources,
     private val view: WebView,
     private val publishEvent: (String, Map<String, Any?>) -> Boolean,
     private val live: () -> Boolean,
 ) {
     private val enabledMethods = current.enabledMethods
     private class Request(
-        val lease: CompatibilityScriptRequestLeases.Lease,
+        val lease: SandboxScriptRequestLeases.Lease,
         val deadline: Runnable,
         val expiresAt: Long,
         val reply: (String) -> Unit,
@@ -29,9 +29,9 @@ internal class CompatibilityScriptRelay(
         val url get() = lease.documentUrl
         val token get() = lease.token
     }
-    private val leases = CompatibilityScriptRequestLeases(CompatibilityScriptProtocol.MAX_PENDING)
+    private val leases = SandboxScriptRequestLeases(SandboxScriptProtocol.MAX_PENDING)
     private val pending = mutableMapOf<Long, Request>()
-    private val documents = mutableMapOf<String, CompatibilityScriptRequestLeases.Lease>()
+    private val documents = mutableMapOf<String, SandboxScriptRequestLeases.Lease>()
     private var windowStart = 0L
     private var windowCount = 0
     private var cancelCount = 0
@@ -41,8 +41,8 @@ internal class CompatibilityScriptRelay(
         if (!hostLive() || url != current.page || !message.startsWith(current.promptPrefix)) return false
         return try {
             val raw = message.substring(current.promptPrefix.length)
-            rejectUnless(raw.length <= CompatibilityScriptProtocol.MAX_BYTES &&
-                raw.toByteArray(Charsets.UTF_8).size <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
+            rejectUnless(raw.length <= SandboxScriptProtocol.MAX_BYTES &&
+                raw.toByteArray(Charsets.UTF_8).size <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
             // 先做有界深度扫描，避免 org.json 构树前出现深递归。
             var depth = 0; var quoted = false; var escaped = false
             for (char in raw) {
@@ -56,7 +56,7 @@ internal class CompatibilityScriptRelay(
             }
             rejectUnless(depth == 0 && !quoted)
             val tokener = JSONTokener(raw)
-            val body = tokener.nextValue() as? JSONObject ?: throw CompatibilityRejection("invalid_input")
+            val body = tokener.nextValue() as? JSONObject ?: throw SandboxRejection("invalid_input")
             rejectUnless(tokener.nextClean() == '\u0000')
             acceptBody(body, body.optString("kind") == "cancel", ::replyToPrompt, null)
         } catch (_: Exception) { false }
@@ -66,14 +66,14 @@ internal class CompatibilityScriptRelay(
     fun acceptBridge(request: NyxWebMessageBridge.Request, reply: NyxWebMessageBridge.Reply): Boolean {
         if (!hostLive() || request.sessionId != current.sessionId || request.epoch != current.epoch ||
             request.generation != current.generation || request.sourceOrigin != current.origin || !reply.isCurrent()) return false
-        val cancel = request.method == CompatibilityScriptProtocol.BRIDGE_CANCEL
-        if (!cancel && request.method != CompatibilityScriptProtocol.BRIDGE_REQUEST) return false
+        val cancel = request.method == SandboxScriptProtocol.BRIDGE_CANCEL
+        if (!cancel && request.method != SandboxScriptProtocol.BRIDGE_REQUEST) return false
         return try {
             val accepted = acceptBody(request.params, cancel, { encoded -> reply.success(encoded) }, reply)
             if (accepted && cancel) reply.success("{}")
             accepted
         } catch (error: Exception) {
-            val code = (error as? CompatibilityRejection)?.code
+            val code = (error as? SandboxRejection)?.code
             reply.fail(when (code) {
                 "busy" -> NyxWebMessageBridge.ReplyError.BUSY
                 "timeout" -> NyxWebMessageBridge.ReplyError.TIMEOUT
@@ -92,34 +92,34 @@ internal class CompatibilityScriptRelay(
         rejectUnless(hostLive(), "stale")
         val now = SystemClock.elapsedRealtime()
         if (now - windowStart >= 1000) { windowStart = now; windowCount = 0; cancelCount = 0 }
-        CompatibilityScriptProtocol.json(body)
+        SandboxScriptProtocol.json(body)
         val identityKeys = setOf("sessionId", "epoch", "generation", "id", "documentUrl", "revision", "mount", "requestId")
         rejectUnless(body.keys().asSequence().toSet() == identityKeys +
             if (cancel) setOf("kind", "reason") else setOf("method", "params"))
         rejectUnless(body.get("sessionId") == current.sessionId &&
             compatibilityInteger(body.get("epoch"), 0) == current.epoch &&
             compatibilityInteger(body.get("generation"), 1) == current.generation, "stale")
-        val id = body.get("id") as? String ?: throw CompatibilityRejection("invalid_input")
-        val url = body.get("documentUrl") as? String ?: throw CompatibilityRejection("invalid_input")
+        val id = body.get("id") as? String ?: throw SandboxRejection("invalid_input")
+        val url = body.get("documentUrl") as? String ?: throw SandboxRejection("invalid_input")
         val revision = compatibilityInteger(body.get("revision"), 1)
         val mount = compatibilityInteger(body.get("mount"), 1)
         val clientId = compatibilityInteger(body.get("requestId"), 1)
         if (cancel) {
             // 撤销保留独立配额；旧文档撤销不能换绑当前 mount 或影响新请求。
             rejectUnless(body.get("kind") == "cancel" && ++cancelCount <= 64 &&
-                CompatibilityScriptProtocol.encode(body).toByteArray(Charsets.UTF_8).size <= 2048, "busy")
-            val reason = body.get("reason") as? String ?: throw CompatibilityRejection("invalid_input")
-            rejectUnless(reason in CompatibilityScriptProtocol.revocationReasons)
+                SandboxScriptProtocol.encode(body).toByteArray(Charsets.UTF_8).size <= 2048, "busy")
+            val reason = body.get("reason") as? String ?: throw SandboxRejection("invalid_input")
+            rejectUnless(reason in SandboxScriptProtocol.revocationReasons)
             val token = current.scriptToken(id, url, revision) ?: return true
             val lease = leases.findClient(clientId, id, url, revision, mount, token) ?: return true
             finish(lease.requestId, null, reason, reason)
             return true
         }
-        rejectUnless(++windowCount <= 32 && pending.size < CompatibilityScriptProtocol.MAX_PENDING, "busy")
-        val method = body.get("method") as? String ?: throw CompatibilityRejection("invalid_input")
-        val params = body.get("params") as? JSONObject ?: throw CompatibilityRejection("invalid_input")
+        rejectUnless(++windowCount <= 32 && pending.size < SandboxScriptProtocol.MAX_PENDING, "busy")
+        val method = body.get("method") as? String ?: throw SandboxRejection("invalid_input")
+        val params = body.get("params") as? JSONObject ?: throw SandboxRejection("invalid_input")
         rejectUnless(method in enabledMethods, "unavailable")
-        val token = current.scriptToken(id, url, revision) ?: throw CompatibilityRejection("stale")
+        val token = current.scriptToken(id, url, revision) ?: throw SandboxRejection("stale")
         val background = current.backgroundDocument(id, url, revision)
         val document = if (background == null) current.frameDocument(id) else null
         rejectUnless(background != null || document != null, "unavailable")
@@ -129,11 +129,11 @@ internal class CompatibilityScriptRelay(
         pending.values.filter { it.token === token && !leases.isCurrent(it.lease) }.map { it.requestId }.forEach {
             finish(it, null, "stale", "stale")
         }
-        val lease = leases.issue(clientId, id, url, revision, mount, token) ?: throw CompatibilityRejection("busy")
+        val lease = leases.issue(clientId, id, url, revision, mount, token) ?: throw SandboxRejection("busy")
         val requestId = lease.requestId
         documents[id] = lease
         val deadline = Runnable { finish(requestId, null, "timeout", "timeout") }
-        val expiresAt = now + CompatibilityScriptProtocol.TIMEOUT_MS
+        val expiresAt = now + SandboxScriptProtocol.TIMEOUT_MS
         pending[requestId] = Request(lease, deadline, expiresAt, reply, bridgeReply)
         if (!main.postDelayed(deadline, (expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))) {
             finish(requestId, null, "unavailable", "unavailable")
@@ -141,7 +141,7 @@ internal class CompatibilityScriptRelay(
         }
         val payload = current.scope + identity(lease) + mapOf(
             "messageIndex" to document?.messageIndex, "selection" to document?.selection,
-            "method" to method, "params" to CompatibilityScriptProtocol.platform(params)) +
+            "method" to method, "params" to SandboxScriptProtocol.platform(params)) +
             (background?.let { mapOf("backgroundScriptId" to it.id, "backgroundMount" to it.mount) } ?: emptyMap())
         if (!main.post {
             val accepted = pending[requestId] ?: return@post
@@ -158,7 +158,7 @@ internal class CompatibilityScriptRelay(
         return true
     }
 
-    private fun identity(lease: CompatibilityScriptRequestLeases.Lease) = mapOf(
+    private fun identity(lease: SandboxScriptRequestLeases.Lease) = mapOf(
         "sessionId" to current.sessionId, "epoch" to current.epoch, "generation" to current.generation,
         "id" to lease.frameId, "documentUrl" to lease.documentUrl, "revision" to lease.revision,
         "mount" to lease.mount,
@@ -183,8 +183,8 @@ internal class CompatibilityScriptRelay(
         }
         if (reason != null && request.lease.dispatched) {
             val payload = current.scope + identity(request.lease) + mapOf(
-                "reason" to CompatibilityScriptProtocol.revocationReason(reason))
-            publishEvent(CompatibilityScriptProtocol.REVOKED_EVENT, payload)
+                "reason" to SandboxScriptProtocol.revocationReason(reason))
+            publishEvent(SandboxScriptProtocol.REVOKED_EVENT, payload)
         }
         if (!active) {
             request.bridgeReply?.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
@@ -192,8 +192,8 @@ internal class CompatibilityScriptRelay(
         }
         var failure = reason ?: error
         val safeValue = try {
-            CompatibilityScriptProtocol.json(if (failure == null) value else null)
-        } catch (rejection: CompatibilityRejection) {
+            SandboxScriptProtocol.json(if (failure == null) value else null)
+        } catch (rejection: SandboxRejection) {
             failure = if (rejection.code == "input_too_large") rejection.code else "host_failure"
             JSONObject.NULL
         } catch (_: Exception) {
@@ -206,13 +206,13 @@ internal class CompatibilityScriptRelay(
             .put("revision", request.revision).put("documentUrl", request.url)
             .put("ok", failure == null).put("value", safeValue).put("error", failure ?: JSONObject.NULL)
         try {
-            request.reply(CompatibilityScriptProtocol.encode(result))
+            request.reply(SandboxScriptProtocol.encode(result))
         } catch (_: Exception) { request.bridgeReply?.fail(NyxWebMessageBridge.ReplyError.HOST_FAILURE) }
     }
 
     private fun replyToPrompt(encoded: String) {
-        view.evaluateJavascript("window.__nyxCompatibility.dispatch('scriptResult',JSON.parse(" +
-            compatibilityQuote(encoded) + "))", null)
+        view.evaluateJavascript("window.__nyxSandbox.dispatch('scriptResult',JSON.parse(" +
+            sandboxQuote(encoded) + "))", null)
     }
 
     fun documentMount(id: String, url: String, revision: Long, documentLeaseId: String): Long? {
@@ -225,11 +225,11 @@ internal class CompatibilityScriptRelay(
 
     fun revoke(code: String = "unavailable", frameId: String? = null, messagesOnly: Boolean = false) {
         fun matches(id: String) = (frameId == null || id == frameId) &&
-            (!messagesOnly || documents[id]?.token !is CompatibilityBackgroundScripts.Document)
+            (!messagesOnly || documents[id]?.token !is SandboxBackgroundScripts.Document)
         val ids = documents.keys.filter(::matches).toSet()
         ids.forEach(documents::remove)
         pending.values.filter { it.id in ids || (!messagesOnly && frameId == null) }.map { it.requestId }.forEach {
-            finish(it, null, code, CompatibilityScriptProtocol.revocationReason(code))
+            finish(it, null, code, SandboxScriptProtocol.revocationReason(code))
         }
     }
 
@@ -244,7 +244,7 @@ internal class CompatibilityScriptRelay(
         val result = when (reply.outcome) {
             app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> {
                 val raw = reply.resultJson ?: return false
-                if (raw.length > CompatibilityScriptProtocol.MAX_BYTES || raw.toByteArray(Charsets.UTF_8).size > CompatibilityScriptProtocol.MAX_BYTES) return false
+                if (raw.length > SandboxScriptProtocol.MAX_BYTES || raw.toByteArray(Charsets.UTF_8).size > SandboxScriptProtocol.MAX_BYTES) return false
                 runCatching { JSONTokener(raw).nextValue() }.getOrNull() ?: return false
             }
             else -> null

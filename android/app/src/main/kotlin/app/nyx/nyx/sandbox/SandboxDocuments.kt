@@ -1,10 +1,10 @@
 // 校验卡片文档及只读变量表，并为脚本桥定位真正的 HTML 文档头。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class CompatibilityDocument(
+internal data class SandboxDocument(
     val id: String,
     val html: String,
     val selection: Long,
@@ -16,19 +16,19 @@ internal data class CompatibilityDocument(
         .put("variables", JSONObject(variables))
 }
 
-internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
-    val frames = raw as? List<*> ?: throw CompatibilityRejection("invalid_input")
+internal fun compatibilityDocuments(raw: Any?): List<SandboxDocument> {
+    val frames = raw as? List<*> ?: throw SandboxRejection("invalid_input")
     rejectUnless(frames.size <= 16, "input_too_large")
     var bytes = 0L
     val ids = mutableSetOf<String>()
     return frames.map { entry ->
-        val frame = entry as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+        val frame = entry as? Map<*, *> ?: throw SandboxRejection("invalid_input")
         rejectUnless(frame.keys.all { it in setOf("id", "document", "selection", "variables", "messageIndex") })
-        val id = frame["id"] as? String ?: throw CompatibilityRejection("invalid_input")
-        val html = frame["document"] as? String ?: throw CompatibilityRejection("invalid_input")
+        val id = frame["id"] as? String ?: throw SandboxRejection("invalid_input")
+        val html = frame["document"] as? String ?: throw SandboxRejection("invalid_input")
         val selection = compatibilityInteger(frame["selection"] ?: 0, 0)
         val variables = frame["variables"] as? String ?: "{}"
-        rejectUnless(CompatibilityResources.identifier.matches(id) && ids.add(id) && selection <= 1023)
+        rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id) && selection <= 1023)
         rejectUnless(html.length <= MAX_DOCUMENT_BATCH_BYTES && variables.length <= MAX_VARIABLE_BYTES, "input_too_large")
         val htmlSize = html.toByteArray(Charsets.UTF_8).size
         val variableSize = variables.toByteArray(Charsets.UTF_8).size
@@ -38,7 +38,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
         rejectUnless(completeStart.containsMatchIn(trimmed) && compatibilityDocumentEnd.containsMatchIn(trimmed) &&
             bodyOrHead.containsMatchIn(trimmed))
         val tables = try { JSONObject(variables) } catch (_: Exception) {
-            throw CompatibilityRejection("invalid_input")
+            throw SandboxRejection("invalid_input")
         }
         var nodes = 0
         fun check(value: Any?, depth: Int) {
@@ -48,7 +48,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
                 is JSONArray -> for (index in 0 until value.length()) check(value.get(index), depth + 1)
                 is Number -> rejectUnless(value.toDouble().isFinite())
                 is String, is Boolean, JSONObject.NULL -> Unit
-                else -> throw CompatibilityRejection("invalid_input")
+                else -> throw SandboxRejection("invalid_input")
             }
         }
         rejectUnless(tables.keys().asSequence().all {
@@ -56,7 +56,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
         })
         check(tables, 0)
         val messageIndex = frame["messageIndex"]?.let { compatibilityInteger(it, 0) }
-        CompatibilityDocument(id, html, selection, variables, messageIndex)
+        SandboxDocument(id, html, selection, variables, messageIndex)
     }
 }
 

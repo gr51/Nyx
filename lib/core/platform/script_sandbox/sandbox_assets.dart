@@ -1,8 +1,8 @@
 // 分隔卡片静态素材和宿主审核的脚本清单，未登记的资源默认拒绝。
 import 'dart:typed_data';
 
-import 'compatibility_failure.dart';
-import 'compatibility_script_assets.dart';
+import 'sandbox_failure.dart';
+import 'sandbox_script_assets.dart';
 
 const compatibilityAssetOrigin = 'https://nyx-compat-assets.invalid';
 const compatibilityMaxAssetBytes = 512 * 1024;
@@ -45,22 +45,22 @@ bool isCompatibilityAlias(String url) {
       uri.origin != compatibilityScriptAssetOrigin;
 }
 
-class CompatibilityAssets {
-  CompatibilityAssets({
+class SandboxAssets {
+  SandboxAssets({
     Map<String, Uint8List> files = const {},
     Map<String, String> aliases = const {},
-    this.scriptManifest = const CompatibilityScriptManifest.empty(),
+    this.scriptManifest = const SandboxScriptManifest.empty(),
   }) : files = _copyFiles(files),
        aliases = Map.unmodifiable(aliases) {
     if (aliases.length > 64) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     var totalBytes = scriptManifest.byteLength;
     for (final bytes in this.files.values) {
       totalBytes += bytes.length;
     }
     if (totalBytes > compatibilityMaxTotalAssetBytes) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     if (aliases.entries.any(
       (entry) =>
@@ -68,13 +68,13 @@ class CompatibilityAssets {
           !this.files.containsKey(entry.value) ||
           scriptManifest.aliases.contains(entry.key),
     )) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
   }
 
   final Map<String, Uint8List> files;
   final Map<String, String> aliases;
-  final CompatibilityScriptManifest scriptManifest;
+  final SandboxScriptManifest scriptManifest;
 
   /// 用于 start 消息；静态模式与旧调用格式相同，绝不传输脚本字节。
   Map<String, Object> toStartArguments({required bool scriptsEnabled}) => {
@@ -85,7 +85,7 @@ class CompatibilityAssets {
   };
 
   /// 脚本解析独立于静态资源和诊断的旧接口，默认关闭。
-  CompatibilityScriptAsset? resolveScript(
+  SandboxScriptAsset? resolveScript(
     String url, {
     bool scriptsEnabled = false,
   }) => scriptsEnabled ? scriptManifest.find(url) : null;
@@ -109,17 +109,17 @@ class CompatibilityAssets {
 
   static Map<String, Uint8List> _copyFiles(Map<String, Uint8List> files) {
     if (files.length > 64) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     var total = 0;
     for (final entry in files.entries) {
       if (!isCompatibilityAssetPath(entry.key)) {
-        throw const CompatibilityException(CompatibilityIssue.invalidInput);
+        throw const SandboxException(SandboxIssue.invalidInput);
       }
       total += entry.value.length;
       if (entry.value.length > compatibilityMaxAssetBytes ||
           total > compatibilityMaxTotalAssetBytes) {
-        throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+        throw const SandboxException(SandboxIssue.inputTooLarge);
       }
     }
     return Map.unmodifiable(
@@ -131,5 +131,5 @@ class CompatibilityAssets {
   }
 
   @override
-  String toString() => 'CompatibilityAssets(<redacted>)';
+  String toString() => 'SandboxAssets(<redacted>)';
 }

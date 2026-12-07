@@ -1,10 +1,10 @@
 // 校验脚本桥的有限 JSON、方法白名单和可撤销的帧请求身份，不记录用户内容。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object CompatibilityScriptProtocol {
+internal object SandboxScriptProtocol {
     const val MAX_BYTES = 256 * 1024
     const val MAX_PENDING = 16
     const val TIMEOUT_MS = 30000L
@@ -14,7 +14,7 @@ internal object CompatibilityScriptProtocol {
     val revocationReasons = setOf("cancelled", "timeout", "stale", "unavailable", "closed")
     fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
     // 固定词表只是传输上限；业务授权仍由 Dart 每个表面的可信构造参数控制。
-    val methods: Set<String> = CompatibilityMethodCatalog.methods
+    val methods: Set<String> = SandboxMethodCatalog.methods
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
         "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied",
@@ -23,7 +23,7 @@ internal object CompatibilityScriptProtocol {
     fun errorCode(code: String?): String = code?.takeIf { it in errors } ?: "host_failure"
 
     fun bridgeScript(value: Any?): String {
-        val script = value as? String ?: throw CompatibilityRejection("invalid_input")
+        val script = value as? String ?: throw SandboxRejection("invalid_input")
         rejectUnless(script.length <= 2 * 1024 * 1024 && script.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024, "input_too_large")
         return script
     }
@@ -61,7 +61,7 @@ internal object CompatibilityScriptProtocol {
                 is JSONArray -> JSONArray().apply {
                     for (index in 0 until item.length()) put(convert(item.get(index), depth + 1))
                 }
-                else -> throw CompatibilityRejection("invalid_input")
+                else -> throw SandboxRejection("invalid_input")
             }
         }
         return convert(value, 0).also {

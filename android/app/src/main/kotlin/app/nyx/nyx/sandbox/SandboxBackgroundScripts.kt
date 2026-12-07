@@ -1,12 +1,12 @@
 // 校验可信宿主下发的后台脚本清单，并生成与消息投影独立、按 mount 与 nonce 识别实例的同源后台文档。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolean) {
+internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolean) {
     private class Script(val id: String, val bytes: ByteArray, val initialData: String)
 
     internal class Document(
@@ -63,7 +63,7 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
         }
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
-            const report = state => send({marker:'nyx-background-v1', nonce:${compatibilityQuote(nonce)}, mount:$mount, state}, ${compatibilityQuote(origin)});
+            const report = state => send({marker:'nyx-background-v1', nonce:${sandboxQuote(nonce)}, mount:$mount, state}, ${sandboxQuote(origin)});
             const freeze = value => {
               if (value !== null && typeof value === 'object') {
                 Object.values(value).forEach(freeze); Object.freeze(value);
@@ -77,18 +77,18 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
                 Object.defineProperty(window, key, {value:undefined, configurable:false, writable:false});
               }
               Object.defineProperty(window, '__nyxBackgroundInitialData', {
-                value:freeze(JSON.parse(${compatibilityQuote(initialData)})), configurable:false, writable:false
+                value:freeze(JSON.parse(${sandboxQuote(initialData)})), configurable:false, writable:false
               });
               // 只加载可信调用方提供的运行时；语义由插件脚本定义，平台只安装通用传输。
-              const libraries = JSON.parse(${compatibilityQuote(JSONObject(libraryUrls).toString())});
+              const libraries = JSON.parse(${sandboxQuote(JSONObject(libraryUrls).toString())});
               const loaded = Object.create(null);
               await Promise.all(Object.entries(libraries).map(async ([name, url]) => {
                 loaded[name] = await import(url);
               }));
               Object.defineProperty(window, '__nyxPreloadedOfflineModules', {value:Object.freeze(loaded), configurable:true});
-              await import(${compatibilityQuote(transportUrl)});
-              await import(${compatibilityQuote(bridgeUrl)});
-              await import(${compatibilityQuote(moduleUrl)});
+              await import(${sandboxQuote(transportUrl)});
+              await import(${sandboxQuote(bridgeUrl)});
+              await import(${sandboxQuote(moduleUrl)});
             } catch (error) {
               // 保留启动失败的原因；原生宿主仅在调试构建输出截断正文，不输出作者脚本。
               console.error('Nyx background startup failed: ' + String(error));
@@ -102,32 +102,32 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     private val revision: Long
     private var scripts: List<Script>
     private var mountSerial = 0L
-    // 由 CompatibilityResources 的同一门闩保护，避免拦截线程看到半发布的文档实例。
+    // 由 SandboxResources 的同一门闩保护，避免拦截线程看到半发布的文档实例。
     private val documents = linkedMapOf<String, Document>()
 
     init {
         if (requested) {
             rejectUnless(scriptsEnabled && compatibilityInteger(input[PROTOCOL], 1) == VERSION.toLong())
             revision = compatibilityInteger(input[REVISION], 1).also { rejectUnless(it == 1L) }
-            val entries = input["backgroundScripts"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
+            val entries = input["backgroundScripts"] as? List<*> ?: throw SandboxRejection("invalid_input")
             rejectUnless(entries.size <= MAX_SCRIPTS, "input_too_large")
             var sourceBytes = 0L
             var dataBytes = 0L
             val ids = mutableSetOf<String>()
             scripts = entries.map { raw ->
-                val entry = raw as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+                val entry = raw as? Map<*, *> ?: throw SandboxRejection("invalid_input")
                 rejectUnless(entry.keys == setOf("id", "content", "initialData"))
-                val id = entry["id"] as? String ?: throw CompatibilityRejection("invalid_input")
-                rejectUnless(CompatibilityResources.identifier.matches(id) && ids.add(id))
-                val content = entry["content"] as? String ?: throw CompatibilityRejection("invalid_input")
+                val id = entry["id"] as? String ?: throw SandboxRejection("invalid_input")
+                rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id))
+                val content = entry["content"] as? String ?: throw SandboxRejection("invalid_input")
                 rejectUnless(content.length <= MAX_SCRIPT_BYTES, "input_too_large")
                 val bytes = content.toByteArray(Charsets.UTF_8)
                 sourceBytes += bytes.size
                 rejectUnless(bytes.size <= MAX_SCRIPT_BYTES && sourceBytes <= MAX_TOTAL_SCRIPT_BYTES, "input_too_large")
-                val data = entry["initialData"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+                val data = entry["initialData"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
                 val encoded = initialData(data)
                 dataBytes += encoded.toByteArray(Charsets.UTF_8).size
-                rejectUnless(dataBytes <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
+                rejectUnless(dataBytes <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
                 Script(id, bytes, encoded)
             }
         } else {
@@ -190,9 +190,9 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
             var nodes = 0
             var textBytes = 0L
             fun text(value: String) {
-                rejectUnless(value.length <= CompatibilityScriptProtocol.MAX_BYTES - textBytes, "input_too_large")
+                rejectUnless(value.length <= SandboxScriptProtocol.MAX_BYTES - textBytes, "input_too_large")
                 textBytes += value.toByteArray(Charsets.UTF_8).size
-                rejectUnless(textBytes <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
+                rejectUnless(textBytes <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
             }
             fun inspect(value: Any?, depth: Int) {
                 rejectUnless(depth <= 24 && ++nodes <= 65536, "input_too_large")
@@ -206,11 +206,11 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
                         text(key as String)
                         inspect(child, depth + 1)
                     }
-                    else -> throw CompatibilityRejection("invalid_input")
+                    else -> throw SandboxRejection("invalid_input")
                 }
             }
             inspect(data, 0)
-            return CompatibilityScriptProtocol.encode(CompatibilityScriptProtocol.json(data))
+            return SandboxScriptProtocol.encode(SandboxScriptProtocol.json(data))
         }
     }
 }

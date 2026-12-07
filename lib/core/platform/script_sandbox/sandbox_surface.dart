@@ -5,29 +5,29 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../web_host_port.dart';
-import 'android_compatibility_view.dart' show AndroidCompatibilityWebHost;
+import 'android_sandbox_view.dart' show AndroidSandboxWebHost;
 import 'background_scripts.dart';
-import 'compatibility_action.dart';
-import 'compatibility_assets.dart';
-import 'compatibility_failure.dart';
-import 'compatibility_method_catalog.dart';
-import 'compatibility_projection.dart';
-import 'compatibility_script_lease.dart';
+import 'sandbox_action.dart';
+import 'sandbox_assets.dart';
+import 'sandbox_failure.dart';
+import 'sandbox_method_catalog.dart';
+import 'sandbox_projection.dart';
+import 'sandbox_script_lease.dart';
 
-export 'android_compatibility_view.dart' show compatibilitySurfaceViewType;
+export 'android_sandbox_view.dart' show sandboxSurfaceViewType;
 export 'background_scripts.dart'
-    show CompatibilityBackgroundScript, CompatibilityBackgroundScriptSet;
-export 'compatibility_script_lease.dart'
+    show SandboxBackgroundScript, SandboxBackgroundScriptSet;
+export 'sandbox_script_lease.dart'
     show
-        CompatibilityScriptIdentity,
-        CompatibilityScriptLease,
-        CompatibilityScriptRevocation;
+        SandboxScriptIdentity,
+        SandboxScriptLease,
+        SandboxScriptRevocation;
 
-enum CompatibilitySurfaceState { detached, loading, ready, failed, disposed }
+enum SandboxSurfaceState { detached, loading, ready, failed, disposed }
 
 /// 已经绑定当前投影文档的请求；业务宿主仍须检查用户授权与保存租约。
-typedef CompatibilityScriptRequest = Future<Object?> Function(
-  CompatibilityFrame frame,
+typedef SandboxScriptRequest = Future<Object?> Function(
+  SandboxFrame frame,
   String documentId,
   String method,
   Map<String, Object?> params,
@@ -35,16 +35,16 @@ typedef CompatibilityScriptRequest = Future<Object?> Function(
 );
 
 /// 可观察撤销的宿主回调；同时提供两个回调时只调用此回调。
-typedef CompatibilityLeasedScriptRequest = Future<Object?> Function(
-  CompatibilityFrame frame,
+typedef SandboxLeasedScriptRequest = Future<Object?> Function(
+  SandboxFrame frame,
   String documentId,
   String method,
   Map<String, Object?> params,
-  CompatibilityScriptLease lease,
+  SandboxScriptLease lease,
 );
 
 /// 由真实脚本请求绑定的文档身份。宿主事件只能投递到该身份对应的 live frame。
-typedef CompatibilityScriptEventDocumentIdentity = ({
+typedef SandboxScriptEventDocumentIdentity = ({
   String sessionId,
   int epoch,
   int generation,
@@ -55,15 +55,15 @@ typedef CompatibilityScriptEventDocumentIdentity = ({
 });
 
 /// 后台请求只携带通用脚本身份；兼容语义由插件宿主解释。
-typedef CompatibilityBackgroundScriptRequest = Future<Object?> Function(
-  CompatibilityBackgroundScript script,
+typedef SandboxBackgroundScriptRequest = Future<Object?> Function(
+  SandboxBackgroundScript script,
   String method,
   Map<String, Object?> params,
-  CompatibilityScriptLease lease,
+  SandboxScriptLease lease,
 );
 
-typedef CompatibilityStaticClickHandler = FutureOr<String?> Function(
-  CompatibilityFrame frame,
+typedef SandboxStaticClickHandler = FutureOr<String?> Function(
+  SandboxFrame frame,
   String source,
   bool Function() isCurrent,
 );
@@ -83,21 +83,21 @@ final class _ScriptFrameGate {
       retired?.leaseId != candidate.leaseId;
 }
 
-class CompatibilityDocumentStatus {
-  const CompatibilityDocumentStatus({
+class SandboxDocumentStatus {
+  const SandboxDocumentStatus({
     required this.messageId,
     this.issues = const [],
     this.height,
     this.interactiveScroll = false,
   });
   final String messageId;
-  final List<CompatibilityDocumentIssue> issues;
+  final List<SandboxDocumentIssue> issues;
   final double? height;
   final bool interactiveScroll;
 }
 
-class CompatibilityFrameMeasurement {
-  const CompatibilityFrameMeasurement({
+class SandboxFrameMeasurement {
+  const SandboxFrameMeasurement({
     required this.height,
     required this.viewportHeight,
   });
@@ -105,11 +105,11 @@ class CompatibilityFrameMeasurement {
   final double viewportHeight;
 }
 
-enum CompatibilityBackgroundScriptStatus { ready, failed, timeout }
+enum SandboxBackgroundScriptStatus { ready, failed, timeout }
 
 /// 保留旧探针返回类型；真实会话面不再构造或公开合成镜像。
-class CompatibilityFakeMirror {
-  const CompatibilityFakeMirror({
+class SandboxFakeMirror {
+  const SandboxFakeMirror({
     required this.mode,
     required this.counter,
     required this.messageCount,
@@ -121,11 +121,11 @@ class CompatibilityFakeMirror {
 
 bool _alwaysVisible() => true;
 
-class CompatibilitySurface {
-  CompatibilitySurface({
+class SandboxSurface {
+  SandboxSurface({
     required this.sessionId,
     required this.epoch,
-    required CompatibilityProjection projection,
+    required SandboxProjection projection,
     required this.assets,
     required this.isCurrent,
     this.ownerKey,
@@ -150,7 +150,7 @@ class CompatibilitySurface {
        enabledScriptMethods = Set.unmodifiable({
          if (onLeasedScriptRequest != null || onScriptRequest != null)
            for (final method in enabledScriptMethods)
-             if (CompatibilityMethodCatalog.androidTransportMethods.contains(
+             if (SandboxMethodCatalog.androidTransportMethods.contains(
                method,
              ))
                method,
@@ -160,27 +160,27 @@ class CompatibilitySurface {
         epoch > 9007199254740991 ||
         (backgroundScriptSet != null &&
             (!_scriptsEnabled || this.backgroundScripts.isNotEmpty))) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
   }
 
   final String sessionId;
   final int epoch;
-  final CompatibilityAssets assets;
+  final SandboxAssets assets;
   final bool Function() isCurrent;
 
   /// 独立插件文档可各持一个所有者；未提供时保留同会话仅一卡面的旧互斥行为。
   final Object? ownerKey;
   Object get _leaseOwner => ownerKey ?? sessionId;
-  final ValueChanged<CompatibilityAction>? onAction;
+  final ValueChanged<SandboxAction>? onAction;
 
   /// 插件可把静态文档的点击属性解释成待确认的回复文本。
-  final CompatibilityStaticClickHandler? resolveStaticClickHandler;
+  final SandboxStaticClickHandler? resolveStaticClickHandler;
   final String Function()? buildBridgeScript;
   final Map<String, Object?> Function()? readScriptState;
-  final CompatibilityScriptRequest? onScriptRequest;
-  final CompatibilityLeasedScriptRequest? onLeasedScriptRequest;
-  final CompatibilityBackgroundScriptRequest? onBackgroundScriptRequest;
+  final SandboxScriptRequest? onScriptRequest;
+  final SandboxLeasedScriptRequest? onLeasedScriptRequest;
+  final SandboxBackgroundScriptRequest? onBackgroundScriptRequest;
 
   /// 系统选择器或确认窗口暂时接管焦点，调用方保留原文档等待结果。
   final ValueChanged<bool>? onSystemUiChanged;
@@ -189,12 +189,12 @@ class CompatibilitySurface {
   final List<String> backgroundScripts;
 
   /// 显式请求独立后台文档，不会降级成在每个消息文档中注入源码。
-  final CompatibilityBackgroundScriptSet? backgroundScriptSet;
+  final SandboxBackgroundScriptSet? backgroundScriptSet;
   final bool backgroundScriptsInitiallyActive;
   final bool Function() isBackgroundScriptsVisible;
 
   static final optionalScriptMethods =
-      CompatibilityMethodCatalog.optionalScriptMethods;
+      SandboxMethodCatalog.optionalScriptMethods;
 
   /// 由可信调用方显式声明，并与传输词表求交；每次请求仍须通过业务授权与租约校验。
   final Set<String> enabledScriptMethods;
@@ -208,40 +208,40 @@ class CompatibilitySurface {
     if (value.isEmpty ||
         value.length > limit ||
         utf8.encode(value).length > limit) {
-      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+      throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     return value;
   }
 
-  CompatibilityProjection _projection;
-  CompatibilityProjection? _sent;
-  CompatibilityProjection? _scriptProjection;
-  static final _scriptWorkBudget = CompatibilityScriptWorkBudget();
-  final _scriptLeases = CompatibilityScriptLeaseRegistry(
+  SandboxProjection _projection;
+  SandboxProjection? _sent;
+  SandboxProjection? _scriptProjection;
+  static final _scriptWorkBudget = SandboxScriptWorkBudget();
+  final _scriptLeases = SandboxScriptLeaseRegistry(
     workBudget: _scriptWorkBudget,
   );
   final _scriptFrames = <String, _ScriptFrameGate>{};
   final _frameReloadMounts = <String, int>{};
   final _backgroundFrames =
       <String, ({String scriptId, int mount, _ScriptFrameGate gate})>{};
-  final _backgroundStatuses = <String, CompatibilityBackgroundScriptStatus>{};
+  final _backgroundStatuses = <String, SandboxBackgroundScriptStatus>{};
   final _backgroundDocuments = <String, String>{};
   final _backgroundMounts = <String, int>{};
   final _retiredBackgroundMounts = <String, int>{};
-  static final _leases = <Object, CompatibilitySurface>{};
-  final _state = ValueNotifier(CompatibilitySurfaceState.detached);
+  static final _leases = <Object, SandboxSurface>{};
+  final _state = ValueNotifier(SandboxSurfaceState.detached);
   final _diagnosticRevision = ValueNotifier(0);
   final _backgroundStatusRevision = ValueNotifier(0);
   bool _backgroundScriptsActiveWanted = false;
   int _backgroundRequestSerial = 0;
-  ValueListenable<CompatibilitySurfaceState> get state => _state;
+  ValueListenable<SandboxSurfaceState> get state => _state;
   ValueListenable<int> get diagnosticRevision => _diagnosticRevision;
   ValueListenable<int> get backgroundStatusRevision =>
       _backgroundStatusRevision;
-  Map<String, CompatibilityBackgroundScriptStatus>
+  Map<String, SandboxBackgroundScriptStatus>
   get backgroundScriptStatuses => Map.unmodifiable(_backgroundStatuses);
-  List<CompatibilityDocumentStatus> documents = const [];
-  CompatibilityIssue? failure;
+  List<SandboxDocumentStatus> documents = const [];
+  SandboxIssue? failure;
   WebHostPort? _host;
   WebHostInstance? _hostInstance;
   Future<void>? _teardown;
@@ -257,7 +257,7 @@ class CompatibilitySurface {
 
   bool get _current => !_disposed && _host != null && isCurrent();
   bool get _ready =>
-      _current && _state.value == CompatibilitySurfaceState.ready;
+      _current && _state.value == SandboxSurfaceState.ready;
   bool get _canAttach =>
       !_disposed && _host == null && !_starting && isCurrent();
   WebHostScope get _scope =>
@@ -267,9 +267,9 @@ class CompatibilitySurface {
   Future<bool> attach(int viewId) async {
     if (!_canAttach) return false;
     if (viewId < 0) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
-    return _attachHost(AndroidCompatibilityWebHost(viewId));
+    return _attachHost(AndroidSandboxWebHost(viewId));
   }
 
   Future<bool> attachHost(WebHostPort host) async {
@@ -286,8 +286,8 @@ class CompatibilitySurface {
     }
     if (!_canAttach) return false;
     if (_leases.containsKey(_leaseOwner)) {
-      failure = CompatibilityIssue.busy;
-      _state.value = CompatibilitySurfaceState.failed;
+      failure = SandboxIssue.busy;
+      _state.value = SandboxSurfaceState.failed;
       return false;
     }
     _leases[_leaseOwner] = this;
@@ -302,7 +302,7 @@ class CompatibilitySurface {
 
   void _bindSharedHost(WebHostPort host, WebHostScope scope) {
     // 真实 viewId 由平台适配器提供，不能用会话 ID 冒充实例 ID。
-    if (host is! AndroidCompatibilityWebHost) return;
+    if (host is! AndroidSandboxWebHost) return;
     final instance = host.sharedInstance(scope);
     _hostInstance = instance;
     host.setLifecycleHandler(instance, (event) {
@@ -312,7 +312,7 @@ class CompatibilitySurface {
           event.state == WebHostLifecycleState.stopping ||
           event.state == WebHostLifecycleState.stopped ||
           event.state == WebHostLifecycleState.disposed) {
-        _scriptLeases.revokeAll(CompatibilityScriptRevocation.unavailable);
+        _scriptLeases.revokeAll(SandboxScriptRevocation.unavailable);
       }
     });
     if (!_scriptsEnabled) return;
@@ -332,7 +332,7 @@ class CompatibilitySurface {
   }
 
   /// 加载中也记录最新投影；串行合并快速变化，不能让迟到的旧正文覆盖新回复。
-  Future<bool> replaceProjection(CompatibilityProjection projection) {
+  Future<bool> replaceProjection(SandboxProjection projection) {
     if (_disposed ||
         !isCurrent() ||
         projection.forwardStaticClickHandlers !=
@@ -346,18 +346,18 @@ class CompatibilitySurface {
         if (!scriptProjection.sameAs(projection)) {
           for (final id in _scriptFrames.keys) {
             _scriptLeases.revokeAll(
-              CompatibilityScriptRevocation.stale,
+              SandboxScriptRevocation.stale,
               frameId: id,
             );
           }
         }
-      } on CompatibilityException catch (error) {
+      } on SandboxException catch (error) {
         _fail(error.issue);
         return Future.value(false);
       }
     }
     if (!_ready) {
-      return Future.value(_state.value != CompatibilitySurfaceState.failed);
+      return Future.value(_state.value != SandboxSurfaceState.failed);
     }
     return _sync();
   }
@@ -369,7 +369,7 @@ class CompatibilitySurface {
     }
     _backgroundScriptsActiveWanted = active;
     if (!active) _revokeBackgroundFrames();
-    if (!_ready) return _state.value != CompatibilitySurfaceState.failed;
+    if (!_ready) return _state.value != SandboxSurfaceState.failed;
 
     // 不等启用回执才发送停用。原生按通道顺序收取意图并串行更新帧。
     final request = ++_backgroundRequestSerial;
@@ -377,7 +377,7 @@ class CompatibilitySurface {
     final host = _host!;
     bool live() =>
         _ready && generation == _generation && identical(host, _host);
-    var issue = CompatibilityIssue.unavailable;
+    var issue = SandboxIssue.unavailable;
     try {
       Future<WebHostBackgroundActivation>? response;
       await _serializeHostSync(() async {
@@ -407,7 +407,7 @@ class CompatibilitySurface {
       if (url != null && entry.value.gate.document?.url != url) continue;
       entry.value.gate.blocked = true;
       _scriptLeases.revokeAll(
-        CompatibilityScriptRevocation.stale,
+        SandboxScriptRevocation.stale,
         frameId: entry.key,
       );
       _backgroundFrames.remove(entry.key);
@@ -457,8 +457,8 @@ class CompatibilitySurface {
             if (encoded == _sentScriptState) break;
             if (encoded.length > 1024 * 1024 ||
                 utf8.encode(encoded).length > 1024 * 1024) {
-              throw const CompatibilityException(
-                CompatibilityIssue.inputTooLarge,
+              throw const SandboxException(
+                SandboxIssue.inputTooLarge,
               );
             }
             final acceptedByHost = await host
@@ -480,7 +480,7 @@ class CompatibilitySurface {
       } catch (_) {
         accepted = false;
         if (_current && generation == _generation) {
-          _fail(CompatibilityIssue.failed);
+          _fail(SandboxIssue.failed);
         }
       } finally {
         if (identical(_scriptSync, completion.future)) _scriptSync = null;
@@ -520,7 +520,7 @@ class CompatibilitySurface {
                 .timeout(const Duration(seconds: 15));
             if (!_ready || _generation != generation || !acceptedByHost) {
               if (_ready && _generation == generation) {
-                _fail(CompatibilityIssue.failed);
+                _fail(SandboxIssue.failed);
               }
               return false;
             }
@@ -529,7 +529,7 @@ class CompatibilitySurface {
           }
           return true;
         });
-      } on CompatibilityException catch (error) {
+      } on SandboxException catch (error) {
         accepted = false;
         if (_current && generation == _generation) _fail(error.issue);
       } on WebHostException catch (error) {
@@ -538,7 +538,7 @@ class CompatibilitySurface {
       } on TimeoutException {
         accepted = false;
         if (_current && generation == _generation) {
-          _fail(CompatibilityIssue.unavailable);
+          _fail(SandboxIssue.unavailable);
         }
       } finally {
         if (identical(_syncing, completion.future)) _syncing = null;
@@ -570,7 +570,7 @@ class CompatibilitySurface {
       documents = const [];
       _backgroundStatusRevision.value++;
       if (!live()) return false;
-      _state.value = CompatibilitySurfaceState.loading;
+      _state.value = SandboxSurfaceState.loading;
       if (!live()) return false;
       final scriptSet = backgroundScriptSet;
       if (scriptSet != null) {
@@ -579,7 +579,7 @@ class CompatibilitySurface {
         );
         if (!live()) return false;
         if (!supported) {
-          throw const CompatibilityException(CompatibilityIssue.unavailable);
+          throw const SandboxException(SandboxIssue.unavailable);
         }
       }
       final bridgeScript = _scriptsEnabled ? _bridgeSource() : null;
@@ -602,11 +602,11 @@ class CompatibilitySurface {
         if (accepted) unawaited(host.stop(scope).catchError((Object _) {}));
         return false;
       }
-      if (!accepted) _fail(CompatibilityIssue.failed);
+      if (!accepted) _fail(SandboxIssue.failed);
       return accepted &&
           live() &&
-          _state.value != CompatibilitySurfaceState.failed;
-    } on CompatibilityException catch (error) {
+          _state.value != SandboxSurfaceState.failed;
+    } on SandboxException catch (error) {
       if (_current && generation == _generation) _fail(error.issue);
       return false;
     } on WebHostException catch (error) {
@@ -614,12 +614,12 @@ class CompatibilitySurface {
       return false;
     } on TimeoutException {
       if (_current && generation == _generation) {
-        _fail(CompatibilityIssue.unavailable);
+        _fail(SandboxIssue.unavailable);
       }
       return false;
     } on StateError {
       if (_current && generation == _generation) {
-        _fail(CompatibilityIssue.unavailable);
+        _fail(SandboxIssue.unavailable);
       }
       return false;
     } finally {
@@ -630,18 +630,18 @@ class CompatibilitySurface {
     }
   }
 
-  void _fail(CompatibilityIssue issue) {
+  void _fail(SandboxIssue issue) {
     final host = _host;
     final scope = _scope;
-    _scriptLeases.revokeAll(CompatibilityScriptRevocation.unavailable);
+    _scriptLeases.revokeAll(SandboxScriptRevocation.unavailable);
     failure = issue;
-    _state.value = CompatibilitySurfaceState.failed;
+    _state.value = SandboxSurfaceState.failed;
     if (host != null) unawaited(host.stop(scope).catchError((Object _) {}));
   }
 
-  void _useScriptProjection(CompatibilityProjection projection) {
+  void _useScriptProjection(SandboxProjection projection) {
     for (final id in _scriptFrames.keys) {
-      _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale, frameId: id);
+      _scriptLeases.revokeAll(SandboxScriptRevocation.stale, frameId: id);
     }
     _scriptProjection = _scriptsEnabled ? projection : null;
     _scriptFrames.clear();
@@ -686,7 +686,7 @@ class CompatibilitySurface {
       return null;
     }
     if (!_current) {
-      _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
+      _scriptLeases.revokeAll(SandboxScriptRevocation.stale);
       if (kind == WebHostEventKind.scriptRequest) {
         throw const WebHostException('stale');
       }
@@ -696,8 +696,8 @@ class CompatibilitySurface {
       if (value['state'] == 'reload_requested' && _ready) {
         onReloadRequested?.call();
       } else if (value['state'] == 'ready' &&
-          _state.value == CompatibilitySurfaceState.loading) {
-        _state.value = CompatibilitySurfaceState.ready;
+          _state.value == SandboxSurfaceState.loading) {
+        _state.value = SandboxSurfaceState.ready;
         if (!_ready || event.scope != _scope || !identical(host, _host)) {
           return null;
         }
@@ -723,7 +723,7 @@ class CompatibilitySurface {
       try {
         final decoded = jsonDecode(encoded);
         if (decoded is! List || decoded.length > 16) return null;
-        final next = <CompatibilityDocumentStatus>[];
+        final next = <SandboxDocumentStatus>[];
         final reloads = <String>[];
         for (final frame in decoded) {
           if (frame is! Map ||
@@ -759,22 +759,22 @@ class CompatibilitySurface {
               ? rawHeight.toDouble()
               : null;
           next.add(
-            CompatibilityDocumentStatus(
+            SandboxDocumentStatus(
               messageId: id,
               height: height,
               interactiveScroll: frame['interactiveScroll'] == true,
               issues: List.unmodifiable([
                 for (final issue in frame['issues'] as List)
                   if (issue == 'missing_resource')
-                    CompatibilityDocumentIssue.missingResource
+                    SandboxDocumentIssue.missingResource
                   else if (issue == 'unsupported_document')
-                    CompatibilityDocumentIssue.unsupportedDocument
+                    SandboxDocumentIssue.unsupportedDocument
                   else if (issue == 'layout_overflow')
-                    CompatibilityDocumentIssue.layoutOverflow
+                    SandboxDocumentIssue.layoutOverflow
                   else if (issue == 'load_failed')
-                    CompatibilityDocumentIssue.loadFailed
+                    SandboxDocumentIssue.loadFailed
                   else if (issue == 'script_failed')
-                    CompatibilityDocumentIssue.scriptFailed,
+                    SandboxDocumentIssue.scriptFailed,
               ]),
             ),
           );
@@ -848,9 +848,9 @@ class CompatibilitySurface {
       return;
     }
     final status = switch (rawState) {
-      'ready' => CompatibilityBackgroundScriptStatus.ready,
-      'failed' => CompatibilityBackgroundScriptStatus.failed,
-      'timeout' => CompatibilityBackgroundScriptStatus.timeout,
+      'ready' => SandboxBackgroundScriptStatus.ready,
+      'failed' => SandboxBackgroundScriptStatus.failed,
+      'timeout' => SandboxBackgroundScriptStatus.timeout,
       _ => null,
     };
     if (status == null ||
@@ -874,11 +874,11 @@ class CompatibilitySurface {
     final identity = readCompatibilityScriptIdentity(value);
     if (identity == null) return;
     final reason = switch (value['reason']) {
-      'cancelled' => CompatibilityScriptRevocation.cancelled,
-      'timeout' => CompatibilityScriptRevocation.timeout,
-      'stale' => CompatibilityScriptRevocation.stale,
-      'unavailable' => CompatibilityScriptRevocation.unavailable,
-      'closed' => CompatibilityScriptRevocation.closed,
+      'cancelled' => SandboxScriptRevocation.cancelled,
+      'timeout' => SandboxScriptRevocation.timeout,
+      'stale' => SandboxScriptRevocation.stale,
+      'unavailable' => SandboxScriptRevocation.unavailable,
+      'closed' => SandboxScriptRevocation.closed,
       _ => null,
     };
     if (reason != null) _scriptLeases.revoke(identity, reason);
@@ -931,10 +931,10 @@ class CompatibilitySurface {
         sharedLease.ended.then((failure) {
           if (failure == null) return;
           final reason = switch (failure.code) {
-            'timeout' => CompatibilityScriptRevocation.timeout,
-            'cancelled' => CompatibilityScriptRevocation.cancelled,
-            'closed' => CompatibilityScriptRevocation.closed,
-            _ => CompatibilityScriptRevocation.stale,
+            'timeout' => SandboxScriptRevocation.timeout,
+            'cancelled' => SandboxScriptRevocation.cancelled,
+            'closed' => SandboxScriptRevocation.closed,
+            _ => SandboxScriptRevocation.stale,
           };
           _scriptLeases.revoke(identity, reason);
         }),
@@ -968,8 +968,8 @@ class CompatibilitySurface {
             (sharedLease == null || sharedLease.isCurrent()) &&
             identity.generation == _generation &&
             identity.revision == _revision &&
-            (_state.value == CompatibilitySurfaceState.ready ||
-                _state.value == CompatibilitySurfaceState.loading) &&
+            (_state.value == SandboxSurfaceState.ready ||
+                _state.value == SandboxSurfaceState.loading) &&
             identical(_scriptFrames[identity.frameId], gate) &&
             gate.admits(document) &&
             projection.sameAs(_projection),
@@ -987,7 +987,7 @@ class CompatibilitySurface {
               : callback(activeFrame, document.url, method, parameters, lease);
         },
       );
-    } on CompatibilityScriptLeaseRejection catch (error) {
+    } on SandboxScriptLeaseRejection catch (error) {
       throw WebHostException(error.code);
     }
   }
@@ -1050,7 +1050,7 @@ class CompatibilitySurface {
       unawaited(
         sharedLease.ended.then((failure) {
           if (failure != null) {
-            _scriptLeases.revoke(identity, CompatibilityScriptRevocation.stale);
+            _scriptLeases.revoke(identity, SandboxScriptRevocation.stale);
           }
         }),
       );
@@ -1071,7 +1071,7 @@ class CompatibilitySurface {
           return callback(script, method, _normalizePlatformMap(params), lease);
         },
       );
-    } on CompatibilityScriptLeaseRejection catch (error) {
+    } on SandboxScriptLeaseRejection catch (error) {
       throw WebHostException(error.code);
     }
   }
@@ -1234,15 +1234,15 @@ class CompatibilitySurface {
       unawaited(_resolveStaticAction(value, frame, source, resolver, current));
       return;
     }
-    final action = CompatibilityAction.tryFromPlatform(value, frames: sent.frames);
+    final action = SandboxAction.tryFromPlatform(value, frames: sent.frames);
     if (action != null) callback(action);
   }
 
   Future<void> _resolveStaticAction(
     Map<dynamic, dynamic> value,
-    CompatibilityFrame frame,
+    SandboxFrame frame,
     String source,
-    CompatibilityStaticClickHandler resolver,
+    SandboxStaticClickHandler resolver,
     bool Function() current,
   ) async {
     final String? reply;
@@ -1252,7 +1252,7 @@ class CompatibilitySurface {
       return;
     }
     if (reply == null || !current()) return;
-    final action = CompatibilityAction.tryFromPlatform(
+    final action = SandboxAction.tryFromPlatform(
       value,
       frames: [frame],
       resolveStaticClickHandler: (_) => reply,
@@ -1310,7 +1310,7 @@ class CompatibilitySurface {
     gate.blocked = true;
     gate.retired = gate.document ?? gate.retired;
     gate.document = null;
-    _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale, frameId: id);
+    _scriptLeases.revokeAll(SandboxScriptRevocation.stale, frameId: id);
     try {
       final accepted = await change();
       if (!identical(_scriptFrames[id], gate) || !_ready) return false;
@@ -1323,7 +1323,7 @@ class CompatibilitySurface {
 
   Future<bool> setViewportHeight(double height) async {
     if (!height.isFinite || height < 1 || height > 8192) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
     return await _command((host, scope) {
           final instance = _hostInstance;
@@ -1339,7 +1339,7 @@ class CompatibilitySurface {
         false;
   }
 
-  Future<CompatibilityFrameMeasurement?> measureFrame(String id) async {
+  Future<SandboxFrameMeasurement?> measureFrame(String id) async {
     if (!_knownFrame(id)) return null;
     final result = await _command(
       (host, scope) => host.measureFrame(scope, id),
@@ -1355,14 +1355,14 @@ class CompatibilitySurface {
         viewport > 8192) {
       return null;
     }
-    return CompatibilityFrameMeasurement(
+    return SandboxFrameMeasurement(
       height: height.toDouble(),
       viewportHeight: viewport.toDouble(),
     );
   }
 
   /// 静态原型遗留探针已禁用；不会以假数据冒充真实会话。
-  Future<CompatibilityFakeMirror?> readFakeMirror(String id) async => null;
+  Future<SandboxFakeMirror?> readFakeMirror(String id) async => null;
 
   Future<T?> _command<T>(
     Future<T?> Function(WebHostPort host, WebHostScope scope) send, {
@@ -1399,19 +1399,19 @@ class CompatibilitySurface {
       if (_current && generation == _generation) _fail(_issue(error.code));
     } on TimeoutException {
       if (_current && generation == _generation) {
-        _fail(CompatibilityIssue.unavailable);
+        _fail(SandboxIssue.unavailable);
       }
     }
     return null;
   }
 
-  static CompatibilityIssue _issue(String code) => switch (code) {
-    'busy' => CompatibilityIssue.busy,
-    'unavailable' => CompatibilityIssue.unavailable,
-    'input_too_large' => CompatibilityIssue.inputTooLarge,
-    'invalid_input' => CompatibilityIssue.invalidInput,
-    'renderer_gone' => CompatibilityIssue.rendererGone,
-    _ => CompatibilityIssue.failed,
+  static SandboxIssue _issue(String code) => switch (code) {
+    'busy' => SandboxIssue.busy,
+    'unavailable' => SandboxIssue.unavailable,
+    'input_too_large' => SandboxIssue.inputTooLarge,
+    'invalid_input' => SandboxIssue.invalidInput,
+    'renderer_gone' => SandboxIssue.rendererGone,
+    _ => SandboxIssue.failed,
   };
 
   void detach() {
@@ -1421,7 +1421,7 @@ class CompatibilitySurface {
     _host = null;
     _hostInstance = null;
     _generation++;
-    _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
+    _scriptLeases.revokeAll(SandboxScriptRevocation.stale);
     _scriptProjection = null;
     _scriptFrames.clear();
     _revokeBackgroundFrames();
@@ -1454,15 +1454,15 @@ class CompatibilitySurface {
         _teardown = host.stop(scope).catchError((Object _) {});
       }
     }
-    if (!_disposed) _state.value = CompatibilitySurfaceState.detached;
+    if (!_disposed) _state.value = SandboxSurfaceState.detached;
   }
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _scriptLeases.revokeAll(CompatibilityScriptRevocation.closed);
+    _scriptLeases.revokeAll(SandboxScriptRevocation.closed);
     detach();
-    _state.value = CompatibilitySurfaceState.disposed;
+    _state.value = SandboxSurfaceState.disposed;
     _state.dispose();
     _diagnosticRevision.dispose();
     _backgroundStatusRevision.dispose();

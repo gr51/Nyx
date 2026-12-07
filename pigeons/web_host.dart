@@ -98,7 +98,7 @@ class WebHostCommandResult {
   WebHostFailureMessage? failure;
 }
 
-/// 与 CompatibilityFrame 一一对应；最多 16 帧，文档与变量合计最多 1 MiB。
+/// 与 SandboxFrame 一一对应；最多 16 帧，文档与变量合计最多 1 MiB。
 class WebHostFrameMessage {
   WebHostFrameMessage({
     required this.id,

@@ -1,13 +1,13 @@
 // 由原生会话确认卡片提案，用户可编辑回复或明确选择续写后再使用模型。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/script_sandbox/compatibility_action.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
 
 Future<String?> confirmChatCardAction(
   BuildContext context,
-  CompatibilityAction action,
+  SandboxAction action,
 ) => showDialog<String>(
   context: context,
-  builder: (context) => action.kind == CompatibilityActionKind.continueReply
+  builder: (context) => action.kind == SandboxActionKind.continueReply
       ? AlertDialog(
           title: const Text('续写当前回复？'),
           actions: [

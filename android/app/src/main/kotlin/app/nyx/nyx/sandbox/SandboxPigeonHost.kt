@@ -1,5 +1,5 @@
 // 将类型化宿主命令转交兼容面的内部业务分发器，并按实例转发事件。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +11,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /** 复用兼容面既有 WebView 业务逻辑，不复制或模拟处理器。 */
-internal class CompatibilityPigeonHost(
+internal class SandboxPigeonHost(
     private val messenger: BinaryMessenger,
     private val suffix: String,
     private val dispatchCommand: (String, Map<String, Any?>, MethodChannel.Result) -> Unit,
@@ -23,7 +23,7 @@ internal class CompatibilityPigeonHost(
     private val deliveredRequests = mutableMapOf<String, WebHostScriptCancellationRequest>()
     private val events = EventsStreamHandler.register(messenger, object : EventsStreamHandler() {
         override fun onListen(p0: Any?, sink: PigeonEventSink<WebHostEventMessage>) {
-            this@CompatibilityPigeonHost.sink = sink
+            this@SandboxPigeonHost.sink = sink
         }
         override fun onCancel(p0: Any?) {
             runOnMain { clearDeliveredRequests() }
@@ -140,7 +140,7 @@ internal class CompatibilityPigeonHost(
                     require(parsed is JSONObject)
                     parsed.toMap()
                 } catch (_: Exception) {
-                    throw CompatibilityRejection("invalid_input")
+                    throw SandboxRejection("invalid_input")
                 },
             ) }
         }
@@ -165,8 +165,8 @@ internal class CompatibilityPigeonHost(
                 "version" to it.version, "licenseId" to it.licenseId, "sha256" to it.sha256,
                 "bytes" to it.bytes, "aliases" to it.aliases) }
         }
-        request.backgroundScriptProtocol?.let { args[CompatibilityBackgroundScripts.PROTOCOL] = it }
-        request.backgroundScriptsRevision?.let { args[CompatibilityBackgroundScripts.REVISION] = it }
+        request.backgroundScriptProtocol?.let { args[SandboxBackgroundScripts.PROTOCOL] = it }
+        request.backgroundScriptsRevision?.let { args[SandboxBackgroundScripts.REVISION] = it }
         invoke("start", args, request.scope, callback)
     }
 
@@ -331,7 +331,7 @@ internal class CompatibilityPigeonHost(
             (0 until array.length()).map { array.get(it).let { value ->
                 when (value) { JSONObject.NULL -> null; is JSONObject -> value.toMap(); is JSONArray -> (0 until value.length()).map { value.get(it) }; else -> value }
             } }
-        } ?: throw CompatibilityRejection("invalid_input")
+        } ?: throw SandboxRejection("invalid_input")
 
     private fun jsonValue(value: Any?): Any? = when (value) {
         null -> JSONObject.NULL

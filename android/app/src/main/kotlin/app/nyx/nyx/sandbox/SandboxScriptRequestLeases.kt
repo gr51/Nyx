@@ -1,10 +1,10 @@
 // 保存原生签发的请求租约；不依赖 WebView，不接受脚本提供的授权身份。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 import java.security.SecureRandom
 import java.util.WeakHashMap
 
-internal class CompatibilityScriptRequestLeases(private val capacity: Int = 16) {
+internal class SandboxScriptRequestLeases(private val capacity: Int = 16) {
     class Lease internal constructor(
         val requestId: Long,
         val requestLeaseId: String,

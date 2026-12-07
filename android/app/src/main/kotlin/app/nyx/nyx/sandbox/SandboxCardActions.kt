@@ -1,5 +1,5 @@
 // 从静态卡片读取约定动作，仅把用户实际点选的回复或续写提案交回原生会话。
-package app.nyx.nyx.compatibility
+package app.nyx.nyx.sandbox
 
 internal const val compatibilityCardActions = """
   let pendingAction = null;
