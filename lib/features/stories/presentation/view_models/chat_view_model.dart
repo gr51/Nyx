@@ -321,6 +321,18 @@ final class ChatViewModel extends ChangeNotifier
   final bool Function()? _cardRuntimeHandlesWorldbooks;
   final bool Function()? _cardRuntimeHandlesRegex;
   final NyxCardTextRewriter? Function()? _cardRuntimeTextRewriter;
+
+  bool get cardRuntimeHandlesRegex => _cardRuntimeHandlesRegex?.call() ?? false;
+
+  Future<List<String>> Function(
+    List<({String text, String placement, int? depth})> texts,
+    String stage,
+  )?
+  get cardRuntimeRegexRewrite {
+    final rewriter = _cardRuntimeTextRewriter?.call();
+    if (rewriter == null || !cardRuntimeHandlesRegex) return null;
+    return (texts, stage) => rewriter.rewriteTexts(texts, stage: stage);
+  }
   final TableRepository? _tables;
   final RuleRepository? _rules;
   final Future<RulePack?> Function(ChatSession)? _nativeCardRules;

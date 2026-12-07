@@ -309,7 +309,21 @@ final class ChatTurnPlanner {
     String text,
     List<RegexRule> rules, {
     MacroContext? macros,
+    bool handlesRegex = false,
+    Future<List<String>> Function(
+      List<({String text, String placement, int? depth})> texts,
+      String stage,
+    )?
+    regexRewrite,
   }) async {
+    if (handlesRegex && regexRewrite != null) {
+      final plugin = await _pluginRewrite(
+        regexRewrite,
+        [(text: text, placement: 'aiOutput', depth: 0)],
+        'reply',
+      );
+      if (plugin != null && plugin.first.trim().isNotEmpty) return plugin.first;
+    }
     try {
       final rewritten = await _rewriter.rewriteOne(
         text,

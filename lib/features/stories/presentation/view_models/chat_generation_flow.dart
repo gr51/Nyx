@@ -311,6 +311,8 @@ final class _ChatGenerationFlow {
                     text,
                     attempt.rules,
                     macros: session.macros,
+                    handlesRegex: model.cardRuntimeHandlesRegex,
+                    regexRewrite: model.cardRuntimeRegexRewrite,
                   ),
           ),
         );
@@ -435,6 +437,8 @@ final class _ChatGenerationFlow {
                   text,
                   attempt.rules,
                   macros: session.macros,
+                  handlesRegex: model.cardRuntimeHandlesRegex,
+                  regexRewrite: model.cardRuntimeRegexRewrite,
                 ),
         ),
       );
