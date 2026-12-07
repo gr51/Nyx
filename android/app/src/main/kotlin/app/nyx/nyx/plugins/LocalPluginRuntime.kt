@@ -13,6 +13,8 @@ import android.webkit.*
 import android.widget.FrameLayout
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
+import io.flutter.plugin.common.BasicMessageChannel
+import io.flutter.plugin.common.StandardMessageCodec
 import androidx.webkit.WebViewFeature
 import app.nyx.nyx.webview.NyxWebHostView
 import app.nyx.nyx.webview.NyxWebMessageBridge
@@ -61,6 +63,12 @@ internal class LocalPluginRuntime(
 ) : NyxPluginHostApi {
 
     private val callbacks = NyxPluginHostCallbackApi(messenger, binding)
+    // 直接持有 sdk 通道，空回复按失败处理，避免生成代码在空值上强转。
+    private val sdkChannel = BasicMessageChannel<Any?>(
+        messenger,
+        "dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.sdk.$binding",
+        StandardMessageCodec.INSTANCE,
+    )
     private var surface: FrameLayout? = null
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
@@ -406,7 +414,21 @@ internal class LocalPluginRuntime(
             return
         }
         try {
-            callbacks.sdk(r.transportMessage(request).toString()) { outcome ->
+            sdkChannel.send(listOf<Any?>(r.transportMessage(request).toString())) { reply ->
+                val outcome: Result<String> = when {
+                    reply is List<*> && reply.size > 1 -> Result.failure(
+                        WebHostPigeonError(
+                            reply[0] as? String ?: "error",
+                            reply[1] as? String ?: "error",
+                            reply.getOrNull(2) as? String,
+                        ),
+                    )
+                    reply is List<*> && reply.isNotEmpty() && reply[0] is String ->
+                        Result.success(reply[0] as String)
+                    else -> Result.failure(
+                        WebHostPigeonError("null_reply", "Plugin SDK callback returned no value", ""),
+                    )
+                }
                 if (Looper.myLooper() == Looper.getMainLooper()) completeSdk(r, id, lease, outcome)
                 else main.post { completeSdk(r, id, lease, outcome) }
             }
