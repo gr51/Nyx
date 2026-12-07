@@ -38,12 +38,15 @@ final class PluginArchiveValidator {
         _fail('manifest', '插件包缺少根目录 manifest.json');
       }
       final manifest = PluginManifestCodec.decode(manifestBytes);
-      if (!files.containsKey(manifest.entry)) {
+      final importEntry = manifest.applicationImportEntry;
+      if (!files.containsKey(manifest.entry) ||
+          (importEntry != null && !files.containsKey(importEntry))) {
         _fail('entry', '插件入口文件不存在');
       }
       final declared = {
         'manifest.json',
         manifest.entry,
+        ?importEntry,
         ...manifest.css,
         ...manifest.assets,
       };

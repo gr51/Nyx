@@ -8,6 +8,57 @@ extension _ScriptResources on NyxPluginScriptBridge {
   ) async {
     final resources = _host.resources;
     switch (operation) {
+      case 'resources.bindings':
+        final document = await resources.bindings();
+        _check();
+        return _encodeResourceDocument(document);
+      case 'resources.setGlobalBindings':
+        final ids = _list(args, 'ids');
+        if (ids.any((id) => id is! String)) throw _failure('invalid_arguments');
+        return resources.setGlobalBindings(
+          ids.cast<String>(),
+          expectedCatalogRevision: _resourceRevision(
+            args,
+            'expectedCatalogRevision',
+          ),
+        );
+      case 'resources.setCharacterBindings':
+        final ids = _list(args, 'additionalIds');
+        if (ids.any((id) => id is! String)) throw _failure('invalid_arguments');
+        return resources.setCharacterBindings(
+          _string(args, 'characterId'),
+          primaryId: _nullableString(args, 'primaryId'),
+          additionalIds: ids.cast<String>(),
+          expectedCatalogRevision: _resourceRevision(
+            args,
+            'expectedCatalogRevision',
+          ),
+        );
+      case 'resources.selection':
+        return _encodeResourceDocument(await resources.selection());
+      case 'resources.setSelection':
+        if (args.containsKey('overrides') &&
+            (args.containsKey('contentBytes') || args.containsKey('content'))) {
+          throw _failure('invalid_arguments');
+        }
+        await resources.setSelection(
+          args.containsKey('overrides')
+              ? _map(args['overrides'])
+              : _decodeResourceContent(args),
+          expectedSessionRevision: _resourceRevision(
+            args,
+            'expectedSessionRevision',
+          ),
+        );
+        return null;
+      case 'resources.setDefaultPreset':
+        return resources.setDefaultPreset(
+          _nullableString(args, 'id'),
+          expectedCatalogRevision: _resourceRevision(
+            args,
+            'expectedCatalogRevision',
+          ),
+        );
       case 'resources.catalog':
         return resources.catalog(scope: _resourceScope(args));
       case 'resources.list':
@@ -40,6 +91,9 @@ extension _ScriptResources on NyxPluginScriptBridge {
           args,
           'expectedCatalogRevision',
         );
+        final sessionRevision = args.containsKey('expectedSessionRevision')
+            ? _resourceRevision(args, 'expectedSessionRevision')
+            : null;
         final content = _decodeResourceContent(args);
         final document = await resources.update(
           kind,
@@ -48,9 +102,34 @@ extension _ScriptResources on NyxPluginScriptBridge {
           scope: scope,
           expectedRevision: revision,
           expectedCatalogRevision: catalogRevision,
+          expectedSessionRevision: sessionRevision,
         );
         _check();
         return _encodeResourceDocument(document.toJson());
+      case 'resources.replaceCollection':
+        const fields = {
+          'kind',
+          'scope',
+          'itemsBytes',
+          'expectedCatalogRevision',
+        };
+        if (args.keys.any((key) => !fields.contains(key))) {
+          throw _failure('invalid_arguments');
+        }
+        final kind = _resourceKind(args), scope = _resourceScope(args);
+        if (kind != NyxResourceKind.regex || scope != NyxResourceScope.global) {
+          throw _failure('unsupported');
+        }
+        final revision = _resourceRevision(args, 'expectedCatalogRevision');
+        final items = _decodeResourceItems(args);
+        final result = await resources.replaceCollection(
+          kind,
+          items,
+          scope: scope,
+          expectedCatalogRevision: revision,
+        );
+        _check();
+        return _encodeResourceDocument(result);
       case 'resources.delete':
         await resources.delete(
           _resourceKind(args),
@@ -79,6 +158,29 @@ extension _ScriptResources on NyxPluginScriptBridge {
         final document = await resources.currentCharacter();
         _check();
         return _encodeResourceDocument(document);
+      case 'characters.documents.read':
+        final document = await _host.characters.documents.read(
+          _nullableString(args, 'idOrName') ?? 'current',
+        );
+        _check();
+        return _encodeResourceDocument(document?.toJson());
+      case 'characters.documents.presentation':
+        if (args.isNotEmpty) throw _failure('invalid_arguments');
+        final presentation = await _host.characters.documents.presentation();
+        _check();
+        return _encodeResourceDocument(presentation);
+      case 'characters.documents.replace':
+        final content = _decodeResourceContent(args, key: 'contentBytes');
+        final expected = _decodeResourceContent(args, key: 'expectedBytes');
+        return _encodeResourceDocument(
+          await _host.characters.documents.replace(
+            _string(args, 'characterId'),
+            content,
+            expected: expected,
+            expectedSessionRevision: args.containsKey('expectedSessionRevision')
+                ? _resourceRevision(args, 'expectedSessionRevision') : null,
+          ),
+        );
       default:
         throw _failure('unsupported');
     }
@@ -108,12 +210,40 @@ int _resourceRevision(Map<String, Object?> args, String key) {
   return value;
 }
 
-Map<String, Object?> _decodeResourceContent(Map<String, Object?> args) {
-  if (args.containsKey('contentBytes') && args.containsKey('content')) {
+List<Map<String, Object?>> _decodeResourceItems(Map<String, Object?> args) {
+  final bytes = args['itemsBytes'];
+  if (bytes is! List ||
+      bytes.length > _ScriptByteTransfers.maxFileBytes ||
+      bytes.any((item) => item is! int || item < 0 || item > 255)) {
     throw _failure('invalid_arguments');
   }
-  if (args.containsKey('content')) return _map(args['content']);
-  final value = args['contentBytes'];
+  final Object? decoded;
+  try {
+    decoded = ResourceCatalogMapper.decodeJson(bytes.cast<int>());
+  } on ResourceCatalogException catch (error) {
+    if (error.issue == ResourceCatalogIssue.corrupt) {
+      throw _failure('invalid_arguments');
+    }
+    rethrow;
+  }
+  if (decoded is! List ||
+      decoded.length > NyxPluginResourceCollectionPorts.maxItems) {
+    throw _failure('invalid_arguments');
+  }
+  return [for (final item in decoded) Map<String, Object?>.of(_map(item))];
+}
+
+Map<String, Object?> _decodeResourceContent(
+  Map<String, Object?> args, {
+  String key = 'contentBytes',
+}) {
+  if (args.containsKey(key) && args.containsKey('content')) {
+    throw _failure('invalid_arguments');
+  }
+  if (key == 'contentBytes' && args.containsKey('content')) {
+    return _map(args['content']);
+  }
+  final value = args[key];
   if (value is! List ||
       value.length > _ScriptByteTransfers.maxFileBytes ||
       value.any((item) => item is! int || item < 0 || item > 255)) {

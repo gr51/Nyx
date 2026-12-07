@@ -11,22 +11,35 @@ import '../models/plugin_abi_v2.dart';
 import '../models/nyx_generation_options.dart';
 export '../models/nyx_generation_options.dart';
 import '../models/plugin_package.dart';
+import '../models/plugin_version.dart';
 import '../repositories/plugin_session_state_repository.dart';
+
 import 'nyx_event_bus.dart';
 import 'plugin_prompt_injection_ledger.dart';
 import 'plugin_domain_extension_bindings.dart';
 import 'plugin_interaction_service.dart';
 import 'nyx_tool_schema.dart';
 export 'plugin_interaction_service.dart';
+export '../extensions/nyx_script_sandbox.dart';
 
 part 'nyx_plugin_interactions.dart';
 part '../models/nyx_plugin_peer.dart';
 part 'nyx_plugin_peers.dart';
 part 'nyx_plugin_macros.dart';
+part 'nyx_plugin_character_documents.dart';
 part 'nyx_plugin_records.dart';
 part 'nyx_plugin_resources.dart';
+part 'nyx_plugin_resource_selection.dart';
 part 'nyx_plugin_tools.dart';
+part 'nyx_plugin_personas.dart';
 part 'nyx_plugin_agent.dart';
+part 'nyx_plugin_management.dart';
+part 'nyx_plugin_conversation.dart';
+part 'nyx_plugin_shared_documents.dart';
+part 'nyx_plugin_imports.dart';
+part 'nyx_plugin_display_operations.dart';
+
+final Object _requestCurrentZoneKey = Object();
 
 /// 已通过宿主校验的包标识。安装即授予清单声明的全部权限，网络不按源限制。
 final class NyxPluginRelease {
@@ -70,8 +83,34 @@ final class NyxPluginAccess {
   Future<void> get revoked => _revoked.future;
   bool _active = false;
 
+  /// 写入所有者须在真正发布点调用，同时校验激活租约和当前请求的取消条件。
+  void checkCurrent() => _check();
+
+  /// 为嵌套文档写入附加发布条件，不改变或放宽现有请求的取消条件。
+  /// 在父 Zone 中运行检查，允许检查本身再次校验 access 而不会递归。
+  Future<T> runWithCurrentCheck<T>(
+    void Function() checkCurrent,
+    Future<T> Function() operation,
+  ) {
+    _check();
+    checkCurrent();
+    final parentZone = Zone.current;
+    final parent = parentZone[_requestCurrentZoneKey];
+    bool guarded() {
+      if (parent is bool Function() && !parent()) return false;
+      parentZone.run(checkCurrent);
+      return true;
+    }
+
+    return runZoned(
+      () => _call(operation),
+      zoneValues: {_requestCurrentZoneKey: guarded},
+    );
+  }
+
   void _check() {
-    if (!isCurrent) {
+    final requestCurrent = Zone.current[_requestCurrentZoneKey];
+    if (!isCurrent || requestCurrent is bool Function() && !requestCurrent()) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
   }
@@ -86,7 +125,7 @@ final class NyxPluginAccess {
   void _revoke() {
     _active = false;
     if (!_started.isCompleted) _started.complete(false);
-    if (isCurrent) _revoked.complete();
+    if (!_revoked.isCompleted) _revoked.complete();
     for (final listener in _revokeListeners.toList()) {
       listener();
     }
@@ -175,6 +214,27 @@ abstract interface class NyxPluginScopedVariablePorts {
   );
 }
 
+/// 按稳定消息身份访问当前候选的消息变量，避免把脚本调用错误绑定到最后一条消息。
+abstract interface class NyxPluginMessageVariablePorts {
+  Future<Map<String, Object?>> readMessageVariables(
+    NyxPluginAccess access,
+    String messageId, {
+    int? swipeIndex,
+  });
+  Future<void> replaceMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> values, {
+    int? swipeIndex,
+  });
+  Future<void> mutateMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    int? swipeIndex,
+  });
+}
+
 /// 可选的会话变量原子读改写端口：从最新存储值读取、同步变换并提交。
 abstract interface class NyxPluginChatVariableMutationPort {
   /// 需要变量读写授权；宿主基于同步变换结果构建候选，再持原会话租约保存。
@@ -246,6 +306,150 @@ abstract interface class NyxPluginExtendedChatPorts {
     int swipeIndex,
   );
   Future<void> addSwipe(NyxPluginAccess access, String messageId, String text);
+}
+
+/// Nyx 宿主公开的角色库端口；DTO 由插件协议层映射，写入由宿主 owner 完成。
+abstract interface class NyxPluginCharacterPorts {
+  bool get characterOwnerAvailable;
+
+  Future<List<Map<String, Object?>>> listCharacters(NyxPluginAccess access);
+  Future<Map<String, Object?>> getCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+  );
+  Future<Map<String, Object?>> createCharacter(
+    NyxPluginAccess access,
+    String name,
+    Map<String, Object?> character,
+  );
+  Future<Map<String, Object?>> updateCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+    Map<String, Object?> character,
+  );
+  Future<bool> deleteCharacter(
+    NyxPluginAccess access,
+    String idOrName, {
+    bool deleteChats = false,
+  });
+  Future<Map<String, Object?>> importCharacter(
+    NyxPluginAccess access,
+    String name,
+    List<int> bytes,
+  );
+}
+
+/// Nyx 宿主公开的模型发现端口，凭据只在当前请求内传递。
+abstract interface class NyxPluginModelPorts {
+  Future<List<String>> listModels(
+    NyxPluginAccess access, {
+    required String baseUrl,
+    required String apiKey,
+  });
+}
+
+/// Nyx 宿主公开的已显示消息投影端口。
+abstract interface class NyxPluginDisplayPorts {
+  Future<Map<String, Object?>> readDisplayedMessage(
+    NyxPluginAccess access,
+    int messageIndex,
+  );
+}
+
+/// Nyx 宿主公开的角色脚本树读写端口。
+abstract interface class NyxPluginScriptPorts {
+  bool get scriptOwnerAvailable;
+
+  Future<Map<String, Object?>> readScript(
+    NyxPluginAccess access,
+    String scriptId,
+  );
+  Future<Map<String, Object?>> replaceScriptTrees(
+    NyxPluginAccess access,
+    String scriptId,
+    List<Object?> trees,
+  );
+}
+
+final class NyxPluginCharacters {
+  NyxPluginCharacters._(this._access, this._ports);
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
+
+  NyxPluginCharacterPorts get _owner => _ports is NyxPluginCharacterPorts
+      ? _ports as NyxPluginCharacterPorts
+      : (throw UnsupportedError('宿主未提供角色端口'));
+
+  Future<List<Map<String, Object?>>> list() async {
+    _access._check();
+    return _access._call(() => _owner.listCharacters(_access));
+  }
+
+  Future<Map<String, Object?>> get(String idOrName) async {
+    _access._check();
+    return _access._call(() => _owner.getCharacter(_access, idOrName));
+  }
+
+  Future<Map<String, Object?>> create(
+    String name,
+    Map<String, Object?> character,
+  ) => _access._call(() => _owner.createCharacter(_access, name, character));
+
+  Future<Map<String, Object?>> update(
+    String idOrName,
+    Map<String, Object?> character,
+  ) =>
+      _access._call(() => _owner.updateCharacter(_access, idOrName, character));
+
+  Future<bool> delete(String idOrName, {bool deleteChats = false}) =>
+      _access._call(
+        () =>
+            _owner.deleteCharacter(_access, idOrName, deleteChats: deleteChats),
+      );
+
+  Future<Map<String, Object?>> import(String name, List<int> bytes) =>
+      _access._call(() => _owner.importCharacter(_access, name, bytes));
+}
+
+final class NyxPluginModels {
+  NyxPluginModels._(this._access, this._ports);
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
+  Future<List<String>> list({required String baseUrl, required String apiKey}) {
+    final owner = _ports is NyxPluginModelPorts
+        ? _ports as NyxPluginModelPorts
+        : (throw UnsupportedError('宿主未提供模型端口'));
+    return _access._call(
+      () => owner.listModels(_access, baseUrl: baseUrl, apiKey: apiKey),
+    );
+  }
+}
+
+final class NyxPluginDisplay {
+  NyxPluginDisplay._(this._access, this._ports, Iterable<String> permissions)
+    : _permissions = Set.unmodifiable(permissions);
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
+  final Set<String> _permissions;
+  Future<Map<String, Object?>> message(int index) {
+    final owner = _ports is NyxPluginDisplayPorts
+        ? _ports as NyxPluginDisplayPorts
+        : (throw UnsupportedError('宿主未提供显示投影端口'));
+    return _access._call(() => owner.readDisplayedMessage(_access, index));
+  }
+}
+
+final class NyxPluginScripts {
+  NyxPluginScripts._(this._access, this._ports);
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
+  NyxPluginScriptPorts get _owner => _ports is NyxPluginScriptPorts
+      ? _ports as NyxPluginScriptPorts
+      : (throw UnsupportedError('宿主未提供脚本端口'));
+  Future<Map<String, Object?>> read(String scriptId) =>
+      _access._call(() => _owner.readScript(_access, scriptId));
+  Future<Map<String, Object?>> replace(String scriptId, List<Object?> trees) =>
+      _access._call(() => _owner.replaceScriptTrees(_access, scriptId, trees));
 }
 
 final class NyxPromptInjection {
@@ -576,8 +780,9 @@ final class NyxPluginHostContext {
     required NyxPluginAccess access,
     required NyxPluginRuntimeRegistry runtime,
     required _RuntimePlugin entry,
-  }) : _access = access {
-    final ports = runtime._ports;
+  }) : _access = access,
+       _ports = runtime._ports {
+    final ports = _ports;
     final _GuardedHost call = _call;
     events = NyxPluginEvents._(this, runtime._eventBus);
     variables = NyxPluginVariables._(access, ports);
@@ -649,12 +854,24 @@ final class NyxPluginHostContext {
       (text) => _write('chat.generate', () => ports.generate(access, text)),
     );
     resources = NyxPluginResources._(access, ports);
+    personas = NyxPluginPersonas._(access, ports);
+    characters = NyxPluginCharacters._(access, ports);
+    models = NyxPluginModels._(access, ports);
+    display = NyxPluginDisplay._(
+      access,
+      ports,
+      release.manifest.contributions.permissions,
+    );
+    scripts = NyxPluginScripts._(access, ports);
     commands = NyxPluginCommands._(
       access,
       entry,
       () => runtime._starting.contains(entry),
     );
+    packages = NyxPluginPackages._(access, ports);
     files = NyxPluginFiles._(
+      access,
+      ports,
       (path) => call(
         'files.read',
         () async => List.unmodifiable(await ports.readAsset(access, path)),
@@ -684,8 +901,116 @@ final class NyxPluginHostContext {
 
   static const abiVersion = PluginManifestV2.currentAbiVersion;
 
+  /// 返回普通脚本 SDK 可探测的真实能力；可选宿主端口缺失时明确标记为 false。
+  Map<String, bool> get capabilities {
+    final characterOwner =
+        _ports is NyxPluginCharacterPorts &&
+        (_ports as NyxPluginCharacterPorts).characterOwnerAvailable;
+    final personaOwner =
+        _ports is NyxPluginPersonaPorts &&
+        (_ports as NyxPluginPersonaPorts).personaOwnerAvailable;
+    final documentOwner =
+        _ports is NyxPluginCharacterDocumentPorts &&
+        (_ports as NyxPluginCharacterDocumentPorts).characterDocumentsAvailable;
+    final scriptOwner =
+        _ports is NyxPluginScriptPorts &&
+        (_ports as NyxPluginScriptPorts).scriptOwnerAvailable;
+    final resourcesAvailable =
+        _ports is! NyxPluginResourceAvailabilityPorts ||
+        (_ports as NyxPluginResourceAvailabilityPorts).resourceOwnerAvailable;
+    final resourceOwner =
+        resourcesAvailable && _ports is NyxPluginResourceDocumentPorts;
+    final resourceSelection =
+        resourcesAvailable && _ports is NyxPluginResourceSelectionPorts;
+    return {
+      'conversation.snapshot': _ports is NyxPluginConversationPorts,
+      'conversation.commit': _ports is NyxPluginConversationPorts,
+      'conversation.history.read': _ports is NyxPluginConversationHistoryPorts,
+      'files.read':
+          _ports is NyxPluginUserFilePorts &&
+          (_ports as NyxPluginUserFilePorts).userFilesAvailable,
+      'files.write':
+          _ports is NyxPluginUserFilePorts &&
+          (_ports as NyxPluginUserFilePorts).userFilesAvailable,
+      'files.delete':
+          _ports is NyxPluginUserFilePorts &&
+          (_ports as NyxPluginUserFilePorts).userFilesAvailable,
+      'packages.manage':
+          _ports is NyxPluginPackagePorts &&
+          (_ports as NyxPluginPackagePorts).packageManagementAvailable,
+      'models.providers': _ports is NyxPluginModelCatalogPorts,
+      'scripts.setInfo': scriptOwner && _ports is NyxPluginScriptMetadataPorts,
+      'resources.bindings':
+          resourcesAvailable && _ports is NyxPluginResourceBindingPorts,
+      'resources.catalog': resourceOwner,
+      'resources.list': resourceOwner,
+      'resources.get': resourceOwner,
+      'resources.create': resourceOwner,
+      'resources.update': resourceOwner,
+      'resources.replaceCollection': resourcesAvailable && _ports is NyxPluginResourceCollectionPorts,
+      'sharedDocuments.list': _ports is NyxPluginSharedDocumentPorts,
+      'sharedDocuments.replace': _ports is NyxPluginSharedDocumentPorts,
+      'resources.delete': resourceOwner,
+      'resources.currentPreset': resourceOwner,
+      'resources.selection': resourceSelection,
+      'resources.setSelection': resourceSelection,
+      'resources.setDefaultPreset': resourceSelection,
+      'characters.list': characterOwner,
+      'characters.get': characterOwner,
+      'characters.create': characterOwner,
+      'characters.update': characterOwner,
+      'characters.delete': characterOwner,
+      'characters.import': characterOwner,
+      'characters.documents.read': documentOwner,
+      'characters.documents.replace': documentOwner,
+      'characters.documents.presentation':
+          _ports is NyxPluginCharacterPresentationPorts &&
+          (_ports as NyxPluginCharacterPresentationPorts)
+              .characterPresentationAvailable,
+      'personas.current': personaOwner,
+      'personas.list': personaOwner,
+      'personas.get': personaOwner,
+      'personas.create': personaOwner,
+      'personas.update': personaOwner,
+      'personas.delete': personaOwner,
+      'personas.default': personaOwner,
+      'personas.default.set': personaOwner,
+      'personas.catalog': personaOwner,
+      'personas.setDefault': personaOwner,
+      'personas.setSession': personaOwner,
+      'personas.session': personaOwner,
+      'models.list': _ports is NyxPluginModelPorts,
+      'display.message': _ports is NyxPluginDisplayPorts,
+      'display.format':
+          _ports is NyxPluginDisplayOperationPorts &&
+          release.manifest.contributions.permissions.containsAll(const {
+            'chat.read',
+            'variables.read',
+          }) &&
+          (_ports as NyxPluginDisplayOperationPorts).displayFormattingAvailable,
+      'display.refresh':
+          _ports is NyxPluginDisplayOperationPorts &&
+          (_ports as NyxPluginDisplayOperationPorts).displayRefreshAvailable,
+      'imports.raw':
+          _ports is NyxPluginImportPorts &&
+          NyxPluginImportKind.values.any(
+            (_ports as NyxPluginImportPorts).canImportRaw,
+          ),
+      for (final kind in NyxPluginImportKind.values)
+        'imports.raw.${kind.name}':
+            _ports is NyxPluginImportPorts &&
+            (_ports as NyxPluginImportPorts).canImportRaw(kind),
+      'scripts.read': scriptOwner,
+      'scripts.replace': scriptOwner,
+      'macros.register': true,
+      'macros.unregister': true,
+      'macros.expand': true,
+    };
+  }
+
   final NyxPluginRelease release;
   final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
   String get pluginId => _access.pluginId;
   String get sessionId => _access.sessionId;
   bool get isCurrent => _access.isCurrent;
@@ -699,10 +1024,16 @@ final class NyxPluginHostContext {
   late final NyxPluginStorage storage;
   late final NyxPluginGeneration generation;
   late final NyxPluginFiles files;
+  late final NyxPluginPackages packages;
   late final NyxPluginNetwork network;
   late final NyxPluginSettings settings;
   late final NyxPluginUi ui;
   late final NyxPluginResources resources;
+  late final NyxPluginPersonas personas;
+  late final NyxPluginCharacters characters;
+  late final NyxPluginModels models;
+  late final NyxPluginDisplay display;
+  late final NyxPluginScripts scripts;
   late final NyxPluginCommands commands;
   late final NyxPluginExtensionPoints extensions;
   late final NyxPluginPeers plugins;
@@ -726,6 +1057,20 @@ final class NyxPluginHostContext {
   Future<T> _write<T>(String permission, Future<T> Function() operation) async {
     _requireActive();
     return _call(permission, operation);
+  }
+
+  /// 在一次插件请求期间绑定宿主取消条件；嵌套请求条件按 AND 组合。
+  Future<T> runWithRequestCurrent<T>(
+    bool Function() current,
+    Future<T> Function() operation,
+  ) {
+    final parent = Zone.current[_requestCurrentZoneKey];
+    bool guarded() =>
+        (parent is bool Function() ? parent() : true) && current();
+    return runZoned(
+      () => operation(),
+      zoneValues: {_requestCurrentZoneKey: guarded},
+    );
   }
 }
 
@@ -978,6 +1323,57 @@ final class NyxPluginVariables {
   );
 
   /// 回调在队列外执行；读取时固定 owner，提交时校验取消、租约与版本。
+  Future<Map<String, Object?>> readMessage(
+    String messageId, {
+    int? swipeIndex,
+  }) async {
+    _requirePermission('variables.read');
+    NyxPluginChat._checkId(messageId);
+    if (swipeIndex != null) {
+      RangeError.checkValueInInterval(swipeIndex, 0, 63, 'swipeIndex');
+    }
+    final ports = _ports;
+    if (ports is! NyxPluginMessageVariablePorts) {
+      throw UnsupportedError('宿主尚未提供消息变量能力');
+    }
+    final messagePorts = ports as NyxPluginMessageVariablePorts;
+    return _run(
+      'variables.read',
+      () => messagePorts
+          .readMessageVariables(_access, messageId, swipeIndex: swipeIndex)
+          .then(_copyMap),
+    );
+  }
+
+  Future<void> replaceMessage(
+    String messageId,
+    Map<String, Object?> values, {
+    int? swipeIndex,
+  }) async {
+    _requirePermission('variables.write');
+    _requireActiveAccess(_access);
+    NyxPluginChat._checkId(messageId);
+    if (swipeIndex != null) {
+      RangeError.checkValueInInterval(swipeIndex, 0, 63, 'swipeIndex');
+    }
+    final ports = _ports;
+    if (ports is! NyxPluginMessageVariablePorts) {
+      throw UnsupportedError('宿主尚未提供消息变量能力');
+    }
+    final snapshot = _copyMap(values);
+    final messagePorts = ports as NyxPluginMessageVariablePorts;
+    await _run(
+      'variables.write',
+      () => messagePorts.replaceMessageVariables(
+        _access,
+        messageId,
+        snapshot,
+        swipeIndex: swipeIndex,
+      ),
+      write: true,
+    );
+  }
+
   Future<void> updateVariablesAsync(
     NyxVariableScope scope,
     Future<Map<String, Object?>> Function(Map<String, Object?> current)
@@ -1667,9 +2063,11 @@ final class NyxPluginResources {
     NyxResourceScope scope = NyxResourceScope.session,
     required int expectedRevision,
     required int expectedCatalogRevision,
+    int? expectedSessionRevision,
   }) {
     final copy = _resourceMap(content);
-    return _writeDocument(
+    var targetSessionRevision = expectedSessionRevision;
+    Future<NyxPluginResourceDocument> write() => _writeDocument(
       scope,
       () => _documents.updateResourceDocument(
         _access,
@@ -1679,8 +2077,28 @@ final class NyxPluginResources {
         scope,
         expectedRevision: expectedRevision,
         expectedCatalogRevision: expectedCatalogRevision,
+        onCommitted: expectedSessionRevision == null
+            ? null
+            : (revision) => targetSessionRevision = revision,
       ),
     );
+    if (expectedSessionRevision == null) return write();
+    if (scope != NyxResourceScope.session ||
+        expectedSessionRevision < 0 ||
+        expectedSessionRevision >= 9007199254740991) {
+      throw ArgumentError('会话资源提交修订无效');
+    }
+    final revisions = _ports;
+    if (revisions is! NyxPluginConversationRevisionPorts) {
+      throw UnsupportedError('宿主未提供会话修订检查');
+    }
+    return _access.runWithCurrentCheck(() {
+      if ((revisions as NyxPluginConversationRevisionPorts)
+              .readConversationRevision(_access) !=
+          targetSessionRevision) {
+        throw StateError('conflict');
+      }
+    }, write);
   }
 
   Future<void> delete(
@@ -1806,8 +2224,10 @@ void _requireActiveAccess(NyxPluginAccess access) {
 }
 
 final class NyxPluginFiles {
-  const NyxPluginFiles._(this._read);
+  const NyxPluginFiles._(this._access, this._ports, this._read);
 
+  final NyxPluginAccess _access;
+  final NyxPluginHostPorts _ports;
   final Future<List<int>> Function(String path) _read;
 
   /// 只读当前包资产，拒绝绝对路径、跳级、路径编码和平台路径分隔符。
@@ -2084,6 +2504,41 @@ final class NyxPluginExtensionPoints {
     _runtime._slotsChanged(_entry);
   }
 
+  /// 相同 ID 的新注册替换本租约的旧注册，并关闭它创建的连接。
+  void registerScriptSandbox(NyxScriptSandboxRuntime value, {Object? owner}) {
+    _host._access._check();
+    final id = value.id;
+    final protocols = Set<String>.unmodifiable(value.protocols);
+    if (!RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id) ||
+        protocols.isEmpty ||
+        protocols.length > 64 ||
+        protocols.any((value) => value.isEmpty || value.length > 128)) {
+      throw ArgumentError('沙箱 ID 或协议无效');
+    }
+    final previous = _entry.scriptSandboxes[id];
+    _entry.scriptSandboxes[id] = _ScriptSandboxRegistration(
+      value,
+      protocols,
+      owner,
+    );
+    previous?.close();
+    _runtime._slotsChanged(_entry);
+  }
+
+  /// 文档清理可提供 owner，确保旧文档仅移除自己登记的运行时。
+  bool unregisterScriptSandbox(String id, {Object? owner}) {
+    _host._access._check();
+    final registration = _entry.scriptSandboxes[id];
+    if (registration == null ||
+        (owner != null && !identical(registration.owner, owner))) {
+      return false;
+    }
+    _entry.scriptSandboxes.remove(id);
+    registration.close();
+    _runtime._slotsChanged(_entry);
+    return true;
+  }
+
   /// 只移除本插件登记的扩展，不影响其他插件；同类同 ID 可再次注册。
   bool unregister(String kind, String id) {
     _host._access._check();
@@ -2114,10 +2569,16 @@ final class NyxPluginExtensionPoints {
       case 'cardRuntime':
         removed = _entry.cardRuntimes.remove(id) != null;
         _entry.cardRuntimeRegistrations.remove(id);
+      case 'scriptSandbox':
+        return unregisterScriptSandbox(id);
       case 'importer':
-        removed = _entry.importers.remove(id);
+        removed = _entry.importers.remove(id) != null;
         if (removed) {
-          NyxImporterRegistry.instance.unregister(_host.pluginId, id);
+          NyxImporterRegistry.instance.unregister(
+            _host.pluginId,
+            id,
+            owner: _entry,
+          );
         }
       default:
         throw ArgumentError.value(kind, 'kind', '未知扩展类型');
@@ -2126,11 +2587,11 @@ final class NyxPluginExtensionPoints {
     return removed;
   }
 
-  /// 导入发生在会话外，登记到全局导入器目录，租约撤销时移除。
+  /// 导入器随运行实例一起发布，租约撤销时移除该实例的登记。
   void registerImporter(NyxImporter value) {
     _host._access._check();
-    _entry.importers.add(value.id);
-    NyxImporterRegistry.instance.register(_host.pluginId, value);
+    _entry.importers[value.id] = value;
+    if (_host._access._active) _entry.publishImporter(value);
   }
 }
 
@@ -2145,11 +2606,199 @@ final class NyxSessionLayerPresentRequest {
   String get pluginId => _entry.release.manifest.id;
 }
 
+final class _ScriptSandboxRegistration {
+  _ScriptSandboxRegistration(this.runtime, this.protocols, this.owner);
+
+  final NyxScriptSandboxRuntime runtime;
+  final Set<String> protocols;
+  final Object? owner;
+  final connections = <NyxScriptSandboxConnection>{};
+
+  void close() {
+    for (final connection in connections.toList()) {
+      connection.close();
+    }
+  }
+}
+
+/// 宿主持有的沙箱连接。卡片或承载文档切换时由其所有者同步关闭。
+final class NyxScriptSandboxConnection {
+  NyxScriptSandboxConnection._(this._entry, this._registration, this.request);
+
+  final _RuntimePlugin _entry;
+  final _ScriptSandboxRegistration _registration;
+  final NyxScriptSandboxRequest request;
+  final _pending = <Completer<void>>{};
+  Future<void>? _attaching;
+  bool _closed = false;
+
+  String get pluginId => _entry.release.manifest.id;
+  bool get isCurrent => !_closed && _entry.access.isCurrent;
+  bool get handlesStaticClicks => switch (_registration.runtime) {
+    NyxScriptSandboxStaticClicks(:final handlesStaticClicks) =>
+      handlesStaticClicks,
+    _ => false,
+  };
+  bool get handlesStaticDocuments => switch (_registration.runtime) {
+    NyxScriptSandboxStaticDocuments(:final handlesStaticDocuments) =>
+      handlesStaticDocuments,
+    _ => false,
+  };
+
+  /// 每个连接只挂载一次。挂载失败时关闭连接，由宿主按需重新打开。
+  Future<void> attach() async {
+    _check();
+    await (_attaching ??= Future<void>.microtask(_attach));
+    _check();
+  }
+
+  Future<void> _attach() async {
+    try {
+      await _call<void>((request) async {
+        await _registration.runtime.attach(request);
+      });
+    } on Object {
+      close();
+      rethrow;
+    }
+  }
+
+  /// 挂载完成后交给当前运行时处理，JSON 输入和回复均复制后跨越边界。
+  Future<Object?> sendMessage(
+    Map<String, Object?> message, {
+    bool Function()? isCurrent,
+    Future<void>? revoked,
+  }) async {
+    _check();
+    final input = _peerJson(message) as Map<String, Object?>;
+    return _call<Object?>(
+      (request) async {
+        await attach();
+        _entry.access.checkCurrent();
+        if (isCurrent?.call() == false) {
+          throw const PluginStateException(PluginStateIssue.stale);
+        }
+        final output = await _registration.runtime.handleMessage(
+          request,
+          input,
+        );
+        _entry.access.checkCurrent();
+        return _peerJson(output, response: true);
+      },
+      isCurrent: isCurrent,
+      revoked: revoked,
+    );
+  }
+
+  /// 由展示宿主调用，并绑定当前连接与发起点击的静态帧。
+  Future<String?> resolveStaticClick(
+    String source, {
+    required bool Function() isCurrent,
+    Future<void>? revoked,
+  }) async {
+    final Object runtime = _registration.runtime;
+    if (runtime is! NyxScriptSandboxStaticClicks ||
+        !runtime.handlesStaticClicks) {
+      return null;
+    }
+    return _call<String?>(
+      (request) async => runtime.resolveStaticClick(request, source),
+      isCurrent: isCurrent,
+      revoked: revoked,
+    );
+  }
+
+  /// 静态处理使用独立调用租约，不启动卡片文档脚本或后台脚本。
+  Future<String?> renderStaticDocument(
+    NyxScriptSandboxStaticDocument document, {
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  }) async {
+    final Object runtime = _registration.runtime;
+    if (runtime is! NyxScriptSandboxStaticDocuments ||
+        !runtime.handlesStaticDocuments) {
+      return null;
+    }
+    return _call<String?>(
+      (request) async => runtime.renderStaticDocument(request, document),
+      isCurrent: isCurrent,
+      revoked: revoked,
+    );
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _registration.connections.remove(this);
+    for (final call in _pending) {
+      if (!call.isCompleted) call.complete();
+    }
+    _pending.clear();
+  }
+
+  void _check() {
+    if (!isCurrent) throw const PluginStateException(PluginStateIssue.stale);
+    _entry.access._check();
+  }
+
+  Future<T> _call<T>(
+    Future<T> Function(NyxScriptSandboxRequest request) invoke, {
+    bool Function()? isCurrent,
+    Future<void>? revoked,
+  }) async {
+    _check();
+    final ended = Completer<void>();
+    _pending.add(ended);
+    if (revoked != null) {
+      unawaited(
+        revoked.then((_) {
+          if (!ended.isCompleted) ended.complete();
+        }),
+      );
+    }
+    bool current() =>
+        this.isCurrent &&
+        !ended.isCompleted &&
+        _pending.contains(ended) &&
+        (isCurrent?.call() ?? true);
+    try {
+      if (!current()) throw const PluginStateException(PluginStateIssue.stale);
+      final result = await Future.any<T>([
+        ended.future.then<T>(
+          (_) => throw const PluginStateException(PluginStateIssue.stale),
+        ),
+        Future<T>.sync(
+          () => _entry.host.runWithRequestCurrent(
+            current,
+            () => invoke(
+              NyxScriptSandboxRequest(
+                sessionId: request.sessionId,
+                cardId: request.cardId,
+                protocol: request.protocol,
+                sandboxId: request.sandboxId,
+                isCurrent: current,
+                revoked: ended.future,
+              ),
+            ),
+          ),
+        ),
+      ]);
+      _check();
+      if (!current()) throw const PluginStateException(PluginStateIssue.stale);
+      return result;
+    } finally {
+      _pending.remove(ended);
+      if (!ended.isCompleted) ended.complete();
+    }
+  }
+}
+
 final class _RuntimePlugin {
-  _RuntimePlugin(this.release, this.access);
+  _RuntimePlugin(this.release, this.access, this.applicationScoped);
 
   final NyxPluginRelease release;
   final NyxPluginAccess access;
+  final bool applicationScoped;
   final slots = <String, PluginSlotContribution>{};
   final commands = <String, NyxPluginCommand>{};
   final peerServices = <String, _PeerServiceRegistration>{};
@@ -2175,9 +2824,24 @@ final class _RuntimePlugin {
   final exporters = <String, NyxExporter>{};
   final cardRuntimes = <String, NyxCardRuntime>{};
   final cardRuntimeRegistrations = <String, Object>{};
-  final importers = <String>{};
+  final scriptSandboxes = <String, _ScriptSandboxRegistration>{};
+  final importers = <String, NyxImporter>{};
+
+  void publishImporter(NyxImporter importer) {
+    NyxImporterRegistry.instance.register(
+      release.manifest.id,
+      importer,
+      owner: this,
+      applicationScoped: applicationScoped,
+    );
+  }
 
   void revoke() {
+    NyxImporterRegistry.instance.unregisterPlugin(
+      release.manifest.id,
+      owner: this,
+    );
+    importers.clear();
     _domainExtensions.dispose();
     variableProjections.clear();
     ruleInterpreters.clear();
@@ -2198,14 +2862,14 @@ final class _RuntimePlugin {
     exporters.clear();
     cardRuntimes.clear();
     cardRuntimeRegistrations.clear();
-    if (importers.isNotEmpty) {
-      NyxImporterRegistry.instance.unregisterPlugin(release.manifest.id);
-      importers.clear();
+    for (final registration in scriptSandboxes.values) {
+      registration.close();
     }
+    scriptSandboxes.clear();
   }
 }
 
-/// 一个注册表只承载一个会话。启动失败时保留既有运行实例和槽位。
+/// 注册表承载一个运行作用域。启动失败时保留既有运行实例和贡献。
 final class NyxPluginRuntimeRegistry {
   NyxPluginRuntimeRegistry({
     required this.sessionId,
@@ -2213,6 +2877,7 @@ final class NyxPluginRuntimeRegistry {
     required this._stateRepository,
     required this._ports,
     required this._startPlugin,
+    this._applicationScoped = false,
   }) {
     PluginStateScope(sessionId: sessionId, pluginId: 'nyx', digest: '0' * 64);
   }
@@ -2222,6 +2887,7 @@ final class NyxPluginRuntimeRegistry {
   final PluginSessionStateRepository _stateRepository;
   final NyxPluginHostPorts _ports;
   final NyxPluginEntrypoint _startPlugin;
+  final bool _applicationScoped;
   final _changes = StreamController<int>.broadcast();
   final _starting = <_RuntimePlugin>{};
   Map<String, _RuntimePlugin> _active = {};
@@ -2234,11 +2900,29 @@ final class NyxPluginRuntimeRegistry {
   final _peerCalls = <String, NyxPluginCallContext>{};
   int _peerServiceSequence = 0;
   int _peerRequestSequence = 0;
+  int _sandboxSequence = 0;
 
   Stream<int> get changes => _changes.stream;
+
+  /// 展示宿主用来重读插件静态文档，订阅仅覆盖当前会话的内容变更。
+  Stream<void> get sandboxContentChanges => _eventBus
+      .subscribe('*', sessionId: sessionId)
+      .where(
+        (event) => const {
+          'chat.session.changed',
+          'conversation.changed',
+          'resources.changed',
+          'variables.changed',
+          'chat.swipe.changed',
+        }.contains(event.topic),
+      )
+      .map((_) {});
+
   int get revision => _revision;
   Set<String> get activePluginIds => Set.unmodifiable(_active.keys);
   NyxPluginOverlay? get overlay => _overlay;
+
+  NyxPluginHostContext? contextFor(String pluginId) => _active[pluginId]?.host;
 
   NyxSessionLayerPresentRequest? _presentRequest;
 
@@ -2314,7 +2998,14 @@ final class NyxPluginRuntimeRegistry {
   /// 返回 null 表示核心自行处理；所需插件未启用时 runtime 为 null。
   NyxCardRuntimeResolution? cardRuntimeFor(NyxCardRuntimeRequest request) {
     final required = request.requires;
-    for (final item in cardRuntimes) {
+    final candidates = cardRuntimes.toList()
+      ..sort((a, b) {
+        final surface = (a.value is NyxCardRuntimeSurface ? 0 : 1).compareTo(
+          b.value is NyxCardRuntimeSurface ? 0 : 1,
+        );
+        return surface != 0 ? surface : a.pluginId.compareTo(b.pluginId);
+      });
+    for (final item in candidates) {
       if (required != null && required.isNotEmpty
           ? item.pluginId == required
           : item.value.protocols.contains(request.protocol)) {
@@ -2329,6 +3020,43 @@ final class NyxPluginRuntimeRegistry {
     return required == null || required.isEmpty
         ? null
         : NyxCardRuntimeResolution(required, null);
+  }
+
+  /// 从已激活的注册中选择协议提供者。宿主可为当前卡指定来源插件。
+  /// 无匹配返回 null，多个匹配按插件 ID、运行时 ID 升序选取。
+  NyxScriptSandboxConnection? openScriptSandbox({
+    required String cardId,
+    required String protocol,
+    String? pluginId,
+  }) {
+    if (_disposed) throw const PluginStateException(PluginStateIssue.stale);
+    final pluginIds = pluginId == null
+        ? (_active.keys.toList()..sort())
+        : [pluginId];
+    for (final id in pluginIds) {
+      final entry = _active[id];
+      if (entry == null || !entry.access.isCurrent || !entry.access._active) {
+        continue;
+      }
+      final registrations = entry.scriptSandboxes;
+      for (final runtimeId in registrations.keys.toList()..sort()) {
+        final registration = registrations[runtimeId]!;
+        if (!registration.protocols.contains(protocol)) continue;
+        final connection = NyxScriptSandboxConnection._(
+          entry,
+          registration,
+          NyxScriptSandboxRequest(
+            sessionId: sessionId,
+            cardId: cardId,
+            protocol: protocol,
+            sandboxId: 'sandbox-${++_sandboxSequence}',
+          ),
+        );
+        registration.connections.add(connection);
+        return connection;
+      }
+    }
+    return null;
   }
 
   Future<void> activate(NyxPluginRelease release) => reconcile([
@@ -2416,7 +3144,7 @@ final class NyxPluginRuntimeRegistry {
             digest: release.digest,
           ),
         );
-        final entry = _RuntimePlugin(release, access);
+        final entry = _RuntimePlugin(release, access, _applicationScoped);
         entry.host = NyxPluginHostContext._(
           release: release,
           access: access,
@@ -2443,8 +3171,14 @@ final class NyxPluginRuntimeRegistry {
           if (!identical(next[entry.key], entry.value)) entry.value.revoke();
         }
         for (final entry in next.values) {
+          final newlyActive = !entry.access._active;
           entry.access._activate();
           entry.publishDomainExtensions();
+          if (newlyActive) {
+            for (final importer in entry.importers.values) {
+              entry.publishImporter(importer);
+            }
+          }
         }
         _clearStaleOverlay();
         _notify();
@@ -2482,8 +3216,17 @@ final class NyxPluginRuntimeRegistry {
         throw PluginPackageException('dependency', '运行列表缺少插件依赖：$id');
       }
       for (final dependency
-          in release.manifest.contributions.dependencies.keys) {
-        visit(dependency);
+          in release.manifest.contributions.dependencies.entries) {
+        visit(dependency.key);
+        if (!acceptsPluginDependencyVersion(
+          byId[dependency.key]!.manifest.version,
+          dependency.value,
+        )) {
+          throw PluginPackageException(
+            'dependency_version',
+            '插件 $id 需要 ${dependency.key} ${dependency.value}',
+          );
+        }
       }
       visiting.remove(id);
       visited.add(id);

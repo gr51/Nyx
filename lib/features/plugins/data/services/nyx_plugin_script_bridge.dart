@@ -7,12 +7,15 @@ import 'package:flutter/services.dart';
 import '../../../chat_resources/data/services/resource_catalog_mapper.dart';
 import '../../../chat_resources/domain/models/resource_catalog_snapshot.dart';
 import '../../../chat_resources/domain/repositories/resource_catalog_repository.dart';
+import '../../../library/data/services/nyx_character_import.dart';
+import '../../../stories/data/services/chat_import_draft_codec.dart';
 import '../../../tables/domain/models/table_batch.dart';
 import '../../../tables/domain/models/table_row.dart';
 import '../../domain/extensions/nyx_plugin_extensions.dart';
 import 'nyx_declarative_extensions.dart';
 import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/models/plugin_package.dart';
+import '../../domain/repositories/plugin_file_repository.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../../domain/services/nyx_event_bus.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
@@ -24,6 +27,9 @@ part 'nyx_plugin_script_bridge_peers.dart';
 part 'nyx_plugin_script_bridge_utilities.dart';
 part 'nyx_plugin_script_bridge_resources.dart';
 part 'nyx_plugin_script_bridge_tools.dart';
+part 'nyx_plugin_script_bridge_conversation.dart';
+part 'nyx_plugin_script_bridge_shared_documents.dart';
+part 'nyx_plugin_script_bridge_imports.dart';
 
 /// 每个脚本文档持有独立桥；dispose 不负责撤销调用方拥有的宿主。
 final class NyxPluginScriptBridge {
@@ -84,18 +90,32 @@ final class NyxPluginScriptBridge {
         _check();
         return result;
       }
+      final leaseId = _nullableString(args, 'callbackLeaseId');
+      final lease = leaseId == null ? null : _callbackCalls[leaseId];
+      bool current() =>
+          _current &&
+          (leaseId == null ||
+              lease != null &&
+                  identical(_callbackCalls[leaseId], lease) &&
+                  lease.isRequestCurrent?.call() == true);
+      if (!current()) throw _failure('stale_context');
+      args.remove('callbackLeaseId');
       if (_pending >= _maxPending) throw _failure('pending_limit');
       call = Completer<Object?>();
       _calls.add(call);
       final active = call;
       unawaited(
         Future<Object?>.sync(
-          () => _dispatch(operation, _map(_bytes.resolve(args))),
+          () => _host.runWithRequestCurrent(
+            current,
+            () => _dispatch(operation, _map(_bytes.resolve(args))),
+          ),
         ).then(
           (value) {
             if (active.isCompleted) return;
             try {
               _check();
+              if (!current()) throw _failure('stale_context');
               active.complete(_json(value));
             } on Object catch (error) {
               active.completeError(_sanitize(error));
@@ -104,7 +124,7 @@ final class NyxPluginScriptBridge {
           onError: (Object error, StackTrace _) {
             if (!active.isCompleted) {
               active.completeError(
-                _current ? _sanitize(error) : _failure('stale_context'),
+                current() ? _sanitize(error) : _failure('stale_context'),
               );
             }
           },
@@ -133,8 +153,10 @@ final class NyxPluginScriptBridge {
         return {
           'abiVersion': NyxPluginHostContext.abiVersion,
           'pluginId': _host.pluginId,
+          'digest': _host.release.digest,
           'sessionId': _host.sessionId,
           'manifest': _host.release.manifest.toJson(),
+          'capabilities': _host.capabilities,
         };
       case 'events.subscribe':
       case 'events.on':
@@ -217,16 +239,27 @@ final class NyxPluginScriptBridge {
       case 'ui.dismissOverlay':
         return _host.ui.dismissOverlay(_nullableString(args, 'id'));
       default:
+        if (operation.startsWith('imports.')) {
+          return _importsOperation(operation, args);
+        }
+        if (operation == 'display.format' || operation == 'display.refresh') {
+          return _displayOperation(operation, args);
+        }
+        if (operation.startsWith('conversation.')) {
+          return _conversationOperation(operation, args);
+        }
         if (operation.startsWith('tools.')) {
           return _toolOperation(operation, args);
         }
         if (operation.startsWith('plugins.')) return _peers(operation, args);
+        if (operation.startsWith('sharedDocuments.')) return _sharedDocuments(operation, args);
         if (operation.startsWith('records.')) return _records(operation, args);
         if (operation.startsWith('macros.')) return _macros(operation, args);
         if (operation.startsWith('extensions.')) {
           return _extension(operation, args);
         }
         if (operation == 'character.read' ||
+            operation.startsWith('characters.documents.') ||
             operation.startsWith('resources.') &&
                 operation != 'resources.read' &&
                 operation != 'resources.requestOverrides') {
@@ -299,7 +332,10 @@ final class NyxPluginScriptBridge {
         () => runZoned(() {
           _check();
           if (!identical(_tasks[id], task)) throw _failure('cancelled');
-          return run();
+          return _host.runWithRequestCurrent(
+            () => _current && !task.cancelled,
+            run,
+          );
         }, zoneValues: {_scriptTaskZone: task}),
       ).then(
         (value) => _finishTask(id, task, value: value),
@@ -370,7 +406,10 @@ final class NyxPluginScriptBridge {
     return true;
   }
 
-  Future<void> _send(Map<String, Object?> event) async {
+  Future<void> _send(
+    Map<String, Object?> event, {
+    bool Function()? isPending,
+  }) async {
     _check();
     final copy = _json(event) as Map<String, Object?>;
     while (_queuedEvents >= 64) {
@@ -380,6 +419,7 @@ final class NyxPluginScriptBridge {
       await waiter.future;
       _check();
     }
+    if (isPending?.call() == false) return;
     _queuedEvents++;
     try {
       final delivered = await _publishEvent(copy);
@@ -408,6 +448,8 @@ final class NyxPluginScriptBridge {
     String callbackId,
     Map<String, Object?> arguments, {
     Future<void>? revoked,
+    bool Function()? isRequestCurrent,
+    bool jsonOnly = false,
     Duration timeout = const Duration(seconds: 30),
   }) async {
     _check();
@@ -417,6 +459,8 @@ final class NyxPluginScriptBridge {
     final pending = _ScriptCallbackCall(
       callbackId,
       Zone.current[_scriptTaskZone] as _ScriptTask?,
+      jsonOnly: jsonOnly,
+      isRequestCurrent: isRequestCurrent,
     );
     _callbackCalls[id] = pending;
     pending.timer = Timer(timeout, () {
@@ -445,7 +489,11 @@ final class NyxPluginScriptBridge {
         'id': id,
         'callbackId': callbackId,
         'arguments': arguments,
-      }).catchError((Object error) {
+        if (jsonOnly) 'jsonOnly': true,
+        if (isRequestCurrent != null) 'requestScoped': true,
+      }, isPending: () => identical(_callbackCalls[id], pending)).catchError((
+        Object error,
+      ) {
         if (_callbackCalls.remove(id) == pending &&
             !pending.result.isCompleted) {
           pending.timer?.cancel();
@@ -473,7 +521,10 @@ final class NyxPluginScriptBridge {
     if (ok) {
       try {
         pending.task?.check();
-        pending.result.complete(_bytes.resolve(args['value']));
+        final value = args['value'];
+        pending.result.complete(
+          pending.jsonOnly ? value : _bytes.resolve(value),
+        );
       } on Object catch (error) {
         pending.result.completeError(_sanitize(error));
       }
@@ -558,7 +609,7 @@ final class NyxPluginScriptBridge {
               registrationId: _registrationVersions[key],
             );
           } else {
-            _host.extensions.unregister(kind, id);
+            _unregisterScriptExtension(kind, id);
           }
         } on Object {
           /* 宿主撤销流程可先于文档清理。 */
@@ -587,9 +638,16 @@ final class _ScriptTask {
 }
 
 final class _ScriptCallbackCall {
-  _ScriptCallbackCall(this.callbackId, this.task);
+  _ScriptCallbackCall(
+    this.callbackId,
+    this.task, {
+    required this.jsonOnly,
+    this.isRequestCurrent,
+  });
   final String callbackId;
   final _ScriptTask? task;
+  final bool jsonOnly;
+  final bool Function()? isRequestCurrent;
   final result = Completer<Object?>();
   Timer? timer;
 }
@@ -634,11 +692,23 @@ const _safeCodes = {
   'revision_conflict',
   'tool_denied',
   'tool_unavailable',
+  'permission_denied',
   'invalid_tool_call',
   'agent_timeout',
   'agent_history_limit',
 };
 PlatformException _sanitize(Object error) {
+  if (error is PluginFileException) {
+    return _failure(switch (error.issue) {
+      PluginFileIssue.invalidPath ||
+      PluginFileIssue.invalidMetadata => 'invalid_arguments',
+      PluginFileIssue.limit => 'response_too_large',
+      PluginFileIssue.corrupt => 'invalid_state',
+      PluginFileIssue.conflict => 'resource_conflict',
+      PluginFileIssue.stale => 'stale_context',
+      PluginFileIssue.unavailable => 'operation_failed',
+    });
+  }
   if (error is ResourceCatalogException) {
     return _failure(switch (error.issue) {
       ResourceCatalogIssue.conflict => 'resource_conflict',
@@ -723,6 +793,8 @@ int? _integer(Map<String, Object?> a, String k) {
   if (v is! int) throw _failure('invalid_arguments');
   return v;
 }
+
+int? _nullableInteger(Map<String, Object?> a, String k) => _integer(a, k);
 
 bool _boolean(Map<String, Object?> a, String k, [bool? fallback]) {
   final v = a[k] ?? fallback;

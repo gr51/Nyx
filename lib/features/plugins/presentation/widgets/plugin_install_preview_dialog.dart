@@ -51,6 +51,13 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               ),
             ],
+            if (manifest.sessionAutoStart) ...[
+              const SizedBox(height: 4),
+              Text(
+                '启用后在聊天会话中自动运行',
+                style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
+              ),
+            ],
             if (manifest.capabilities.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(

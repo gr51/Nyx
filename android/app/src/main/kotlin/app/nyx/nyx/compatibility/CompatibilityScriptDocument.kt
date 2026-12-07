@@ -22,7 +22,7 @@ internal fun compatibilityScriptDocument(
     val html = document.html.trim()
     val at = compatibilityHeadInsertionIndex(html)
     val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
-    // 酒馆助手的后台脚本都是模块。独立响应不经过 HTML script tokenizer，也不把源码拼进各个文档。
+    // 后台模块使用独立响应加载，源码不经过 HTML script tokenizer。
     val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
     val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
     if (offlineLibraries.isEmpty()) return content
@@ -603,7 +603,7 @@ internal fun compatibilityScriptPrelude(
     if (data.kind === 'viewport' && Number.isFinite(data.height) && data.height >= 1 && data.height <= maxViewport) {
       if (lastViewport === data.height) return;
       lastViewport = data.height;
-      document.documentElement.style.setProperty('--TH-viewport-height', (data.height / 100) + 'px');
+      document.documentElement.style.setProperty('--nyx-viewport-unit', (data.height / 100) + 'px');
       document.documentElement.style.setProperty('--nyx-viewport-height', data.height + 'px');
       schedule(); return;
     }

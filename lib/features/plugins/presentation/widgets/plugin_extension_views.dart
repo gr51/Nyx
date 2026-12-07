@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/extensions/nyx_plugin_extensions.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
 import 'plugin_sandbox_html.dart';
+import 'plugin_script_sandbox.dart';
 import 'plugin_session_routes.dart';
 import 'plugin_slot_host.dart';
 
@@ -18,15 +19,61 @@ typedef PluginMarkdownBuilder = Widget Function(
 Widget buildPluginContent(
   BuildContext context,
   NyxRenderedContent content,
-  PluginMarkdownBuilder markdown,
-) => switch (content) {
+  PluginMarkdownBuilder markdown, {
+  String? pluginId,
+  String? cardId,
+  String? protocol,
+  NyxPluginRuntimeRegistry? registry,
+  bool Function()? isCurrent,
+}) => switch (content) {
   NyxMarkdownContent(markdown: final text) => markdown(context, text),
   NyxHtmlContent(:final html) => PluginSandboxHtml(html: html),
+  NyxScriptSandboxContent(:final document) => _buildScriptSandbox(
+    context,
+    document,
+    pluginId: pluginId,
+    cardId: cardId,
+    protocol: protocol,
+    registry: registry,
+    isCurrent: isCurrent,
+  ),
   NyxWidgetContent(:final build) => switch (build(context)) {
     final Widget widget => widget,
     _ => const SizedBox.shrink(),
   },
 };
+
+Widget _buildScriptSandbox(
+  BuildContext context,
+  NyxScriptSandboxDocument document, {
+  String? pluginId,
+  String? cardId,
+  String? protocol,
+  NyxPluginRuntimeRegistry? registry,
+  bool Function()? isCurrent,
+}) {
+  final scope = PluginSlotScope.maybeOf(context);
+  final owner = registry ?? scope?.registry;
+  final binding = scope?.readSandboxCard?.call();
+  final card = cardId ?? binding?.cardId;
+  final trustedProtocol = protocol ?? binding?.protocol;
+  if (document.useConversationDocuments ||
+      owner == null ||
+      pluginId == null ||
+      card == null ||
+      isCurrent == null ||
+      trustedProtocol != document.protocol) {
+    return const SizedBox.shrink();
+  }
+  return PluginScriptSandbox(
+    registry: owner,
+    pluginId: pluginId,
+    cardId: card,
+    protocol: trustedProtocol!,
+    document: document,
+    isCurrent: isCurrent,
+  );
+}
 
 /// 按优先级询问消息渲染器，首个返回内容的渲染器替换正文；无渲染器时走 [fallback]。
 class PluginMessageBody extends StatefulWidget {
@@ -49,6 +96,7 @@ class _PluginMessageBodyState extends State<PluginMessageBody> {
   NyxPluginRuntimeRegistry? _registry;
   StreamSubscription<int>? _changes;
   NyxRenderedContent? _content;
+  NyxRegisteredExtension<NyxMessageRenderer>? _contentOwner;
   int _generation = 0;
 
   @override
@@ -78,6 +126,7 @@ class _PluginMessageBodyState extends State<PluginMessageBody> {
   void _refresh({bool notify = false}) {
     final generation = ++_generation;
     _content = null;
+    _contentOwner = null;
     final registry = _registry;
     final result = registry == null
         ? null
@@ -130,17 +179,24 @@ class _PluginMessageBodyState extends State<PluginMessageBody> {
       if (result is Future<NyxRenderedContent?>) {
         return result.then(
           (content) {
-            if (!registered()) return null;
-            return content ??
-                _render(registry, renderers, index + 1, generation, message);
+            if (!mounted || generation != _generation || !registered()) {
+              return null;
+            }
+            if (content != null) {
+              _contentOwner = item;
+              return content;
+            }
+            return _render(registry, renderers, index + 1, generation, message);
           },
           onError: (Object _, StackTrace _) =>
               _render(registry, renderers, index + 1, generation, message),
         );
       }
-      return registered() && result != null
-          ? result
-          : _render(registry, renderers, index + 1, generation, message);
+      if (registered() && result != null) {
+        _contentOwner = item;
+        return result;
+      }
+      return _render(registry, renderers, index + 1, generation, message);
     } on Object {
       return _render(registry, renderers, index + 1, generation, message);
     }
@@ -157,9 +213,32 @@ class _PluginMessageBodyState extends State<PluginMessageBody> {
   @override
   Widget build(BuildContext context) {
     final content = _content;
+    final owner = _contentOwner;
+    final generation = _generation;
+    final registry = _registry;
+    final scope = PluginSlotScope.maybeOf(context);
+    final card = scope?.readSandboxCard?.call();
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        owner != null &&
+        registry != null &&
+        identical(_registry, registry) &&
+        registry.messageRenderers.any(
+          (item) =>
+              item.pluginId == owner.pluginId &&
+              identical(item.value, owner.value),
+        ) &&
+        scope?.readSandboxCard?.call() == card;
     return content == null
         ? widget.fallback(context)
-        : buildPluginContent(context, content, widget.markdown);
+        : buildPluginContent(
+            context,
+            content,
+            widget.markdown,
+            pluginId: owner?.pluginId,
+            isCurrent: current,
+          );
   }
 }
 
@@ -278,6 +357,7 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
             ? _content(route, layer)
             : PluginSlotScope(
                 registry: registry,
+                readSandboxCard: scope?.readSandboxCard,
                 onSuggestionSelected: scope?.onSuggestionSelected,
                 child: Builder(builder: (inner) => _content(inner, layer)),
               ),
@@ -403,7 +483,27 @@ class _PluginLayerContentState extends State<_PluginLayerContent> {
   Widget build(BuildContext context) {
     final content = _content;
     if (content != null) {
-      return buildPluginContent(context, content, widget.markdown);
+      final registry = _registry;
+      final layer = widget.layer;
+      final owner = registry?.sessionLayers
+          .where((item) => identical(item.value, layer))
+          .firstOrNull;
+      final generation = _generation;
+      final scope = PluginSlotScope.maybeOf(context);
+      final card = scope?.readSandboxCard?.call();
+      bool current() =>
+          mounted &&
+          generation == _generation &&
+          identical(widget.layer, layer) &&
+          _registered(layer) &&
+          scope?.readSandboxCard?.call() == card;
+      return buildPluginContent(
+        context,
+        content,
+        widget.markdown,
+        pluginId: owner?.pluginId,
+        isCurrent: current,
+      );
     }
     return _failed ? const Text('插件内容加载失败') : const SizedBox.shrink();
   }

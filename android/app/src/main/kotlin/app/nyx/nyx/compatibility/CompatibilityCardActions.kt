@@ -3,29 +3,17 @@ package app.nyx.nyx.compatibility
 
 internal const val compatibilityCardActions = """
   let pendingAction = null;
-  const literal = match => {
-    if (!match) return null;
-    const [, quote, value] = match;
-    return value.includes(quote) || (quote === '`' && value.includes(String.fromCharCode(36) + '{'))
-      ? null : value;
-  };
-  const legacyReply = handler => {
-    if (!handler || handler.length > 2304) return null;
-    // 只识别完整的字面量调用，不解释表达式、转义、模板插值或其它斜杠命令。
-    const source = handler.trim();
-    const slash = literal(/^(?:(?:window\.)?parent\.|window\.)?triggerSlash\(\s*(['"`])([^\\\r\n]*?)\1\s*\)\s*;?$/.exec(source));
-    if (slash !== null) {
-      const send = /^\/send[ \t]+([^|]+?)\s*\|\s*\/trigger\s*$/.exec(slash.trim());
-      return send && !/^\w+=/.test(send[1]) ? send[1] : null;
-    }
-    return literal(/^(?:(?:window\.)?parent\.|window\.)?TavernHelper\.generate\(\s*\{\s*user_input\s*:\s*(['"`])([^\\\r\n]*?)\1\s*\}\s*\)\s*;?$/.exec(source));
-  };
+  const staticClickHandler = source =>
+    initial.forwardStaticClickHandlers && typeof source === 'string' &&
+    source.length <= 2304 && source.trim() && !source.includes('\x00');
   const cardAction = element => {
     const authored = element.getAttribute('data-nyx-reply');
-    if (authored === null && element.getAttribute('data-nyx-action') === 'continue') return {kind: 'continue'};
-    const reply = authored === null ? legacyReply(element.getAttribute('onclick')) : authored;
-    if (reply === null) return null;
-    const text = reply.trim();
+    if (authored === null) {
+      if (element.getAttribute('data-nyx-action') === 'continue') return {kind: 'continue'};
+      const source = element.getAttribute('onclick');
+      return staticClickHandler(source) ? {kind: 'clickHandler', text: source} : null;
+    }
+    const text = authored.trim();
     return text && text.length <= 2048 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)
       ? {kind: 'reply', text} : null;
   };

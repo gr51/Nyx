@@ -1,0 +1,560 @@
+// 用公开沙箱扩展承载插件的显式脚本文档，复用 Android 文档、后台脚本及逐调用租约。
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/compatibility/android_compatibility_view.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
+import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/core/platform/web_host_port.dart';
+
+import '../../domain/services/nyx_plugin_sdk.dart';
+
+/// 身份由展示宿主传入，不从文档内容或消息参数中读取。
+final class PluginScriptSandbox extends StatefulWidget {
+  const PluginScriptSandbox({
+    super.key,
+    required this.registry,
+    required this.pluginId,
+    required this.cardId,
+    required this.protocol,
+    required this.document,
+    required this.isCurrent,
+    this.conversationProjection,
+    this.conversationMessageIds = const {},
+    this.conversationAssets,
+    this.conversationScripts,
+    this.isFrameCurrent,
+    this.onFailureChanged,
+    this.staticMode = false,
+    this.onAction,
+  });
+
+  final NyxPluginRuntimeRegistry registry;
+  final String pluginId;
+  final String cardId;
+  final String protocol;
+  final NyxScriptSandboxDocument document;
+  final bool Function() isCurrent;
+  final CompatibilityProjection? conversationProjection;
+  final Map<String, String> conversationMessageIds;
+  final CompatibilityAssets? conversationAssets;
+  final CompatibilityBackgroundScriptSet? conversationScripts;
+  final bool Function(CompatibilityFrame)? isFrameCurrent;
+  final ValueChanged<bool>? onFailureChanged;
+  final bool staticMode;
+  final ValueChanged<CompatibilityAction>? onAction;
+
+  @override
+  State<PluginScriptSandbox> createState() => _PluginScriptSandboxState();
+}
+
+final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
+    with WidgetsBindingObserver {
+  final _owner = Object();
+  StreamSubscription<int>? _changes;
+  StreamSubscription<void>? _contentChanges;
+  NyxScriptSandboxConnection? _connection;
+  CompatibilitySurface? _surface;
+  Completer<void>? _staticBatch;
+  CompatibilityProjection? _staticOriginal;
+  CompatibilityProjection? _staticRendered;
+  int _epoch = 0;
+  bool _visible = true;
+  bool _failed = false;
+  double _height = 180;
+
+  bool get _current =>
+      mounted &&
+      _visible &&
+      widget.isCurrent() &&
+      _connection?.isCurrent == true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _visible =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _bindRegistry();
+    _prepare();
+  }
+
+  void _bindRegistry() {
+    unawaited(_changes?.cancel());
+    unawaited(_contentChanges?.cancel());
+    final registry = widget.registry;
+    _changes = widget.registry.changes.listen((_) {
+      if (!mounted || !identical(widget.registry, registry)) return;
+      if (!widget.isCurrent()) {
+        _release();
+        setState(() {});
+      } else if (_connection?.isCurrent != true) {
+        setState(_prepare);
+      }
+    });
+    _contentChanges = registry.sandboxContentChanges.listen((_) {
+      if (mounted &&
+          identical(widget.registry, registry) &&
+          widget.staticMode &&
+          _current) {
+        unawaited(_refreshStatic());
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(PluginScriptSandbox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.registry, widget.registry)) _bindRegistry();
+    if (!widget.isCurrent()) {
+      _release();
+      return;
+    }
+    if (!identical(oldWidget.registry, widget.registry) ||
+        oldWidget.pluginId != widget.pluginId ||
+        oldWidget.cardId != widget.cardId ||
+        oldWidget.protocol != widget.protocol ||
+        oldWidget.staticMode != widget.staticMode ||
+        !identical(oldWidget.document, widget.document) ||
+        !mapEquals(
+          oldWidget.conversationMessageIds,
+          widget.conversationMessageIds,
+        ) ||
+        !identical(oldWidget.conversationAssets, widget.conversationAssets) ||
+        !identical(oldWidget.conversationScripts, widget.conversationScripts) ||
+        !_current) {
+      _prepare();
+    } else {
+      final projection = widget.conversationProjection;
+      if (projection != null &&
+          oldWidget.conversationProjection?.sameAs(projection) != true) {
+        if (widget.staticMode) {
+          unawaited(_refreshStatic());
+        } else {
+          unawaited(_surface?.replaceProjection(_projection(widget.document)));
+        }
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (visible) {
+      if (mounted) setState(_prepare);
+    } else {
+      _release();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _release() {
+    _epoch++;
+    _cancelStaticBatch();
+    _connection?.close();
+    _connection = null;
+    final surface = _surface;
+    _surface = null;
+    surface?.state.removeListener(_changed);
+    surface?.diagnosticRevision.removeListener(_changed);
+    surface?.dispose();
+  }
+
+  void _prepare() {
+    _release();
+    _setFailed(false);
+    _height = 180;
+    if (!_visible ||
+        !widget.isCurrent() ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      final document = widget.document;
+      if (widget.protocol.isEmpty ||
+          widget.protocol.length > 128 ||
+          document.protocol != widget.protocol) {
+        throw const FormatException();
+      }
+      final connection = widget.registry.openScriptSandbox(
+        cardId: widget.cardId,
+        protocol: widget.protocol,
+        pluginId: widget.pluginId,
+      );
+      if (connection == null) throw StateError('unavailable');
+      _connection = connection;
+      final projection = _projection(document);
+      final epoch = _epoch;
+      bool current() =>
+          _current && epoch == _epoch && identical(_connection, connection);
+      if (widget.staticMode) {
+        unawaited(_refreshStatic());
+        return;
+      }
+      final surface = CompatibilitySurface(
+        sessionId: widget.registry.sessionId,
+        epoch: epoch,
+        ownerKey: _owner,
+        projection: projection,
+        assets: widget.conversationAssets ?? CompatibilityAssets(),
+        externalResourcesEnabled: document.externalResourcesEnabled,
+        isCurrent: current,
+        buildBridgeScript: () => _bridge(document.bridgeScript),
+        enabledScriptMethods: const {'sandbox.message'},
+        backgroundScriptSet: CompatibilityBackgroundScriptSet([
+          ...?widget.conversationScripts?.scripts,
+          for (final script in document.backgroundScripts)
+            CompatibilityBackgroundScript(
+              id: script.id,
+              content: script.source,
+              initialData: script.initialData,
+            ),
+        ]),
+        isBackgroundScriptsVisible: current,
+        onLeasedScriptRequest: (frame, _, method, params, lease) =>
+            connection.sendMessage(
+              {
+                'method': method,
+                'params': params,
+                'documentId': lease.identity.documentLeaseId,
+                'frameId': lease.identity.frameId,
+                'requestId': lease.identity.requestId,
+                'messageIndex': frame.messageIndex,
+                'selection': frame.selection,
+              },
+              isCurrent: () =>
+                  current() &&
+                  lease.isCurrent() &&
+                  (widget.isFrameCurrent?.call(frame) ?? true),
+              revoked: lease.ended.then<void>((_) {}),
+            ),
+        onBackgroundScriptRequest: (script, method, params, lease) =>
+            connection.sendMessage(
+              {
+                'method': method,
+                'params': params,
+                'documentId': lease.identity.documentLeaseId,
+                'frameId': lease.identity.frameId,
+                'requestId': lease.identity.requestId,
+                'backgroundScriptId': script.id,
+              },
+              isCurrent: () => current() && lease.isCurrent(),
+              revoked: lease.ended.then<void>((_) {}),
+            ),
+        onReloadRequested: () {
+          if (mounted && current()) {
+            setState(_prepare);
+          }
+        },
+      );
+      _bindSurface(surface);
+    } on Object {
+      _release();
+      _setFailed(true);
+    }
+  }
+
+  void _cancelStaticBatch() {
+    final batch = _staticBatch;
+    _staticBatch = null;
+    _staticOriginal = null;
+    _staticRendered = null;
+    if (batch != null && !batch.isCompleted) batch.complete();
+  }
+
+  Future<void> _refreshStatic() async {
+    final connection = _connection;
+    if (!widget.staticMode || connection == null || !_current) return;
+    _cancelStaticBatch();
+    final batch = Completer<void>();
+    _staticBatch = batch;
+    final epoch = _epoch;
+    CompatibilityProjection? original;
+    bool current() =>
+        _current &&
+        epoch == _epoch &&
+        identical(_connection, connection) &&
+        identical(_staticBatch, batch) &&
+        !batch.isCompleted &&
+        (original?.frames.every(
+              (frame) => widget.isFrameCurrent?.call(frame) ?? true,
+            ) ??
+            true);
+    try {
+      final projection = _projection(widget.document);
+      original = projection;
+      if (!current()) return;
+      final documents = <String, List<String>>{};
+      for (final frame in projection.frames) {
+        final output = await connection.renderStaticDocument(
+          NyxScriptSandboxStaticDocument(
+            frameId: frame.messageId,
+            messageId:
+                widget.conversationMessageIds[frame.sourceMessageId] ??
+                frame.sourceMessageId,
+            messageIndex: frame.messageIndex,
+            selection: frame.selection,
+            html: frame.document,
+          ),
+          isCurrent: current,
+          revoked: batch.future,
+        );
+        if (!current()) return;
+        final html = detectFrontendDocument(output ?? frame.document);
+        if (html == null) throw const FormatException();
+        (documents[frame.sourceMessageId] ??= []).add(html);
+      }
+      final rendered = CompatibilityProjection(
+        messages: [
+          for (final message in projection.messages)
+            if (!documents.containsKey(message.id))
+              message
+            else
+              CompatibilityMessage(
+                id: message.id,
+                text: message.text,
+                selection: message.selection,
+                messageIndex: message.messageIndex,
+                documents: documents[message.id],
+                variables: {
+                  for (final entry in (jsonDecode(
+                    message.variablesJson,
+                  ) as Map<String, dynamic>).entries)
+                    entry.key: (entry.value as Map).cast<String, Object?>(),
+                },
+              ),
+        ],
+        renderDepth: projection.renderDepth,
+        forwardStaticClickHandlers: projection.forwardStaticClickHandlers,
+      );
+      // 立即检查帧数和整个投影预算，避免把部分成功的输出交给展示宿主。
+      if (rendered.frames.length != projection.frames.length) {
+        throw const FormatException();
+      }
+      if (!current()) return;
+      final surface = _surface;
+      if (surface == null) {
+        _bindSurface(_createStaticSurface(connection, rendered, epoch));
+      } else {
+        final accepted = await surface.replaceProjection(rendered);
+        if (!current() || !identical(_surface, surface)) return;
+        if (!accepted) throw StateError('unavailable');
+      }
+      _staticOriginal = projection;
+      _staticRendered = rendered;
+      if (mounted) setState(() {});
+    } on Object {
+      if (current()) {
+        setState(() {
+          _release();
+          _setFailed(true);
+        });
+      }
+    }
+  }
+
+  CompatibilityFrame? _originalStaticFrame(CompatibilityFrame frame) {
+    if (!_current || _staticRendered?.frames.any(frame.sameAs) != true) {
+      return null;
+    }
+    final original = _staticOriginal?.frames
+        .where((candidate) => candidate.messageId == frame.messageId)
+        .firstOrNull;
+    if (original == null || !(widget.isFrameCurrent?.call(original) ?? true)) {
+      return null;
+    }
+    return original;
+  }
+
+  CompatibilitySurface _createStaticSurface(
+    NyxScriptSandboxConnection connection,
+    CompatibilityProjection projection,
+    int epoch,
+  ) {
+    bool current() =>
+        _current && epoch == _epoch && identical(_connection, connection);
+    return CompatibilitySurface(
+      sessionId: widget.registry.sessionId,
+      epoch: epoch,
+      ownerKey: _owner,
+      projection: projection,
+      assets: widget.conversationAssets ?? CompatibilityAssets(),
+      isCurrent: current,
+      onAction: (action) {
+        final original = _originalStaticFrame(action.frame);
+        if (!current() || original == null) return;
+        widget.onAction?.call(
+          CompatibilityAction(
+            frame: original,
+            kind: action.kind,
+            text: action.text,
+          ),
+        );
+      },
+      resolveStaticClickHandler: (frame, source, isCurrent) {
+        final original = _originalStaticFrame(frame);
+        final batch = _staticBatch;
+        if (!current() || original == null || batch == null) return null;
+        return connection.resolveStaticClick(
+          source,
+          isCurrent: () =>
+              current() &&
+              isCurrent() &&
+              identical(_staticBatch, batch) &&
+              _originalStaticFrame(frame) != null,
+          revoked: batch.future,
+        );
+      },
+    );
+  }
+
+  void _bindSurface(CompatibilitySurface surface) {
+    _surface = surface;
+    surface.state.addListener(_changed);
+    surface.diagnosticRevision.addListener(_changed);
+  }
+
+  void _setFailed(bool failed) {
+    if (_failed == failed) return;
+    _failed = failed;
+    if (widget.onFailureChanged == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _failed == failed) widget.onFailureChanged?.call(failed);
+    });
+  }
+
+  CompatibilityProjection _projection(NyxScriptSandboxDocument document) {
+    if (document.useConversationDocuments) {
+      final projection = widget.conversationProjection;
+      if (projection == null || widget.conversationAssets == null) {
+        throw const FormatException();
+      }
+      if (!widget.staticMode) return projection;
+      return CompatibilityProjection(
+        messages: projection.messages,
+        renderDepth: projection.renderDepth,
+        forwardStaticClickHandlers: _connection?.handlesStaticClicks == true,
+      );
+    }
+    final html = detectFrontendDocument(document.html);
+    if (html == null) throw const FormatException();
+    return CompatibilityProjection(
+      messages: [
+        CompatibilityMessage(
+          id: 'sandbox-content',
+          text: html,
+          documents: [html],
+          messageIndex: 0,
+        ),
+      ],
+    );
+  }
+
+  String _bridge(String source) {
+    final identity = jsonEncode({
+      'sessionId': widget.registry.sessionId,
+      'cardId': widget.cardId,
+      'protocol': widget.protocol,
+    });
+    return '''
+(() => {
+  'use strict';
+  const transport = window.__nyxCompatBridge;
+  const context = Object.freeze($identity);
+  Object.defineProperty(window, 'NyxSandbox', {value: Object.freeze({
+    context,
+    request(message, options) {
+      return transport.request('sandbox.message', {message}, options);
+    }
+  })});
+})();
+$source
+''';
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final surface = _surface;
+    final heights = surface?.documents.map((item) => item.height).nonNulls;
+    final height = heights == null || heights.isEmpty
+        ? _height
+        : heights.fold<double>(0, (sum, value) => sum + value);
+    setState(() {
+      _height = height.clamp(40, 8192).toDouble();
+      _setFailed(surface?.state.value == CompatibilitySurfaceState.failed);
+    });
+  }
+
+  Future<void> _attach(WebHostPort host, int epoch) async {
+    final surface = _surface;
+    final connection = _connection;
+    if (surface == null || connection == null || epoch != _epoch || !_current) {
+      return;
+    }
+    try {
+      if (!widget.staticMode) await connection.attach();
+      if (!mounted ||
+          epoch != _epoch ||
+          !_current ||
+          !identical(_surface, surface) ||
+          !identical(_connection, connection)) {
+        return;
+      }
+      final accepted = await surface.attachHost(host);
+      if (!mounted || epoch != _epoch || !identical(_surface, surface)) return;
+      if (!accepted) setState(() => _setFailed(true));
+    } on Object {
+      if (mounted && epoch == _epoch) setState(() => _setFailed(true));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_changes?.cancel());
+    unawaited(_contentChanges?.cancel());
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return Row(
+        children: [
+          const Expanded(child: Text('脚本视图加载失败')),
+          TextButton(
+            onPressed: () => setState(_prepare),
+            child: const Text('重试'),
+          ),
+        ],
+      );
+    }
+    if (_surface == null || !_current) return const SizedBox.shrink();
+    final epoch = _epoch;
+    return SizedBox(
+      height: _height,
+      width: double.infinity,
+      child: AndroidCompatibilityView(
+        key: ValueKey((_owner, epoch)),
+        gestureRecognizers: {
+          Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+          Factory<HorizontalDragGestureRecognizer>(
+            () => HorizontalDragGestureRecognizer(),
+          ),
+        },
+        onHostCreated: (host) => unawaited(_attach(host, epoch)),
+      ),
+    );
+  }
+}

@@ -35,6 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/plugins/nyx-sdk.js
+    - assets/plugins/bundled/
     - assets/tokenizers/cl100k_base.tiktoken
     - assets/tokenizers/o200k_base.tiktoken
     - assets/tokenizers/LICENSE

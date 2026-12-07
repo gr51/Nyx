@@ -1,0 +1,72 @@
+// 注册可在应用导入入口调用的酒馆角色卡、聊天和资源解析器。
+import {decodeJson, catalog, label, isObject} from './values.js';
+import {importPreset} from './preset.js';
+import {importWorldbook} from './worldbook.js';
+import {importRegex} from './regex.js';
+import {importQuickPhrases} from './quick_phrase.js';
+import {importCharacter} from './character.js';
+import {decodeChat} from './chat.js';
+
+export function importResources(fileName, bytes) {
+  const {value, source} = decodeJson(bytes);
+  if (isObject(value)) {
+    if (Object.prototype.hasOwnProperty.call(value, 'format')) return null;
+    if (Object.prototype.hasOwnProperty.call(value, 'spec') && value.spec !== 'lorebook_v3') return null;
+    if (value.type === 'script' && typeof value.name === 'string' && typeof value.content === 'string') return null;
+    if (typeof value.name === 'string' && typeof value.description === 'string' && typeof value.first_mes === 'string') return null;
+    if (typeof value.user_name === 'string' && typeof value.character_name === 'string' && isObject(value.chat_metadata)) return null;
+  }
+  const name = label(typeof fileName === 'string' ? fileName.replace(/\.[^.]*$/, '') : '', '导入资源');
+  const output = catalog();
+  const phrases = importQuickPhrases(value);
+  if (phrases !== null) {
+    output.quickPhrases.push(...phrases);
+    return phrases.length ? {catalog: output} : null;
+  }
+  const preset = importPreset(value, source, name);
+  if (preset) output.presets.push(preset);
+  else {
+    const book = importWorldbook(value, name);
+    if (book) output.worldbooks.push(book);
+    else output.regexRules.push(...importRegex(value, name));
+  }
+  if (!output.presets.length && !output.worldbooks.length && !output.regexRules.length) return null;
+  return {catalog: output};
+}
+
+export async function activate({sdk}) {
+  await sdk.extensions.registerImporter({
+    id: 'st-chat-jsonl', label: '酒馆聊天记录', priority: 0,
+    callback: ({fileName, bytes}) => {
+      if (typeof fileName !== 'string' || !/\.jsonl$/i.test(fileName)) return null;
+      try {
+        const chat = decodeChat(bytes);
+        return chat ? {chat} : null;
+      } catch (_) {
+        return null;
+      }
+    },
+  });
+  await sdk.extensions.registerImporter({
+    id: 'st-character', label: '酒馆角色卡', priority: 0,
+    callback: async ({bytes}) => {
+      try {
+        return await importCharacter(bytes);
+      } catch (_) {
+        return null;
+      }
+    },
+  });
+  await sdk.extensions.registerImporter({
+    id: 'st-resources', label: '酒馆预设、世界书、正则与快捷短语', priority: 0,
+    callback: ({fileName, bytes}) => {
+      try {
+        const result = importResources(fileName, bytes);
+        if (!result) return null;
+        return {catalog: new TextEncoder().encode(JSON.stringify(result.catalog))};
+      } catch (_) {
+        return null;
+      }
+    },
+  });
+}

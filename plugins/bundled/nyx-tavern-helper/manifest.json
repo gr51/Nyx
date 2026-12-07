@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-helper",
+  "name": "酒馆助手",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": ["ui.render", "chat.read", "chat.write", "chat.generate", "variables.read", "variables.write", "resources.read", "resources.write", "files.read", "storage.local", "prompt.read", "prompt.write"],
+  "contributions": {
+    "sessionAutoStart": true,
+    "permissions": ["chat.read", "chat.write", "chat.generate", "variables.read", "variables.write", "resources.read", "resources.write", "files.read", "storage.local"]
+  }
+}

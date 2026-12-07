@@ -1,313 +1,269 @@
-// 协调无执行的插件包预览、显式授权及私有仓库发布，预览令牌仅在本仓库有效。
-import 'package:flutter/foundation.dart';
+// 将预装和外部脚本包统一交给真实版本存储，并在提交后发布安装与启用快照。
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../../domain/models/bundled_plugin_catalog.dart';
 import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_package_repository.dart';
-import '../../domain/services/builtin_native_plugin_catalog.dart';
 import '../services/plugin_archive_validator.dart';
+import '../services/plugin_bundled_bootstrap.dart';
+import '../services/plugin_manifest_codec.dart';
 import '../services/plugin_package_storage.dart';
 import 'builtin_plugin_preferences.dart';
 
-final class PluginInstallationRepositoryAdapter extends ChangeNotifier
-    implements
-        PluginInstallationRepository,
-        PluginPackageUpgrader,
-        PluginPackageVersionReader {
-  PluginInstallationRepositoryAdapter(
-    this._delegate, {
-    BuiltinNativePluginCatalog? builtinCatalog,
-  }) : _builtinCatalog = builtinCatalog ?? BuiltinNativePluginCatalog() {
-    _installedBuiltinIds = {
-      for (final entry in _builtinCatalog.entries) entry.id,
-    };
-    _enabledBuiltinIds = _builtinCatalog.defaultEnabledIds();
-  }
-
-  final PluginPackageRepository _delegate;
-  final BuiltinNativePluginCatalog _builtinCatalog;
-  late Set<String> _installedBuiltinIds;
-  late Set<String> _enabledBuiltinIds;
-
-  @override
-  BuiltinNativePluginCatalog get builtinCatalog => _builtinCatalog;
-  @override
-  Set<String> get installedBuiltinIds => Set.unmodifiable(_installedBuiltinIds);
-  @override
-  Set<String> get enabledBuiltinIds => Set.unmodifiable(_enabledBuiltinIds);
-  @override
-  List<PluginInstallationRecord> get builtinInstallations => List.unmodifiable([
-    for (final entry in _builtinCatalog.entries)
-      if (_installedBuiltinIds.contains(entry.id)) entry.installation,
-  ]);
-  @override
-  bool isBuiltinInstalled(String id) => _installedBuiltinIds.contains(id);
-  @override
-  bool isBuiltinEnabled(String id) => _enabledBuiltinIds.contains(id);
-  @override
-  Future<void> load() async {}
-  @override
-  Future<void> setBuiltinInstalled(String id, bool installed) async {
-    if (_builtinCatalog.byId(id) == null) return;
-    _installedBuiltinIds = {..._installedBuiltinIds};
-    if (installed) {
-      _installedBuiltinIds.add(id);
-    } else {
-      _installedBuiltinIds.remove(id);
-      _enabledBuiltinIds = {..._enabledBuiltinIds}..remove(id);
-    }
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setBuiltinEnabled(String id, bool enabled) async {
-    if (!isBuiltinInstalled(id) || _builtinCatalog.byId(id) == null) return;
-    _enabledBuiltinIds = {..._enabledBuiltinIds};
-    if (enabled) {
-      _enabledBuiltinIds.add(id);
-    } else {
-      _enabledBuiltinIds.remove(id);
-    }
-    notifyListeners();
-  }
-
-  @override
-  Future<List<PluginRegistryEntry>> listRegistryEntries() async {
-    final installations = await _delegate.listInstalled();
-    return List.unmodifiable([
-      for (final installation in installations)
-        PluginRegistryEntry(
-          record: installation.record,
-          installed: true,
-          enabled: true,
-          installation: installation,
-        ),
-      for (final entry in _builtinCatalog.entries)
-        PluginRegistryEntry(
-          record: entry.installation,
-          installed: _installedBuiltinIds.contains(entry.id),
-          enabled: _enabledBuiltinIds.contains(entry.id),
-          summary: entry.summary,
-        ),
-    ]);
-  }
-
-  @override
-  Future<List<PluginInstallation>> listInstalled() => _delegate.listInstalled();
-  @override
-  Future<PluginInstallPreview> preview(List<int> bytes) =>
-      _delegate.preview(bytes);
-  @override
-  Future<PluginInstallation> confirm(
-    PluginInstallPreview preview, {
-    required Set<PluginCapability> grants,
-    String? expectedDigest,
-  }) => _delegate.confirm(
-    preview,
-    grants: grants,
-    expectedDigest: expectedDigest,
-  );
-  @override
-  Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
-      _delegate.readRuntimeFiles(id, digest);
-  @override
-  Future<List<int>> readFile(String id, String digest, String path) =>
-      _delegate.readFile(id, digest, path);
-  @override
-  Future<void> remove(String id, {required String expectedDigest}) =>
-      _delegate.remove(id, expectedDigest: expectedDigest);
-  @override
-  Future<PluginInstallation> readInstalledVersion(String id, String digest) {
-    final delegate = _delegate;
-    if (delegate case final PluginPackageVersionReader reader) {
-      return reader.readInstalledVersion(id, digest);
-    }
-    throw const PluginPackageException('runtime', '注入的插件仓库不支持按摘要读取插件版本');
-  }
-
-  @override
-  Future<PluginInstallation> confirmUpgrade(
-    PluginInstallPreview preview, {
-    required Set<PluginCapability> grants,
-  }) {
-    final delegate = _delegate;
-    if (delegate case final PluginPackageUpgrader upgrader) {
-      return upgrader.confirmUpgrade(preview, grants: grants);
-    }
-    throw const PluginPackageException('upgrade', '注入的插件仓库不支持插件升级');
-  }
-}
-
 final class LocalPluginPackageRepository extends ChangeNotifier
-    implements
-        PluginInstallationRepository,
-        PluginPackageUpgrader,
-        PluginPackageVersionReader {
+    implements PluginInstallationRepository {
   LocalPluginPackageRepository({
     PluginPackageStorage? storage,
     this._validator = const PluginArchiveValidator(),
-    BuiltinNativePluginCatalog? builtinCatalog,
+    BundledPluginCatalog? bundledCatalog,
     LocalBuiltinPluginPreferencesRepository? builtinPreferences,
+    Future<List<int>> Function(String assetPath)? readBundledAsset,
+    Set<String> legacyBundledIds = const {},
   }) : _storage = storage ?? PluginPackageStorage(),
-       _builtinCatalog = builtinCatalog ?? BuiltinNativePluginCatalog(),
-       _builtinPreferences =
-           builtinPreferences ??
-           const LocalBuiltinPluginPreferencesRepository() {
-    _installedBuiltinIds = {
-      for (final entry in _builtinCatalog.entries) entry.id,
-    };
-    _enabledBuiltinIds = _builtinCatalog.defaultEnabledIds();
+       _bundledCatalog = bundledCatalog ?? BundledPluginCatalog(),
+       _readBundledAsset = readBundledAsset ?? _loadAsset {
+    _preferences =
+        builtinPreferences ??
+        LocalBuiltinPluginPreferencesRepository(
+          rootDirectory: _storage.stateDirectory,
+        );
+    _bootstrap = PluginBundledBootstrap(
+      stateDirectory: _storage.stateDirectory,
+      legacyDirectory: () => _preferences.legacyDirectory,
+      legacyBundledIds: legacyBundledIds,
+    );
   }
 
   final PluginPackageStorage _storage;
   final PluginArchiveValidator _validator;
-  final BuiltinNativePluginCatalog _builtinCatalog;
-  final LocalBuiltinPluginPreferencesRepository _builtinPreferences;
+  final BundledPluginCatalog _bundledCatalog;
+  final Future<List<int>> Function(String assetPath) _readBundledAsset;
+  late final LocalBuiltinPluginPreferencesRepository _preferences;
+  late final PluginBundledBootstrap _bootstrap;
   final _pending = <PluginInstallPreview, ValidatedPluginPackage>{};
-  late Set<String> _installedBuiltinIds;
-  late Set<String> _enabledBuiltinIds;
-  Map<String, bool> _builtinOverrides = const {};
+  final _pendingSources = <PluginInstallPreview, PluginSource>{};
+  List<PluginInstallation> _installed = const [];
+  Map<String, Map<String, PluginInstallation>> _retained = const {};
+  Map<String, bool> _overrides = const {};
+  bool _initialized = false;
   bool _disposed = false;
 
-  /// Drops package previews whose expected digest may no longer match disk.
-  void invalidatePending() {
-    _pending.clear();
-  }
+  @override
+  Object get packageWriteIdentity => _storage;
 
   @override
-  BuiltinNativePluginCatalog get builtinCatalog => _builtinCatalog;
+  BundledPluginCatalog get bundledCatalog => _bundledCatalog;
 
   @override
-  Set<String> get installedBuiltinIds => Set.unmodifiable(_installedBuiltinIds);
+  List<PluginInstallation> get installedSnapshot => _installed;
 
   @override
-  Set<String> get enabledBuiltinIds => Set.unmodifiable(_enabledBuiltinIds);
+  Map<String, Map<String, PluginInstallation>> get retainedInstallations =>
+      _retained;
+
+  @override
+  List<PluginInstallation> get enabledInstallations => List.unmodifiable(
+    _installed.where((installation) => _enabled(installation.manifest.id)),
+  );
+
+  @override
+  Set<String> get installedBuiltinIds => Set.unmodifiable({
+    for (final installation in _installed)
+      if (_bundledCatalog.byId(installation.manifest.id) != null)
+        installation.manifest.id,
+  });
+
+  @override
+  Set<String> get enabledBuiltinIds => Set.unmodifiable({
+    for (final installation in enabledInstallations)
+      if (_bundledCatalog.byId(installation.manifest.id) != null)
+        installation.manifest.id,
+  });
 
   @override
   List<PluginInstallationRecord> get builtinInstallations => List.unmodifiable([
-    for (final entry in _builtinCatalog.entries)
-      if (_installedBuiltinIds.contains(entry.id)) entry.installation,
+    for (final installation in _installed)
+      if (_bundledCatalog.byId(installation.manifest.id) != null)
+        _record(installation),
   ]);
 
   @override
-  bool isBuiltinInstalled(String id) => _installedBuiltinIds.contains(id);
+  bool isBuiltinInstalled(String id) => installedBuiltinIds.contains(id);
 
   @override
-  bool isBuiltinEnabled(String id) => _enabledBuiltinIds.contains(id);
+  bool isBuiltinEnabled(String id) => enabledBuiltinIds.contains(id);
 
-  @override
-  Future<void> load() async {
-    final results = await Future.wait<Object?>([
-      _builtinPreferences.loadOverrides(),
-      _builtinPreferences.loadInstalled(),
-    ]);
-    if (_disposed) return;
-    _builtinOverrides = Map.unmodifiable(results[0] as Map<String, bool>);
-    final saved = results[1] as Set<String>?;
-    _installedBuiltinIds = saved == null
-        ? {for (final entry in _builtinCatalog.entries) entry.id}
-        : {
-            for (final entry in _builtinCatalog.entries)
-              if (saved.contains(entry.id)) entry.id,
-          };
-    _recomputeBuiltinEnabled();
-    notifyListeners();
+  bool _enabled(String id) =>
+      _overrides[id] ?? _bundledCatalog.byId(id)?.defaultEnabled ?? true;
+
+  void invalidatePending() {
+    _pending.clear();
+    _pendingSources.clear();
   }
 
-  @override
-  Future<void> setBuiltinInstalled(String id, bool installed) async {
-    if (_disposed || _builtinCatalog.byId(id) == null) return;
-    final previousInstalled = _installedBuiltinIds;
-    final previousEnabled = _enabledBuiltinIds;
-    final previousOverrides = _builtinOverrides;
-    _installedBuiltinIds = {...previousInstalled};
-    if (installed) {
-      _installedBuiltinIds.add(id);
+  Future<T> _operation<T>(
+    Future<T> Function() operation, {
+    bool Function()? isCurrent,
+  }) => _bootstrap.serialized((state) async {
+    bool current() => !_disposed && (isCurrent?.call() ?? true);
+    _check(current);
+    if (!_initialized) {
+      await _initialize(state, current);
     } else {
-      _installedBuiltinIds.remove(id);
-      _enabledBuiltinIds = {..._enabledBuiltinIds}..remove(id);
+      // 同目录的另一个仓库可能已提交；一次读取当前版与保留版后再同步通知。
+      await _refreshSnapshot(current);
     }
-    // 先发布运行状态，让当前会话立即撤销旧注册和租约。
-    notifyListeners();
-    try {
-      await _builtinPreferences.saveInstalled(_installedBuiltinIds);
-      if (!installed) {
-        await _builtinPreferences.saveOverrides(_builtinOverrides);
+    _check(current);
+    return operation();
+  });
+
+  Future<void> _initialize(Directory state, bool Function() current) async {
+    if (_initialized) return;
+    final overrides = await _preferences.loadOverrides(isCurrent: current);
+    final processed = await _bootstrap.readProcessed(state, isCurrent: current);
+    var installed = await _storage.listInstalled();
+    var changed = false;
+    for (final entry in _bundledCatalog.entries) {
+      _check(current);
+      final existing = installed
+          .where((item) => item.manifest.id == entry.id)
+          .firstOrNull;
+      if (existing == null) {
+        if (processed.contains(entry.id)) continue;
+        final installation = await _storage.publish(
+          await _bundledPackage(entry),
+          source: PluginSource.appProvided,
+          isCurrent: current,
+        );
+        installed = [...installed, installation];
+      } else if (existing.source == PluginSource.appProvided &&
+          entry.previousDigests.contains(existing.digest)) {
+        final installation = await _storage.publish(
+          await _bundledPackage(entry),
+          expectedDigest: existing.digest,
+          upgrade: true,
+          source: PluginSource.appProvided,
+          isCurrent: current,
+        );
+        installed = [
+          for (final item in installed)
+            if (item.manifest.id == entry.id) installation else item,
+        ];
       }
-    } catch (_) {
-      _installedBuiltinIds = previousInstalled;
-      _enabledBuiltinIds = previousEnabled;
-      _builtinOverrides = previousOverrides;
-      notifyListeners();
-      rethrow;
+      if (processed.add(entry.id)) changed = true;
     }
+    if (changed) {
+      await _bootstrap.writeProcessed(state, processed, isCurrent: current);
+    }
+    await _refreshSnapshot(current, overrides: overrides);
+    _initialized = true;
   }
 
   @override
-  Future<void> setBuiltinEnabled(String id, bool enabled) async {
-    final entry = _builtinCatalog.byId(id);
-    if (_disposed || entry == null || !isBuiltinInstalled(id)) return;
-    final previousOverrides = _builtinOverrides;
-    final previousEnabled = _enabledBuiltinIds;
-    final next = Map<String, bool>.of(_builtinOverrides);
-    if (enabled == entry.defaultEnabled) {
-      next.remove(id);
-    } else {
-      next[id] = enabled;
-    }
-    _builtinOverrides = Map.unmodifiable(next);
-    _recomputeBuiltinEnabled();
-    // 先发布运行状态，让当前会话立即撤销或重建插件运行实例。
-    notifyListeners();
-    try {
-      await _builtinPreferences.saveOverrides(_builtinOverrides);
-    } catch (_) {
-      _builtinOverrides = previousOverrides;
-      _enabledBuiltinIds = previousEnabled;
-      notifyListeners();
-      rethrow;
-    }
-  }
+  Future<void> load() => _bootstrap.serialized((state) async {
+    _check(() => !_disposed);
+    _initialized = false;
+    await _initialize(state, () => !_disposed);
+  });
 
-  void _recomputeBuiltinEnabled() {
-    _enabledBuiltinIds = {
-      for (final entry in _builtinCatalog.entries)
-        if (_installedBuiltinIds.contains(entry.id) &&
-            (_builtinOverrides[entry.id] ?? entry.defaultEnabled))
-          entry.id,
-    };
-  }
+  @override
+  Future<List<PluginInstallation>> listInstalled() =>
+      _operation(() async => _installed);
 
   @override
   Future<List<PluginRegistryEntry>> listRegistryEntries() async {
-    final external = await _storage.listInstalled();
-    return List.unmodifiable([
-      for (final installation in external)
+    final installed = await listInstalled();
+    final ids = {for (final item in installed) item.manifest.id};
+    final entries = [
+      for (final installation in installed)
         PluginRegistryEntry(
-          record: installation.record,
+          record: _record(installation),
           installed: true,
-          enabled: true,
+          enabled: _enabled(installation.manifest.id),
+          summary: _bundledCatalog.byId(installation.manifest.id)?.summary,
           installation: installation,
         ),
-      for (final entry in _builtinCatalog.entries)
-        PluginRegistryEntry(
-          record: entry.installation,
-          installed: _installedBuiltinIds.contains(entry.id),
-          enabled: _enabledBuiltinIds.contains(entry.id),
-          summary: entry.summary,
-        ),
-    ]);
+      for (final entry in _bundledCatalog.entries)
+        if (!ids.contains(entry.id))
+          PluginRegistryEntry(
+            record: PluginInstallationRecord(
+              id: entry.id,
+              name: entry.manifest.name,
+              version: entry.manifest.version,
+              digest: entry.digest,
+              source: PluginSource.appProvided,
+              capabilityIds: entry.manifest.capabilities.map((item) => item.id),
+            ),
+            installed: false,
+            enabled: false,
+            summary: entry.summary,
+          ),
+    ];
+    entries.sort((a, b) => a.record.name.compareTo(b.record.name));
+    return List.unmodifiable(entries);
   }
 
-  @override
-  Future<List<PluginInstallation>> listInstalled() async {
-    final external = await _storage.listInstalled();
-    return List.unmodifiable(external);
-  }
+  PluginInstallationRecord _record(PluginInstallation installation) =>
+      installation.record;
 
   @override
-  Future<PluginInstallPreview> preview(List<int> archiveBytes) async {
-    final package = _validator.validate(archiveBytes);
+  Future<PluginInstallPreview> preview(List<int> archiveBytes) =>
+      _operation(() async => _preview(_validator.validate(archiveBytes)));
+
+  @override
+  Future<PluginInstallPreview> previewBundled(String id) =>
+      _operation(() async {
+        final entry = _bundledCatalog.byId(id);
+        if (entry == null) {
+          throw const PluginPackageException('not_found', '没有此插件的随包工件');
+        }
+        return _preview(
+          await _bundledPackage(entry),
+          source: PluginSource.appProvided,
+        );
+      });
+
+  Future<ValidatedPluginPackage> _bundledPackage(
+    BundledPluginEntry entry,
+  ) async {
+    try {
+      final package = _validator.validate(
+        await _readBundledAsset(entry.assetPath),
+      );
+      final actualManifest = PluginManifestCodec.encode(package.manifest)
+        ..['capabilities'] =
+            (package.manifest.capabilities
+                .map((capability) => capability.id)
+                .toList()
+              ..sort());
+      final expectedManifest = PluginManifestCodec.encode(entry.manifest)
+        ..['capabilities'] =
+            (entry.manifest.capabilities
+                .map((capability) => capability.id)
+                .toList()
+              ..sort());
+      if (package.digest != entry.digest ||
+          package.manifest.id != entry.id ||
+          package.manifest.version != entry.manifest.version ||
+          !_sameJson(actualManifest, expectedManifest)) {
+        throw const PluginPackageException('integrity', '预装工件与目录身份不匹配');
+      }
+      return package;
+    } on PluginPackageException {
+      rethrow;
+    } catch (_) {
+      throw const PluginPackageException('bundled_asset', '无法读取预装插件工件，请重试');
+    }
+  }
+
+  Future<PluginInstallPreview> _preview(
+    ValidatedPluginPackage package, {
+    PluginSource source = PluginSource.externalPackage,
+  }) async {
     final matching = (await _storage.listInstalled()).where(
       (item) => item.manifest.id == package.manifest.id,
     );
@@ -318,9 +274,9 @@ final class LocalPluginPackageRepository extends ChangeNotifier
       uncompressedBytes: package.uncompressedBytes,
       previousDigest: matching.isEmpty ? null : matching.single.digest,
     );
-    // 限制未确认预览的内存滞留，只保留本仓库最后一份校验预览。
-    _pending.clear();
+    invalidatePending();
     _pending[preview] = package;
+    _pendingSources[preview] = source;
     return preview;
   }
 
@@ -329,18 +285,33 @@ final class LocalPluginPackageRepository extends ChangeNotifier
     PluginInstallPreview preview, {
     required Set<PluginCapability> grants,
     String? expectedDigest,
-  }) => _confirm(preview, grants, expectedDigest);
+    bool reinstall = false,
+    bool Function()? isCurrent,
+  }) => _confirm(
+    preview,
+    grants,
+    expectedDigest,
+    reinstall: reinstall,
+    isCurrent: isCurrent,
+  );
 
   @override
   Future<PluginInstallation> confirmUpgrade(
     PluginInstallPreview preview, {
     required Set<PluginCapability> grants,
+    bool Function()? isCurrent,
   }) async {
     final expected = preview.previousDigest;
     if (expected == null || expected == preview.digest) {
       throw const PluginPackageException('conflict', '没有可升级的已安装版本');
     }
-    return _confirm(preview, grants, expected, upgrade: true);
+    return _confirm(
+      preview,
+      grants,
+      expected,
+      upgrade: true,
+      isCurrent: isCurrent,
+    );
   }
 
   Future<PluginInstallation> _confirm(
@@ -348,46 +319,198 @@ final class LocalPluginPackageRepository extends ChangeNotifier
     Set<PluginCapability> grants,
     String? expectedDigest, {
     bool upgrade = false,
-  }) async {
+    bool reinstall = false,
+    bool Function()? isCurrent,
+  }) => _operation(() async {
     final package = _pending.remove(preview);
-    if (package == null) {
+    final source = _pendingSources.remove(preview);
+    if (package == null || source == null) {
       throw const PluginPackageException('preview', '安装预览已失效，请重新选择插件包');
     }
-    // 确认时提交的授权必须与清单声明精确一致，失败同样消费预览。
-    final declared = preview.manifest.capabilities;
+    final declared = package.manifest.capabilities;
     if (grants.length != declared.length || !grants.containsAll(declared)) {
       throw const PluginPackageException('capability', '插件授权与清单声明不一致');
     }
     if (expectedDigest != preview.previousDigest) {
       throw const PluginPackageException('conflict', '插件版本已变化，请重新预览');
     }
-    return _storage.publish(
+    final installation = await _storage.publish(
       package,
       expectedDigest: expectedDigest,
       upgrade: upgrade,
+      reinstall: reinstall,
+      source: source,
+      isCurrent: () => !_disposed && (isCurrent?.call() ?? true),
     );
-  }
+    await _acceptInstallation();
+    return installation;
+  }, isCurrent: isCurrent);
+
+  @override
+  Future<bool> setBuiltinInstalled(
+    String id,
+    bool installed, {
+    bool Function()? isCurrent,
+  }) => _operation(() async {
+    final entry = _bundledCatalog.byId(id);
+    if (entry == null) return false;
+    final current = (await _storage.listInstalled())
+        .where((item) => item.manifest.id == id)
+        .firstOrNull;
+    if ((current != null) == installed) return false;
+    if (!installed) {
+      await _remove(id, current!.digest, isCurrent: isCurrent);
+    } else {
+      await _storage.publish(
+        await _bundledPackage(entry),
+        source: PluginSource.appProvided,
+        isCurrent: () => !_disposed && (isCurrent?.call() ?? true),
+      );
+      await _acceptInstallation();
+    }
+    return true;
+  }, isCurrent: isCurrent);
+
+  @override
+  Future<void> setBuiltinEnabled(String id, bool enabled) =>
+      _operation(() async {
+        if (!_installed.any((item) => item.manifest.id == id)) return;
+        final next = Map<String, bool>.of(_overrides);
+        if (enabled == (_bundledCatalog.byId(id)?.defaultEnabled ?? true)) {
+          next.remove(id);
+        } else {
+          next[id] = enabled;
+        }
+        await _preferences.saveOverrides(next, isCurrent: () => !_disposed);
+        _overrides = Map.unmodifiable(next);
+        if (!_disposed) notifyListeners();
+      });
 
   @override
   Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
-      _storage.readInstalledVersion(id, digest);
+      _operation(() => _storage.readInstalledVersion(id, digest));
 
   @override
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
-      _storage.readRuntimeFiles(id, digest);
+      _operation(() => _storage.readRuntimeFiles(id, digest));
 
   @override
   Future<List<int>> readFile(String id, String digest, String relativePath) =>
-      _storage.readFile(id, digest, relativePath);
+      _operation(() => _storage.readFile(id, digest, relativePath));
 
   @override
-  Future<void> remove(String id, {required String expectedDigest}) =>
-      _storage.remove(id, expectedDigest);
+  Future<void> remove(
+    String id, {
+    required String expectedDigest,
+    bool Function()? isCurrent,
+  }) => _operation(
+    () => _remove(id, expectedDigest, isCurrent: isCurrent),
+    isCurrent: isCurrent,
+  );
+
+  Future<void> _remove(
+    String id,
+    String expectedDigest, {
+    bool Function()? isCurrent,
+  }) async {
+    await _storage.remove(
+      id,
+      expectedDigest,
+      isCurrent: () => !_disposed && (isCurrent?.call() ?? true),
+    );
+    await _acceptInstallation();
+  }
+
+  Future<void> _acceptInstallation() async {
+    if (_disposed) return;
+    // 提交后的通知允许卸载/升级调用者自身，不再检查其旧租约。
+    await _refreshSnapshot(() => !_disposed);
+  }
+
+  Future<void> _refreshSnapshot(
+    bool Function() current, {
+    Map<String, bool>? overrides,
+  }) async {
+    final nextOverrides = overrides ??
+        await _preferences.loadOverrides(isCurrent: current);
+    final snapshot = await _storage.readInstallationSnapshot();
+    _check(current);
+    if (_sameJson(nextOverrides, _overrides) &&
+        _sameInstallations(snapshot.installed, _installed) &&
+        _sameRetained(snapshot.retained, _retained)) {
+      return;
+    }
+    _overrides = nextOverrides;
+    _installed = List.unmodifiable(snapshot.installed);
+    _retained = Map.unmodifiable({
+      for (final entry in snapshot.retained.entries)
+        entry.key: Map<String, PluginInstallation>.unmodifiable(entry.value),
+    });
+    if (!_disposed) notifyListeners();
+  }
 
   @override
   void dispose() {
     _disposed = true;
-    _pending.clear();
+    invalidatePending();
     super.dispose();
+  }
+}
+
+Future<List<int>> _loadAsset(String path) async {
+  final bytes = await rootBundle.load(path);
+  return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+}
+
+bool _sameJson(Object? first, Object? second) {
+  if (first is Map && second is Map) {
+    return first.length == second.length &&
+        first.keys.every(
+          (key) =>
+              second.containsKey(key) && _sameJson(first[key], second[key]),
+        );
+  }
+  if (first is List && second is List) {
+    return first.length == second.length &&
+        Iterable<int>.generate(first.length)
+            .every((index) => _sameJson(first[index], second[index]));
+  }
+  return first == second;
+}
+
+bool _sameInstallations(
+  List<PluginInstallation> first,
+  List<PluginInstallation> second,
+) =>
+    first.length == second.length &&
+    Iterable<int>.generate(first.length)
+        .every((index) => _sameInstallation(first[index], second[index]));
+
+bool _sameInstallation(PluginInstallation first, PluginInstallation second) =>
+    first.manifest.id == second.manifest.id &&
+    first.digest == second.digest &&
+    first.installedAt == second.installedAt &&
+    first.source == second.source &&
+    setEquals(first.grantedCapabilities, second.grantedCapabilities);
+
+bool _sameRetained(
+  Map<String, Map<String, PluginInstallation>> first,
+  Map<String, Map<String, PluginInstallation>> second,
+) =>
+    first.length == second.length &&
+    first.entries.every((entry) {
+      final other = second[entry.key];
+      return other != null &&
+          other.length == entry.value.length &&
+          entry.value.entries.every((version) {
+            final installation = other[version.key];
+            return installation != null &&
+                _sameInstallation(version.value, installation);
+          });
+    });
+
+void _check(bool Function() isCurrent) {
+  if (!isCurrent()) {
+    throw const PluginPackageException('stale', '插件操作已失效，请重试');
   }
 }

@@ -39,6 +39,8 @@ final class CompatibilityMethodDefinition {
 /// 只定义协议词汇；可用能力仍由当前会话宿主逐次计算和授权。
 abstract final class CompatibilityMethodCatalog {
   static const methods = <CompatibilityMethodDefinition>[
+    // 通用沙箱消息只在可信调用方显式启用时传输，不授予任何兼容业务方法。
+    CompatibilityMethodDefinition('sandbox.message'),
     CompatibilityMethodDefinition(
       'state.persist',
       operation: 'state.flush',
@@ -48,6 +50,13 @@ abstract final class CompatibilityMethodCatalog {
       'chat.messages.get',
       operation: 'chat.get',
       bridgePassthrough: true,
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'chat.history',
+      operation: 'chat.history',
+      bridgePassthrough: true,
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition('ui.popup', androidOperation: true),
     CompatibilityMethodDefinition('ui.notice', androidOperation: true),
@@ -62,14 +71,17 @@ abstract final class CompatibilityMethodCatalog {
     CompatibilityMethodDefinition(
       'chat.messages.create',
       operation: 'chat.create',
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition(
       'chat.messages.delete',
       operation: 'chat.delete',
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition(
       'chat.messages.rotate',
       operation: 'chat.rotate',
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition('vars.get'),
     CompatibilityMethodDefinition(
@@ -84,6 +96,7 @@ abstract final class CompatibilityMethodCatalog {
     CompatibilityMethodDefinition(
       'resource.worldbook.document',
       operation: 'worldbook.document',
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition(
       'resource.worldbook.replace',
@@ -103,6 +116,7 @@ abstract final class CompatibilityMethodCatalog {
     CompatibilityMethodDefinition(
       'resource.worldbook.settings.set',
       operation: 'worldbook.settings.set',
+      androidOperation: true,
     ),
     CompatibilityMethodDefinition(
       'resource.worldbook.character',
@@ -112,26 +126,119 @@ abstract final class CompatibilityMethodCatalog {
     CompatibilityMethodDefinition(
       'resource.worldbook.names',
       operation: 'worldbook.names',
+      androidOperation: true,
       bridgePassthrough: true,
     ),
     CompatibilityMethodDefinition(
       'resource.worldbook.characterNames',
       operation: 'worldbook.characterNames',
+      androidOperation: true,
       bridgeOperation: false,
     ),
     CompatibilityMethodDefinition(
       'resource.worldbook.chatName',
       operation: 'worldbook.chatName',
+      androidOperation: true,
       bridgePassthrough: true,
     ),
     CompatibilityMethodDefinition(
       'resource.worldbook.globalNames',
       operation: 'worldbook.globalNames',
+      androidOperation: true,
       bridgePassthrough: true,
     ),
     CompatibilityMethodDefinition('character.get'),
+    CompatibilityMethodDefinition(
+      'character.catalog',
+      operation: 'character.catalog',
+      bridgePassthrough: true,
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('character.create', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'character.createOrReplace',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('character.delete', androidOperation: true),
+    CompatibilityMethodDefinition('character.update', androidOperation: true),
+    CompatibilityMethodDefinition('character.import', androidOperation: true),
+    CompatibilityMethodDefinition('chat.import', androidOperation: true),
+    CompatibilityMethodDefinition('preset.import', androidOperation: true),
+    CompatibilityMethodDefinition('worldbook.import', androidOperation: true),
+    CompatibilityMethodDefinition('script.info', androidOperation: true),
+    CompatibilityMethodDefinition('script.name', androidOperation: true),
+    CompatibilityMethodDefinition('script.trees', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'script.trees.replace',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'script.trees.update',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('script.info.replace', androidOperation: true),
+    CompatibilityMethodDefinition('file.read', androidOperation: true),
+    CompatibilityMethodDefinition('file.write', androidOperation: true),
+    CompatibilityMethodDefinition('file.delete', androidOperation: true),
+    CompatibilityMethodDefinition('extension.catalog', androidOperation: true),
+    CompatibilityMethodDefinition('extension.install', androidOperation: true),
+    CompatibilityMethodDefinition('extension.uninstall', androidOperation: true),
+    CompatibilityMethodDefinition('extension.reinstall', androidOperation: true),
+    CompatibilityMethodDefinition('extension.update', androidOperation: true),
+    CompatibilityMethodDefinition('worldbook.character.replace', androidOperation: true),
+    CompatibilityMethodDefinition('worldbook.character.rebind', androidOperation: true),
+    CompatibilityMethodDefinition('worldbook.global.rebind', androidOperation: true),
+    CompatibilityMethodDefinition('preset.proxy.names', androidOperation: true),
+    CompatibilityMethodDefinition('version.frontend.update', androidOperation: true),
+    CompatibilityMethodDefinition('version.helper.update', androidOperation: true),
+    CompatibilityMethodDefinition('message.displayed', androidOperation: true),
+    CompatibilityMethodDefinition('model.list', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'macro.like.register',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'macro.like.unregister',
+      androidOperation: true,
+    ),
     CompatibilityMethodDefinition('persona.get'),
+    CompatibilityMethodDefinition(
+      'persona.catalog',
+      operation: 'persona.catalog',
+      bridgePassthrough: true,
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('persona.create', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'persona.createOrReplace',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('persona.update', androidOperation: true),
+    CompatibilityMethodDefinition('persona.delete', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'persona.default.set',
+      androidOperation: true,
+    ),
     CompatibilityMethodDefinition('preset.get'),
+    CompatibilityMethodDefinition(
+      'preset.catalog',
+      operation: 'preset.catalog',
+      bridgePassthrough: true,
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('preset.create', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'preset.createOrReplace',
+      androidOperation: true,
+    ),
+    CompatibilityMethodDefinition('preset.update', androidOperation: true),
+    CompatibilityMethodDefinition('preset.delete', androidOperation: true),
+    CompatibilityMethodDefinition('preset.default.set', androidOperation: true),
+    CompatibilityMethodDefinition('preset.session.set', androidOperation: true),
+    CompatibilityMethodDefinition(
+      'preset.session.merge',
+      androidOperation: true,
+    ),
     CompatibilityMethodDefinition('session.resources'),
     CompatibilityMethodDefinition('resource.document'),
     CompatibilityMethodDefinition(
@@ -211,6 +318,26 @@ abstract final class CompatibilityMethodCatalog {
       ],
     ),
     CompatibilityMethodDefinition('prompt.inject'),
+    CompatibilityMethodDefinition(
+      'regex.format',
+      androidOperation: true,
+      surfaceOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'regex.read',
+      androidOperation: true,
+      surfaceOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'regex.replace',
+      androidOperation: true,
+      surfaceOperation: true,
+    ),
+    CompatibilityMethodDefinition(
+      'regex.import',
+      androidOperation: true,
+      surfaceOperation: true,
+    ),
     CompatibilityMethodDefinition('script.buttons.set'),
   ];
 

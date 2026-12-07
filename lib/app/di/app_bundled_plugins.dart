@@ -1,0 +1,434 @@
+// 保存预装 TPG 工件摘要和清单，由 tool/pack_bundled_plugins.py 生成。
+import 'dart:convert';
+
+import 'package:nyx/features/plugins/data/services/plugin_manifest_codec.dart';
+import 'package:nyx/features/plugins/domain/models/bundled_plugin_catalog.dart';
+
+final appBundledPlugins = BundledPluginCatalog(entries: [
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-format",
+  "name": "酒馆格式",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": [
+    "chat.read",
+    "ui.render"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "applicationImportEntry": "application_import.js",
+    "slots": [
+      "pluginSettings"
+    ],
+    "settingsSchema": [
+      {
+        "key": "exportUserName",
+        "label": "导出的用户署名",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "key": "exportCharacterName",
+        "label": "导出的角色署名",
+        "type": "text",
+        "defaultValue": ""
+      }
+    ],
+    "permissions": [
+      "chat.read",
+      "ui.render"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: '231f75ba357501c207059a801ba8aeb43f355026d35823b6d71da5ec81c9a8dc',
+    assetPath: 'assets/plugins/bundled/nyx-tavern-format.tpg',
+    summary: r'''导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。''',
+    previousDigests: {'cace6799151eca93f86fc5a83ebeccb652c56ea42654b20cbfd591d59916999a', '821ff5d7d009cbc54d7603f9fb358cc573d62f1ae8f9d0f890bc1b5510f88ae6'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-helper",
+  "name": "酒馆助手",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": [
+    "ui.render",
+    "chat.read",
+    "chat.write",
+    "chat.generate",
+    "variables.read",
+    "variables.write",
+    "resources.read",
+    "resources.write",
+    "files.read",
+    "storage.local",
+    "prompt.read",
+    "prompt.write"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "permissions": [
+      "chat.read",
+      "chat.write",
+      "chat.generate",
+      "variables.read",
+      "variables.write",
+      "resources.read",
+      "resources.write",
+      "files.read",
+      "storage.local"
+    ]
+  }
+}''',
+    )),
+    digest: '1568ea91c7e43a93a02aa31a010a7822ddc463da46950b71dd3d49af593c0b59',
+    assetPath: 'assets/plugins/bundled/nyx-tavern-helper.tpg',
+    summary: r'''酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。''',
+    previousDigests: {'d49dec12e1373c0c68cb4819b6c792fef737d0220a8e350f6d8ec2598e86cd68', 'b8d456755a41d25c274f2e8200e918d1d7963d8d242eb1c7dd54af029d7fb391', 'a0e0751e71d97e51c16d5f7848b7ef43e9220a0800a24cb3de33d048826a2472', '352946a80a601abe7740a74bfac2da91002c8ac67217febff10882ba0466170d'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-mvu",
+  "name": "MVU 变量更新",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": [],
+  "contributions": {
+    "sessionAutoStart": true
+  }
+}''',
+    )),
+    digest: 'b966689fca88b396a4952ed67c7e6715af5a40d03596d23240ce630e9db27127',
+    assetPath: 'assets/plugins/bundled/nyx-tavern-mvu.tpg',
+    summary: r'''回复变量指令、规则导入与状态栏配置。''',
+    previousDigests: {'41010e4e3c444454e44b3f630033a2e6c5b98e932dd4f62065779ccf8d391351', 'e8caa2c049ed08954346f08a3d63725d614f3bd6df124d6a9b3cd4fa6923cf1a'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx_opening_selector",
+  "name": "开场选择",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": [
+    "ui.render",
+    "chat.read",
+    "variables.read",
+    "variables.write",
+    "prompt.write",
+    "storage.local",
+    "events.subscribe"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": [
+      "chatStatusHud",
+      "pluginSettings"
+    ],
+    "settingsSchema": [
+      {
+        "key": "injectPrompt",
+        "label": "注入开局设定",
+        "type": "toggle",
+        "defaultValue": true
+      }
+    ],
+    "permissions": [
+      "ui.render",
+      "chat.read",
+      "variables.read",
+      "variables.write",
+      "prompt.write",
+      "storage.local",
+      "events.subscribe"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: '5687a899100f5d3dc779d7384d00afaa4dc2153c3b6d260012b7a6ff511eeeb1',
+    assetPath: 'assets/plugins/bundled/nyx_opening_selector.tpg',
+    summary: r'''按卡片配置选择开局，保存选择并注入开局设定。''',
+    previousDigests: {'61c0357b3d11078f4c77fbae2bd8f946b925567e2eab4262b72d6c39a57cd9b7'},
+    legacyStateDigests: {'e736006c1ec00220d14c6011feb093cd2c9ea287381d581da1454091e05d7b60'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx_roster_selector",
+  "name": "角色编队",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": [
+    "ui.render",
+    "variables.read",
+    "variables.write",
+    "prompt.write",
+    "events.subscribe"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": [
+      "chatStatusHud",
+      "chatOverlay",
+      "pluginSettings"
+    ],
+    "settingsSchema": [
+      {
+        "key": "injectPrompt",
+        "label": "注入在场角色摘要",
+        "type": "toggle",
+        "defaultValue": true
+      }
+    ],
+    "permissions": [
+      "ui.render",
+      "variables.read",
+      "variables.write",
+      "prompt.write",
+      "events.subscribe"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: 'aee356440cf7d7e7656cbb099f991f4610506a5fbde223d0b38d4ac513b229e9',
+    assetPath: 'assets/plugins/bundled/nyx_roster_selector.tpg',
+    summary: r'''从卡片角色池筛选编队，保存队伍并注入在场角色。''',
+    previousDigests: {'7c99cd2f5c0b1fee5843f8be0a632b637242156fd2f3c7571b8cfa6f642f170f'},
+    legacyStateDigests: {'627282c2581567626d9928cf5ba3bfbf19ca2cac1424ef3a09769fe8485f27a3'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx_status_hud",
+  "name": "增强状态栏",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": [
+    "ui.render",
+    "variables.read",
+    "variables.write",
+    "events.subscribe",
+    "events.publish"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": [
+      "chatStatusHud",
+      "pluginSettings"
+    ],
+    "settingsSchema": [
+      {
+        "key": "showCompact",
+        "label": "顶栏显示状态条",
+        "type": "toggle",
+        "defaultValue": true
+      }
+    ],
+    "permissions": [
+      "ui.render",
+      "variables.read",
+      "variables.write",
+      "events.subscribe",
+      "events.publish"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: 'de5c1078cfbba4e79489d8eb25ab5f28067226a274a706ef8bb716334b9bc165',
+    assetPath: 'assets/plugins/bundled/nyx_status_hud.tpg',
+    summary: r'''声明式状态栏与交互面板，绑定当前会话变量。''',
+    previousDigests: {'24ec4a01c5e7260c29e327c043807fbcd767d048b602c881ea9458f18fc3420c', '38f8ba103f17c934343f8a25bc11a5f26b36a9cf6db2ded35b0dabaa603ae65a'},
+    legacyStateDigests: {'f9d72d8924087e3dd79767969baa3b2f44084b2f61f3789fda9735cf0a3fa9b6'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-phone",
+  "name": "小手机",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": [
+    "chat.read",
+    "variables.read",
+    "storage.local",
+    "events.subscribe",
+    "ui.render",
+    "prompt.write"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": [
+      "pluginSettings"
+    ],
+    "settingsSchema": [
+      {
+        "key": "autoInject",
+        "label": "手机内容注入提示词",
+        "type": "toggle",
+        "defaultValue": true
+      },
+      {
+        "key": "contextMessages",
+        "label": "注入的手机消息条数",
+        "type": "number",
+        "defaultValue": 6,
+        "min": 0,
+        "max": 20
+      }
+    ],
+    "permissions": [
+      "chat.read",
+      "variables.read",
+      "storage.local",
+      "events.subscribe",
+      "ui.render",
+      "prompt.write"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: '197adbb63d4267d4b36081e6e370ae7635c053de4598099528ca6d70f678038d',
+    assetPath: 'assets/plugins/bundled/nyx-phone.tpg',
+    summary: r'''会话内的手机消息、联系人、动态和备忘。''',
+    defaultEnabled: false,
+    previousDigests: {'7e237702ceeb444b45f7c7357b0e348fd3d0a2dd9c5f397ff368aecf82195e5e'},
+    legacyStateDigests: {'282bcfba7ea85e0c465a8c05daaf9746966c62a678b2912d8266b9bdd7271ae7'},
+  ),
+  BundledPluginEntry(
+    manifest: PluginManifestCodec.decode(utf8.encode(
+r'''{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "dynamic-story-events-native",
+  "name": "动态剧情事件",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": [
+    "chat.read",
+    "chat.generate",
+    "variables.read",
+    "variables.write",
+    "prompt.write",
+    "events.subscribe",
+    "commands.register",
+    "ui.render",
+    "storage.local",
+    "resources.write"
+  ],
+  "contributions": {
+    "sessionAutoStart": true,
+    "applicationImportEntry": "application_import.js",
+    "slots": [
+      "pluginSettings",
+      "composerSuggestions",
+      "chatAppBarActions"
+    ],
+    "settingsSchema": [
+      {
+        "key": "enabled",
+        "label": "自动推演事件",
+        "type": "toggle",
+        "defaultValue": true
+      },
+      {
+        "key": "interval",
+        "label": "触发间隔（回合）",
+        "type": "number",
+        "defaultValue": 3,
+        "min": 1,
+        "max": 50
+      },
+      {
+        "key": "intensity",
+        "label": "事件强度",
+        "type": "slider",
+        "defaultValue": 2,
+        "min": 1,
+        "max": 5
+      },
+      {
+        "key": "style",
+        "label": "剧情风格",
+        "type": "select",
+        "defaultValue": "温柔发糖",
+        "options": [
+          "温柔发糖",
+          "奇遇冒险",
+          "悬疑伏笔"
+        ]
+      },
+      {
+        "key": "promptDepth",
+        "label": "事件提示深度",
+        "type": "number",
+        "defaultValue": 0,
+        "min": 0,
+        "max": 32
+      }
+    ],
+    "permissions": [
+      "chat.read",
+      "chat.generate",
+      "variables.read",
+      "variables.write",
+      "prompt.write",
+      "events.subscribe",
+      "commands.register",
+      "ui.render",
+      "storage.local",
+      "resources.write"
+    ],
+    "dependencies": {}
+  }
+}''',
+    )),
+    digest: '4db805f93ab7aae4192396c6b019fd6453eca99941138d27e0cabec1d1391406',
+    assetPath: 'assets/plugins/bundled/dynamic-story-events-native.tpg',
+    summary: r'''按回合冷却推演剧情事件，支持取消和单轮提示注入。''',
+    defaultEnabled: false,
+    previousDigests: {'dabb55e1a3bc69d7e3bcf24e21473f9a288dfdba466af52809cf2d3c2d1bb978'},
+    legacyStateDigests: {'1b58b463faa62a5130eecf8f44b02ddf25559db9c842d4ade2812344c280a0cf'},
+  ),
+]);

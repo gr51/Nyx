@@ -28,6 +28,11 @@ final class NyxPluginResourceDocument {
   };
 }
 
+/// 可选可用性端口；已实现公共契约的宿主仍须如实报告是否装配真实资源 owner。
+abstract interface class NyxPluginResourceAvailabilityPorts {
+  bool get resourceOwnerAvailable;
+}
+
 /// 独立可选端口，已有只支持引用覆盖的宿主无需实现正文编辑。
 abstract interface class NyxPluginResourceDocumentPorts {
   Future<Map<String, Object?>> readResourceCatalog(
@@ -60,6 +65,7 @@ abstract interface class NyxPluginResourceDocumentPorts {
     NyxResourceScope scope, {
     required int expectedRevision,
     required int expectedCatalogRevision,
+    void Function(int committedSessionRevision)? onCommitted,
   });
   Future<void> deleteResourceDocument(
     NyxPluginAccess access,
@@ -72,6 +78,66 @@ abstract interface class NyxPluginResourceDocumentPorts {
   Future<NyxPluginResourceDocument?> readCurrentPreset(NyxPluginAccess access);
   Future<Map<String, Object?>?> readCurrentPersona(NyxPluginAccess access);
   Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access);
+}
+
+/// 整个有序集合的可选原子写端口，不回退到逐条 CRUD。
+abstract interface class NyxPluginResourceCollectionPorts {
+  static const maxItems = 128;
+
+  /// 当前仅支持 regex/global，替换共享目录中 scriptType 为 global 的子集。
+  /// list/get(global) 也能读其他来源；这些文档不属于本集合，直接回填会被拒绝。
+  /// items 是 resources.get 的完整 content；已有 ID 携带当前修订，新 ID 为 0。
+  /// 返回 {kind, scope, catalogRevision, items: [{id, revision}]}，顺序同输入。
+  Future<Map<String, Object?>> replaceResourceCollection(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<Map<String, Object?>> items,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  });
+}
+
+extension NyxPluginResourceCollectionApi on NyxPluginResources {
+  Future<Map<String, Object?>> replaceCollection(
+    NyxResourceKind kind,
+    List<Map<String, Object?>> items, {
+    NyxResourceScope scope = NyxResourceScope.session,
+    required int expectedCatalogRevision,
+  }) async {
+    _require('resources.write');
+    if (kind != NyxResourceKind.regex || scope != NyxResourceScope.global) {
+      throw UnsupportedError('当前仅支持全局正则集合替换');
+    }
+    if (expectedCatalogRevision < 0 ||
+        expectedCatalogRevision > 9007199254740991) {
+      throw ArgumentError('资源目录修订无效');
+    }
+    if (items.length > NyxPluginResourceCollectionPorts.maxItems) {
+      throw ArgumentError('资源集合最多 128 项');
+    }
+    final ports = _ports;
+    if (ports is! NyxPluginResourceCollectionPorts ||
+        ports is NyxPluginResourceAvailabilityPorts &&
+            !(ports as NyxPluginResourceAvailabilityPorts)
+                .resourceOwnerAvailable) {
+      throw UnsupportedError('宿主尚未提供资源集合原子替换能力');
+    }
+    final copied = (_resourceMap({'items': items})['items']! as List)
+        .cast<Map<String, Object?>>();
+    return _writeDocument(
+      scope,
+      () async => _resourceMap(
+        await (ports as NyxPluginResourceCollectionPorts)
+            .replaceResourceCollection(
+              _access,
+              kind,
+              copied,
+              scope,
+              expectedCatalogRevision: expectedCatalogRevision,
+            ),
+      ),
+    );
+  }
 }
 
 /// 角色只读能力独立于资源正文 CRUD，不隐式提供共享卡片的写权限。

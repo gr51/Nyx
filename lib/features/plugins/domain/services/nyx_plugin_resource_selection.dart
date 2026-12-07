@@ -1,0 +1,70 @@
+// 定义普通插件可调用的资源默认值与会话选择公共契约，并复用真实资源 owner。
+part of 'nyx_plugin_sdk.dart';
+
+abstract interface class NyxPluginResourceSelectionPorts {
+  Future<Map<String, Object?>> readResourceSelection(NyxPluginAccess access);
+
+  Future<void> updateResourceSelection(
+    NyxPluginAccess access,
+    Map<String, Object?> overrides, {
+    required int expectedSessionRevision,
+  });
+
+  Future<int> setDefaultPreset(
+    NyxPluginAccess access,
+    String? id, {
+    required int expectedCatalogRevision,
+  });
+}
+
+extension NyxPluginResourceSelectionApi on NyxPluginResources {
+  Future<Map<String, Object?>> selection() {
+    _requireSelection('resources.read');
+    final ports = _selectionPorts;
+    return _access._call(
+      () async => _resourceMap(await ports.readResourceSelection(_access)),
+    );
+  }
+
+  Future<void> setSelection(
+    Map<String, Object?> overrides, {
+    required int expectedSessionRevision,
+  }) {
+    _requireSelection('resources.write');
+    final ports = _selectionPorts;
+    final copy = _resourceMap(overrides);
+    return _writeDocument(
+      NyxResourceScope.session,
+      () => ports.updateResourceSelection(
+        _access,
+        copy,
+        expectedSessionRevision: expectedSessionRevision,
+      ),
+    );
+  }
+
+  Future<int> setDefaultPreset(
+    String? id, {
+    required int expectedCatalogRevision,
+  }) {
+    _requireSelection('resources.write');
+    final ports = _selectionPorts;
+    return _writeDocument(
+      NyxResourceScope.global,
+      () => ports.setDefaultPreset(
+        _access,
+        id,
+        expectedCatalogRevision: expectedCatalogRevision,
+      ),
+    );
+  }
+
+  NyxPluginResourceSelectionPorts get _selectionPorts =>
+      _ports is NyxPluginResourceSelectionPorts
+      ? _ports as NyxPluginResourceSelectionPorts
+      : throw UnsupportedError('宿主尚未提供资源选择能力');
+
+  void _requireSelection(String permission) {
+    _require(permission);
+  }
+}

@@ -9,20 +9,27 @@ import 'plugin_archive_validator.dart';
 import 'plugin_manifest_codec.dart';
 
 final class PluginInstallationReceipt {
-  PluginInstallationReceipt(this.installation, Map<String, String> hashes)
-    : hashes = Map.unmodifiable(hashes);
+  PluginInstallationReceipt(
+    this.installation,
+    Map<String, String> hashes, {
+    this.requiresVersionIndex = false,
+  }) : hashes = Map.unmodifiable(hashes);
   final PluginInstallation installation;
   final Map<String, String> hashes;
+
+  /// v2 收据以版本索引发布为提交点，旧收据允许单版本无索引安装。
+  final bool requiresVersionIndex;
 }
 
 abstract final class PluginInstallationReceiptCodec {
-  static const maxBytes = 256 * 1024;
+  static const int? maxBytes = null;
 
   static List<int> encode(
     PluginInstallation installation,
     ValidatedPluginPackage package,
   ) => utf8.encode(
     jsonEncode({
+      'version': 2,
       'manifest': PluginManifestCodec.encode(installation.manifest),
       'digest': installation.digest,
       'installedAt': installation.installedAt.toIso8601String(),
@@ -38,18 +45,22 @@ abstract final class PluginInstallationReceiptCodec {
 
   static PluginInstallationReceipt decode(Uint8List bytes) {
     try {
-      if (bytes.length > maxBytes) _fail('插件安装记录过大');
       final value = jsonDecode(utf8.decode(bytes));
+      const requiredKeys = {
+        'manifest',
+        'digest',
+        'installedAt',
+        'grants',
+        'files',
+      };
+      const allowedKeys = {...requiredKeys, 'source', 'version'};
       if (value is! Map<String, dynamic> ||
-          (value.length != 5 && value.length != 6) ||
-          !value.keys.toSet().containsAll({
-            'manifest',
-            'digest',
-            'installedAt',
-            'grants',
-            'files',
-          }) ||
-          (value.length == 6 && !value.containsKey('source')) ||
+          !requiredKeys.every(value.containsKey) ||
+          value.keys.any((key) => !allowedKeys.contains(key)) ||
+          (value.containsKey('version') &&
+              (value['version'] is! int ||
+                  value['version'] != 2 ||
+                  !value.containsKey('source'))) ||
           value['digest'] is! String ||
           value['installedAt'] is! String ||
           (value.containsKey('source') && value['source'] is! String) ||
@@ -62,7 +73,7 @@ abstract final class PluginInstallationReceiptCodec {
       final source = PluginSource.tryParse(
         value['source'] as String? ?? PluginSource.externalPackage.id,
       );
-      if (source != PluginSource.externalPackage) {
+      if (source == null) {
         _fail('插件安装来源无效');
       }
       final manifest = PluginManifestCodec.decode(
@@ -82,7 +93,6 @@ abstract final class PluginInstallationReceiptCodec {
       }
       final files = value['files'] as Map<String, dynamic>;
       if (files.isEmpty ||
-          files.length > const PluginPackageLimits().fileCount ||
           files.keys.map((path) => path.toLowerCase()).toSet().length !=
               files.length) {
         _fail('插件文件索引大小无效');
@@ -90,6 +100,7 @@ abstract final class PluginInstallationReceiptCodec {
       final declared = {
         'manifest.json',
         manifest.entry,
+        ?manifest.applicationImportEntry,
         ...manifest.css,
         ...manifest.assets,
       };
@@ -114,9 +125,10 @@ abstract final class PluginInstallationReceiptCodec {
           digest: digest,
           installedAt: DateTime.parse(value['installedAt'] as String),
           grantedCapabilities: manifest.capabilities,
-          source: source!,
+          source: source,
         ),
         hashes,
+        requiresVersionIndex: value.containsKey('version'),
       );
     } on PluginPackageException {
       rethrow;

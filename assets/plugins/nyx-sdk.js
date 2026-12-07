@@ -8,6 +8,7 @@ export function createNyxSdk(transport, legacyGeneration) {
   const subscriptions = new Map();
   const listeners = new Set();
   let closed = false;
+  let closing = false;
   let sequence = 0;
 
   const makeError = value => {
@@ -19,37 +20,43 @@ export function createNyxSdk(transport, legacyGeneration) {
     result.code = code;
     return result;
   };
-  const check = () => { if (closed) throw makeError('stale_context'); };
+  const check = () => { if (closed || closing) throw makeError('stale_context'); };
   const fresh = prefix => `${prefix}-${++sequence}`;
   const normalQueue = [], controlQueue = [];
   const registrations = new Map(), runningCallbacks = new Map();
   let active = 0, normalActive = 0;
   function drain() {
     // 原生传输共16槽，普通请求最多10槽，控制消息始终有余量。
-    while (!closed && active < 14 && (controlQueue.length || (normalActive < 10 && normalQueue.length))) {
+    while (active < 14 && (controlQueue.length || (normalActive < 10 && normalQueue.length))) {
       const control = controlQueue.length > 0;
-      const job = (control ? controlQueue : normalQueue).shift();
+      const queue = control ? controlQueue : normalQueue;
+      const index = closing ? queue.findIndex(job => job.allowClosing) : 0;
+      if (closing && index < 0) break;
+      const job = queue.splice(index, 1)[0];
       active++; if (!control) normalActive++;
       Promise.resolve().then(() => {
-        check(); job.beforeSend?.(); return transport.call(job.operation, job.args);
+        if ((closed && !job.allowClosing) || (closing && !job.allowClosing)) throw makeError('stale_context');
+        job.beforeSend?.(); return transport.call(job.operation, job.args);
       })
         .then(job.resolve, job.reject).finally(() => {
           active--; if (!control) normalActive--; drain();
         });
     }
   }
-  const wire = (operation, args = {}, control = false, beforeSend) => new Promise((resolve, reject) => {
-    if (closed) { reject(makeError('stale_context')); return; }
+  const wire = (operation, args = {}, control = false, beforeSend, allowClosing = false) => new Promise((resolve, reject) => {
+    if (closed || (closing && !allowClosing)) { reject(makeError('stale_context')); return; }
     const queue = control ? controlQueue : normalQueue;
     if (queue.length >= 128) { reject(makeError('pending_limit')); return; }
-    queue.push({operation, args, resolve, reject, beforeSend}); drain();
+    queue.push({operation, args, resolve, reject, beforeSend, allowClosing}); drain();
   });
   // 任意领域API均以异步任务执行，避免IO、用户确认或脚本回调占满短请求槽。
   const call = (operation, args = {}) => operation === 'callbacks.complete' || operation === 'tasks.cancel' || operation === 'generation.stop'
     ? wire(operation, args, true) : operation === 'tasks.start' ? wire(operation, args) : startTask(operation, args);
 
   // 二进制沿文档私有句柄分块传送；普通 JSON 消息上限保持不变。
-  const byteMarker = '$nyxBytes', byteChunk = 48 * 1024, maxByteLength = 16 * 1024 * 1024;
+  // Android 请求帧包含会话租约和 JSON 信封；输入数组必须在远低于 64 KiB 时转为句柄。
+  const byteMarker = '$nyxBytes', inlineBytes = 8 * 1024, byteChunk = 48 * 1024,
+    writeChunk = 24 * 1024, maxByteLength = 16 * 1024 * 1024;
   const isByteReference = value => value && typeof value === 'object' &&
     Object.prototype.hasOwnProperty.call(value, byteMarker);
   const decodeBytes = async (value, guard = check, depth = 0) => {
@@ -92,23 +99,28 @@ export function createNyxSdk(transport, legacyGeneration) {
     }
     return value;
   };
-  const encodeBytes = async (value, owned, guard = check, depth = 0) => {
+  const encodeBytes = async (value, owned, guard = check, depth = 0, inlineBudget = {remaining: inlineBytes}) => {
     guard();
     if (depth > 48) throw makeError('invalid_arguments');
     const binary = value instanceof Uint8Array ||
-      (Array.isArray(value) && value.length > 32 * 1024 && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255));
+      (Array.isArray(value) && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255));
     if (binary) {
       if (value.length > maxByteLength) throw makeError('response_too_large');
-      if (value.length <= 32 * 1024) return Array.from(value);
+      // 同一参数树共享十进制 JSON 预算，content/expected 等多个字段合计只占一份余量。
+      const inlineCost = value.length * 4 + 2;
+      if (inlineCost <= inlineBudget.remaining) {
+        inlineBudget.remaining -= inlineCost;
+        return Array.from(value);
+      }
       const reference = await wire('bytes.open', {length: value.length}, true);
       const id = reference[byteMarker];
       owned.push(id);
-      for (let offset = 0; offset < value.length; offset += byteChunk) {
+      for (let offset = 0; offset < value.length; offset += writeChunk) {
         guard();
         let raw = '';
-        for (let i = offset; i < Math.min(offset + byteChunk, value.length); i++) raw += String.fromCharCode(value[i]);
+        for (let i = offset; i < Math.min(offset + writeChunk, value.length); i++) raw += String.fromCharCode(value[i]);
         const result = await wire('bytes.write', {id, offset, data: globalThis.btoa(raw)}, true);
-        if (result.offset !== Math.min(offset + byteChunk, value.length)) throw makeError('invalid_arguments');
+        if (result.offset !== Math.min(offset + writeChunk, value.length)) throw makeError('invalid_arguments');
       }
       guard();
       return reference;
@@ -116,16 +128,51 @@ export function createNyxSdk(transport, legacyGeneration) {
     if (Array.isArray(value)) {
       if (value.every(item => typeof item !== 'object' || item === null)) return value;
       const result = [];
-      for (const item of value) result.push(await encodeBytes(item, owned, guard, depth + 1));
+      for (const item of value) result.push(await encodeBytes(item, owned, guard, depth + 1, inlineBudget));
       return result;
     }
     if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
       const result = {};
       for (const [key, item] of Object.entries(value)) Object.defineProperty(result, key,
-        {value: await encodeBytes(item, owned, guard, depth + 1), enumerable: true, configurable: true, writable: true});
+        {value: await encodeBytes(item, owned, guard, depth + 1, inlineBudget), enumerable: true, configurable: true, writable: true});
       return result;
     }
     return value;
+  };
+
+  // 在 WebView 序列化前检查并冻结沙箱回执，避免非法值被隐式转换。
+  const copySandboxResult = value => {
+    let nodes = 0;
+    let units = 0;
+    const invalid = () => { throw makeError('invalid_response'); };
+    const countText = text => {
+      units += text.length;
+      if (units > 65536) invalid();
+    };
+    const copy = (item, depth) => {
+      if (++nodes > 8192 || depth > 32) invalid();
+      if (item === null || typeof item === 'boolean') return item;
+      if (typeof item === 'string') { countText(item); return item; }
+      if (typeof item === 'number') {
+        if (!Number.isFinite(item) || (Number.isInteger(item) && !Number.isSafeInteger(item))) invalid();
+        return item;
+      }
+      if (Array.isArray(item)) {
+        const result = [];
+        for (const child of item) result.push(copy(child, depth + 1));
+        return result;
+      }
+      if (item && typeof item === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(item))) {
+        const result = Object.create(null);
+        for (const key of Object.keys(item)) {
+          countText(key);
+          result[key] = copy(item[key], depth + 1);
+        }
+        return result;
+      }
+      return invalid();
+    };
+    return copy(value ?? null, 0);
   };
 
   const finishTask = event => {
@@ -186,16 +233,28 @@ export function createNyxSdk(transport, legacyGeneration) {
       Promise.resolve().then(async () => {
         guard();
         if (!callback) throw makeError('callback_unavailable');
-        const args = await decodeBytes(event.arguments || {}, guard);
+        const args = event.jsonOnly ? event.arguments : await decodeBytes(event.arguments || {}, guard);
         guard();
-        const value = await callback(args, guard, identity.controller?.signal);
+        const scopedRequest = event.requestScoped
+          ? (operation, argumentsValue = {}) => startTask(operation, argumentsValue, undefined, {
+            callbackLeaseId: event.id,
+            checkCurrent: guard,
+          })
+          : undefined;
+        const value = await callback(args, guard, identity.controller?.signal, scopedRequest);
         guard();
-        return encodeBytes(value ?? null, owned, guard);
+        return event.jsonOnly ? copySandboxResult(value) : encodeBytes(value ?? null, owned, guard);
       }).then(value => ({id: event.id, ok: true, value}),
         error => ({id: event.id, ok: false, error: {code: error?.code || 'callback_failed'}}))
         .then(reply => {
           if (closed || runningCallbacks.get(event.id) !== identity) return;
-          return wire('callbacks.complete', reply, true);
+          return wire('callbacks.complete', reply, true, guard).catch(error => {
+            // 原生帧按 UTF-8 计量。过大的成功回执改用短错误帧结束本次调用。
+            if (event.jsonOnly && reply.ok && (error?.code || error?.message) === 'request_too_large') {
+              return wire('callbacks.complete', {id: event.id, ok: false, error: {code: 'response_too_large'}}, true, guard);
+            }
+            throw error;
+          });
         }).catch(() => {}).finally(async () => {
           identity.controller?.abort();
           if (runningCallbacks.get(event.id) === identity) runningCallbacks.delete(event.id);
@@ -224,13 +283,15 @@ export function createNyxSdk(transport, legacyGeneration) {
     };
     const guard = () => {
       check();
+      options.checkCurrent?.();
       if (tasks.get(taskId) !== task) throw makeError('cancelled');
     };
     result.then(() => { settled = true; release(); }, () => { settled = true; release(); });
     Promise.resolve().then(() => encodeBytes(argumentsValue, owned, guard)).then(encoded => {
       guard();
-      task.accepted = wire(direct ? operation : 'tasks.start', direct
-        ? {...encoded, taskId} : {id: taskId, operation, arguments: encoded}, false,
+      const request = direct ? {...encoded, taskId} : {id: taskId, operation, arguments: encoded};
+      if (options.callbackLeaseId !== undefined) request.callbackLeaseId = options.callbackLeaseId;
+      task.accepted = wire(direct ? operation : 'tasks.start', request, false,
         () => { guard(); task.started = true; });
       return task.accepted;
     }).catch(error => {
@@ -289,10 +350,39 @@ export function createNyxSdk(transport, legacyGeneration) {
       if (typeof copy.buildSurface === 'function') {
         const buildSurface = copy.buildSurface;
         const attach = typeof fn === 'function' ? fn : callbacks.get(fn);
-        fn = args => args.phase === 'surface' ? buildSurface(args) : attach?.(args);
+        fn = (args, guard, signal, scopedCall) => args.phase === 'surface'
+          ? buildSurface(args, guard, signal, scopedCall) : attach?.(args, guard, signal, scopedCall);
         copy.renderSurface = true;
       }
       delete copy.attach; delete copy.buildSurface;
+    }
+    if (operation === 'extensions.registerExporter' && copy.includeConversation === true) {
+      const exporter = typeof fn === 'function' ? fn : callbacks.get(fn);
+      if (!exporter) throw makeError('invalid_arguments');
+      fn = ({conversationBytes}, guard, signal) =>
+        exporter({conversation: readDocument(conversationBytes)}, guard, signal);
+    }
+    if (operation === 'extensions.registerScriptSandbox') {
+      const {onAttach, onMessage, onStaticClick, onStaticDocument} = copy;
+      if (typeof onMessage !== 'function' || (onAttach != null && typeof onAttach !== 'function') ||
+          (onStaticClick != null && typeof onStaticClick !== 'function') ||
+          (onStaticDocument != null && typeof onStaticDocument !== 'function')) {
+        throw makeError('invalid_arguments');
+      }
+      fn = async ({phase, ...request}, _guard, signal, call) => {
+        if (phase === 'staticClick') return onStaticClick?.(Object.freeze(request), signal) ?? null;
+        const scoped = Object.freeze({...request, call});
+        if (phase === 'staticDocument') return onStaticDocument?.(scoped, signal) ?? null;
+        if (phase === 'message') return onMessage(scoped, signal);
+        await onAttach?.(scoped, signal);
+        return null;
+      };
+      delete copy.onAttach;
+      delete copy.onMessage;
+      delete copy.onStaticClick;
+      delete copy.onStaticDocument;
+      copy.handlesStaticClicks = typeof onStaticClick === 'function';
+      copy.handlesStaticDocuments = typeof onStaticDocument === 'function';
     }
     delete copy.callback; delete copy.action; delete copy.onAction;
     if (typeof fn === 'function') copy.callbackId = ownedCallback = registerCallback(fn);
@@ -387,12 +477,30 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
       publish(topic, payload = {}) { return call('events.publish', {topic, payload}); },
     },
+    conversation: {
+      snapshot() { return mapTask(call('conversation.snapshot'), readDocument); },
+      commit(change, options = {}) {
+        return mapTask(call('conversation.commit', {
+          expectedRevision: options.expectedRevision, operationId: options.operationId,
+          changeBytes: documentBytes(change),
+        }), readDocument);
+      },
+      history: {
+        read(id) { return mapTask(call('conversation.history.read', {id}), readDocument); },
+      },
+    },
     variables: {
       read(key) { return call('variables.read', {key}); },
       write(key, value) { return call('variables.write', {key, value}); },
       readScope(scope) { return call('variables.readScope', {scope}); },
       replaceScope(scope, values) { return call('variables.replaceScope', {scope, values}); },
       patchScope(scope, patch) { return call('variables.patchScope', {scope, patch}); },
+      readMessage(messageId, options = {}) {
+        return call('variables.readMessage', {messageId, swipeIndex: options.swipeIndex});
+      },
+      replaceMessage(messageId, values, options = {}) {
+        return call('variables.replaceMessage', {messageId, values, swipeIndex: options.swipeIndex});
+      },
       updateVariablesWith(scope, callback, options = {}) {
         const callbackId = options.callbackId || registerCallback(args => callback(args.current), 'variable');
         const task = startTask('variables.updateVariablesWith', {scope, callbackId}, options.taskId);
@@ -402,7 +510,11 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
     },
     chat: {
-      readMessages(limit = 100) { return call('chat.readMessages', {limit}); },
+      readMessages(limit = 100) {
+        return mapTask(call('chat.readMessages', {limit, asBytes: true}), value =>
+          Array.isArray(value) && value.length > 0 && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255)
+            ? readDocument(value) : value);
+      },
       setDraft(text) { return call('chat.setDraft', {text}); },
       insertMessage(message, beforeIndex) { return call('chat.insertMessage', {message, beforeIndex}); },
       updateMessage(messageId, message) { return call('chat.updateMessage', {messageId, message}); },
@@ -430,7 +542,16 @@ export function createNyxSdk(transport, legacyGeneration) {
       set(key, value) { return call('settings.set', {key, value}); },
       subscribe(handler, id) { return subscribe('settings.subscribe', {id}, handler); },
     },
+    sharedDocuments: {
+      list(namespace) { return mapTask(call('sharedDocuments.list', {namespace}), readDocument); },
+      replace(namespace, id, values, options = {}) {
+        return mapTask(call('sharedDocuments.replace', {...options, namespace, id, valuesBytes: documentBytes(values)}), readDocument);
+      },
+    },
     resources: {
+      replaceCollection(kind, items, options = {}) {
+        return mapTask(call('resources.replaceCollection', {...options, kind, itemsBytes: documentBytes(items)}), readDocument);
+      },
       read() { return call('resources.read'); },
       requestOverrides(overrides) { return call('resources.requestOverrides', {overrides}); },
       catalog(options = {}) { return call('resources.catalog', options); },
@@ -449,8 +570,137 @@ export function createNyxSdk(transport, legacyGeneration) {
       currentPersona() { return mapTask(call('resources.currentPersona'), readDocument); },
       currentModel() { return mapTask(call('resources.currentModel'), readDocument); },
       currentCharacter() { return mapTask(call('character.read'), readDocument); },
+      selection() { return mapTask(call('resources.selection'), readDocument); },
+      bindings() { return mapTask(call('resources.bindings'), readDocument); },
+      setGlobalBindings(ids, options = {}) {
+        return call('resources.setGlobalBindings', {ids, expectedCatalogRevision: options.expectedCatalogRevision});
+      },
+      setCharacterBindings(characterId, options = {}) {
+        return call('resources.setCharacterBindings', {characterId, primaryId: options.primaryId ?? null,
+          additionalIds: options.additionalIds ?? [], expectedCatalogRevision: options.expectedCatalogRevision});
+      },
+      setSelection(overrides, options = {}) {
+        return call('resources.setSelection', {
+          contentBytes: documentBytes(overrides),
+          expectedSessionRevision: options.expectedSessionRevision,
+        });
+      },
+      setDefaultPreset(id, options = {}) {
+        return call('resources.setDefaultPreset', {
+          id,
+          expectedCatalogRevision: options.expectedCatalogRevision,
+        });
+      },
     },
-    files: {readAsset(path) { return call('files.readAsset', {path});}},
+    personas: {
+      current() { return mapTask(call('personas.current'), readDocument); },
+      catalog() { return mapTask(call('personas.catalog'), readDocument); },
+      list(options = {}) { return mapTask(call('personas.list', {scope: options.scope}), readDocument); },
+      get(idOrName, options = {}) {
+        return mapTask(call('personas.get', {idOrName, scope: options.scope}), readDocument);
+      },
+      create(persona, options = {}) {
+        return mapTask(call('personas.create', {
+          persona, isDefault: options.isDefault === true, expectedRevision: options.expectedRevision,
+        }), readDocument);
+      },
+      update(idOrName, persona, options = {}) {
+        return mapTask(call('personas.update', {
+          idOrName, persona, isDefault: options.isDefault === true, expectedRevision: options.expectedRevision,
+        }), readDocument);
+      },
+      delete(idOrName, options = {}) {
+        return call('personas.delete', {idOrName, expectedRevision: options.expectedRevision});
+      },
+      setDefault(idOrName, options = {}) {
+        return mapTask(call('personas.setDefault', {
+          idOrName, expectedRevision: options.expectedRevision,
+        }), readDocument);
+      },
+      setSession(idOrName) {
+        return mapTask(call('personas.setSession', {idOrName}), readDocument);
+      },
+    },
+    host: {
+      info() { return call('host.info'); },
+    },
+    characters: {
+      documents: {
+        read(idOrName = 'current') {
+          return mapTask(call('characters.documents.read', {idOrName}), readDocument);
+        },
+        presentation() {
+          return mapTask(call('characters.documents.presentation'), readDocument);
+        },
+        replace(characterId, content, options = {}) {
+          return mapTask(call('characters.documents.replace', {
+            characterId,
+            contentBytes: documentBytes(content),
+            expectedBytes: documentBytes(options.expected),
+          }), readDocument);
+        },
+      },
+      list() { return mapTask(call('characters.list'), readDocument); },
+      get(idOrName) { return mapTask(call('characters.get', {idOrName}), readDocument); },
+      create(name, character = {}) {
+        return mapTask(call('characters.create', {name, character}), readDocument);
+      },
+      update(idOrName, character = {}) {
+        return mapTask(call('characters.update', {idOrName, character}), readDocument);
+      },
+      delete(idOrName, options = {}) {
+        return call('characters.delete', {idOrName, deleteChats: options.deleteChats === true});
+      },
+      import(name, bytes) {
+        return mapTask(call('characters.import', {name, bytes}), readDocument);
+      },
+    },
+    imports: {
+      // scope 只用于 preset/worldbook/regex；character/chat 始终保存到角色库或新建会话。
+      raw(options = {}) {
+        return mapTask(call('imports.raw', {
+          kind: options.kind, name: options.name, bytes: options.bytes,
+          mimeType: options.mimeType, scope: options.scope,
+        }), readDocument);
+      },
+    },
+    packages: {
+      list() { return call('packages.list'); },
+      install(url, options = {}) { return call('packages.install', {url, expectedId: options.expectedId}); },
+      update(id, options = {}) { return call('packages.update', {id, reinstall: options.reinstall === true}); },
+      remove(id) { return call('packages.remove', {id}); },
+    },
+    models: {
+      providers() { return call('models.providers'); },
+      list(options = {}) {
+        return call('models.list', {baseUrl: options.baseUrl, apiKey: options.apiKey});
+      },
+    },
+    display: {
+      message(index) { return mapTask(call('display.message', {index}), readDocument); },
+      format(text, options = {}) {
+        return mapTask(call('display.format', {text, source: options.source,
+          destination: options.destination, depth: options.depth, characterName: options.characterName}),
+          value => {
+            if (!value || typeof value.text !== 'string') throw makeError('invalid_response');
+            return value.text;
+          });
+      },
+      refresh(index) { return mapTask(call('display.refresh', {index}), readDocument); },
+    },
+    scripts: {
+      read(scriptId) { return mapTask(call('scripts.read', {scriptId}), readDocument); },
+      setInfo(scriptId, info) { return mapTask(call('scripts.setInfo', {scriptId, info}), readDocument); },
+      replace(scriptId, trees) {
+        return mapTask(call('scripts.replace', {scriptId, trees}), readDocument);
+      },
+    },
+    files: {
+      readAsset(path) { return call('files.readAsset', {path}); },
+      read(path) { return call('files.read', {path}); },
+      write(path, bytes, options = {}) { return call('files.write', {path, bytes, mimeType: options.mimeType}); },
+      delete(path) { return call('files.delete', {path}); },
+    },
     network: {
       request(value) {
         const request = {...value};
@@ -577,7 +827,13 @@ export function createNyxSdk(transport, legacyGeneration) {
       run(name, argumentsValue = {}, taskId) { return startTask('commands.run', {name, arguments: argumentsValue}, taskId); },
     },
     ui: {
-      register(value) { return register('ui.register', value); },
+      register(value) {
+        if (value?.metadata == null) return register('ui.register', value);
+        const metadataBytes = documentBytes(value.metadata);
+        if (metadataBytes.length <= inlineBytes) return register('ui.register', value);
+        const {metadata, ...options} = value;
+        return register('ui.register', {...options, metadataBytes});
+      },
       unregister(id) { return unregister('ui.unregister', `ui/${id}`, {id}); },
       showOverlay(id) { return call('ui.showOverlay', {id}); },
       dismissOverlay(id) { return call('ui.dismissOverlay', {id}); },
@@ -587,21 +843,50 @@ export function createNyxSdk(transport, legacyGeneration) {
     },
     extensions: {
       register(kind, value) { return register(`extensions.register${kind[0].toUpperCase()}${kind.slice(1)}`, value); },
+      registerCardRuntime(value) { return register('extensions.registerCardRuntime', value); },
+      registerScriptSandbox(value) { return register('extensions.registerScriptSandbox', value); },
       unregister(kind, id) { return unregister('extensions.unregister', `${kind}/${id}`, {kind, id}); },
       present(layerId, taskId) { return startTask('extensions.present', {layerId}, taskId); },
     },
   };
+  let closePromise;
   const close = () => {
-    if (closed) return;
-    closed = true;
+    if (closePromise) return closePromise;
+    closing = true;
+    const owned = [...registrations.entries()];
+    const revocations = owned.map(([key, identity]) => {
+      const slash = key.indexOf('/');
+      const kind = key.slice(0, slash), id = key.slice(slash + 1);
+      const operation = kind === 'command' ? 'commands.unregister'
+        : kind === 'ui' ? 'ui.unregister'
+        : kind === 'tool' ? 'tools.unregister'
+        : kind === 'service' ? 'plugins.unregisterService'
+        : kind === 'macro' ? 'macros.unregister'
+        : 'extensions.unregister';
+      const args = kind === 'command' ? {name: id}
+        : kind === 'ui' || kind === 'tool' || kind === 'service' || kind === 'macro' ? {id}
+        : {kind, id};
+      return wire(operation, {...args, ...(identity.registrationId != null ? {registrationId: identity.registrationId} : {})}, true, undefined, true);
+    });
     for (const task of tasks.values()) task.reject(makeError('stale_context'));
-    for (const job of [...controlQueue, ...normalQueue]) job.reject(makeError('stale_context'));
-    controlQueue.length = 0; normalQueue.length = 0;
-    tasks.clear(); callbacks.clear();
-    for (const callback of runningCallbacks.values()) callback.controller?.abort();
-    runningCallbacks.clear(); registrations.clear(); subscriptions.clear(); listeners.clear();
-    try { unsubscribeTransport?.(); } catch (_) {}
-    globalThis.removeEventListener?.('pagehide', close);
+    for (const job of [...controlQueue, ...normalQueue]) {
+      if (!job.allowClosing) job.reject(makeError('stale_context'));
+    }
+    for (let index = controlQueue.length - 1; index >= 0; index--) {
+      if (!controlQueue[index].allowClosing) controlQueue.splice(index, 1);
+    }
+    for (let index = normalQueue.length - 1; index >= 0; index--) {
+      if (!normalQueue[index].allowClosing) normalQueue.splice(index, 1);
+    }
+    closePromise = Promise.allSettled(revocations).then(() => {
+      closed = true;
+      tasks.clear(); callbacks.clear();
+      for (const callback of runningCallbacks.values()) callback.controller?.abort();
+      runningCallbacks.clear(); registrations.clear(); subscriptions.clear(); listeners.clear();
+      try { unsubscribeTransport?.(); } catch (_) {}
+      globalThis.removeEventListener?.('pagehide', close);
+    });
+    return closePromise;
   };
   for (const kind of ['PromptProcessor', 'ReplyProcessor', 'MessageRenderer', 'SessionLayer', 'Importer', 'Exporter', 'CardRuntime',
     'ReplyVariableProjection', 'RuleImportInterpreter', 'StatusHudSource']) {

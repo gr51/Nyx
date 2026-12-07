@@ -32,6 +32,7 @@ internal class CompatibilityResources(
     val generation: Long
     val scope: Map<String, Any>
     val scriptsEnabled: Boolean
+    val forwardStaticClickHandlers: Boolean
     val enabledMethods: Set<String>
     val externalResourcesEnabled: Boolean
     val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
@@ -74,7 +75,7 @@ internal class CompatibilityResources(
         val required = setOf("sessionId", "epoch", "generation", "frames", "files", "aliases")
         rejectUnless(input.keys.containsAll(required) && input.keys.all {
             it in required || it in setOf(
-                "scriptsEnabled", "externalResourcesEnabled",
+                "scriptsEnabled", "externalResourcesEnabled", "forwardStaticClickHandlers",
                 "bridgeScript", "initialState", "scriptAssets", "backgroundScripts", "enabledMethods",
                 CompatibilityBackgroundScripts.PROTOCOL, CompatibilityBackgroundScripts.REVISION,
             )
@@ -82,10 +83,11 @@ internal class CompatibilityResources(
         rejectUnless(surfaceMount > 0, "invalid_input")
         rejectUnless(!input.containsKey("scriptsEnabled") || input["scriptsEnabled"] is Boolean)
         scriptsEnabled = input["scriptsEnabled"] == true
+        rejectUnless(!input.containsKey("forwardStaticClickHandlers") || input["forwardStaticClickHandlers"] is Boolean)
+        forwardStaticClickHandlers = !scriptsEnabled && input["forwardStaticClickHandlers"] == true
         // 方法表由 Pigeon 强类型字段传入；此处只与协议词表求交，作为唯一放行点。
         enabledMethods = when {
             !scriptsEnabled -> emptySet()
-            !input.containsKey("enabledMethods") -> CompatibilityScriptProtocol.methods
             else -> CompatibilityScriptProtocol.enabledMethods(
                 (input["enabledMethods"] as? List<*>).orEmpty().filterIsInstance<String>().toSet())
         }
@@ -308,6 +310,7 @@ internal class CompatibilityResources(
         .put("mount", surfaceMount)
         .put("nativeTransport", nativeTransport)
         .put("revision", revision).put("scriptsEnabled", scriptsEnabled)
+        .put("forwardStaticClickHandlers", forwardStaticClickHandlers)
         .put("enabledMethods", JSONArray(enabledMethods.toList()))
         .put("externalResourcesEnabled", externalResourcesEnabled)
         .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")

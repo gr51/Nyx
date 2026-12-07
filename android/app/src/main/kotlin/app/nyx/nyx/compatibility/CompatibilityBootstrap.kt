@@ -132,7 +132,6 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     return value;
   };
   const publicJson = value => JSON.stringify(value, (key, child) => key.startsWith('$') ? undefined : child);
-  const clone = value => JSON.parse(publicJson(value));
   const own = (value, key) => value && Object.prototype.hasOwnProperty.call(value, key);
   const pathParts = raw => {
     const path = raw.trim();
@@ -287,7 +286,7 @@ ${compatibilityScriptHost}
       // 平台视图随聊天列表裁剪；作者挂到父页的全屏弹层只使用屏幕上真正可见的片段。
       set(node, 'top', top + 'px'); set(node, 'bottom', 'auto');
       set(node, 'height', height + 'px'); set(node, 'max-height', height + 'px');
-      set(node, 'min-height', '0px'); set(node, '--TH-viewport-height', (height / 100) + 'px');
+      set(node, 'min-height', '0px'); set(node, '--nyx-viewport-unit', (height / 100) + 'px');
       for (const child of [node, ...node.querySelectorAll('[style]')]) {
         for (const name of ['height','max-height','min-height','top','bottom','padding','gap']) {
           const value = child.style.getPropertyValue(name), next = viewportUnits(value);
@@ -328,7 +327,7 @@ ${compatibilityScriptHost}
       const html = doc.documentElement, body = doc.body;
       if (!body) return null;
       if (slot.viewport !== viewport) {
-        html.style.setProperty('--TH-viewport-height', (viewport / 100) + 'px');
+        html.style.setProperty('--nyx-viewport-unit', (viewport / 100) + 'px');
         html.style.setProperty('--nyx-viewport-height', viewport + 'px');
         slot.viewport = viewport;
       }
@@ -418,7 +417,7 @@ ${compatibilityScriptHost}
   };
   const viewportUnits = value => value.replace(
     /(-?(?:\d*\.)?\d+)(?:dvh|svh|lvh|vh)\b/gi,
-    (_, number) => 'calc(var(--TH-viewport-height) * ' + number + ')');
+    (_, number) => 'calc(var(--nyx-viewport-unit) * ' + number + ')');
   const styleRules = (slot, rules, base) => {
     for (const rule of Array.from(rules || [])) {
       if (rule.style) {
@@ -437,15 +436,9 @@ ${compatibilityCardActions}
   const prepare = slot => {
     const frame = slot.frame, doc = frame.contentDocument, tables = slot.variables;
     const html = doc.documentElement;
-    // 只读镜像由真实投影提供，不再向卡片制造 prototype/fake 会话或变量。
-    const helper = Object.freeze({getVariables: options => {
-      const scope = options && options.type || 'message';
-      return own(tables, scope) ? clone(tables[scope]) : null;
-    }});
-    Object.defineProperty(frame.contentWindow, 'TavernHelper', {value: helper, writable: false});
     html.style.setProperty('overflow', 'hidden', 'important');
     html.style.setProperty('width', '100%', 'important');
-    html.style.setProperty('--TH-viewport-height', (viewport / 100) + 'px');
+    html.style.setProperty('--nyx-viewport-unit', (viewport / 100) + 'px');
     if (doc.body) doc.body.style.setProperty('overflow', 'hidden', 'important');
     const elements = doc.querySelectorAll('*');
     if (elements.length > 12000) { issue(slot, 'unsupported_document'); return; }
@@ -454,7 +447,7 @@ ${compatibilityCardActions}
       if (element.matches('script:not([type="application/json"]):not([type="application/ld+json"]),iframe,frame,object,embed,form,meta[http-equiv="refresh"]'))
         issue(slot, 'unsupported_document');
       for (const attr of Array.from(element.attributes)) {
-        if ((/^on/i.test(attr.name) && !(attr.name === 'onclick' && legacyReply(attr.value) !== null)) ||
+        if ((/^on/i.test(attr.name) && !(attr.name === 'onclick' && staticClickHandler(attr.value))) ||
             /^javascript:/i.test(attr.value.trim())) issue(slot, 'unsupported_document');
       }
       let mappedImage = false;
@@ -499,27 +492,8 @@ ${compatibilityCardActions}
       try { styleRules(slot, sheet.cssRules, sheet.href || slot.url); }
       catch (_) { /* 跨源离线 CSS 的 URL 由原生精确资源表继续约束。 */ }
     }
-    // 仅文本投影；宏和显式绑定都不写入脚本、样式或输入值。
+    // 原生变量绑定只投影为文本，不改写脚本、样式或输入值。
     const excludedText = 'script,style,textarea';
-    const walker = doc.createTreeWalker(doc.body || html, NodeFilter.SHOW_TEXT);
-    const nodes = []; let node;
-    while ((node = walker.nextNode())) {
-      if (nodes.length >= 12000) { issue(slot, 'unsupported_document'); break; }
-      if (!node.parentElement || node.parentElement.closest(excludedText)) continue;
-      nodes.push(node);
-    }
-    const variableScopes = {
-      getvar: 'chat', getglobalvar: 'global', get_chat_variable: 'chat',
-      get_global_variable: 'global', get_character_variable: 'character',
-      get_message_variable: 'message'
-    };
-    for (const node of nodes) node.nodeValue = node.nodeValue.replace(
-      /\{\{\s*(getvar|getglobalvar|get_(?:chat|global|character|message)_variable)::([^{}]+)\}\}/gi,
-      (original, macro, path) => {
-        const scope = variableScopes[macro.toLowerCase()];
-        if (!own(tables, scope)) return original;
-        return text(lookup(tables, scope, path));
-      });
     for (const element of Array.from(doc.querySelectorAll('[data-nyx-variable]'))) {
       if (element.closest(excludedText)) continue;
       const scope = element.getAttribute('data-nyx-scope') || 'message';

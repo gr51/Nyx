@@ -112,6 +112,7 @@ class CompatibilityProjection {
   CompatibilityProjection({
     required List<CompatibilityMessage> messages,
     this.renderDepth = compatibilityMobileMaxActiveFrames,
+    this.forwardStaticClickHandlers = false,
   }) : messages = List.unmodifiable(messages) {
     if (this.messages.length > 128) {
       throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
@@ -150,6 +151,9 @@ class CompatibilityProjection {
 
   /// 最近 N 条消息（包括非 HTML 消息）；0 表示不创建任何 iframe。
   final int renderDepth;
+
+  /// 由静态宿主在挂载时选择，将真实点击的属性原文交还宿主解释。
+  final bool forwardStaticClickHandlers;
   late final List<CompatibilityFrame> frames = _selectFrames();
 
   List<CompatibilityFrame> _selectFrames() {
@@ -192,6 +196,7 @@ class CompatibilityProjection {
   }
 
   bool sameAs(CompatibilityProjection other) =>
+      forwardStaticClickHandlers == other.forwardStaticClickHandlers &&
       frames.length == other.frames.length &&
       List.generate(
         frames.length,

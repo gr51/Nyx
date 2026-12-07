@@ -11,6 +11,7 @@ import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_package.dart';
 import 'plugin_archive_validator.dart';
 import 'plugin_installation_receipt.dart';
+import 'plugin_installation_state_codec.dart';
 import 'plugin_manifest_codec.dart';
 import 'plugin_version_index.dart';
 
@@ -19,13 +20,13 @@ typedef PluginPrivateDirectory = Future<Directory> Function();
 final class PluginPackageStorage {
   PluginPackageStorage({
     PluginPrivateDirectory? privateDirectory,
-    this.maxBytes = 128 * 1024 * 1024,
-    this.maxInstalled = 64,
+    this.maxBytes,
+    this.maxInstalled,
   }) : _privateDirectory = privateDirectory ?? getApplicationSupportDirectory;
   static const directoryName = 'plugins-v1';
   final PluginPrivateDirectory _privateDirectory;
-  final int maxBytes;
-  final int maxInstalled;
+  final int? maxBytes;
+  final int? maxInstalled;
   static final _queues = <String, Future<void>>{};
 
   /// Call only after plugin installation and removal scheduling is stopped.
@@ -62,6 +63,16 @@ final class PluginPackageStorage {
     return root;
   }
 
+  /// 播种账本与启用偏好放在包根的同级目录，且跟随注入的私有目录。
+  Future<Directory> stateDirectory() async {
+    final root = await _root(create: true);
+    final state = Directory(
+      '${root.parent.path}/${PluginInstallationStateCodec.directoryName}',
+    );
+    await _directory(state, create: true);
+    return state;
+  }
+
   Future<List<PluginInstallation>> listInstalled() async {
     try {
       final root = await _root(create: false);
@@ -72,6 +83,36 @@ final class PluginPackageStorage {
     } catch (_) {
       _fail('storage', '无法读取插件目录');
     }
+  }
+
+  /// 当前版和保留版在同一存储锁内读取，通知消费者时不会混合两次提交。
+  Future<
+    ({
+      List<PluginInstallation> installed,
+      Map<String, Map<String, PluginInstallation>> retained,
+    })
+  >
+  readInstallationSnapshot() async {
+    final root = await _root(create: false);
+    if (!await root.exists()) {
+      return (
+        installed: <PluginInstallation>[],
+        retained: <String, Map<String, PluginInstallation>>{},
+      );
+    }
+    return _locked(root, () async {
+      final retained = <String, Map<String, PluginInstallation>>{};
+      final installed = await _list(root, retained: retained);
+      return (
+        installed: installed,
+        retained: <String, Map<String, PluginInstallation>>{
+          for (final entry in retained.entries)
+            entry.key: Map<String, PluginInstallation>.unmodifiable(
+              entry.value,
+            ),
+        },
+      );
+    });
   }
 
   Future<T> _locked<T>(Directory root, Future<T> Function() action) async {
@@ -103,7 +144,10 @@ final class PluginPackageStorage {
     }
   }
 
-  Future<List<PluginInstallation>> _list(Directory root) async {
+  Future<List<PluginInstallation>> _list(
+    Directory root, {
+    Map<String, Map<String, PluginInstallation>>? retained,
+  }) async {
     final result = <PluginInstallation>[];
     await for (final idEntity in root.list(followLinks: false)) {
       final id = _basename(idEntity.path);
@@ -115,8 +159,9 @@ final class PluginPackageStorage {
       if (!PluginManifestCodec.validId(id)) _fail('storage', '插件目录含未知条目');
       final idDirectory = Directory(idEntity.path);
       await _directory(idDirectory, create: false);
-      final index = await _versionIndex(idDirectory);
+      var index = await _versionIndex(idDirectory);
       final versions = <String, PluginInstallation>{};
+      var unindexedVersions = 0;
       await for (final versionEntity in idDirectory.list(followLinks: false)) {
         final digest = _basename(versionEntity.path);
         if (digest == PluginVersionIndex.filename) continue;
@@ -132,7 +177,9 @@ final class PluginPackageStorage {
         await _treeBytes(versionEntity);
         // 进程退出时可能留下尚未发布或等待清理的版本。
         if (index != null && !index.retained.contains(digest)) continue;
+        if (index == null) unindexedVersions += 1;
         final receipt = await _receipt(version);
+        if (index == null && receipt.requiresVersionIndex) continue;
         if (receipt.installation.manifest.id != id ||
             receipt.installation.digest != digest) {
           _fail('storage', '插件安装记录身份不匹配');
@@ -143,14 +190,16 @@ final class PluginPackageStorage {
         versions[digest] = receipt.installation;
       }
       if (index == null) {
-        if (versions.length > 1) _fail('storage', '插件版本目录无效');
-        result.addAll(versions.values);
-      } else {
-        if (!versions.keys.toSet().containsAll(index.retained)) {
-          _fail('storage', '插件版本索引引用的文件缺失');
-        }
-        result.add(versions[index.active]!);
+        if (versions.isEmpty) continue;
+        // 旧版首次安装只有单个版本和无格式标记的收据，读取时保持只读。
+        if (unindexedVersions != 1) _fail('storage', '插件版本目录无效');
+        index = PluginVersionIndex(versions.keys.single);
       }
+      if (!versions.keys.toSet().containsAll(index.retained)) {
+        _fail('storage', '插件版本索引引用的文件缺失');
+      }
+      retained?[id] = Map.unmodifiable(versions);
+      result.add(versions[index.active]!);
     }
     result.sort((a, b) => a.manifest.name.compareTo(b.manifest.name));
     return List.unmodifiable(result);
@@ -169,21 +218,27 @@ final class PluginPackageStorage {
 
   Future<void> _writeVersionIndex(
     Directory idDirectory,
-    PluginVersionIndex index,
-  ) async {
+    PluginVersionIndex index, {
+    bool Function()? isCurrent,
+  }) async {
     final staging = File('${idDirectory.path}/.staging-${_nonce()}');
     try {
       await staging.writeAsBytes(index.encode(), flush: true);
+      _checkLease(isCurrent);
       await staging.rename(
         '${idDirectory.path}/${PluginVersionIndex.filename}',
       );
     } finally {
-      await _clean(staging);
+      await _clean(staging, isCurrent: isCurrent);
     }
   }
 
   Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
-      _readVersion(id, digest, (version, receipt) async => receipt.installation);
+      _readVersion(
+        id,
+        digest,
+        (version, receipt) async => receipt.installation,
+      );
 
   Future<List<int>> readFile(
     String id,
@@ -207,25 +262,9 @@ final class PluginPackageStorage {
 
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
       _readVersion(id, digest, (version, receipt) async {
-        const limits = PluginPackageLimits();
-        var total = 0;
-        var js = 0;
-        var css = 0;
         final result = <String, List<int>>{};
         for (final path in receipt.hashes.keys) {
-          final lower = path.toLowerCase();
-          var limit = limits.totalBytes - total;
-          if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
-            limit = min(limit, limits.jsBytes - js);
-          }
-          if (lower.endsWith('.css')) limit = min(limit, limits.cssBytes - css);
-          final bytes = await _indexedFile(version, receipt, path, limit);
-          total += bytes.length;
-          if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
-            js += bytes.length;
-          }
-          if (lower.endsWith('.css')) css += bytes.length;
-          result[path] = bytes;
+          result[path] = await _indexedFile(version, receipt, path, null);
         }
         return Map<String, List<int>>.unmodifiable(result);
       });
@@ -251,9 +290,9 @@ final class PluginPackageStorage {
         final idDirectory = Directory('${root.path}/$id');
         final index = await _versionIndex(idDirectory);
         // 安装列表只展示当前版，读取仍按调用方摘要选择已发布的保留版本。
-        final retained = currentOnly
+        final retained = currentOnly || index == null
             ? {matching.single.digest}
-            : index?.retained ?? {matching.single.digest};
+            : index.retained;
         if (!retained.contains(digest)) {
           _fail('conflict', '插件版本未安装或已失效');
         }
@@ -280,15 +319,14 @@ final class PluginPackageStorage {
       ),
     );
     final installation = receipt.installation;
-    if (!PluginApi.supportedCapabilitiesForAbi(
-      installation.manifest.abiVersion,
-    ).containsAll(installation.grantedCapabilities)) {
+    if (!PluginApi.supportedCapabilitiesForAbi(installation.manifest.abiVersion)
+        .containsAll(installation.grantedCapabilities)) {
       _fail('storage', '插件授权记录无效');
     }
     return receipt;
   }
 
-  int _fileLimit(String path) {
+  int? _fileLimit(String path) {
     const limits = PluginPackageLimits();
     final lower = path.toLowerCase();
     if (lower.endsWith('.js') || lower.endsWith('.mjs')) return limits.jsBytes;
@@ -300,7 +338,7 @@ final class PluginPackageStorage {
     Directory version,
     PluginInstallationReceipt receipt,
     String path,
-    int limit,
+    int? limit,
   ) async {
     PluginManifestCodec.checkPath(path);
     final expected = receipt.hashes[path];
@@ -312,12 +350,16 @@ final class PluginPackageStorage {
     return bytes.asUnmodifiableView();
   }
 
-  Future<Uint8List> _readLimited(File file, int limit) async {
+  Future<Uint8List> _readLimited(File file, int? limit) async {
     await _regularFile(file);
-    if (limit < 0 || await file.length() > limit) _fail('size', '插件文件大小超限');
+    if (limit != null && (limit < 0 || await file.length() > limit)) {
+      _fail('size', '插件文件大小超限');
+    }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in file.openRead()) {
-      if (chunk.length > limit - bytes.length) _fail('size', '插件文件大小超限');
+      if (limit != null && chunk.length > limit - bytes.length) {
+        _fail('size', '插件文件大小超限');
+      }
       bytes.add(chunk);
     }
     return bytes.takeBytes();
@@ -325,25 +367,21 @@ final class PluginPackageStorage {
 
   Future<PluginInstallation> publish(
     ValidatedPluginPackage package, {
-    @Deprecated('安装即授予全部声明能力') Set<PluginCapability>? grants,
     String? expectedDigest,
     bool upgrade = false,
+    bool reinstall = false,
+    PluginSource source = PluginSource.externalPackage,
+    bool Function()? isCurrent,
   }) async {
     try {
+      _checkLease(isCurrent);
       if (!PluginManifestCodec.validId(package.manifest.id) ||
           !PluginManifestCodec.validDigest(package.digest)) {
         _fail('path', '插件身份无效');
       }
-      if (!PluginApi.supportedCapabilitiesForAbi(
-        package.manifest.abiVersion,
-      ).containsAll(package.manifest.capabilities)) {
+      if (!PluginApi.supportedCapabilitiesForAbi(package.manifest.abiVersion)
+          .containsAll(package.manifest.capabilities)) {
         _fail('capability', '插件声明了不支持的能力');
-      }
-      // 显式授权必须与清单声明精确一致；缺失、额外与等量替换均在写入前拒绝。
-      if (grants != null &&
-          (grants.length != package.manifest.capabilities.length ||
-              !grants.containsAll(package.manifest.capabilities))) {
-        _fail('capability', '插件授权与清单声明不一致');
       }
       final root = await _root(create: true);
       return await _locked(root, () async {
@@ -356,30 +394,57 @@ final class PluginPackageStorage {
           _fail('conflict', '插件版本已变化，请重新预览');
         }
         if (existing != null) {
-          if (existing.digest == package.digest) return existing;
-          if (!upgrade) _fail('conflict', '同 ID 插件已安装，请明确确认升级');
-        } else if (installed.length >= maxInstalled) {
+          _checkLease(isCurrent);
+          if (existing.digest != package.digest && !upgrade) {
+            _fail('conflict', '同 ID 插件已安装，请明确确认升级');
+          }
+        } else if (maxInstalled != null && installed.length >= maxInstalled!) {
           _fail('capacity', '已安装插件数量已达上限');
+        }
+        final idDirectory = Directory('${root.path}/${package.manifest.id}');
+        var index = await _versionIndex(idDirectory);
+        if (existing != null && index == null) {
+          // 升级前先提交旧版索引，中断后仍保留原来的合法安装。
+          index = PluginVersionIndex(existing.digest);
+          await _writeVersionIndex(idDirectory, index, isCurrent: isCurrent);
+        }
+        if (existing != null &&
+            existing.digest == package.digest &&
+            !reinstall) {
+          return existing;
         }
         final record = PluginInstallation(
           manifest: package.manifest,
           digest: package.digest,
           installedAt: DateTime.now().toUtc(),
           grantedCapabilities: package.manifest.capabilities,
+          source: source,
         );
+        _checkLease(isCurrent);
         final receipt = PluginInstallationReceiptCodec.encode(record, package);
-        if (receipt.length > PluginInstallationReceiptCodec.maxBytes) {
-          _fail('size', '插件安装记录过大');
+        if (index != null) {
+          await _prune(idDirectory, index, isCurrent: isCurrent);
+        } else if (await idDirectory.exists()) {
+          // 合法旧安装已补齐索引，此处回收未提交安装留下的目录。
+          _checkLease(isCurrent);
+          final retired = await idDirectory.rename(
+            '${root.path}/.staging-${_nonce()}',
+          );
+          await _clean(retired, isCurrent: isCurrent);
         }
-        final idDirectory = Directory('${root.path}/${package.manifest.id}');
-        final index = existing == null
-            ? null
-            : await _versionIndex(idDirectory);
-        if (index != null) await _prune(idDirectory, index);
-        final nextIndex = existing == null
-            ? null
-            : PluginVersionIndex(package.digest, existing.digest);
+        if (existing?.digest == package.digest && reinstall) {
+          return _reinstall(
+            package,
+            record,
+            receipt,
+            root,
+            idDirectory,
+            isCurrent: isCurrent,
+          );
+        }
+        final nextIndex = PluginVersionIndex(package.digest, existing?.digest);
         final target = '${idDirectory.path}/${package.digest}';
+        _checkLease(isCurrent);
         if (index?.previous == package.digest) {
           // 重选保留的上一版时先验证文件，不发布被篡改的保留内容。
           final retained = Directory(target);
@@ -399,14 +464,19 @@ final class PluginPackageStorage {
               _fail('integrity', '保留的插件文件已变化');
             }
           }
-          await _writeVersionIndex(idDirectory, nextIndex!);
+          await _writeVersionIndex(
+            idDirectory,
+            nextIndex,
+            isCurrent: isCurrent,
+          );
           return saved.installation;
         }
-        if (await _treeBytes(root) +
-                package.uncompressedBytes +
-                receipt.length +
-                (existing == null ? 0 : 2 * PluginVersionIndex.maxBytes) >
-            maxBytes) {
+        if (maxBytes != null &&
+            await _treeBytes(root) +
+                    package.uncompressedBytes +
+                    receipt.length +
+                    2 * PluginVersionIndex.maxBytes >
+                maxBytes!) {
           _fail('capacity', '插件存储容量已达上限');
         }
         await _directory(idDirectory, create: true);
@@ -422,27 +492,25 @@ final class PluginPackageStorage {
           }
           await File('${staging.path}/.installation.json')
               .writeAsBytes(receipt, flush: true);
-          if (nextIndex != null && index == null) {
-            // 旧单版本格式先落一份等价索引，升级中断仍可打开旧版本。
-            await _writeVersionIndex(
-              idDirectory,
-              PluginVersionIndex(existing!.digest),
-            );
-          }
           if (await FileSystemEntity.type(target, followLinks: false) !=
               FileSystemEntityType.notFound) {
             _fail('conflict', '插件目标版本已存在');
           }
+          _checkLease(isCurrent);
           unpublished = await staging.rename(target);
-          if (nextIndex != null) {
-            // 单独发布索引；索引切换前新目录不会出现在安装列表。
-            await _writeVersionIndex(idDirectory, nextIndex);
-          }
+          // 所有安装均以索引发布为提交点，首次安装也不例外。
+          await _writeVersionIndex(
+            idDirectory,
+            nextIndex,
+            isCurrent: isCurrent,
+          );
           unpublished = null;
-          if (nextIndex != null) await _prune(idDirectory, nextIndex);
+          await _prune(idDirectory, nextIndex, isCurrent: isCurrent);
         } finally {
-          await _clean(staging);
-          if (unpublished != null) await _clean(unpublished);
+          await _clean(staging, isCurrent: isCurrent);
+          if (unpublished != null) {
+            await _clean(unpublished, isCurrent: isCurrent);
+          }
         }
         return record;
       });
@@ -453,12 +521,55 @@ final class PluginPackageStorage {
     }
   }
 
-  Future<void> remove(String id, String expectedDigest) async {
+  Future<PluginInstallation> _reinstall(
+    ValidatedPluginPackage package,
+    PluginInstallation record,
+    List<int> receipt,
+    Directory root,
+    Directory idDirectory, {
+    bool Function()? isCurrent,
+  }) async {
+    if (maxBytes != null &&
+        await _treeBytes(root) + package.uncompressedBytes + receipt.length >
+            maxBytes!) {
+      _fail('capacity', '插件存储容量已达上限');
+    }
+    final version = Directory('${idDirectory.path}/${package.digest}');
+    final staging = Directory('${idDirectory.path}/.staging-${_nonce()}');
+    await staging.create();
+    try {
+      final files = {...package.files, '.installation.json': receipt};
+      for (final entry in files.entries) {
+        final pending = File('${staging.path}/${entry.key}');
+        await pending.parent.create(recursive: true);
+        await pending.writeAsBytes(entry.value, flush: true);
+      }
+      // 同摘要重装不撤销现有版本；逐文件原子替换同一份已验证内容，收据最后发布。
+      for (final path in files.keys) {
+        final target = File('${version.path}/$path');
+        await _directory(target.parent, create: false);
+        await _regularFile(target, allowMissing: true);
+        final pending = File('${staging.path}/$path');
+        _checkLease(isCurrent);
+        await pending.rename(target.path);
+      }
+      return record;
+    } finally {
+      await _clean(staging, isCurrent: isCurrent);
+    }
+  }
+
+  Future<void> remove(
+    String id,
+    String expectedDigest, {
+    bool Function()? isCurrent,
+  }) async {
     if (!PluginManifestCodec.validId(id) ||
         !PluginManifestCodec.validDigest(expectedDigest)) {
       _fail('path', '插件身份无效');
     }
     try {
+      _checkLease(isCurrent);
       final root = await _root(create: false);
       if (!await root.exists()) _fail('conflict', '插件已被移除');
       await _locked(root, () async {
@@ -468,11 +579,12 @@ final class PluginPackageStorage {
           _fail('conflict', '插件版本已变化，请刷新列表');
         }
         final directory = Directory('${root.path}/$id');
+        _checkLease(isCurrent);
         // 先原子撤销发布再清理；异常留下的 staging 计入容量但不会作为已安装版本。
         final retired = await directory.rename(
           '${root.path}/.staging-${_nonce()}',
         );
-        await _clean(retired);
+        await _clean(retired, isCurrent: isCurrent);
       });
     } on PluginPackageException {
       rethrow;
@@ -481,7 +593,11 @@ final class PluginPackageStorage {
     }
   }
 
-  Future<void> _prune(Directory directory, PluginVersionIndex index) async {
+  Future<void> _prune(
+    Directory directory,
+    PluginVersionIndex index, {
+    bool Function()? isCurrent,
+  }) async {
     // 清理失败不影响已发布版本，也不把成功的升级报告成失败。
     try {
       await for (final entry in directory.list(followLinks: false)) {
@@ -489,7 +605,7 @@ final class PluginPackageStorage {
         if (_isStaging(name) ||
             (PluginManifestCodec.validDigest(name) &&
                 !index.retained.contains(name))) {
-          await _clean(entry);
+          await _clean(entry, isCurrent: isCurrent);
         }
       }
     } on FileSystemException {
@@ -500,7 +616,12 @@ final class PluginPackageStorage {
   bool _isStaging(String name) =>
       RegExp(r'^\.staging-[0-9a-f]{32}$').hasMatch(name);
 
-  Future<void> _clean(FileSystemEntity entity) async {
+  Future<void> _clean(
+    FileSystemEntity entity, {
+    bool Function()? isCurrent,
+  }) async {
+    // 撤权后保留暂存与已撤销目录，下次有权操作再清理，不继续发出删除。
+    if (isCurrent != null && !isCurrent()) return;
     try {
       await entity.delete(recursive: true);
     } on FileSystemException {
@@ -577,6 +698,12 @@ final class PluginPackageStorage {
     16,
     (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
+}
+
+void _checkLease(bool Function()? isCurrent) {
+  if (isCurrent != null && !isCurrent()) {
+    throw const PluginPackageException('stale', '插件操作已失效，请重试');
+  }
 }
 
 Never _fail(String code, String message) =>

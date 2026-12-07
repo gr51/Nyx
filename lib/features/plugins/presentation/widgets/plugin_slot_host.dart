@@ -14,15 +14,19 @@ typedef PluginSuggestionSelected = FutureOr<void> Function(
   Map<String, Object?> contextData,
 );
 
+typedef PluginSandboxCard = ({String cardId, String protocol});
+
 class PluginSlotScope extends InheritedWidget {
   const PluginSlotScope({
     super.key,
     required this.registry,
+    this.readSandboxCard,
     this.onSuggestionSelected,
     required super.child,
   });
 
   final NyxPluginRuntimeRegistry registry;
+  final PluginSandboxCard? Function()? readSandboxCard;
   final PluginSuggestionSelected? onSuggestionSelected;
 
   static PluginSlotScope? maybeOf(BuildContext context) =>
@@ -31,6 +35,7 @@ class PluginSlotScope extends InheritedWidget {
   @override
   bool updateShouldNotify(PluginSlotScope oldWidget) =>
       !identical(registry, oldWidget.registry) ||
+      readSandboxCard != oldWidget.readSandboxCard ||
       onSuggestionSelected != oldWidget.onSuggestionSelected;
 }
 

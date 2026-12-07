@@ -1,10 +1,12 @@
 # 原生插件公开扩展点
 
-本页描述 Nyx 自有插件 API，不是 SillyTavern／酒馆助手的 JavaScript 全局兼容声明。原生 Dart 扩展与外部包的脚本扩展使用同一会话注册目录、激活提交和撤销语义；同步领域接口不会伪装为异步 WebView 回调。
+本页描述 Nyx 自有插件 API。原生 Dart 扩展与外部 ESM 包使用同一会话注册目录、激活提交和撤销语义。酒馆助手包负责将旧卡 API 映射到这些公开接口。
 
 ## 入口与所有权
 
 外部 ESM 入口导出 `activate(ctx)`，公开门面是 `ctx.sdk`。注册内容只在本次激活成功后向消费者发布。启动失败、注册替换、显式撤销、停用、会话租约撤销和文档失效均使旧引用失效；旧注册句柄不能移除同 ID 的新注册。宿主不根据包 ID 决定业务行为。
+
+`await nyx.host.info()` 返回当前执行实例的 `abiVersion`、`pluginId`、`digest`、`sessionId`、`manifest` 和 `capabilities`。`digest` 是该实例冻结的实际安装版本摘要，可与 `pluginId`、`sessionId` 一起标识插件自己的操作回执。工坊升级后，已授权会话继续使用其冻结版本对应的摘要。
 
 ```js
 // 示例文件仅说明公开注册方式；不依赖 Nyx 私有 Dart 类。
@@ -32,7 +34,7 @@ export async function activate(ctx) {
 
 ## 同步声明式扩展
 
-这三类消费者在 Dart 的同步投影、静态导入、静态 HUD 解析中执行。脚本提交 JSON 描述，宿主将其编译成有界同步实现；不接受 JavaScript 回调、可执行表达式、动态代码或任意正则表达式。它们不是通用脚本解释器。
+这三类消费者在 Dart 的同步投影、静态导入和静态 HUD 解析中执行。脚本提交 JSON 描述，宿主将其编译成有界同步实现。描述接受已定义的语法和操作，拒绝 JavaScript 回调、可执行表达式、动态代码和任意正则表达式。
 
 ### 回复变量投影
 
@@ -74,7 +76,7 @@ export async function activate(ctx) {
 <example-hud>[{"key":"actor.score","label":"得分","kind":"value"}]</example-hud>
 ```
 
-这里注册的是静态 HUD 来源解析，不是一个可以执行任意 HTML／JS 的 HUD 模板。解析失败不能生成伪成功的状态项。
+该注册提供静态 HUD 来源解析。HUD 块或状态项无效时，整个来源返回空结果。
 
 ## 声明式协议的边界与失败处理
 
@@ -108,7 +110,7 @@ export async function activate(ctx) {
 
 接口定义分别位于 `plugins/domain/extensions`、`rules/domain/services`、`smart_import/domain/services`。插件不应直接操作 `ReplyVariableProjection.install`、`RuleImportInterpreters.instance` 或 `NativeStatusHudSources.instance`；注册租约、失败回滚和撤销由公开目录管理。
 
-MVU 是使用这些公开扩展点的内置插件，而不是宿主对外部包的特许分支。上面的 JSON merge-patch 投影不等同于完整 MVU 运算符实现，也不宣称让任意旧酒馆脚本原样运行。
+当前生产 MVU 来自 `plugins/bundled/nyx-tavern-mvu/` 生成的 TPG 安装包。包通过公开接口登记变量更新语法、初始变量解释和状态宏来源，宿主将描述编译为同步消费者。`lib/features/mvu_plugin/` 保留旧 Dart 实现源码。
 
 ## 卡与界面承载
 
@@ -128,9 +130,72 @@ await nyx.extensions.registerCardRuntime({
 
 `type: 'html'` 使用独立受限 WebView 文档，不交给 Markdown 解析器。该文档不注入宿主 SDK，禁止网络／文件／内容 URL 访问、弹窗和跨页跳转；插件内容内部的 DOM／JavaScript 交互与取得宿主写权限是两回事。Dart 作者需要受控原生动作时可使用 `NyxWidgetContent`。消息装饰、会话层、工具栏面板和卡表面均走统一内容承载组件。
 
+## 脚本沙箱与消息协议
+
+本地 ESM 插件用 `ctx.sdk.extensions.registerScriptSandbox` 注册自己负责的协议。内置 Dart 插件用 `NyxPluginHostContext.extensions.registerScriptSandbox` 注册 `NyxScriptSandboxRuntime`。同一会话的运行时从已激活的插件中按协议选择提供者，并为当前卡片打开连接。
+
+以下示例注册旧卡的卡片运行时和沙箱。插件获得 `chat.read`、`ui.render` 和 `variables.read` 后，在卡片脚本启动前读取当前会话变量，提供同步的 `getVariables({type: 'chat'})`。卡片可调用 `refreshNyxChatVariables()` 重新读取宿主的值。
+
+```js
+export async function activate(ctx) {
+  const protocol = 'tavernCompatibility';
+  const {extensions, variables} = ctx.sdk;
+  await extensions.registerScriptSandbox({
+    id: 'legacy-card-bridge',
+    protocols: [protocol],
+    async onMessage(request, signal) {
+      signal?.throwIfAborted();
+      const {method, params} = request.message;
+      if (method === 'sandbox.message' && params?.message?.method === 'variables.readChat') {
+        return request.call('variables.readScope', {scope: 'chat'});
+      }
+      throw Object.assign(new Error('unsupported_method'), {code: 'unsupported_method'});
+    },
+  });
+  await extensions.registerCardRuntime({
+    id: 'legacy-card-runtime',
+    protocols: [protocol],
+    async buildSurface() {
+      const initial = await variables.readScope('chat');
+      const serialized = JSON.stringify(JSON.stringify(initial));
+      return {
+        type: 'scriptSandbox',
+        protocol,
+        useConversationDocuments: true,
+        bridgeScript: `
+          (() => {
+            let chatVariables = JSON.parse(${serialized});
+            function getVariables({type} = {}) {
+              if (type !== 'chat') throw new Error('unsupported_scope');
+              return JSON.parse(JSON.stringify(chatVariables));
+            }
+            window.getVariables = getVariables;
+            (window.TavernHelper ??= {}).getVariables = getVariables;
+            window.refreshNyxChatVariables = async () => {
+              chatVariables = await NyxSandbox.request({method: 'variables.readChat'});
+              return getVariables({type: 'chat'});
+            };
+          })();
+        `,
+      };
+    },
+  });
+}
+```
+
+`useConversationDocuments: true` 将当前会话的卡片 HTML 接入原消息楼层。插件可以用 `characters.documents.read(request.cardId)` 读取公开角色文档，自行解释脚本声明并返回后台脚本清单。用户同意当前会话运行卡片脚本后，宿主加载素材并启动沙箱。没有可挂载的消息楼层时，后台脚本继续在前台会话中运行。旧卡声明 `requires:<插件 ID>` 时，宿主按指定 ID 查找卡运行时。
+
+插件提供自己的文档时，`buildSurface` 可返回 `{type: 'scriptSandbox', protocol, html}`。两种方式均可附带 `bridgeScript`、`externalResourcesEnabled` 和 `backgroundScripts`。后台脚本使用 `id`、`source` 和可选 `initialData` 描述。较长源码可使用 UTF-8 `Uint8Array` 类型的 `sourceBytes` 字段传输。`protocol` 与本卡及同一插件注册的沙箱协议匹配。
+
+`onAttach` 可省略，每个连接执行一次。`onMessage` 接收宿主绑定的会话、卡片和连接身份。`NyxSandbox.request(payload)` 将作者负载放在 `request.message.params.message`，同时提供宿主签发的帧或后台脚本身份。`request.call(operation, args)` 按该插件的 SDK 权限执行，继承本次文档请求的有效期。可以通过第二个参数 `AbortSignal` 响应取消。输入和回执使用有界 JSON。
+
+接管插件按旧卡实际使用的 API 提供全局函数、变量作用域与镜像更新逻辑。异步的 `request.call` 可用于这些接口的宿主读取和写入。
+
+宿主使用 `openScriptSandbox({cardId, protocol, pluginId?})` 查找提供者。无匹配时返回 `null`。已打开的连接通过 `sendMessage` 调用，首次调用会先等待挂载完成。宿主在承载文档卸载时关闭连接。停用插件或替换同 ID 注册会使旧连接及其待处理调用失效。注册句柄可用 `dispose()` 主动撤销。
+
 ## 执行与 UI 生命周期
 
-Android 执行实例由会话执行管理器持有，不以挂载 Flutter 面板、`ui.render` 权限或零尺寸 PlatformView 维持存活。UI 视图附着到既有执行实例；移除可见视图不应销毁仍有效的会话执行实例。会话销毁才回收执行管理器拥有的实例。
+Android 上的本地 ESM 执行实例由会话执行管理器持有。插件面板附着到既有实例，卸载面板后实例仍随会话存活。卡片沙箱有自己的文档租约，随卡运行时注册和当前会话的承载撤销。
 
 自动化验证与真实设备运行是不同证据。有关当前验证结果、缺口和上游对照见 `plugin-capability-audit.md`；未做设备 WebView 验证时不得据此宣称 Android 端到端已完成。
 
@@ -208,10 +273,12 @@ HTTP 总时限默认 30 秒，请求与响应正文各不超过 2 MiB；响应�
 - `catalog({scope?})` 返回 `{scope, catalogRevision, resources}`；空目录也有可用于创建的修订号。
 - `list(kind, {scope?})` 返回摘要；`get(kind, id, {scope?})` 返回 `{kind, scope, catalogRevision, content}` 或 `null`。
 - `create(kind, content, {scope?, expectedCatalogRevision})` 创建正文。
-- `update(kind, id, content, {scope?, expectedRevision, expectedCatalogRevision})` 和 `delete(kind, id, options)` 同时检查正文及目录修订；不按旧快照静默覆盖。
+- `update(kind, id, content, {scope?, expectedRevision, expectedCatalogRevision, expectedSessionRevision?})` 和 `delete(kind, id, options)` 同时检查正文及目录修订。
 - `currentPreset()`、`currentPersona()`、`currentModel()`、`currentCharacter()` 读取当前会话生效上下文，而非任意共享库或其他会话。模型口不暴露连接密钥、请求头或网络客户端；角色口只返回白名单文本与当前发言角色，不返回脚本、路径及共享写口。
 
 `kind` 为 `worldbook/regex/preset`。省略 `scope` 时始终是 `session`：列举当前绑定资源，正文覆盖持久化到当前会话的资源选择，真实提示词编译、显示正则、记忆与编辑处理读取同一覆盖。它不是只对 SDK 返回值做一层假覆盖。只有显式 `scope: 'global'` 才会通过目录所有者修改工坊共享正文。
+
+`update` 可额外传入从 `conversation.snapshot()` 取得的 `revision` 作为 `expectedSessionRevision`，使分次读取的会话上下文与资源写入使用同一会话修订。该参数只用于 `scope: 'session'`，接受从 0 到 9007199254740990 的整数。SDK 在调用准入、排队执行和实际发布检查中核对修订，其他操作已改变会话时返回 `conflict`。资源正文与目录修订仍同时校验。本次保存成功后，所有者把实际提交的会话修订交回 SDK，后续有效期检查使用该新修订。省略该参数时保留原有的资源正文、目录修订及会话提交检查。
 
 ```js
 const summaries = await nyx.resources.list('worldbook');

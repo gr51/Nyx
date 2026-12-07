@@ -2,6 +2,8 @@
 import 'dart:async';
 
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/stories/domain/models/chat_import_draft.dart';
 import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 export 'package:nyx/features/rules/domain/services/rule_import_detector.dart'
@@ -17,8 +19,13 @@ export 'package:nyx/features/stories/domain/services/reply_variable_projection.d
         ReplyVariableProjector,
         ReplyVariableProjectorFactory,
         ReplyDirectiveStripper;
+export 'package:nyx/features/stories/domain/models/chat_import_draft.dart';
 
 import '../models/plugin_abi_v2.dart';
+import '../models/plugin_version.dart';
+import 'nyx_script_sandbox.dart';
+
+export 'nyx_script_sandbox.dart';
 
 /// 回复回放投影扩展。纯同步投影不访问平台，注册只在整个插件启动成功后发布。
 /// 脚本桥必须提供等价的可重放实现，不能用异步事件后的变量快照冒充投影。
@@ -52,6 +59,12 @@ final class NyxHtmlContent extends NyxRenderedContent {
   final String html;
 }
 
+/// 可执行的独立文档，只能连接宿主为内容来源插件绑定的沙箱运行时。
+final class NyxScriptSandboxContent extends NyxRenderedContent {
+  const NyxScriptSandboxContent(this.document);
+  final NyxScriptSandboxDocument document;
+}
+
 /// 一方 Flutter 插件的原生控件：`(BuildContext) => Widget`。
 final class NyxWidgetContent extends NyxRenderedContent {
   const NyxWidgetContent(this.build);
@@ -68,9 +81,17 @@ abstract interface class NyxImporter {
 
 /// 导入结果复用资源目录模型，确认后与内置导入走同一追加流程。
 final class NyxImportResult {
-  NyxImportResult({required List<CatalogResource> resources})
-    : resources = List.unmodifiable(resources);
+  NyxImportResult({
+    this.character,
+    this.chat,
+    List<CatalogResource> resources = const [],
+  }) : resources = List.unmodifiable(resources);
+
+  final CharacterImportDraft? character;
+  final ChatImportDraft? chat;
   final List<CatalogResource> resources;
+
+  bool get isEmpty => character == null && chat == null && resources.isEmpty;
 }
 
 /// 导出器出现在当前会话的聊天文件菜单中。
@@ -80,6 +101,16 @@ abstract interface class NyxExporter {
   String get fileName;
   String get mimeType;
   Future<List<int>> export();
+}
+
+/// 导出器显式请求当前会话的冻结文档，由聊天文件菜单发起。
+abstract interface class NyxConversationExporter implements NyxExporter {
+  bool get includeConversation;
+
+  Future<List<int>> exportConversation(
+    List<int> document, {
+    required bool Function() isCurrent,
+  });
 }
 
 /// 卡运行时：角色卡声明需要的插件接管其脚本和界面，核心只判断插件是否在场。
@@ -106,10 +137,16 @@ final class NyxCardRuntimeRequest {
     required this.cardId,
     required this.protocol,
     this.requires,
+    this.isCurrent,
+    this.revoked,
   });
   final String cardId;
   final String protocol;
   final String? requires;
+
+  /// 宿主绑定本次挂载或界面请求的有效期，不接受脚本自行声明身份。
+  final bool Function()? isCurrent;
+  final Future<void>? revoked;
 }
 
 /// 卡运行时判定结果；[runtime] 为 null 表示所需插件未启用。
@@ -230,6 +267,22 @@ List<String> installationDependencyIds(Map<String, Object?>? contributions) =>
       _ => const [],
     };
 
+/// 安装清单中的映射声明版本范围，历史 ID 列表接受任意依赖版本。
+bool installationDependencyAcceptsVersion(
+  Map<String, Object?>? contributions,
+  String dependencyId,
+  String version,
+) => switch (contributions?['dependencies']) {
+  final List<Object?> ids => ids.contains(dependencyId),
+  final Map<Object?, Object?> constraints =>
+    constraints[dependencyId] is String &&
+        acceptsPluginDependencyVersion(
+          version,
+          constraints[dependencyId] as String,
+        ),
+  _ => false,
+};
+
 /// 返回直接或间接依赖 [pluginId] 的插件 ID（不含自身），顺序与 [dependencies] 一致。
 /// 停用 [pluginId] 时这些插件需一并停用。
 List<String> dependentPlugins(
@@ -254,13 +307,15 @@ List<String> dependentPlugins(
 }
 
 /// 按依赖拓扑顺序返回可运行的条目：依赖先于依赖方，同层保持输入顺序。
-/// 依赖缺失、依赖未在场、处于循环中或依赖了上述插件的条目整组剔除。
+/// 依赖缺失、准入不通过、处于循环中或依赖了上述插件的条目整组剔除。
 List<T> runnableInDependencyOrder<T>(
   Iterable<T> items, {
   required String Function(T item) idOf,
   required Iterable<String> Function(T item) dependenciesOf,
+  bool Function(T item, T dependency)? dependencyAllowed,
 }) {
   final pending = items.toList();
+  final byId = {for (final item in pending) idOf(item): item};
   final placed = <String>{};
   final ordered = <T>[];
   var progressed = true;
@@ -268,7 +323,13 @@ List<T> runnableInDependencyOrder<T>(
     progressed = false;
     final ready = [
       for (final item in pending)
-        if (dependenciesOf(item).every(placed.contains)) item,
+        if (dependenciesOf(item).every(
+          (id) =>
+              placed.contains(id) &&
+              (dependencyAllowed == null ||
+                  dependencyAllowed(item, byId[id] as T)),
+        ))
+          item,
     ];
     for (final item in ready) {
       pending.remove(item);
@@ -286,37 +347,77 @@ final class NyxImporterRegistry {
 
   static final instance = NyxImporterRegistry._();
 
-  final _items = <String, NyxRegisteredExtension<NyxImporter>>{};
+  Future<void> Function()? applicationReady;
 
-  List<NyxImporter> get importers => [
-    for (final item in sortExtensions(_items.values)) item.value,
-  ];
+  final _items = <(String, String, Object?), _RegisteredImporter>{};
+
+  List<_RegisteredImporter> get _ordered {
+    final active = <(String, String), _RegisteredImporter>{};
+    for (final item in _items.values) {
+      final key = (item.pluginId, item.value.id);
+      if (item.applicationScoped || active[key]?.applicationScoped != true) {
+        active[key] = item;
+      }
+    }
+    return active.values.toList()
+      ..sort((a, b) => b.value.priority.compareTo(a.value.priority));
+  }
+
+  List<NyxImporter> get importers => [for (final item in _ordered) item.value];
 
   /// 同一插件与导入器 ID 再登记会替换旧导入器。
-  void register(String pluginId, NyxImporter importer) =>
-      _items['$pluginId/${importer.id}'] = NyxRegisteredExtension(
-        pluginId,
-        importer,
-        importer.priority,
-      );
+  void register(
+    String pluginId,
+    NyxImporter importer, {
+    Object? owner,
+    bool applicationScoped = false,
+  }) => _items[(pluginId, importer.id, owner)] = _RegisteredImporter(
+    pluginId,
+    importer,
+    owner,
+    applicationScoped,
+  );
 
   /// 只注销指定来源插件的一个导入器。
-  bool unregister(String pluginId, String importerId) =>
-      _items.remove('$pluginId/$importerId') != null;
+  bool unregister(String pluginId, String importerId, {Object? owner}) =>
+      _items.remove((pluginId, importerId, owner)) != null;
 
-  void unregisterPlugin(String pluginId) =>
-      _items.removeWhere((_, item) => item.pluginId == pluginId);
+  void unregisterPlugin(String pluginId, {Object? owner}) => _items.removeWhere(
+    (key, _) => key.$1 == pluginId && (owner == null || key.$3 == owner),
+  );
 
   /// 依次询问导入器；单个导入器抛错时跳过，继续询问下一个。
   Future<(NyxImporter, NyxImportResult)?> resolve(
     String fileName,
-    List<int> bytes,
-  ) async {
-    for (final importer in importers) {
+    List<int> bytes, {
+    bool Function(NyxImportResult)? accepts,
+  }) async {
+    final resolved = await resolveWithLease(fileName, bytes, accepts: accepts);
+    if (resolved == null || !resolved.isCurrent()) return null;
+    return (resolved.importer, resolved.result);
+  }
+
+  Future<
+    ({NyxImporter importer, NyxImportResult result, bool Function() isCurrent})?
+  >
+  resolveWithLease(
+    String fileName,
+    List<int> bytes, {
+    bool Function(NyxImportResult)? accepts,
+  }) async {
+    await applicationReady?.call();
+    for (final registration in _ordered) {
+      final importer = registration.value;
+      final key = (registration.pluginId, importer.id, registration.owner);
+      bool isCurrent() => identical(_items[key], registration);
+      if (!isCurrent()) continue;
       try {
         final result = await importer.tryImport(fileName, bytes);
-        if (result != null && result.resources.isNotEmpty) {
-          return (importer, result);
+        if (isCurrent() &&
+            result != null &&
+            !result.isEmpty &&
+            (accepts == null || accepts(result))) {
+          return (importer: importer, result: result, isCurrent: isCurrent);
         }
       } on Object {
         continue;
@@ -324,4 +425,18 @@ final class NyxImporterRegistry {
     }
     return null;
   }
+}
+
+final class _RegisteredImporter {
+  const _RegisteredImporter(
+    this.pluginId,
+    this.value,
+    this.owner,
+    this.applicationScoped,
+  );
+
+  final String pluginId;
+  final NyxImporter value;
+  final Object? owner;
+  final bool applicationScoped;
 }

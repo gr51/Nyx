@@ -957,6 +957,8 @@ private class CompatibilityPlatformView(
         when (kind) {
             "reply" -> if (text.isNullOrBlank() || text.length > 2048 || '\u0000' in text) return
             "continue" -> if (text != null) return
+            "clickHandler" -> if (!current.forwardStaticClickHandlers ||
+                text.isNullOrBlank() || text.length > 2304 || '\u0000' in text) return
             else -> return
         }
         val payload = current.scope + mapOf(

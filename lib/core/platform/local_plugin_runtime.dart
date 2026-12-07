@@ -422,7 +422,7 @@ class LocalPluginRuntime
           !isCurrent()) {
         return;
       }
-    } else {
+    } else if (_run != 0) {
       final run = _run;
       _revokeDocument();
       if (_run != run ||

@@ -1,9 +1,10 @@
-// 编解码插件目录的当前与上一版摘要，支持旧单版本目录继续读取。
+// 编解码已提交安装的当前与上一版摘要。
 import 'dart:convert';
 
 import '../../../../core/storage/strict_json.dart';
 import 'plugin_manifest_codec.dart';
 
+/// 新安装通过 [filename] 发布 [active]，旧单版本安装在写入时补齐索引。
 final class PluginVersionIndex {
   const PluginVersionIndex(this.active, [this.previous]);
 

@@ -1,19 +1,28 @@
-// 持久化并管理随应用提供的原生插件安装与启用状态。
+// 迁移并保存插件全局启用覆盖，安装事实由真实包版本索引管理。
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:nyx/core/storage/app_state_layout.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// 仅保存用户显式覆盖的插件开关，未覆盖项跟随目录的 defaultEnabled。
+import '../../domain/models/plugin_package.dart';
+import '../services/plugin_installation_state_codec.dart';
+
 final class LocalBuiltinPluginPreferencesRepository {
   const LocalBuiltinPluginPreferencesRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
+    this._supportDirectory = getApplicationSupportDirectory,
+    this._rootDirectory,
+    this._legacyDirectory,
   });
 
   final Future<Directory> Function() _documentsDirectory;
+  final Future<Directory> Function() _supportDirectory;
+  final Future<Directory> Function()? _rootDirectory;
+  final Future<Directory> Function()? _legacyDirectory;
   static Future<void> _tail = Future<void>.value();
+
+  static Future<void> drainWrites() => _tail;
 
   Future<T> _serialized<T>(Future<T> Function() operation) {
     final previous = _tail;
@@ -29,77 +38,117 @@ final class LocalBuiltinPluginPreferencesRepository {
     }();
   }
 
-  Future<Directory> _root() async {
+  Future<Directory> get rootDirectory => _resolveRootDirectory();
+  Future<Directory> get legacyDirectory => _resolveLegacyDirectory();
+
+  Future<Directory> _resolveRootDirectory() async {
+    if (_rootDirectory case final directory?) return directory();
+    final support = await _supportDirectory();
+    return Directory.fromUri(support.uri.resolve(
+      '${PluginInstallationStateCodec.directoryName}/',
+    ));
+  }
+
+  /// 旧安装集合与覆盖只在首次迁移时读取，不再作为当前安装权威。
+  Future<Directory> _resolveLegacyDirectory() async {
+    if (_legacyDirectory case final directory?) return directory();
     final documents = await _documentsDirectory();
     return Directory.fromUri(documents.uri.resolve('$appStateDirectoryName/'));
   }
 
-  File _file(Directory root) =>
-      File.fromUri(root.uri.resolve('builtin-plugin-overrides.json'));
+  Future<Map<String, bool>> loadOverrides({bool Function()? isCurrent}) =>
+      _serialized(() async {
+        _checkCurrent(isCurrent);
+        final root = await rootDirectory;
+        await _checkDirectory(root);
+        final file = File.fromUri(root.uri.resolve(
+          PluginInstallationStateCodec.overridesFilename,
+        ));
+        if (await _regularFile(file)) {
+          return PluginInstallationStateCodec.decodeOverrides(
+            await _readLimited(file),
+          );
+        }
+        final legacyRoot = await legacyDirectory;
+        await _checkDirectory(legacyRoot, allowMissing: true);
+        final legacy = File.fromUri(legacyRoot.uri.resolve(
+          PluginInstallationStateCodec.legacyOverridesFilename,
+        ));
+        final values = await _regularFile(legacy)
+            ? PluginInstallationStateCodec.decodeOverrides(
+                await _readLimited(legacy),
+              )
+            : const <String, bool>{};
+        await _write(root, values, isCurrent);
+        return values;
+      });
 
-  File _installedFile(Directory root) =>
-      File.fromUri(root.uri.resolve('builtin-plugin-installed.json'));
-
-  Future<Set<String>?> loadInstalled() => _serialized(() async {
-    final file = _installedFile(await _root());
-    if (!await file.exists()) return null;
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! List) return const {};
-      return {
-        for (final value in decoded)
-          if (value is String) value,
-      };
-    } catch (_) {
-      return const {};
-    }
+  Future<void> saveOverrides(
+    Map<String, bool> overrides, {
+    bool Function()? isCurrent,
+  }) => _serialized(() async {
+    final root = await rootDirectory;
+    await _checkDirectory(root);
+    await _write(root, overrides, isCurrent);
   });
 
-  Future<void> saveInstalled(Set<String> ids) => _serialized(() async {
-    final root = await _root();
-    await root.create(recursive: true);
-    final target = _installedFile(root);
-    final staging = await root.createTemp('.builtin-installed-');
+  Future<void> _write(
+    Directory root,
+    Map<String, bool> overrides,
+    bool Function()? isCurrent,
+  ) async {
+    final bytes = PluginInstallationStateCodec.encodeOverrides(overrides);
+    _checkCurrent(isCurrent);
+    final target = File.fromUri(root.uri.resolve(
+      PluginInstallationStateCodec.overridesFilename,
+    ));
+    await _regularFile(target);
+    final staging = await root.createTemp('.plugin-overrides-');
     try {
-      final pending = _installedFile(staging);
-      await pending.writeAsString(
-        jsonEncode(ids.toList()..sort()),
-        flush: true,
-      );
+      final pending = File.fromUri(staging.uri.resolve(
+        PluginInstallationStateCodec.overridesFilename,
+      ));
+      await pending.writeAsBytes(bytes, flush: true);
+      _checkCurrent(isCurrent);
       await pending.rename(target.path);
     } finally {
-      if (await staging.exists()) await staging.delete(recursive: true);
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException {
+        // 已提交覆盖不受暂存目录清理失败影响。
+      }
     }
-  });
-
-  Future<Map<String, bool>> loadOverrides() => _serialized(() async {
-    final file = _file(await _root());
-    if (!await file.exists()) return const {};
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) return const {};
-      return {
-        for (final entry in decoded.entries)
-          if (entry.key is String && entry.value is bool)
-            entry.key as String: entry.value as bool,
-      };
-    } catch (_) {
-      return const {};
-    }
-  });
-
-  Future<void> saveOverrides(Map<String, bool> overrides) =>
-      _serialized(() async {
-        final root = await _root();
-        await root.create(recursive: true);
-        final target = _file(root);
-        final staging = await root.createTemp('.builtin-plugins-');
-        try {
-          final pending = _file(staging);
-          await pending.writeAsString(jsonEncode(overrides), flush: true);
-          await pending.rename(target.path);
-        } finally {
-          if (await staging.exists()) await staging.delete(recursive: true);
-        }
-      });
+  }
 }
+
+Future<List<int>> _readLimited(File file) async {
+  const maxBytes = PluginInstallationStateCodec.maxBytes;
+  final bytes = await file.readAsBytes();
+  if (bytes.length > maxBytes) _fail();
+  return bytes;
+}
+
+Future<bool> _regularFile(File file) async {
+  final type = await FileSystemEntity.type(file.path, followLinks: false);
+  if (type == FileSystemEntityType.notFound) return false;
+  if (type != FileSystemEntityType.file) _fail();
+  return true;
+}
+
+Future<void> _checkDirectory(Directory root, {bool allowMissing = false}) async {
+  var type = await FileSystemEntity.type(root.path, followLinks: false);
+  if (type == FileSystemEntityType.notFound) {
+    if (allowMissing) return;
+    await root.create(recursive: true);
+    type = await FileSystemEntity.type(root.path, followLinks: false);
+  }
+  if (type != FileSystemEntityType.directory) _fail();
+}
+
+void _checkCurrent(bool Function()? isCurrent) {
+  if (isCurrent != null && !isCurrent()) {
+    throw const PluginPackageException('stale', '插件操作已失效，请重试');
+  }
+}
+
+Never _fail() => throw const PluginPackageException('storage', '插件启用偏好无效，请重试');

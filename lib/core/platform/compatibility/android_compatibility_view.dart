@@ -861,6 +861,8 @@ final class AndroidCompatibilityWebHost
           bridgeScript: bridgeScript,
           backgroundScriptProtocol: backgroundScriptSet == null ? null : 1,
           backgroundScriptsRevision: backgroundScriptSet == null ? null : 1,
+          forwardStaticClickHandlers:
+              bridgeScript == null && projection.forwardStaticClickHandlers,
         ),
       );
       if (!_matches(scope, result)) throw const WebHostException('stale');

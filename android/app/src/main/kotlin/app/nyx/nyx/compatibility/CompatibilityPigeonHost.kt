@@ -159,6 +159,7 @@ internal class CompatibilityPigeonHost(
             args["enabledMethods"] = request.enabledScriptMethods
             args["backgroundScripts"] = backgroundScripts
         }
+        request.forwardStaticClickHandlers?.let { args["forwardStaticClickHandlers"] = it }
         if (scriptsEnabled && request.scriptAssets.isNotEmpty()) {
             args["scriptAssets"] = request.scriptAssets.map { mapOf("name" to it.name, "mime" to it.mime,
                 "version" to it.version, "licenseId" to it.licenseId, "sha256" to it.sha256,

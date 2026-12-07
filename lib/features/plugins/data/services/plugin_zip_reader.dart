@@ -19,7 +19,7 @@ final class PluginZipReader {
 
   Map<String, Uint8List> read(List<int> input) {
     try {
-      if (input.length > limits.archiveBytes || input.length < 22) {
+      if ((limits.archiveBytes != null && input.length > limits.archiveBytes!) || input.length < 22) {
         _fail('size', '插件包大小无效');
       }
       final bytes = Uint8List.fromList(input);
@@ -139,7 +139,7 @@ final class _ZipIndex {
     final centralSize = _u32(end + 12);
     final central = _u32(end + 16);
     if (count == 0 ||
-        count > limits.fileCount ||
+        (limits.fileCount != null && count > limits.fileCount!) ||
         count == 65535 ||
         central + centralSize != end) {
       _fail('size', '插件包文件数或目录大小超限');
@@ -199,11 +199,10 @@ final class _ZipIndex {
       if (key.endsWith('.css')) {
         css += size;
       }
-      if (total > limits.totalBytes ||
-          size > limits.fileBytes ||
-          js > limits.jsBytes ||
-          css > limits.cssBytes ||
-          (name == 'manifest.json' && size > 64 * 1024)) {
+      if ((limits.totalBytes != null && total > limits.totalBytes!) ||
+          (limits.fileBytes != null && size > limits.fileBytes!) ||
+          (limits.jsBytes != null && js > limits.jsBytes!) ||
+          (limits.cssBytes != null && css > limits.cssBytes!)) {
         _fail('size', '插件解压后大小超限');
       }
       _extra(cursor + 46 + nameLength, extraLength);

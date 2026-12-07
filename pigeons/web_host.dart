@@ -173,6 +173,7 @@ class WebHostStartRequest {
     this.bridgeScript,
     this.backgroundScriptProtocol,
     this.backgroundScriptsRevision,
+    this.forwardStaticClickHandlers,
   });
 
   WebHostScopeMessage scope;
@@ -186,6 +187,7 @@ class WebHostStartRequest {
   String? bridgeScript;
   int? backgroundScriptProtocol;
   int? backgroundScriptsRevision;
+  bool? forwardStaticClickHandlers;
 }
 
 class WebHostCapabilitiesMessage {

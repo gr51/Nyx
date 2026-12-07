@@ -1,20 +1,28 @@
 // 将外部插件的有界 JSON 描述编译为同步领域扩展，沿用宿主发布与租约撤销机制。
 import 'dart:convert';
 
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/rules/domain/models/variable_schema.dart';
+import 'package:nyx/features/rules/domain/services/rule_import_detector.dart'
+    show RuleImportDetector;
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
+
+part 'nyx_declarative_patch_syntax.dart';
+part 'nyx_declarative_rule_syntax.dart';
+part 'nyx_declarative_hud_syntax.dart';
 
 /// Pure synchronous compilers. Register their results through the SDK's normal
 /// extension points; these factories publish nothing and own no session state.
 ///
-/// Schemas reject unknown fields. Patterns are literal `{prefix, suffix}` pairs
-/// (1..128 UTF-16 units each), not regexes. The first suffix closes a block.
-/// Encode delimiter text inside JSON strings with JSON Unicode escapes. No eval,
-/// captures, flags, asynchronous callbacks, or plugin-specific syntax is used.
+/// Pattern prefixes and suffixes are escaped literals, with optional
+/// case-insensitive matching; plugin-specific tokens stay in package data.
+/// The optional syntax descriptor declares literal commands/JSON Patch or rule
+/// import objects. It never runs plugin expressions or asynchronous callbacks.
 ///
 /// Descriptors permit 256 JSON nodes / 4,096 string and key units. Runtime JSON
 /// permits [maxJsonNodes] nodes / [maxJsonDepth] container levels /
@@ -38,18 +46,27 @@ abstract final class NyxDeclarativeExtensions {
   /// or continuing replies. New releases append after existing ranges and
   /// require a complete reply. Each range validates/applies atomically. Invalid
   /// range metadata skips that reply; bad payloads skip their entire range.
-  /// Replays above the aggregate bounds return the detached base without replay.
-  /// Invalid base JSON throws FormatException; an invalid endBefore throws
-  /// RangeError. All returned variable trees are detached and deeply read-only.
+  /// 超过聚合重放预算会抛出 StateError，调用方不能把基础树当作已完成投影。
+  /// 简单合并描述拒绝无效基础 JSON；syntax 可显式选择保留无效基础树。
+  /// endBefore 越界抛出 RangeError；成功投影返回分离的只读变量树。
   static NyxReplyVariableProjection replyVariableProjection(
     Map<String, Object?> spec,
   ) {
-    final data = _descriptor(spec, {'id', 'directivePattern'});
-    final pattern = _BlockPattern.read(data['directivePattern']);
+    final data = _descriptor(spec, {'id', 'directivePattern', 'syntax'});
+    final syntax = data.containsKey('syntax')
+        ? _PatchSyntax.read(data['syntax'])
+        : null;
+    final pattern = _BlockPattern.read(
+      data['directivePattern'],
+      inputLimit: syntax == null ? maxInputCodeUnits : _syntaxInputLimit,
+      payloadLimit: syntax == null ? maxPayloadCodeUnits : _syntaxPayloadLimit,
+    );
     return NyxReplyVariableProjection(
       id: _id(data),
-      create: () => _MergeProjector(pattern),
-      stripDirectives: pattern.strip,
+      create: () => _MergeProjector(pattern, syntax),
+      stripDirectives: syntax == null
+          ? pattern.strip
+          : (text) => syntax.strip(pattern, text),
     );
   }
 
@@ -73,7 +90,14 @@ abstract final class NyxDeclarativeExtensions {
       'nodeKind',
       'nodePath',
       'feature',
+      'syntax',
     });
+    if (data.containsKey('syntax')) {
+      if (data.keys.any((key) => key != 'id' && key != 'syntax')) {
+        throw const FormatException('Choose one rule import syntax');
+      }
+      return _SyntaxRuleInterpreter.read(_id(data), data['syntax']);
+    }
     final pattern = data.containsKey('blockPattern')
         ? _BlockPattern.read(data['blockPattern'])
         : null;
@@ -105,7 +129,13 @@ abstract final class NyxDeclarativeExtensions {
   /// The combined tree permits 24 unique keys. Any invalid item/block returns
   /// null for the whole source; input without a block also returns null.
   static NativeStatusHudSource statusHudSource(Map<String, Object?> spec) {
-    final data = _descriptor(spec, {'id', 'sourcePattern'});
+    final data = _descriptor(spec, {'id', 'sourcePattern', 'variableMacro'});
+    if (data.containsKey('variableMacro')) {
+      if (data.containsKey('sourcePattern')) {
+        throw const FormatException('Choose one HUD source syntax');
+      }
+      return _MacroHudSource.read(_id(data), data['variableMacro']);
+    }
     return _HudSource(_id(data), _BlockPattern.read(data['sourcePattern']));
   }
 }
@@ -222,35 +252,56 @@ Object? _decode(String text) {
 typedef _Block = ({int start, int end, String payload});
 
 final class _BlockPattern {
-  const _BlockPattern(this.prefix, this.suffix);
+  const _BlockPattern(
+    this.prefix,
+    this.suffix, {
+    this.ignoreCase = false,
+    this.inputLimit = NyxDeclarativeExtensions.maxInputCodeUnits,
+    this.payloadLimit = NyxDeclarativeExtensions.maxPayloadCodeUnits,
+  });
   final String prefix;
   final String suffix;
+  final bool ignoreCase;
+  final int inputLimit;
+  final int payloadLimit;
 
-  static _BlockPattern read(Object? value) {
-    final data = _object(value, {'prefix', 'suffix'});
+  static _BlockPattern read(
+    Object? value, {
+    int inputLimit = NyxDeclarativeExtensions.maxInputCodeUnits,
+    int payloadLimit = NyxDeclarativeExtensions.maxPayloadCodeUnits,
+  }) {
+    final data = _object(value, {'prefix', 'suffix', 'ignoreCase'});
     return _BlockPattern(
       _string(data['prefix'], 128),
       _string(data['suffix'], 128),
+      ignoreCase: _boolean(data, 'ignoreCase'),
+      inputLimit: inputLimit,
+      payloadLimit: payloadLimit,
     );
   }
 
+  int find(String text, String token, [int start = 0]) {
+    if (!ignoreCase) return text.indexOf(token, start);
+    final pattern = RegExp(RegExp.escape(token), caseSensitive: false);
+    return pattern.allMatches(text, start).firstOrNull?.start ?? -1;
+  }
+
   bool owns(String text) =>
-      text.length <= NyxDeclarativeExtensions.maxInputCodeUnits &&
-      text.contains(prefix);
+      text.length <= inputLimit && find(text, prefix) >= 0;
 
   List<_Block> scan(String text) {
-    if (text.length > NyxDeclarativeExtensions.maxInputCodeUnits) {
+    if (text.length > inputLimit) {
       throw const FormatException('Input text limit exceeded');
     }
     final result = <_Block>[];
     var cursor = 0;
     while (true) {
-      final start = text.indexOf(prefix, cursor);
+      final start = find(text, prefix, cursor);
       if (start < 0) break;
       final payloadStart = start + prefix.length;
-      final close = text.indexOf(suffix, payloadStart);
+      final close = find(text, suffix, payloadStart);
       if (close < 0 ||
-          close - payloadStart > NyxDeclarativeExtensions.maxPayloadCodeUnits ||
+          close - payloadStart > payloadLimit ||
           result.length >= NyxDeclarativeExtensions.maxBlocks) {
         throw const FormatException('Invalid or oversized framed payload');
       }
@@ -277,23 +328,22 @@ final class _BlockPattern {
   }
 
   List<_Block> scanRange(String text, ReplyVariableReleaseRange range) {
-    if (text.length > NyxDeclarativeExtensions.maxInputCodeUnits) {
+    if (text.length > inputLimit) {
       throw const FormatException('Input text limit exceeded');
     }
     final result = <_Block>[];
     var cursor = 0;
     while (true) {
-      final start = text.indexOf(prefix, cursor);
+      final start = find(text, prefix, cursor);
       if (start < 0 || start >= range.end) break;
       final payloadStart = start + prefix.length;
-      final close = text.indexOf(suffix, payloadStart);
+      final close = find(text, suffix, payloadStart);
       if (close < 0) throw const FormatException('Unclosed directive');
       final end = close + suffix.length;
       if (end > range.start) {
         if (start < range.start ||
             end > range.end ||
-            close - payloadStart >
-                NyxDeclarativeExtensions.maxPayloadCodeUnits ||
+            close - payloadStart > payloadLimit ||
             result.length >= NyxDeclarativeExtensions.maxBlocks) {
           throw const FormatException('Directive crosses release boundary');
         }
@@ -367,8 +417,13 @@ Map<String, Object?> _merge(
 }
 
 final class _MergeProjector implements ReplyVariableProjector {
-  const _MergeProjector(this.pattern);
+  const _MergeProjector(this.pattern, [this.syntax]);
   final _BlockPattern pattern;
+  final _PatchSyntax? syntax;
+
+  Map<String, Object?> _base(Map<String, Object?> value) => syntax == null
+      ? _frozen(value) as Map<String, Object?>
+      : _syntaxVariables(value);
 
   Map<String, Object?> _applyRange(
     Map<String, Object?> variables,
@@ -377,15 +432,37 @@ final class _MergeProjector implements ReplyVariableProjector {
     void Function(int count)? onBlocks,
   ]) {
     var next = variables;
-    final blocks = pattern.scanRange(text, range);
-    onBlocks?.call(blocks.length);
-    for (final block in blocks) {
-      final patch = _decode(block.payload);
-      if (patch is! Map<String, Object?>) {
-        throw const FormatException('Merge patch root must be an object');
-      }
-      next = _merge(next, patch);
+    final active = syntax;
+    // 命令语法以已发布片段为解析单元，续写中其他未发布正文不影响旧片段。
+    final source = active == null
+        ? text
+        : text.substring(range.start, range.end);
+    if (active != null &&
+        (source.length > pattern.inputLimit ||
+            utf8.encode(source).length > pattern.inputLimit)) {
+      throw const FormatException('Input text limit exceeded');
     }
+    final blocks = pattern.scanRange(
+      source,
+      active == null ? range : (start: 0, end: source.length),
+    );
+    onBlocks?.call(blocks.length);
+    final operations = <_SyntaxPatch>[];
+    for (final block in blocks) {
+      if (active != null) {
+        operations.addAll(active.parse(block.payload));
+        if (operations.length > _syntaxPatchLimit) {
+          throw const FormatException('Patch count limit exceeded');
+        }
+      } else {
+        final patch = _decode(block.payload);
+        if (patch is! Map<String, Object?>) {
+          throw const FormatException('Merge patch root must be an object');
+        }
+        next = _merge(next, patch);
+      }
+    }
+    if (active != null) return active.apply(next, operations);
     return _frozen(next) as Map<String, Object?>;
   }
 
@@ -407,11 +484,7 @@ final class _MergeProjector implements ReplyVariableProjector {
       return false;
     }
     try {
-      _applyRange(
-        _frozen(variables) as Map<String, Object?>,
-        reply.text,
-        range,
-      );
+      _applyRange(_base(variables), reply.text, range);
       return true;
     } on FormatException {
       return false;
@@ -428,20 +501,33 @@ final class _MergeProjector implements ReplyVariableProjector {
     if (end < 0 || end > turns.length) {
       throw RangeError.range(end, 0, turns.length, 'endBefore');
     }
-    final detached = _frozen(base) as Map<String, Object?>;
-    if (end > NyxDeclarativeExtensions.maxReplayTurns) return detached;
+    final Map<String, Object?> detached;
+    try {
+      detached = _base(base);
+    } on FormatException {
+      if (syntax?.preserveInvalidBase == true) return base;
+      rethrow;
+    }
+    if (end > NyxDeclarativeExtensions.maxReplayTurns) {
+      throw StateError('Reply variable replay turn budget exceeded');
+    }
     var units = 0;
     var ranges = 0;
     for (var index = 0; index < end; index++) {
       final turn = turns[index];
       if (turn.assistantVisibility == ChatMessageVisibility.deleted) continue;
       final reply = turn.replies[turn.selectedReply];
-      if (reply.variableReleaseRanges.isEmpty) continue;
-      units += reply.text.length;
+      if (!_validRanges(reply) || reply.variableReleaseRanges.isEmpty) continue;
+      units += syntax == null
+          ? reply.text.length
+          : reply.variableReleaseRanges.fold<int>(
+              0,
+              (sum, range) => sum + range.end - range.start,
+            );
       ranges += reply.variableReleaseRanges.length;
       if (units > NyxDeclarativeExtensions.maxReplayCodeUnits ||
           ranges > NyxDeclarativeExtensions.maxReplayRanges) {
-        return detached;
+        throw StateError('Reply variable replay input budget exceeded');
       }
     }
     var next = detached;
@@ -460,13 +546,13 @@ final class _MergeProjector implements ReplyVariableProjector {
             (count) => blocks += count,
           );
           if (blocks > NyxDeclarativeExtensions.maxReplayBlocks) {
-            return detached;
+            throw StateError('Reply variable replay block budget exceeded');
           }
         } on FormatException {
           if (blocks > NyxDeclarativeExtensions.maxReplayBlocks) {
-            return detached;
+            throw StateError('Reply variable replay block budget exceeded');
           }
-          // An invalid range publishes none of its staged patches.
+          // 无效片段不发布暂存补丁，后续有效片段仍按当前投影继续。
         }
       }
     }

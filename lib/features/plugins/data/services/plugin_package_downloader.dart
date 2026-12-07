@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../../domain/models/plugin_package.dart';
-import 'plugin_archive_validator.dart';
 
 typedef DownloadPluginPackage = Future<List<int>> Function(Uri url);
 
@@ -41,15 +40,8 @@ Future<List<int>> downloadPluginPackage(
         '下载失败（状态码 ${response.statusCode}）',
       );
     }
-    final maxBytes = const PluginPackageLimits().archiveBytes;
-    if ((response.contentLength ?? 0) > maxBytes) {
-      throw const PluginPackageException('size', '插件包超出大小上限');
-    }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.stream.timeout(timeout)) {
-      if (chunk.length > maxBytes - bytes.length) {
-        throw const PluginPackageException('size', '插件包超出大小上限');
-      }
       bytes.add(chunk);
     }
     final result = bytes.takeBytes();

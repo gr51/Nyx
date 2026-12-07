@@ -62,6 +62,12 @@ typedef CompatibilityBackgroundScriptRequest = Future<Object?> Function(
   CompatibilityScriptLease lease,
 );
 
+typedef CompatibilityStaticClickHandler = FutureOr<String?> Function(
+  CompatibilityFrame frame,
+  String source,
+  bool Function() isCurrent,
+);
+
 typedef _ScriptDocument = ({String url, String leaseId});
 
 final class _ScriptFrameGate {
@@ -122,7 +128,9 @@ class CompatibilitySurface {
     required CompatibilityProjection projection,
     required this.assets,
     required this.isCurrent,
+    this.ownerKey,
     this.onAction,
+    this.resolveStaticClickHandler,
     this.buildBridgeScript,
     this.readScriptState,
     this.onScriptRequest,
@@ -140,9 +148,12 @@ class CompatibilitySurface {
   }) : _projection = projection,
        backgroundScripts = List.unmodifiable(backgroundScripts),
        enabledScriptMethods = Set.unmodifiable({
-         if (onLeasedScriptRequest != null)
-           for (final method in optionalScriptMethods.keys)
-             if (enabledScriptMethods.contains(method)) method,
+         if (onLeasedScriptRequest != null || onScriptRequest != null)
+           for (final method in enabledScriptMethods)
+             if (CompatibilityMethodCatalog.androidTransportMethods.contains(
+               method,
+             ))
+               method,
        }) {
     if (!isCompatibilityIdentifier(sessionId) ||
         epoch < 0 ||
@@ -157,7 +168,14 @@ class CompatibilitySurface {
   final int epoch;
   final CompatibilityAssets assets;
   final bool Function() isCurrent;
+
+  /// 独立插件文档可各持一个所有者；未提供时保留同会话仅一卡面的旧互斥行为。
+  final Object? ownerKey;
+  Object get _leaseOwner => ownerKey ?? sessionId;
   final ValueChanged<CompatibilityAction>? onAction;
+
+  /// 插件可把静态文档的点击属性解释成待确认的回复文本。
+  final CompatibilityStaticClickHandler? resolveStaticClickHandler;
   final String Function()? buildBridgeScript;
   final Map<String, Object?> Function()? readScriptState;
   final CompatibilityScriptRequest? onScriptRequest;
@@ -175,9 +193,10 @@ class CompatibilitySurface {
   final bool backgroundScriptsInitiallyActive;
   final bool Function() isBackgroundScriptsVisible;
 
-  /// 仅由受信任宿主显式启用；固定传输方法映射到能力键，不读取作者参数。
-  /// 必须使用带撤销通知的宿主回调。放行不替代业务授权或取消工作接线。
-  static final optionalScriptMethods = CompatibilityMethodCatalog.optionalScriptMethods;
+  static final optionalScriptMethods =
+      CompatibilityMethodCatalog.optionalScriptMethods;
+
+  /// 由可信调用方显式声明，并与传输词表求交；每次请求仍须通过业务授权与租约校验。
   final Set<String> enabledScriptMethods;
 
   bool get _scriptsEnabled =>
@@ -209,7 +228,7 @@ class CompatibilitySurface {
   final _backgroundDocuments = <String, String>{};
   final _backgroundMounts = <String, int>{};
   final _retiredBackgroundMounts = <String, int>{};
-  static final _leases = <String, CompatibilitySurface>{};
+  static final _leases = <Object, CompatibilitySurface>{};
   final _state = ValueNotifier(CompatibilitySurfaceState.detached);
   final _diagnosticRevision = ValueNotifier(0);
   final _backgroundStatusRevision = ValueNotifier(0);
@@ -266,12 +285,12 @@ class CompatibilitySurface {
       _teardown = null;
     }
     if (!_canAttach) return false;
-    if (_leases.containsKey(sessionId)) {
+    if (_leases.containsKey(_leaseOwner)) {
       failure = CompatibilityIssue.busy;
       _state.value = CompatibilitySurfaceState.failed;
       return false;
     }
-    _leases[sessionId] = this;
+    _leases[_leaseOwner] = this;
     _backgroundScriptsActiveWanted =
         backgroundScriptSet != null &&
         backgroundScriptsInitiallyActive &&
@@ -314,7 +333,12 @@ class CompatibilitySurface {
 
   /// 加载中也记录最新投影；串行合并快速变化，不能让迟到的旧正文覆盖新回复。
   Future<bool> replaceProjection(CompatibilityProjection projection) {
-    if (_disposed || !isCurrent()) return Future.value(false);
+    if (_disposed ||
+        !isCurrent() ||
+        projection.forwardStaticClickHandlers !=
+            _projection.forwardStaticClickHandlers) {
+      return Future.value(false);
+    }
     _projection = projection;
     final scriptProjection = _scriptProjection;
     if (scriptProjection != null) {
@@ -569,7 +593,7 @@ class CompatibilitySurface {
             bridgeScript: bridgeScript,
             enabledScriptMethods: bridgeScript == null
                 ? null
-                : {..._scriptMethods, ...enabledScriptMethods},
+                : enabledScriptMethods,
             backgroundScriptSet: scriptSet,
             backgroundScripts: backgroundScripts,
           )
@@ -771,31 +795,6 @@ class CompatibilitySurface {
     return null;
   }
 
-  static const _scriptMethods = {
-    'state.flush',
-    'chat.get',
-    'chat.messages.get',
-    'chat.set',
-    'chat.messages.set',
-    'vars.get',
-    'vars.set',
-    'worldbook.entries',
-    'worldbook.get',
-    'worldbook.replace',
-    'worldbook.settings',
-    'worldbook.character',
-    'worldbook.globalNames',
-    'character.get',
-    'persona.get',
-    'preset.get',
-    'session.resources',
-    'commands.execute',
-    'storage.set',
-    'storage.remove',
-    'storage.clear',
-    'storage.reset',
-  };
-
   void _receiveBackgroundScriptState(Map<Object?, Object?> value) {
     if ((!_ready && value['state'] != 'revoked') ||
         !_scriptsEnabled ||
@@ -905,6 +904,7 @@ class CompatibilitySurface {
         index < 0 ||
         selection is! int ||
         method is! String ||
+        !enabledScriptMethods.contains(method) ||
         (value.containsKey('remainingTimeoutMs') &&
             (remainingTimeoutMs is! int ||
                 remainingTimeoutMs < 0 ||
@@ -1213,29 +1213,51 @@ class CompatibilitySurface {
         _sentRevision != _revision) {
       return;
     }
-    final kind = switch (value['kind']) {
-      'reply' => CompatibilityActionKind.reply,
-      'continue' => CompatibilityActionKind.continueReply,
-      _ => null,
-    };
-    final text = value['text'];
-    if (kind == null ||
-        (kind == CompatibilityActionKind.reply
-            ? text is! String ||
-                  text.trim().isEmpty ||
-                  text.length > compatibilityReplyTextLimit ||
-                  text.contains('\u0000')
-            : text != null)) {
-      return;
-    }
-    for (final frame in sent.frames) {
-      if (frame.messageId == value['id']) {
-        callback(
-          CompatibilityAction(frame: frame, kind: kind, text: text as String?),
-        );
+    if (value['kind'] == 'clickHandler') {
+      final resolver = resolveStaticClickHandler;
+      if (_scriptsEnabled || !sent.forwardStaticClickHandlers || resolver == null) {
         return;
       }
+      final source = compatibilityStaticClickSource(value['text']);
+      if (source == null) return;
+      final frame = sent.frames.where((frame) => frame.messageId == value['id']).firstOrNull;
+      if (frame == null) return;
+      final generation = _generation;
+      final revision = _sentRevision;
+      bool current() =>
+          _ready &&
+          _generation == generation &&
+          _revision == revision &&
+          _sentRevision == revision &&
+          sent.sameAs(_projection);
+      if (!current()) return;
+      unawaited(_resolveStaticAction(value, frame, source, resolver, current));
+      return;
     }
+    final action = CompatibilityAction.tryFromPlatform(value, frames: sent.frames);
+    if (action != null) callback(action);
+  }
+
+  Future<void> _resolveStaticAction(
+    Map<dynamic, dynamic> value,
+    CompatibilityFrame frame,
+    String source,
+    CompatibilityStaticClickHandler resolver,
+    bool Function() current,
+  ) async {
+    final String? reply;
+    try {
+      reply = await resolver(frame, source, current);
+    } on Object {
+      return;
+    }
+    if (reply == null || !current()) return;
+    final action = CompatibilityAction.tryFromPlatform(
+      value,
+      frames: [frame],
+      resolveStaticClickHandler: (_) => reply,
+    );
+    if (action != null) onAction?.call(action);
   }
 
   bool _isCurrentFrameUrl(String id, String value) {
@@ -1415,7 +1437,7 @@ class CompatibilitySurface {
     _sent = null;
     _sentRevision = 0;
     documents = const [];
-    if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
+    if (identical(_leases[_leaseOwner], this)) _leases.remove(_leaseOwner);
     if (host != null) {
       host.setEventHandler(null);
       if (host case final WebHostMessagePort messagePort

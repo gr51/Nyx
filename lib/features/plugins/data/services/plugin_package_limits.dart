@@ -1,17 +1,17 @@
-// 定义插件安装与扩展静态诊断共同使用的压缩包资源上限。
+// 定义可选的插件包读取配额；默认导入不限制字节数或文件数。
 final class PluginPackageLimits {
   const PluginPackageLimits({
-    this.archiveBytes = 16 * 1024 * 1024,
-    this.totalBytes = 16 * 1024 * 1024,
-    this.fileBytes = 4 * 1024 * 1024,
-    this.jsBytes = 2 * 1024 * 1024,
-    this.cssBytes = 512 * 1024,
-    this.fileCount = 256,
+    this.archiveBytes,
+    this.totalBytes,
+    this.fileBytes,
+    this.jsBytes,
+    this.cssBytes,
+    this.fileCount,
   });
-  final int archiveBytes;
-  final int totalBytes;
-  final int fileBytes;
-  final int jsBytes;
-  final int cssBytes;
-  final int fileCount;
+  final int? archiveBytes;
+  final int? totalBytes;
+  final int? fileBytes;
+  final int? jsBytes;
+  final int? cssBytes;
+  final int? fileCount;
 }

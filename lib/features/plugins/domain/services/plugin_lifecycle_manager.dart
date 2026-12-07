@@ -1,7 +1,7 @@
 // 管理 Nyx 原生插件的安装、升级、版本回退与启用状态。
 
-import '../models/plugin_abi_v2.dart';
 import '../models/plugin_package.dart';
+import '../models/plugin_version.dart';
 import 'nyx_plugin_sdk.dart';
 
 final class PluginLifecycleInstallation {
@@ -39,16 +39,12 @@ enum PluginLifecycleStatus { notInstalled, disabled, active }
 
 /// 版本状态仅在插件运行时更新成功后提交；加载器负责保留 current/previous 对应的包。
 final class PluginLifecycleManager {
-  PluginLifecycleManager({
-    required this.runtime,
-    required String appVersion,
-  }) : _appVersion = _Version.parseApp(appVersion),
-       _snapshot = PluginLifecycleSnapshot(
-         sessionId: runtime.sessionId,
-       );
+  PluginLifecycleManager({required this.runtime, required String appVersion})
+    : _appVersion = PluginVersion.parseApp(appVersion),
+      _snapshot = PluginLifecycleSnapshot(sessionId: runtime.sessionId);
 
   final NyxPluginRuntimeRegistry runtime;
-  final _Version _appVersion;
+  final PluginVersion _appVersion;
   PluginLifecycleSnapshot _snapshot;
   bool _changing = false;
 
@@ -77,8 +73,9 @@ final class PluginLifecycleManager {
   Future<void> upgrade(NyxPluginRelease release) => _update((current) {
     final id = release.manifest.id;
     final installed = _requireInstalled(current, id);
-    if (_Version.parse(release.manifest.version)
-            .compareTo(_Version.parse(installed.current.manifest.version)) <=
+    if (PluginVersion.parse(
+          release.manifest.version,
+        ).compareTo(PluginVersion.parse(installed.current.manifest.version)) <=
         0) {
       throw PluginPackageException('version', '插件 $id 的升级版本必须更高');
     }
@@ -148,7 +145,7 @@ final class PluginLifecycleManager {
       throw const PluginPackageException('session', '插件快照不属于此会话');
     }
     final installed = snapshot.installations;
-    final versions = <String, _Version>{};
+    final versions = <String, PluginVersion>{};
     for (final entry in installed.entries) {
       final manifest = entry.value.current.manifest;
       manifest.validate();
@@ -157,13 +154,14 @@ final class PluginLifecycleManager {
               entry.value.previous!.manifest.id != entry.key)) {
         throw const PluginPackageException('manifest_v2', '插件快照的 ID 不一致');
       }
-      if (_Version.parse(manifest.minAppVersion).compareTo(_appVersion) > 0) {
+      if (PluginVersion.parse(manifest.minAppVersion).compareTo(_appVersion) >
+          0) {
         throw PluginPackageException(
           'app_version',
           '插件 ${manifest.id} 需要 Nyx ${manifest.minAppVersion} 或更高版本',
         );
       }
-      versions[entry.key] = _Version.parse(manifest.version);
+      versions[entry.key] = PluginVersion.parse(manifest.version);
     }
 
     final visited = <String>{};
@@ -178,8 +176,7 @@ final class PluginLifecycleManager {
       for (final entry
           in plugin.current.manifest.contributions.dependencies.entries) {
         final dependency = installed[entry.key];
-        if (dependency == null ||
-            !_matches(versions[entry.key]!, entry.value)) {
+        if (dependency == null || !versions[entry.key]!.matches(entry.value)) {
           throw PluginPackageException(
             'dependency_version',
             '插件 $id 需要 ${entry.key} ${entry.value}',
@@ -219,114 +216,4 @@ final class PluginLifecycleManager {
     sessionId: current.sessionId,
     installations: {...current.installations, id: installation},
   );
-}
-
-final class _Version implements Comparable<_Version> {
-  const _Version(this.major, this.minor, this.patch, [this.pre = const []]);
-
-  final int major;
-  final int minor;
-  final int patch;
-  final List<String> pre;
-  static final _numeric = RegExp(r'^[0-9]+$');
-
-  static _Version parseApp(String raw) {
-    final parts = raw.split('+');
-    if (parts.length > 2 ||
-        (parts.length == 2 &&
-            !RegExp(r'^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$')
-                .hasMatch(parts[1]))) {
-      throw PluginPackageException('app_version', 'Nyx 版本号无效：$raw');
-    }
-    return _Version.parse(parts.first);
-  }
-
-  factory _Version.parse(String raw) {
-    if (!PluginManifestV2.isValidVersion(raw)) {
-      throw PluginPackageException('version', '插件版本号无效：$raw');
-    }
-    final hyphen = raw.indexOf('-');
-    final core = (hyphen == -1 ? raw : raw.substring(0, hyphen))
-        .split('.')
-        .map(int.parse)
-        .toList();
-    final pre = hyphen == -1
-        ? const <String>[]
-        : raw.substring(hyphen + 1).split('.');
-    if (pre.contains('')) {
-      throw PluginPackageException('version', '插件预发布版本号无效：$raw');
-    }
-    return _Version(core[0], core[1], core[2], pre);
-  }
-
-  @override
-  int compareTo(_Version other) {
-    if (major != other.major) return major.compareTo(other.major);
-    if (minor != other.minor) return minor.compareTo(other.minor);
-    if (patch != other.patch) return patch.compareTo(other.patch);
-    if (pre.isEmpty || other.pre.isEmpty) {
-      return (other.pre.isEmpty ? 0 : 1) - (pre.isEmpty ? 0 : 1);
-    }
-    for (var i = 0; i < pre.length && i < other.pre.length; i++) {
-      final a = pre[i];
-      final b = other.pre[i];
-      final aNumeric = _numeric.hasMatch(a);
-      final bNumeric = _numeric.hasMatch(b);
-      final comparison = aNumeric && bNumeric
-          ? BigInt.parse(a).compareTo(BigInt.parse(b))
-          : aNumeric != bNumeric
-          ? (aNumeric ? -1 : 1)
-          : a.compareTo(b);
-      if (comparison != 0) return comparison;
-    }
-    return pre.length.compareTo(other.pre.length);
-  }
-}
-
-final _versionTerm = RegExp(r'^(>=|<=|>|<|=|\^|~)?\s*(\d+\.\d+\.\d+\S*)');
-
-// 支持精确版本、以空格分隔的比较项、^、~、any/* 和 ||。
-bool _matches(_Version actual, String raw) {
-  final malformed = PluginPackageException(
-    'dependency_version',
-    '无效的依赖版本范围：$raw',
-  );
-  var matches = false;
-  for (final group in raw.split('||')) {
-    var remaining = group.trim();
-    if (remaining.isEmpty) throw malformed;
-    if (remaining == '*' || remaining == 'any') {
-      matches = true;
-      continue;
-    }
-    var groupMatches = true;
-    while (remaining.isNotEmpty) {
-      final match = _versionTerm.firstMatch(remaining);
-      if (match == null) throw malformed;
-      final minimum = _Version.parse(match[2]!);
-      final order = actual.compareTo(minimum);
-      final termMatches = switch (match[1]) {
-        '>=' => order >= 0,
-        '<=' => order <= 0,
-        '>' => order > 0,
-        '<' => order < 0,
-        '^' => order >= 0 && actual.compareTo(_caretUpperBound(minimum)) < 0,
-        '~' =>
-          order >= 0 &&
-              actual.compareTo(_Version(minimum.major, minimum.minor + 1, 0)) <
-                  0,
-        _ => order == 0,
-      };
-      groupMatches = groupMatches && termMatches;
-      remaining = remaining.substring(match.end).trimLeft();
-    }
-    matches = matches || groupMatches;
-  }
-  return matches;
-}
-
-_Version _caretUpperBound(_Version version) {
-  if (version.major > 0) return _Version(version.major + 1, 0, 0);
-  if (version.minor > 0) return _Version(0, version.minor + 1, 0);
-  return _Version(0, 0, version.patch + 1);
 }

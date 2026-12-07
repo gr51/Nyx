@@ -11,7 +11,7 @@ import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../services/plugin_session_state_codec.dart';
 
 final class LocalPluginSessionStateRepository
-    implements PluginSessionStateRepository, PluginSessionStateCompareAndSet {
+    implements PluginSessionStateRepository, PluginSessionStateMergeMissing {
   LocalPluginSessionStateRepository({
     Future<Directory> Function()? directoryProvider,
     this._beforePublish,
@@ -97,7 +97,9 @@ final class LocalPluginSessionStateRepository
   static _PluginStateGeneration _generation(String path, Uint8List? bytes) {
     final fingerprint = bytes == null ? null : sha256.convert(bytes).toString();
     final previous = _generations[path];
-    if (previous != null && previous.fingerprint == fingerprint) return previous;
+    if (previous != null && previous.fingerprint == fingerprint) {
+      return previous;
+    }
     return _advanceGeneration(path, fingerprint);
   }
 
@@ -205,7 +207,7 @@ final class LocalPluginSessionStateRepository
     String value, {
     required bool Function() isCurrent,
   }) async {
-    await _set(scope, key, value, isCurrent: isCurrent);
+    await _write(scope, {key: value}, isCurrent: isCurrent);
   }
 
   @override
@@ -215,22 +217,38 @@ final class LocalPluginSessionStateRepository
     String value, {
     required PluginStateGeneration expectedGeneration,
     required bool Function() isCurrent,
-  }) => _set(
+  }) => _write(
     scope,
-    key,
-    value,
+    {key: value},
     expectedGeneration: expectedGeneration,
     isCurrent: isCurrent,
   );
 
-  Future<PluginStateSnapshot> _set(
+  @override
+  Future<PluginStateSnapshot> mergeMissing(
     PluginStateScope scope,
-    String key,
-    String value, {
+    Map<String, String> values, {
+    required PluginStateGeneration expectedGeneration,
+    required bool Function() isCurrent,
+  }) => _write(
+    scope,
+    values,
+    expectedGeneration: expectedGeneration,
+    isCurrent: isCurrent,
+    onlyMissing: true,
+  );
+
+  Future<PluginStateSnapshot> _write(
+    PluginStateScope scope,
+    Map<String, String> updates, {
     PluginStateGeneration? expectedGeneration,
     required bool Function() isCurrent,
+    bool onlyMissing = false,
   }) async {
-    PluginSessionStateCodec.validateEntry(key, value);
+    final entries = Map<String, String>.of(updates);
+    for (final entry in entries.entries) {
+      PluginSessionStateCodec.validateEntry(entry.key, entry.value);
+    }
     _checkCurrent(isCurrent);
     return _run(scope, true, (root, name, path) async {
       _checkCurrent(isCurrent);
@@ -246,12 +264,18 @@ final class LocalPluginSessionStateRepository
           : Map<String, String>.of(
               PluginSessionStateCodec.decode(before, scope),
             );
-      if (values[key] == value) {
+      var changed = false;
+      for (final entry in entries.entries) {
+        if (onlyMissing && values.containsKey(entry.key)) continue;
+        if (values[entry.key] == entry.value) continue;
+        values[entry.key] = entry.value;
+        changed = true;
+      }
+      if (!changed) {
         _checkGeneration(path, generation);
         _checkCurrent(isCurrent);
         return PluginStateSnapshot(generation: generation, values: values);
       }
-      values[key] = value;
       final next = PluginSessionStateCodec.encode(values, scope);
       final pendingName = '.pending-$name-${_sequence++}';
       final pending = File.fromUri(root.uri.resolve(pendingName));

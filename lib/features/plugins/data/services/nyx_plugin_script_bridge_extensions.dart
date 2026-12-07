@@ -34,6 +34,12 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
     final callback = args['callbackId'] == null
         ? null
         : _scriptIdentifier(args, 'callbackId');
+    if (args.containsKey('metadataBytes') && args.containsKey('metadata')) {
+      throw _failure('invalid_arguments');
+    }
+    final metadata = args.containsKey('metadataBytes')
+        ? _decodeResourceContent(args, key: 'metadataBytes')
+        : _optionalMap(args, 'metadata');
     final contribution = PluginSlotContribution(
       contributionId: id,
       pluginId: _host.pluginId,
@@ -47,7 +53,7 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       visible: _boolean(args, 'visible', true),
       selected: _boolean(args, 'selected', false),
       metadata: {
-        ..._optionalMap(args, 'metadata'),
+        ...metadata,
         if (args.containsKey('data')) 'data': args['data'],
       },
       onAction: callback == null
@@ -67,7 +73,7 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       final kind = _string(args, 'kind');
       final id = _scriptIdentifier(args, 'id');
       if (!_matchesRegistration('$kind/$id', args)) return false;
-      final removed = _host.extensions.unregister(kind, id);
+      final removed = _unregisterScriptExtension(kind, id);
       _releaseRegistration('$kind/$id');
       return removed;
     }
@@ -90,7 +96,8 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       switch (declarativeKind) {
         case 'replyVariableProjection':
           final item = NyxDeclarativeExtensions.replyVariableProjection(args);
-          install = () => _host.extensions.registerReplyVariableProjection(item);
+          install = () =>
+              _host.extensions.registerReplyVariableProjection(item);
         case 'ruleImportInterpreter':
           final item = NyxDeclarativeExtensions.ruleImportInterpreter(args);
           install = () => _host.extensions.registerRuleImportInterpreter(item);
@@ -115,6 +122,7 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       'extensions.registerImporter' => 'importer',
       'extensions.registerExporter' => 'exporter',
       'extensions.registerCardRuntime' => 'cardRuntime',
+      'extensions.registerScriptSandbox' => 'scriptSandbox',
       _ => throw _failure('unsupported'),
     };
     final id = kind == 'cardRuntime'
@@ -159,6 +167,7 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           _scriptLabel(args, 'label'),
           priority,
           callback,
+          _host.pluginId,
         );
         install = () => _host.extensions.registerImporter(item);
       case 'exporter':
@@ -175,22 +184,57 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           fileName,
           _scriptLabel(args, 'mimeType'),
           callback,
+          includeConversation: _boolean(args, 'includeConversation', false),
+          conversationCallback: (document, current) => _callback(callbackId, {
+            'conversationBytes': _bytes.encode(document),
+          }, isRequestCurrent: current),
         );
         install = () => _host.extensions.registerExporter(item);
       case 'cardRuntime':
-        final protocols = _scriptStrings(args['protocols']);
-        if (protocols.isEmpty ||
-            protocols.length > 64 ||
-            protocols.any((value) => value.isEmpty || value.length > 128)) {
-          throw _failure('invalid_arguments');
-        }
         final item = _ScriptCardRuntime(
           id,
-          protocols.toSet(),
-          callback,
+          _scriptProtocols(args),
+          (request, data) => _callback(
+            callbackId,
+            data,
+            revoked: request.revoked,
+            isRequestCurrent: request.isCurrent,
+          ),
           renderSurface: _boolean(args, 'renderSurface', false),
         );
         install = () => _host.extensions.registerCardRuntime(item);
+      case 'scriptSandbox':
+        final item = _ScriptSandboxRuntime(
+          id,
+          _scriptProtocols(args),
+          (request, arguments) {
+            final staticDocument = arguments['phase'] == 'staticDocument';
+            return _callback(
+              callbackId,
+              {
+                'sessionId': request.sessionId,
+                'cardId': request.cardId,
+                'protocol': request.protocol,
+                'sandboxId': request.sandboxId,
+                for (final entry in arguments.entries)
+                  entry.key: staticDocument && entry.key == 'htmlBytes'
+                      ? _bytes.encode(utf8.encode(entry.value! as String))
+                      : entry.value,
+              },
+              revoked: request.revoked,
+              isRequestCurrent: request.isCurrent,
+              jsonOnly: !staticDocument,
+            );
+          },
+          handlesStaticClicks: _boolean(args, 'handlesStaticClicks', false),
+          handlesStaticDocuments: _boolean(
+            args,
+            'handlesStaticDocuments',
+            false,
+          ),
+        );
+        install = () =>
+            _host.extensions.registerScriptSandbox(item, owner: this);
       default:
         throw _failure('unsupported');
     }
@@ -201,6 +245,11 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
     );
     return {'id': id, 'registrationId': registrationId};
   }
+
+  bool _unregisterScriptExtension(String kind, String id) =>
+      kind == 'scriptSandbox'
+      ? _host.extensions.unregisterScriptSandbox(id, owner: this)
+      : _host.extensions.unregister(kind, id);
 
   int _installScriptRegistration(
     String key,
@@ -263,6 +312,16 @@ List<String> _scriptStrings(Object? value) {
   return List<String>.unmodifiable(value.cast<String>());
 }
 
+Set<String> _scriptProtocols(Map<String, Object?> args) {
+  final protocols = _scriptStrings(args['protocols']);
+  if (protocols.isEmpty ||
+      protocols.length > 64 ||
+      protocols.any((value) => value.isEmpty || value.length > 128)) {
+    throw _failure('invalid_arguments');
+  }
+  return protocols.toSet();
+}
+
 List<int> _scriptBytes(Object? value) {
   if (value is Map<String, Object?>) value = value['bytes'];
   if (value is! List ||
@@ -277,8 +336,57 @@ NyxRenderedContent _scriptContent(Object? value) {
   return switch (_string(data, 'type')) {
     'markdown' => NyxMarkdownContent(_string(data, 'markdown')),
     'html' => NyxHtmlContent(_string(data, 'html')),
+    'scriptSandbox' => NyxScriptSandboxContent(
+      NyxScriptSandboxDocument(
+        protocol: _string(data, 'protocol'),
+        html: _nullableString(data, 'html') ?? '',
+        useConversationDocuments: _boolean(
+          data,
+          'useConversationDocuments',
+          false,
+        ),
+        staticFallback: _boolean(data, 'staticFallback', false),
+        bridgeScript: _scriptBridgeSource(data),
+        externalResourcesEnabled: _boolean(
+          data,
+          'externalResourcesEnabled',
+          true,
+        ),
+        backgroundScripts: switch (data['backgroundScripts']) {
+          null => const [],
+          final List<Object?> scripts when scripts.length <= 32 => [
+            for (final raw in scripts)
+              NyxScriptSandboxBackgroundScript(
+                id: _scriptIdentifier(_map(raw), 'id'),
+                source: _scriptBackgroundSource(_map(raw)),
+                initialData: _optionalMap(_map(raw), 'initialData'),
+              ),
+          ],
+          _ => throw _failure('invalid_arguments'),
+        },
+      ),
+    ),
     _ => throw _failure('invalid_arguments'),
   };
+}
+
+String _scriptBridgeSource(Map<String, Object?> data) {
+  if (!data.containsKey('bridgeScriptBytes')) {
+    return _nullableString(data, 'bridgeScript') ?? '';
+  }
+  if (data.containsKey('bridgeScript')) throw _failure('invalid_arguments');
+  final bytes = _scriptBytes(data['bridgeScriptBytes']);
+  if (bytes.length > 2 * 1024 * 1024) {
+    throw _failure('response_too_large');
+  }
+  return utf8.decode(bytes);
+}
+
+String _scriptBackgroundSource(Map<String, Object?> script) {
+  final bytes = script['sourceBytes'];
+  if (bytes == null) return _string(script, 'source');
+  if (script.containsKey('source')) throw _failure('invalid_arguments');
+  return utf8.decode(_scriptBytes(bytes));
 }
 
 final class _ScriptPromptProcessor implements NyxPromptProcessor {
@@ -362,7 +470,13 @@ final class _ScriptSessionLayer implements NyxSessionLayer {
 }
 
 final class _ScriptImporter implements NyxImporter {
-  const _ScriptImporter(this.id, this.label, this.priority, this.callback);
+  const _ScriptImporter(
+    this.id,
+    this.label,
+    this.priority,
+    this.callback,
+    this.pluginId,
+  );
   @override
   final String id;
   @override
@@ -370,31 +484,60 @@ final class _ScriptImporter implements NyxImporter {
   @override
   final int priority;
   final _ScriptExtensionCallback callback;
+  final String pluginId;
 
   @override
   Future<NyxImportResult?> tryImport(String fileName, List<int> bytes) async {
     final result = await callback({'fileName': fileName, 'bytes': bytes});
     if (result == null) return null;
-    final catalog = _map(result)['catalog'];
-    final snapshot = ResourceCatalogMapper.decode(
-      utf8.encode(jsonEncode(_map(catalog))),
-    );
+    final fields = _map(result);
+    final catalog = fields['catalog'];
+    final character = fields['character'];
+    final chat = fields['chat'];
+    // 大目录沿现有文档私有字节通道返回，不提高普通 JSON RPC 的帧限额。
+    final snapshot = catalog == null
+        ? null
+        : ResourceCatalogMapper.decode(
+            catalog is List
+                ? _scriptBytes(catalog)
+                : utf8.encode(jsonEncode(_map(catalog))),
+          );
     return NyxImportResult(
+      chat: chat == null
+          ? null
+          : await ChatImportDraftCodec.decode(
+              chat is List
+                  ? _scriptBytes(chat)
+                  : utf8.encode(jsonEncode(_map(chat))),
+              pluginId: pluginId,
+            ),
+      character: character == null
+          ? null
+          : decodeNyxCharacterImport(
+              Uint8List.fromList(
+                character is List
+                    ? _scriptBytes(character)
+                    : utf8.encode(jsonEncode(_map(character))),
+              ),
+            ),
       resources: [
-        for (final kind in ResourceKind.values) ...snapshot.resources(kind),
+        if (snapshot != null)
+          for (final kind in ResourceKind.values) ...snapshot.resources(kind),
       ],
     );
   }
 }
 
-final class _ScriptExporter implements NyxExporter {
+final class _ScriptExporter implements NyxConversationExporter {
   const _ScriptExporter(
     this.id,
     this.label,
     this.fileName,
     this.mimeType,
-    this.callback,
-  );
+    this.callback, {
+    required this.includeConversation,
+    required this.conversationCallback,
+  });
   @override
   final String id;
   @override
@@ -404,9 +547,19 @@ final class _ScriptExporter implements NyxExporter {
   @override
   final String mimeType;
   final _ScriptExtensionCallback callback;
+  @override
+  final bool includeConversation;
+  final Future<Object?> Function(List<int>, bool Function())
+  conversationCallback;
 
   @override
   Future<List<int>> export() async => _scriptBytes(await callback(const {}));
+
+  @override
+  Future<List<int>> exportConversation(
+    List<int> document, {
+    required bool Function() isCurrent,
+  }) async => _scriptBytes(await conversationCallback(document, isCurrent));
 }
 
 final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
@@ -420,7 +573,11 @@ final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
   final String pluginId;
   @override
   final Set<String> protocols;
-  final _ScriptExtensionCallback callback;
+  final Future<Object?> Function(
+    NyxCardRuntimeRequest request,
+    Map<String, Object?> arguments,
+  )
+  callback;
   final bool renderSurface;
 
   @override
@@ -428,7 +585,7 @@ final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
     NyxCardRuntimeRequest request,
   ) async {
     if (!renderSurface) return null;
-    final result = await callback({
+    final result = await callback(request, {
       'phase': 'surface',
       'cardId': request.cardId,
       'protocol': request.protocol,
@@ -439,10 +596,80 @@ final class _ScriptCardRuntime implements NyxCardRuntimeSurface {
 
   @override
   Future<void> attach(NyxCardRuntimeRequest request) async {
-    await callback({
+    await callback(request, {
       'cardId': request.cardId,
       'protocol': request.protocol,
       'requires': request.requires,
     });
+  }
+}
+
+final class _ScriptSandboxRuntime
+    implements
+        NyxScriptSandboxRuntime,
+        NyxScriptSandboxStaticClicks,
+        NyxScriptSandboxStaticDocuments {
+  _ScriptSandboxRuntime(
+    this.id,
+    Set<String> protocols,
+    this.callback, {
+    required this.handlesStaticClicks,
+    required this.handlesStaticDocuments,
+  }) : protocols = Set<String>.unmodifiable(protocols);
+
+  @override
+  final String id;
+  @override
+  final Set<String> protocols;
+  @override
+  final bool handlesStaticClicks;
+  @override
+  final bool handlesStaticDocuments;
+  final Future<Object?> Function(
+    NyxScriptSandboxRequest request,
+    Map<String, Object?> arguments,
+  )
+  callback;
+
+  @override
+  Future<void> attach(NyxScriptSandboxRequest request) async {
+    await callback(request, const {'phase': 'attach'});
+  }
+
+  @override
+  Future<Object?> handleMessage(
+    NyxScriptSandboxRequest request,
+    Map<String, Object?> message,
+  ) => callback(request, {'phase': 'message', 'message': message});
+
+  @override
+  Future<String?> resolveStaticClick(
+    NyxScriptSandboxRequest request,
+    String source,
+  ) async {
+    final output = await callback(request, {
+      'phase': 'staticClick',
+      'source': source,
+    });
+    return output is String ? output : null;
+  }
+
+  @override
+  Future<String?> renderStaticDocument(
+    NyxScriptSandboxRequest request,
+    NyxScriptSandboxStaticDocument document,
+  ) async {
+    final output = await callback(request, {
+      'phase': 'staticDocument',
+      'frameId': document.frameId,
+      'messageId': document.messageId,
+      'messageIndex': document.messageIndex,
+      'selection': document.selection,
+      'htmlBytes': document.html,
+    });
+    if (output == null) return null;
+    final bytes = _scriptBytes(_map(output)['htmlBytes']);
+    if (bytes.length > 1024 * 1024) throw _failure('response_too_large');
+    return utf8.decode(bytes);
   }
 }

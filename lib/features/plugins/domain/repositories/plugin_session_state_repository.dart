@@ -57,6 +57,17 @@ abstract interface class PluginSessionStateCompareAndSet {
   });
 }
 
+/// 同一发布中补入缺失键，迁移状态和完成标记随同一个快照提交。
+abstract interface class PluginSessionStateMergeMissing
+    implements PluginSessionStateCompareAndSet {
+  Future<PluginStateSnapshot> mergeMissing(
+    PluginStateScope scope,
+    Map<String, String> values, {
+    required PluginStateGeneration expectedGeneration,
+    required bool Function() isCurrent,
+  });
+}
+
 abstract interface class PluginSessionStateRepository {
   Future<Map<String, String>> read(PluginStateScope scope);
   Future<String?> get(PluginStateScope scope, String key);

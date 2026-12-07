@@ -42,9 +42,6 @@ abstract final class PluginManifestCodec {
 
   static PluginManifest decode(List<int> bytes) {
     try {
-      if (bytes.length > 64 * 1024) {
-        _fail('manifest', '插件清单过大');
-      }
       final text = utf8.decode(bytes);
       final value = decodeStrictJsonText(text, maxDepth: 32);
       if (value is! Map<String, dynamic>) {
@@ -85,11 +82,11 @@ abstract final class PluginManifestCodec {
           }.contains(abiVersion)) {
         _fail('abi', '不支持此插件清单或 ABI 版本');
       }
-      String string(String key, int max) {
+      String string(String key, [int? max]) {
         final item = value[key];
         if (item is! String ||
             item.trim().isEmpty ||
-            item.length > max ||
+            (max != null && item.length > max) ||
             item.runes.any((rune) => rune < 32 || rune == 127)) {
           _fail('manifest', '插件清单字段 $key 无效');
         }
@@ -97,7 +94,7 @@ abstract final class PluginManifestCodec {
       }
 
       final id = string('id', 64);
-      final name = string('name', 120);
+      final name = string('name');
       final version = string('version', 64);
       final entry = string('entry', 240);
       if (!validId(id) || !_version.hasMatch(version)) {
@@ -119,7 +116,6 @@ abstract final class PluginManifestCodec {
         }
         final items = value[key];
         if (items is! List ||
-            items.length > 256 ||
             items.any((item) => item is! String)) {
           _fail('manifest', '插件清单字段 $key 无效');
         }
@@ -163,7 +159,7 @@ abstract final class PluginManifestCodec {
           !capabilities.contains(PluginCapability.uiRender)) {
         _fail('capability', '请求生成的插件必须提供可见界面');
       }
-      final contributions = _contributions(value);
+      final contributions = _contributions(value, abiVersion);
       return PluginManifest(
         schemaVersion: 1,
         abiVersion: abiVersion,
@@ -198,7 +194,10 @@ abstract final class PluginManifestCodec {
     if (manifest.contributions != null) 'contributions': manifest.contributions,
   };
 
-  static Map<String, Object?>? _contributions(Map<String, dynamic> value) {
+  static Map<String, Object?>? _contributions(
+    Map<String, dynamic> value,
+    int abiVersion,
+  ) {
     if (!value.containsKey('contributions') &&
         !value.containsKey('slots') &&
         !value.containsKey('settingsSchema')) {
@@ -222,6 +221,8 @@ abstract final class PluginManifestCodec {
             'settingsSchema',
             'permissions',
             'dependencies',
+            'applicationImportEntry',
+            'sessionAutoStart',
           }.contains(key),
         ) ||
         raw.values.any((item) => item == null)) {
@@ -233,18 +234,33 @@ abstract final class PluginManifestCodec {
             rawSlots.toSet().length != rawSlots.length)) {
       _fail('manifest', '插件槽位清单无效');
     }
-    final rawSchema = raw['settingsSchema'];
-    if (rawSchema is List && rawSchema.length > 128) {
-      _fail('manifest', '插件设置字段过多');
-    }
     final rawPermissions = raw['permissions'];
     if (rawPermissions is List &&
         (rawPermissions.length > PluginCapability.values.length ||
             rawPermissions.toSet().length != rawPermissions.length)) {
       _fail('manifest', '插件权限贡献无效');
     }
+    final importEntry = raw['applicationImportEntry'];
+    if (importEntry != null) {
+      if (abiVersion != PluginApi.abiVersionV2 ||
+          importEntry is! String ||
+          importEntry.startsWith('assets/') ||
+          !(importEntry.endsWith('.js') || importEntry.endsWith('.mjs'))) {
+        _fail('manifest', '应用导入器入口必须是 ABI v2 的脚本文件');
+      }
+      checkPath(importEntry);
+    }
+    final sessionAutoStart = raw['sessionAutoStart'];
+    if (raw.containsKey('sessionAutoStart') &&
+        (abiVersion != PluginApi.abiVersionV2 || sessionAutoStart is! bool)) {
+      _fail('manifest', '会话自动启动必须是 ABI v2 的布尔声明');
+    }
     try {
-      return PluginContributionManifest.fromJson(raw).toJson();
+      return {
+        ...PluginContributionManifest.fromJson(raw).toJson(),
+        'applicationImportEntry': ?importEntry,
+        'sessionAutoStart': ?sessionAutoStart,
+      };
     } on PluginPackageException {
       rethrow;
     } catch (_) {

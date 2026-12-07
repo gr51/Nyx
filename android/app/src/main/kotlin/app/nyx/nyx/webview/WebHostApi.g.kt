@@ -679,7 +679,8 @@ data class WebHostStartRequest (
   val backgroundScripts: List<WebHostBackgroundScriptMessage>,
   val bridgeScript: String? = null,
   val backgroundScriptProtocol: Long? = null,
-  val backgroundScriptsRevision: Long? = null
+  val backgroundScriptsRevision: Long? = null,
+  val forwardStaticClickHandlers: Boolean? = null
 )
  {
   companion object {
@@ -695,7 +696,8 @@ data class WebHostStartRequest (
       val bridgeScript = pigeonVar_list[8] as String?
       val backgroundScriptProtocol = pigeonVar_list[9] as Long?
       val backgroundScriptsRevision = pigeonVar_list[10] as Long?
-      return WebHostStartRequest(scope, frames, assets, aliases, scriptAssets, externalResourcesEnabled, enabledScriptMethods, backgroundScripts, bridgeScript, backgroundScriptProtocol, backgroundScriptsRevision)
+      val forwardStaticClickHandlers = pigeonVar_list[11] as Boolean?
+      return WebHostStartRequest(scope, frames, assets, aliases, scriptAssets, externalResourcesEnabled, enabledScriptMethods, backgroundScripts, bridgeScript, backgroundScriptProtocol, backgroundScriptsRevision, forwardStaticClickHandlers)
     }
   }
   fun toList(): List<Any?> {
@@ -711,6 +713,7 @@ data class WebHostStartRequest (
       bridgeScript,
       backgroundScriptProtocol,
       backgroundScriptsRevision,
+      forwardStaticClickHandlers,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -721,7 +724,7 @@ data class WebHostStartRequest (
       return true
     }
     val other = other as WebHostStartRequest
-    return WebHostApiPigeonUtils.deepEquals(this.scope, other.scope) && WebHostApiPigeonUtils.deepEquals(this.frames, other.frames) && WebHostApiPigeonUtils.deepEquals(this.assets, other.assets) && WebHostApiPigeonUtils.deepEquals(this.aliases, other.aliases) && WebHostApiPigeonUtils.deepEquals(this.scriptAssets, other.scriptAssets) && WebHostApiPigeonUtils.deepEquals(this.externalResourcesEnabled, other.externalResourcesEnabled) && WebHostApiPigeonUtils.deepEquals(this.enabledScriptMethods, other.enabledScriptMethods) && WebHostApiPigeonUtils.deepEquals(this.backgroundScripts, other.backgroundScripts) && WebHostApiPigeonUtils.deepEquals(this.bridgeScript, other.bridgeScript) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptProtocol, other.backgroundScriptProtocol) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptsRevision, other.backgroundScriptsRevision)
+    return WebHostApiPigeonUtils.deepEquals(this.scope, other.scope) && WebHostApiPigeonUtils.deepEquals(this.frames, other.frames) && WebHostApiPigeonUtils.deepEquals(this.assets, other.assets) && WebHostApiPigeonUtils.deepEquals(this.aliases, other.aliases) && WebHostApiPigeonUtils.deepEquals(this.scriptAssets, other.scriptAssets) && WebHostApiPigeonUtils.deepEquals(this.externalResourcesEnabled, other.externalResourcesEnabled) && WebHostApiPigeonUtils.deepEquals(this.enabledScriptMethods, other.enabledScriptMethods) && WebHostApiPigeonUtils.deepEquals(this.backgroundScripts, other.backgroundScripts) && WebHostApiPigeonUtils.deepEquals(this.bridgeScript, other.bridgeScript) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptProtocol, other.backgroundScriptProtocol) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptsRevision, other.backgroundScriptsRevision) && WebHostApiPigeonUtils.deepEquals(this.forwardStaticClickHandlers, other.forwardStaticClickHandlers)
   }
 
   override fun hashCode(): Int {
@@ -737,10 +740,11 @@ data class WebHostStartRequest (
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.bridgeScript)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.backgroundScriptProtocol)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.backgroundScriptsRevision)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.forwardStaticClickHandlers)
     return result
   }
   override fun toString(): String {
-    return "WebHostStartRequest(scope=$scope, frames=$frames, assets=$assets, aliases=$aliases, scriptAssets=$scriptAssets, externalResourcesEnabled=$externalResourcesEnabled, enabledScriptMethods=$enabledScriptMethods, backgroundScripts=$backgroundScripts, bridgeScript=$bridgeScript, backgroundScriptProtocol=$backgroundScriptProtocol, backgroundScriptsRevision=$backgroundScriptsRevision)"
+    return "WebHostStartRequest(scope=$scope, frames=$frames, assets=$assets, aliases=$aliases, scriptAssets=$scriptAssets, externalResourcesEnabled=$externalResourcesEnabled, enabledScriptMethods=$enabledScriptMethods, backgroundScripts=$backgroundScripts, bridgeScript=$bridgeScript, backgroundScriptProtocol=$backgroundScriptProtocol, backgroundScriptsRevision=$backgroundScriptsRevision, forwardStaticClickHandlers=$forwardStaticClickHandlers)"
   }
 }
 

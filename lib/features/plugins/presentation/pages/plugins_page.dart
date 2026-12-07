@@ -181,7 +181,7 @@ class _PluginsPageState extends State<PluginsPage> {
           ),
           if (_viewModel
               .pluginRepository
-              .builtinCatalog
+              .bundledCatalog
               .entries
               .isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -207,7 +207,7 @@ class _PluginsPageState extends State<PluginsPage> {
         onToggle: (entry, enabled) =>
             _viewModel.setBuiltinEnabled(entry.record.id, enabled),
         onPreview: (entry) {
-          final builtin = _viewModel.pluginRepository.builtinCatalog.byId(
+          final builtin = _viewModel.pluginRepository.bundledCatalog.byId(
             entry.record.id,
           );
           if (builtin == null) return null;

@@ -32,6 +32,11 @@ final class PluginManifest {
   final List<String> assets;
   final Set<PluginCapability> capabilities;
   final Map<String, Object?>? contributions;
+
+  String? get applicationImportEntry =>
+      contributions?['applicationImportEntry'] as String?;
+
+  bool get sessionAutoStart => contributions?['sessionAutoStart'] == true;
 }
 
 Map<String, Object?> _freezeJsonMap(Map<String, Object?> value) => {

@@ -17,6 +17,18 @@ extension _ScriptData on NyxPluginScriptBridge {
       case 'variables.patchScope':
         await _host.variables.patchScope(_scope(a), _map(a['patch']));
         return null;
+      case 'variables.readMessage':
+        return _host.variables.readMessage(
+          _string(a, 'messageId'),
+          swipeIndex: _integer(a, 'swipeIndex'),
+        );
+      case 'variables.replaceMessage':
+        await _host.variables.replaceMessage(
+          _string(a, 'messageId'),
+          _map(a['values']),
+          swipeIndex: _integer(a, 'swipeIndex'),
+        );
+        return null;
       case 'variables.updateVariablesWith':
         final callbackId = _string(a, 'callbackId');
         final scope = _scope(a);
@@ -35,12 +47,17 @@ extension _ScriptData on NyxPluginScriptBridge {
           return null;
         });
       case 'chat.readMessages':
-        return [
+        final messages = [
           for (final m in await _host.chat.readMessages(
             limit: _integer(a, 'limit') ?? 100,
           ))
             _messageJson(m),
         ];
+        _check();
+        // 门面可选用现有字节通道读取大消息集；原始调用默认仍返回数组。
+        return _boolean(a, 'asBytes', false)
+            ? _bytes.encode(utf8.encode(jsonEncode(messages)))
+            : messages;
       case 'chat.setDraft':
         await _host.chat.setDraft(_string(a, 'text'));
         return null;
@@ -113,9 +130,118 @@ extension _ScriptData on NyxPluginScriptBridge {
               'ephemeral': p.ephemeral,
             },
         ];
+      case 'characters.list':
+        return _encodeJsonDocument(_host.characters.list());
+      case 'characters.get':
+        return _encodeJsonDocument(
+          _host.characters.get(_string(a, 'idOrName')),
+        );
+      case 'characters.create':
+        return _encodeJsonDocument(
+          _host.characters.create(_string(a, 'name'), _map(a['character'])),
+        );
+      case 'characters.update':
+        return _encodeJsonDocument(
+          _host.characters.update(_string(a, 'idOrName'), _map(a['character'])),
+        );
+      case 'characters.delete':
+        return _host.characters.delete(
+          _string(a, 'idOrName'),
+          deleteChats: _boolean(a, 'deleteChats', false),
+        );
+      case 'characters.import':
+        return _encodeJsonDocument(
+          _host.characters.import(_string(a, 'name'), _scriptBytes(a['bytes'])),
+        );
+      case 'models.list':
+        return _host.models.list(
+          baseUrl: _string(a, 'baseUrl'),
+          apiKey: _string(a, 'apiKey'),
+        );
+      case 'models.providers':
+        return _host.models.providers();
+      case 'packages.list':
+        return _host.packages.list();
+      case 'packages.install':
+        return _host.packages.install(
+          _string(a, 'url'),
+          expectedId: _nullableString(a, 'expectedId'),
+        );
+      case 'packages.update':
+        return _host.packages.update(
+          _string(a, 'id'),
+          reinstall: _boolean(a, 'reinstall', false),
+        );
+      case 'packages.remove':
+        return _host.packages.remove(_string(a, 'id'));
+      case 'scripts.setInfo':
+        return _encodeJsonDocument(
+          _host.scripts.setInfo(_string(a, 'scriptId'), _string(a, 'info')),
+        );
+      case 'display.message':
+        return _encodeJsonDocument(
+          _host.display.message(_integer(a, 'index') ?? -1),
+        );
+      case 'scripts.read':
+        return _encodeJsonDocument(_host.scripts.read(_string(a, 'scriptId')));
+      case 'scripts.replace':
+        return _encodeJsonDocument(
+          _host.scripts.replace(_string(a, 'scriptId'), _list(a, 'trees')),
+        );
+      case 'personas.current':
+        return _encodeJsonDocument(_host.personas.current());
+      case 'personas.catalog':
+        return _encodeJsonDocument(_host.personas.catalog());
+      case 'personas.list':
+        return _encodeJsonDocument(
+          _host.personas.list(scope: _personaScope(a)),
+        );
+      case 'personas.get':
+        return _encodeJsonDocument(
+          _host.personas.get(_string(a, 'idOrName'), scope: _personaScope(a)),
+        );
+      case 'personas.create':
+        return _encodeJsonDocument(
+          _host.personas.create(
+            _map(a['persona']),
+            isDefault: _boolean(a, 'isDefault', false),
+            expectedRevision: _nullableInteger(a, 'expectedRevision'),
+          ),
+        );
+      case 'personas.update':
+        return _encodeJsonDocument(
+          _host.personas.update(
+            _string(a, 'idOrName'),
+            _map(a['persona']),
+            isDefault: _boolean(a, 'isDefault', false),
+            expectedRevision: _nullableInteger(a, 'expectedRevision'),
+          ),
+        );
+      case 'personas.delete':
+        return _host.personas.delete(
+          _string(a, 'idOrName'),
+          expectedRevision: _nullableInteger(a, 'expectedRevision'),
+        );
+      case 'personas.setDefault':
+        return _encodeJsonDocument(
+          _host.personas.setDefault(
+            _nullableString(a, 'idOrName'),
+            expectedRevision: _nullableInteger(a, 'expectedRevision'),
+          ),
+        );
+      case 'personas.setSession':
+        return _encodeJsonDocument(
+          _host.personas.setSession(_nullableString(a, 'idOrName')),
+        );
       default:
         return _otherData(operation, a);
     }
+  }
+
+  Future<Object> _encodeJsonDocument(Future<Object?> value) async {
+    final document = await value;
+    _check();
+    return _bytes.encode(utf8.encode(jsonEncode(document)));
   }
 
   Future<Object?> _tables(String operation, Map<String, Object?> a) async {
@@ -289,6 +415,21 @@ extension _ScriptData on NyxPluginScriptBridge {
       case 'resources.requestOverrides':
         await _host.resources.requestOverrides(_map(a['overrides']));
         return null;
+      case 'files.read':
+        final file = await _host.files.read(_string(a, 'path'));
+        if (file == null) return null;
+        final bytes = file['bytes'];
+        if (bytes is! List<int>) throw _failure('invalid_response');
+        return {...file, 'bytes': _bytes.encode(bytes)};
+      case 'files.write':
+        return _host.files.write(
+          _string(a, 'path'),
+          _scriptBytes(a['bytes']),
+          mimeType:
+              _nullableString(a, 'mimeType') ?? 'application/octet-stream',
+        );
+      case 'files.delete':
+        return _host.files.delete(_string(a, 'path'));
       case 'files.readAsset':
         final bytes = await _host.files.readAsset(_string(a, 'path'));
         _check();
@@ -330,6 +471,9 @@ extension _ScriptData on NyxPluginScriptBridge {
 
 NyxVariableScope _scope(Map<String, Object?> a) =>
     NyxVariableScope.values.byName(_nullableString(a, 'scope') ?? 'chat');
+
+NyxPersonaScope _personaScope(Map<String, Object?> a) =>
+    NyxPersonaScope.values.byName(_nullableString(a, 'scope') ?? 'global');
 NyxPluginMessage _message(Object? value) {
   final a = _map(value);
   return NyxPluginMessage(

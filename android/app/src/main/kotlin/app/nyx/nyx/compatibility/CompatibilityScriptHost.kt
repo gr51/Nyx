@@ -3,21 +3,10 @@ package app.nyx.nyx.compatibility
 
 internal val compatibilityScriptHost = """
   const scriptsEnabled = initial.scriptsEnabled === true, scriptPending = new Map();
-  const scriptKnownMethods = new Set(['state.flush','chat.set','vars.set','generate.start','generate.raw','generate.cancel','slash.trigger',
-    'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
-    'storage.set','storage.remove','storage.clear','storage.reset',
-    'state.persist','chat.messages.get','chat.draft.get','chat.draft.set','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate','vars.get','vars.replace',
-    'character.get','persona.get','preset.get','session.resources','resource.document',
-    'resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.settings.set','resource.worldbook.character',
-    'resource.worldbook.names','resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
-    'commands.execute','generation.start','generation.raw','generation.cancel',
-    'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
-    'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
-    'script.buttons.set','prompt.inject']);
+  const scriptKnownMethods = new Set(${CompatibilityMethodCatalog.methods.joinToString(prefix = "[", postfix = "]") { "'$it'" }});
   // 初始方法表由原生宿主提供，作者消息只能请求表内的方法。
-  const scriptMethods = !Object.prototype.hasOwnProperty.call(initial, 'enabledMethods') ? scriptKnownMethods :
-    new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?
-      initial.enabledMethods.filter(method => scriptKnownMethods.has(method)) : []);
+  const scriptMethods = new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?
+    initial.enabledMethods.filter(method => scriptKnownMethods.has(method)) : []);
   const scriptChildHighWater = new WeakMap();
   const scriptNow = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
   const scriptTimeoutMs = 30000;

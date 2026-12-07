@@ -4,7 +4,9 @@ part of 'nyx_plugin_script_bridge.dart';
 final class _ScriptByteTransfers {
   static const marker = r'$nyxBytes';
   static const inlineBytes = 32 * 1024;
-  static const chunkBytes = 48 * 1024;
+  static const readChunkBytes = 48 * 1024;
+  // Android 输入请求还包含会话租约和 JSON 信封，写入块预留封装空间。
+  static const writeChunkBytes = 24 * 1024;
   static const maxFileBytes = 16 * 1024 * 1024;
   static const maxBufferedBytes = 32 * 1024 * 1024;
   static const maxTransfers = 16;
@@ -75,18 +77,18 @@ final class _ScriptByteTransfers {
       throw _failure('invalid_arguments');
     }
     if (operation == 'bytes.read' && !entry.upload) {
-      final end = (offset + chunkBytes).clamp(0, entry.bytes.length);
+      final end = (offset + readChunkBytes).clamp(0, entry.bytes.length);
       final data = base64Encode(entry.bytes.sublist(offset, end));
       entry.offset = end;
       return {'data': data, 'offset': end, 'done': end == entry.bytes.length};
     }
     if (operation == 'bytes.write' && entry.upload) {
       final data = _string(args, 'data');
-      if (data.length > ((chunkBytes + 2) ~/ 3) * 4) {
+      if (data.length > ((writeChunkBytes + 2) ~/ 3) * 4) {
         throw _failure('invalid_arguments');
       }
       final bytes = base64Decode(data);
-      if (bytes.length > chunkBytes ||
+      if (bytes.length > writeChunkBytes ||
           (bytes.isEmpty && entry.offset < entry.bytes.length) ||
           entry.offset + bytes.length > entry.bytes.length) {
         throw _failure('invalid_arguments');

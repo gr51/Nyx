@@ -594,6 +594,7 @@ class WebHostStartRequest {
     this.bridgeScript,
     this.backgroundScriptProtocol,
     this.backgroundScriptsRevision,
+    this.forwardStaticClickHandlers,
   });
 
   WebHostScopeMessage scope;
@@ -618,6 +619,8 @@ class WebHostStartRequest {
 
   int? backgroundScriptsRevision;
 
+  bool? forwardStaticClickHandlers;
+
   List<Object?> _toList() {
     return <Object?>[
       scope,
@@ -631,6 +634,7 @@ class WebHostStartRequest {
       bridgeScript,
       backgroundScriptProtocol,
       backgroundScriptsRevision,
+      forwardStaticClickHandlers,
     ];
   }
 
@@ -651,6 +655,7 @@ class WebHostStartRequest {
       bridgeScript: result[8] as String?,
       backgroundScriptProtocol: result[9] as int?,
       backgroundScriptsRevision: result[10] as int?,
+      forwardStaticClickHandlers: result[11] as bool?,
     );
   }
 
@@ -663,7 +668,7 @@ class WebHostStartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(scope, other.scope) && _deepEquals(frames, other.frames) && _deepEquals(assets, other.assets) && _deepEquals(aliases, other.aliases) && _deepEquals(scriptAssets, other.scriptAssets) && _deepEquals(externalResourcesEnabled, other.externalResourcesEnabled) && _deepEquals(enabledScriptMethods, other.enabledScriptMethods) && _deepEquals(backgroundScripts, other.backgroundScripts) && _deepEquals(bridgeScript, other.bridgeScript) && _deepEquals(backgroundScriptProtocol, other.backgroundScriptProtocol) && _deepEquals(backgroundScriptsRevision, other.backgroundScriptsRevision);
+    return _deepEquals(scope, other.scope) && _deepEquals(frames, other.frames) && _deepEquals(assets, other.assets) && _deepEquals(aliases, other.aliases) && _deepEquals(scriptAssets, other.scriptAssets) && _deepEquals(externalResourcesEnabled, other.externalResourcesEnabled) && _deepEquals(enabledScriptMethods, other.enabledScriptMethods) && _deepEquals(backgroundScripts, other.backgroundScripts) && _deepEquals(bridgeScript, other.bridgeScript) && _deepEquals(backgroundScriptProtocol, other.backgroundScriptProtocol) && _deepEquals(backgroundScriptsRevision, other.backgroundScriptsRevision) && _deepEquals(forwardStaticClickHandlers, other.forwardStaticClickHandlers);
   }
 
   @override
@@ -672,7 +677,7 @@ class WebHostStartRequest {
 
   @override
   String toString() {
-    return 'WebHostStartRequest(scope: $scope, frames: $frames, assets: $assets, aliases: $aliases, scriptAssets: $scriptAssets, externalResourcesEnabled: $externalResourcesEnabled, enabledScriptMethods: $enabledScriptMethods, backgroundScripts: $backgroundScripts, bridgeScript: $bridgeScript, backgroundScriptProtocol: $backgroundScriptProtocol, backgroundScriptsRevision: $backgroundScriptsRevision)';
+    return 'WebHostStartRequest(scope: $scope, frames: $frames, assets: $assets, aliases: $aliases, scriptAssets: $scriptAssets, externalResourcesEnabled: $externalResourcesEnabled, enabledScriptMethods: $enabledScriptMethods, backgroundScripts: $backgroundScripts, bridgeScript: $bridgeScript, backgroundScriptProtocol: $backgroundScriptProtocol, backgroundScriptsRevision: $backgroundScriptsRevision, forwardStaticClickHandlers: $forwardStaticClickHandlers)';
   }
 }
 
