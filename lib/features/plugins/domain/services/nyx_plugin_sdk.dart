@@ -2515,14 +2515,16 @@ final class NyxPluginExtensionPoints {
 
   void registerCardRuntime(
     NyxCardRuntime value, {
-    bool handlesWorldbooksAndRegex = false,
+    bool handlesWorldbooks = false,
+    bool handlesRegex = false,
   }) {
     _host._access._check();
     final id = value.pluginId;
     _entry.cardRuntimes[id] = value;
     _entry.cardRuntimeRegistrations[id] = (
       token: Object(),
-      handlesWorldbooksAndRegex: handlesWorldbooksAndRegex,
+      handlesWorldbooks: handlesWorldbooks,
+      handlesRegex: handlesRegex,
     );
     _runtime._slotsChanged(_entry);
   }
@@ -2847,7 +2849,10 @@ final class _RuntimePlugin {
   final exporters = <String, NyxExporter>{};
   final cardRuntimes = <String, NyxCardRuntime>{};
   final cardRuntimeRegistrations =
-      <String, ({Object token, bool handlesWorldbooksAndRegex})>{};
+      <
+        String,
+        ({Object token, bool handlesWorldbooks, bool handlesRegex})
+      >{};
   final scriptSandboxes = <String, _ScriptSandboxRegistration>{};
   final importers = <String, NyxImporter>{};
 
@@ -3039,8 +3044,8 @@ final class NyxPluginRuntimeRegistry {
           item.pluginId,
           item.value,
           registrationToken: registration?.token,
-          handlesWorldbooksAndRegex:
-              registration?.handlesWorldbooksAndRegex ?? false,
+          handlesWorldbooks: registration?.handlesWorldbooks ?? false,
+          handlesRegex: registration?.handlesRegex ?? false,
         );
       }
     }

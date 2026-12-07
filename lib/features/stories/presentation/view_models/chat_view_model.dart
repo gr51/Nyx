@@ -196,7 +196,8 @@ final class ChatViewModel extends ChangeNotifier
     this._nativePluginInjections,
     this._consumeNativePluginEphemeral,
     this._nativePluginVariables,
-    this._cardRuntimeHandlesWorldbooksAndRegex,
+    this._cardRuntimeHandlesWorldbooks,
+    this._cardRuntimeHandlesRegex,
     this._tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _defaultMaxTokens = generation is ChatGenerationDefaults
@@ -315,7 +316,8 @@ final class ChatViewModel extends ChangeNotifier
         })
       >();
   final Map<String, Object?> Function()? _nativePluginVariables;
-  final bool Function()? _cardRuntimeHandlesWorldbooksAndRegex;
+  final bool Function()? _cardRuntimeHandlesWorldbooks;
+  final bool Function()? _cardRuntimeHandlesRegex;
   final TableRepository? _tables;
   final RuleRepository? _rules;
   final Future<RulePack?> Function(ChatSession)? _nativeCardRules;

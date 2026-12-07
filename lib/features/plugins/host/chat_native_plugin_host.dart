@@ -3356,7 +3356,8 @@ final class ChatNativePluginHost
   /// 同一注册、运行时与请求只挂载一次；迟到注册、替换或失败后允许重新挂载。
   _ChatNativeCardRuntimeAttachment? _cardRuntimeAttachment;
 
-  bool get cardRuntimeHandlesWorldbooksAndRegex {
+  /// 当前挂载仍有效时返回其注册声明；否则为 null。
+  NyxCardRuntimeResolution? _activeCardRuntimeResolution() {
     final attachment = _cardRuntimeAttachment;
     final character = model.currentSession?.character;
     if (!isCurrent ||
@@ -3365,7 +3366,7 @@ final class ChatNativePluginHost
         !attachment.attached ||
         attachment.registrationToken == null ||
         attachment.requestIsCurrent?.call() == false) {
-      return false;
+      return null;
     }
     const prefix = 'requires:';
     final requires = character.tags
@@ -3379,7 +3380,7 @@ final class ChatNativePluginHost
           protocol: character.runtimeProtocolId,
           requires: requires,
         )) {
-      return false;
+      return null;
     }
     final resolution = registry.cardRuntimeFor(
       NyxCardRuntimeRequest(
@@ -3389,22 +3390,29 @@ final class ChatNativePluginHost
       ),
     );
     if (resolution == null ||
-        !resolution.handlesWorldbooksAndRegex ||
         !identical(resolution.runtime, attachment.runtime) ||
         !identical(
           resolution.registrationToken,
           attachment.registrationToken,
         )) {
-      return false;
+      return null;
     }
     final context = registry.contextFor(resolution.pluginId);
-    return context != null &&
+    final valid =
+        context != null &&
         context.isCurrent &&
         context.sessionId == sessionId &&
         _registrationFor(resolution.pluginId)?.release.digest ==
             context.release.digest &&
         (_scriptBindings[resolution.pluginId]?.isDocumentCurrent() ?? true);
+    return valid ? resolution : null;
   }
+
+  bool get cardRuntimeHandlesWorldbooks =>
+      _activeCardRuntimeResolution()?.handlesWorldbooks ?? false;
+
+  bool get cardRuntimeHandlesRegex =>
+      _activeCardRuntimeResolution()?.handlesRegex ?? false;
 
   /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
   Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) {

@@ -155,11 +155,13 @@ final class NyxCardRuntimeResolution {
     this.pluginId,
     this.runtime, {
     this.registrationToken,
-    this.handlesWorldbooksAndRegex = false,
+    this.handlesWorldbooks = false,
+    this.handlesRegex = false,
   });
   final String pluginId;
   final NyxCardRuntime? runtime;
-  final bool handlesWorldbooksAndRegex;
+  final bool handlesWorldbooks;
+  final bool handlesRegex;
 
   /// 当前注册的不透明身份；即使重新登记同一运行时对象也会变化。
   final Object? registrationToken;

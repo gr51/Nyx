@@ -539,8 +539,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         },
         nativePluginVariables: () =>
             _nativePluginHost?.activeVariables() ?? const {},
-        cardRuntimeHandlesWorldbooksAndRegex: () =>
-            _nativePluginHost?.cardRuntimeHandlesWorldbooksAndRegex ?? false,
+        cardRuntimeHandlesWorldbooks: () =>
+            _nativePluginHost?.cardRuntimeHandlesWorldbooks ?? false,
+        cardRuntimeHandlesRegex: () =>
+            _nativePluginHost?.cardRuntimeHandlesRegex ?? false,
       );
       _model = _chatScope!.read(chatViewModelProvider(create));
       _createSessionContribution();

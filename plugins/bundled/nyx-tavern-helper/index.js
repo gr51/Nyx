@@ -94,7 +94,7 @@ export async function activate({sdk: nyx, root}) {
         semanticsTakeover = enabled;
         attachedCardId = null;
         nextCard = await nyx.extensions.registerCardRuntime({...cardRuntime,
-          ...(enabled ? {handlesWorldbooksAndRegex: true} : {}),
+          ...(enabled ? {handlesWorldbooks: true} : {}),
         });
       } catch (error) {
         semanticsTakeover = previous;
