@@ -11,7 +11,7 @@
     "sessionAutoStart": true,
     "slots": ["pluginSettings"],
     "settingsSchema": [
-      {"key": "semanticsTakeover", "label": "由酒馆助手激活世界书", "type": "toggle", "defaultValue": false},
+      {"key": "semanticsTakeover", "label": "由酒馆助手激活世界书（重开会话生效）", "type": "toggle", "defaultValue": false},
       {"key": "worldbookScanDepth", "label": "世界书扫描消息数", "type": "number", "defaultValue": 2, "min": 0, "max": 1000},
       {"key": "worldbookBudget", "label": "世界书字符预算", "type": "number", "defaultValue": 32768, "min": 0, "max": 65536},
       {"key": "worldbookRecursive", "label": "递归激活世界书", "type": "toggle", "defaultValue": true},

@@ -1,8 +1,8 @@
 // 纯函数计算世界书激活、递归和字符预算，输出带书与条目身份的有序注入块。
 const positions = {before_character_definition: 'beforePrompt', beforeCharacter: 'beforePrompt',
-  before: 'beforePrompt', beforePrompt: 'beforePrompt', 0: 'beforePrompt',
+  before: 'beforePrompt', beforePrompt: 'beforePrompt', 0: 'beforePrompt', 2: 'beforePrompt',
   after_character_definition: 'afterPrompt', afterCharacter: 'afterPrompt',
-  after: 'afterPrompt', afterPrompt: 'afterPrompt', 1: 'afterPrompt',
+  after: 'afterPrompt', afterPrompt: 'afterPrompt', 1: 'afterPrompt', 3: 'afterPrompt',
   at_depth: 'inChat', atDepth: 'inChat', inChat: 'inChat', 4: 'inChat'};
 const logics = {andAny: 'and_any', andAll: 'and_all', notAny: 'not_any', notAll: 'not_all',
   0: 'and_any', 1: 'not_all', 2: 'not_any', 3: 'and_all'};

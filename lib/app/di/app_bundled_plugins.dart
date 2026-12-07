@@ -84,7 +84,7 @@ r'''{
     "settingsSchema": [
       {
         "key": "semanticsTakeover",
-        "label": "由酒馆助手激活世界书",
+        "label": "由酒馆助手激活世界书（重开会话生效）",
         "type": "toggle",
         "defaultValue": false
       },
@@ -133,10 +133,10 @@ r'''{
   }
 }''',
     )),
-    digest: 'd8a0a71fa228a67dd6922c932624b2d5d9453df7d2cca4f6a10c97e83de22d20',
+    digest: 'edb82342e6def9e4687f9eb43880552000699b233e0de0d888fcd3eb46384b3e',
     assetPath: 'assets/plugins/bundled/nyx-tavern-helper.tpg',
     summary: r'''酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。''',
-    previousDigests: {'286d3851641c3de08edbea3a693acdf245503e76ef71f9d8286c428e700cb366', '89b4da8c09bff64c278f4ffeaab7591b1edc58544c0625f3f5594b8c989507d8', '1568ea91c7e43a93a02aa31a010a7822ddc463da46950b71dd3d49af593c0b59', 'd49dec12e1373c0c68cb4819b6c792fef737d0220a8e350f6d8ec2598e86cd68', 'b8d456755a41d25c274f2e8200e918d1d7963d8d242eb1c7dd54af029d7fb391', 'a0e0751e71d97e51c16d5f7848b7ef43e9220a0800a24cb3de33d048826a2472', '352946a80a601abe7740a74bfac2da91002c8ac67217febff10882ba0466170d'},
+    previousDigests: {'d8a0a71fa228a67dd6922c932624b2d5d9453df7d2cca4f6a10c97e83de22d20', '286d3851641c3de08edbea3a693acdf245503e76ef71f9d8286c428e700cb366', '89b4da8c09bff64c278f4ffeaab7591b1edc58544c0625f3f5594b8c989507d8', '1568ea91c7e43a93a02aa31a010a7822ddc463da46950b71dd3d49af593c0b59', 'd49dec12e1373c0c68cb4819b6c792fef737d0220a8e350f6d8ec2598e86cd68', 'b8d456755a41d25c274f2e8200e918d1d7963d8d242eb1c7dd54af029d7fb391', 'a0e0751e71d97e51c16d5f7848b7ef43e9220a0800a24cb3de33d048826a2472', '352946a80a601abe7740a74bfac2da91002c8ac67217febff10882ba0466170d'},
   ),
   BundledPluginEntry(
     manifest: PluginManifestCodec.decode(utf8.encode(
