@@ -487,7 +487,7 @@ final class NyxPromptInjection {
   final bool ephemeral;
 }
 
-enum NyxPromptPosition { beforePrompt, afterPrompt, inChat }
+enum NyxPromptPosition { beforePrompt, afterPrompt, inChat, examplesTop, examplesBottom }
 
 /// 可选的结构化提示词宿主；按 access 的插件和会话隔离，撤销租约时移除。
 abstract interface class NyxPluginPromptPorts {

@@ -12,6 +12,7 @@ import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';

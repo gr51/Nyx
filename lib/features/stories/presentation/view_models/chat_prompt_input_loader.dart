@@ -51,9 +51,37 @@ final class _ChatPromptInputLoader {
     ];
     final before = at(NyxPromptPosition.beforePrompt);
     final after = at(NyxPromptPosition.afterPrompt);
+    final examplesTop = at(NyxPromptPosition.examplesTop);
+    final examplesBottom = at(NyxPromptPosition.examplesBottom);
+    final lore = compiled.lore;
+    final merged = ChatTurnPlan(
+      messages: compiled.messages,
+      userText: compiled.userText,
+      pins: compiled.pins,
+      preset: compiled.preset,
+      lore: ActivatedLore(
+        before: lore.before,
+        after: lore.after,
+        examplesTop: [
+          ...lore.examplesTop,
+          for (final item in examplesTop) item.content,
+        ],
+        examplesBottom: [
+          ...lore.examplesBottom,
+          for (final item in examplesBottom) item.content,
+        ],
+        beforeAuthorNote: lore.beforeAuthorNote,
+        afterAuthorNote: lore.afterAuthorNote,
+        outlets: lore.outlets,
+        atDepth: lore.atDepth,
+      ),
+      timing: compiled.timing,
+      unappliedTokenBudgetBookIds: compiled.unappliedTokenBudgetBookIds,
+      rules: compiled.rules,
+    );
     final assembled = assembleBudgetedChatTurnRequest(
       session: session,
-      compiled: compiled,
+      compiled: merged,
       dryRun: dryRun,
       promptVariables: promptVariables,
       memoryNote: memoryNote,
