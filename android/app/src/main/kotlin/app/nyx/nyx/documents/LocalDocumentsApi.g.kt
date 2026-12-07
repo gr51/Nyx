@@ -407,19 +407,20 @@ data class LocalDocumentSaveRequest (
 
 /**
  * Dart 先将受支持的扩展名映射为 MIME 白名单，Android 再独立校验。
- * maxBytes 必须为 1..2147483647；不信任提供方 SIZE 元数据，逐块限量读取。
+ * maxBytes 为空时不设产品字节配额；指定时必须为正数，逐块核对实际读取量。
+ * 整包字节通道仍受平台 ByteArray 容量约束，不按提供方 SIZE 分配内存。
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class LocalDocumentPickRequest (
   val mimeTypes: List<String>,
-  val maxBytes: Long
+  val maxBytes: Long? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): LocalDocumentPickRequest {
       val mimeTypes = pigeonVar_list[0] as List<String>
-      val maxBytes = pigeonVar_list[1] as Long
+      val maxBytes = pigeonVar_list[1] as Long?
       return LocalDocumentPickRequest(mimeTypes, maxBytes)
     }
   }

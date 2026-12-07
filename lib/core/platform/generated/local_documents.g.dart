@@ -301,16 +301,17 @@ class LocalDocumentSaveRequest {
 }
 
 /// Dart 先将受支持的扩展名映射为 MIME 白名单，Android 再独立校验。
-/// maxBytes 必须为 1..2147483647；不信任提供方 SIZE 元数据，逐块限量读取。
+/// maxBytes 为空时不设产品字节配额；指定时必须为正数，逐块核对实际读取量。
+/// 整包字节通道仍受平台 ByteArray 容量约束，不按提供方 SIZE 分配内存。
 class LocalDocumentPickRequest {
   LocalDocumentPickRequest({
     required this.mimeTypes,
-    required this.maxBytes,
+    this.maxBytes,
   });
 
   List<String> mimeTypes;
 
-  int maxBytes;
+  int? maxBytes;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -326,7 +327,7 @@ class LocalDocumentPickRequest {
     result as List<Object?>;
     return LocalDocumentPickRequest(
       mimeTypes: (result[0]! as List<Object?>).cast<String>(),
-      maxBytes: result[1]! as int,
+      maxBytes: result[1] as int?,
     );
   }
 

@@ -3,15 +3,15 @@ import 'dart:typed_data';
 
 typedef PickLocalDocument = Future<Uint8List?> Function({
   required List<String> extensions,
-  required int maxBytes,
+  int? maxBytes,
 });
 
-/// 用户选中文档的名称与受限读取后的内容，不包含平台 URI 或访问授权。
+/// 用户选中文档的名称与内容；maxBytes 为空时不设产品配额，不包含平台 URI 或授权。
 typedef LocalFile = ({String name, Uint8List bytes});
 
 typedef PickLocalFile = Future<LocalFile?> Function({
   required List<String> extensions,
-  required int maxBytes,
+  int? maxBytes,
 });
 
 final class LocalDocumentTooLarge implements Exception {
@@ -95,7 +95,7 @@ abstract interface class BackupDocumentsPlatform {
 abstract interface class LocalDocumentPort {
   Future<LocalFile?> pickFile({
     required List<String> extensions,
-    required int maxBytes,
+    int? maxBytes,
   });
 
   Future<LocalDocumentSaveResult> saveDocument({

@@ -17,11 +17,11 @@ const LocalDocumentPort _documents = AndroidLocalDocumentAdapter();
 
 Future<Uint8List?> pickLocalDocument({
   required List<String> extensions,
-  required int maxBytes,
+  int? maxBytes,
 }) async =>
     (await pickLocalFile(extensions: extensions, maxBytes: maxBytes))?.bytes;
 
 Future<LocalFile?> pickLocalFile({
   required List<String> extensions,
-  required int maxBytes,
+  int? maxBytes,
 }) => _documents.pickFile(extensions: extensions, maxBytes: maxBytes);

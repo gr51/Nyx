@@ -87,7 +87,7 @@ final class AndroidLocalDocumentAdapter
   @override
   Future<LocalFile?> pickFile({
     required List<String> extensions,
-    required int maxBytes,
+    int? maxBytes,
   }) async {
     const mimeTypes = {
       'png': ['image/png'],
@@ -107,9 +107,9 @@ final class AndroidLocalDocumentAdapter
       'jpg': ['image/jpeg'],
       'jpeg': ['image/jpeg'],
       'webp': ['image/webp'],
+      'gif': ['image/gif'],
     };
-    if (maxBytes <= 0 ||
-        maxBytes > 0x7fffffff ||
+    if ((maxBytes != null && maxBytes <= 0) ||
         extensions.isEmpty ||
         extensions.any((extension) => !mimeTypes.containsKey(extension))) {
       throw ArgumentError('Invalid local document limits or extensions');
@@ -144,7 +144,9 @@ final class AndroidLocalDocumentAdapter
       if (!extensions.any((extension) => lowerName.endsWith('.$extension'))) {
         throw const LocalDocumentException(LocalDocumentIssue.failed);
       }
-      if (bytes.length > maxBytes) throw const LocalDocumentTooLarge();
+      if (maxBytes != null && bytes.length > maxBytes) {
+        throw const LocalDocumentTooLarge();
+      }
       return (name: name, bytes: bytes);
     } on MissingPluginException {
       throw const LocalDocumentException(LocalDocumentIssue.unavailable);

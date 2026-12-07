@@ -1,4 +1,4 @@
-// 在应用文档目录内有界读取单个文档，并以同目录暂存加一次重命名整份替换。
+// 在应用文档目录内按可选字节上限读取单个文档，并以同目录暂存加一次重命名整份替换。
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -35,7 +35,9 @@ final class AtomicDocumentFile {
   });
 
   final String fileName;
-  final int maxBytes;
+
+  /// 为 null 时不设置产品字节配额。
+  final int? maxBytes;
   final Future<Directory> Function() documentsDirectory;
 
   static final _queues = <String, Future<void>>{};
@@ -71,8 +73,11 @@ final class AtomicDocumentFile {
     return _serialize(root, _queues, action);
   });
 
-  Future<T> _serialize<T>(Directory root, Map<String, Future<void>> queue,
-      Future<T> Function() action) async {
+  Future<T> _serialize<T>(
+    Directory root,
+    Map<String, Future<void>> queue,
+    Future<T> Function() action,
+  ) async {
     final path = File.fromUri(root.uri.resolve(fileName)).path;
     final key = Platform.isWindows ? path.toLowerCase() : path;
     final previous = queue[key];
@@ -99,20 +104,46 @@ final class AtomicDocumentFile {
     required Uint8List next,
     bool Function()? isCurrent,
   }) async {
-    if (next.length > maxBytes) throw const DocumentTooLargeException();
+    final limit = maxBytes;
+    if (limit != null && next.length > limit) {
+      throw const DocumentTooLargeException();
+    }
     // 调用方可以复用缓冲区；CAS 与发布内容必须绑定调用瞬间的字节。
     final before = expected == null ? null : Uint8List.fromList(expected);
     final bytes = Uint8List.fromList(next);
     await _track(() async {
       final root = await _root();
       // 独立发布队列允许 replace 在 exclusive 内调用，同时阻止直接 CAS 竞争。
-      await _serialize(root, _publications,
-          () => _replace(root, before, bytes, isCurrent));
+      await _serialize(
+        root,
+        _publications,
+        () => _replace(root, before, bytes, isCurrent),
+      );
     });
   }
 
-  Future<void> _replace(Directory root, Uint8List? expected,
-      Uint8List next, bool Function()? isCurrent) async {
+  /// Deletes this document after all earlier atomic publications settle.
+  Future<void> delete() async {
+    await _track(() async {
+      final root = await _root();
+      await _serialize(root, _publications, () async {
+        final file = File.fromUri(root.uri.resolve(fileName));
+        final type = await FileSystemEntity.type(file.path, followLinks: false);
+        if (type == FileSystemEntityType.notFound) return;
+        if (type != FileSystemEntityType.file) {
+          throw const FileSystemException('Document path is not a file');
+        }
+        await file.delete();
+      });
+    });
+  }
+
+  Future<void> _replace(
+    Directory root,
+    Uint8List? expected,
+    Uint8List next,
+    bool Function()? isCurrent,
+  ) async {
     final staged = File.fromUri(root.uri.resolve('.$fileName-${_nonce()}.tmp'));
     await staged.create(exclusive: true);
     try {
@@ -170,10 +201,16 @@ final class AtomicDocumentFile {
     if (type != FileSystemEntityType.file) {
       throw const FileSystemException('Document path is not a file');
     }
+    final limit = maxBytes;
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in file.openRead(0, maxBytes + 1)) {
+    await for (final chunk in file.openRead(
+      0,
+      limit == null ? null : limit + 1,
+    )) {
       bytes.add(chunk);
-      if (bytes.length > maxBytes) throw const DocumentTooLargeException();
+      if (limit != null && bytes.length > limit) {
+        throw const DocumentTooLargeException();
+      }
     }
     return bytes.takeBytes();
   }

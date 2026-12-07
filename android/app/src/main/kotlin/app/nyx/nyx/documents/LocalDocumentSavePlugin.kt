@@ -110,18 +110,19 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val scope = (result as? DocumentsPigeonTransferReply)?.scope
         val rawLimit = arguments?.get("maxBytes")
         val limit = when (rawLimit) {
+            null -> null
             is Int -> rawLimit.toLong()
             is Long -> rawLimit
-            else -> 0L
+            else -> -1L
         }
         val rawTypes = arguments?.get("mimeTypes") as? List<*>
-        if (limit <= 0 || limit > Int.MAX_VALUE || rawTypes.isNullOrEmpty() ||
+        if ((limit != null && limit <= 0) || rawTypes.isNullOrEmpty() ||
             rawTypes.any { it !is String || it !in PICK_MIME_TYPES }) {
             result.error("invalid_input", "Invalid document limits or MIME types", mapOf("interrupted" to false))
             return
         }
         val types = rawTypes.filterIsInstance<String>().distinct()
-        val request = PendingSave(null, result, documentLimit = limit, scope = scope)
+        val request = PendingSave(null, result, documentPicking = true, documentLimit = limit, scope = scope)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -141,7 +142,8 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
                 if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
                 if (sizeIndex >= 0 && !cursor.isNull(sizeIndex) &&
-                    cursor.getLong(sizeIndex) > request.documentLimit) throw BackupTooLarge()
+                    cursor.getLong(sizeIndex) > minOf(request.documentLimit ?: Int.MAX_VALUE.toLong(),
+                        Int.MAX_VALUE.toLong())) throw BackupTooLarge()
             }
         }
         val documentName = name
@@ -152,8 +154,10 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val bytes = try {
             ByteArrayOutputStream().use { output ->
                 input.use { source ->
-                    // 大小元数据可能缺失或失真，始终逐块限量，不按元数据分配内存。
-                    copyBounded(source, output, request, request.documentLimit, allowEmpty = true)
+                    // ByteArray/通道容量是平台约束；不按提供方元数据预分配内存。
+                    copyBounded(source, output, request,
+                        minOf(request.documentLimit ?: Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong()),
+                        allowEmpty = true)
                 }
                 output.toByteArray()
             }
@@ -284,7 +288,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
                 var document: Map<String, Any>? = null
                 val saved = try {
                     request.checkActive()
-                    if (request.documentLimit > 0) {
+                    if (request.documentPicking) {
                         document = readDocument(resolver, uri, request)
                     } else if (request.picking) {
                         val file = checkedCacheFile(request.file?.path, true)
@@ -512,12 +516,13 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
 
     private inner class PendingSave(val bytes: ByteArray?, private var result: MethodChannel.Result?,
                                     val file: File? = null, val picking: Boolean = false,
-                                    val documentLimit: Long = 0,
+                                    val documentPicking: Boolean = false,
+                                    val documentLimit: Long? = null,
                                     val fileLimit: Long = MAX_BACKUP_BYTES,
                                     val scope: LocalDocumentRequestScope? =
                                         (result as? DocumentsPigeonTransferReply)?.scope) {
         val requestCode = nextRequestCode.getAndUpdate { if (it >= 0x7fff) 0x4e59 else it + 1 }
-        val exporting = !picking && documentLimit == 0L
+        val exporting = !picking && !documentPicking
         val operationId = scope?.operationId ?: UUID.randomUUID().toString()
         val recovery = this@LocalDocumentSavePlugin.recovery
         var preparing = false
@@ -578,7 +583,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
 
         val PICK_MIME_TYPES = setOf(
             "application/json", "application/octet-stream", "application/zip",
-            "application/x-zip-compressed", "image/png", "image/jpeg", "image/webp"
+            "application/x-zip-compressed", "image/png", "image/jpeg", "image/webp", "image/gif"
         )
         val nextRequestCode = AtomicInteger(0x4e59)
         const val MAX_BYTES = 8 * 1024 * 1024

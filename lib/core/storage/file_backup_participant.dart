@@ -23,7 +23,7 @@ final class BackupStorageArea {
 abstract class FileBackupParticipant implements BackupSectionParticipant {
   List<BackupStorageArea> get areas;
   int get maxFiles => 30000;
-  int get maxFileBytes => 16 * 1024 * 1024;
+  int? get maxFileBytes => 16 * 1024 * 1024;
   int get maxTotalBytes => 1024 * 1024 * 1024;
 
   bool accepts(String path);
@@ -153,7 +153,7 @@ abstract class FileBackupParticipant implements BackupSectionParticipant {
       final size = await entry.$2.length();
       total += size;
       if (result.length >= maxFiles ||
-          size > maxFileBytes ||
+          (maxFileBytes != null && size > maxFileBytes!) ||
           total > maxTotalBytes) {
         throw const BackupFailure(BackupFailureKind.limitExceeded);
       }
@@ -348,13 +348,13 @@ abstract class FileBackupParticipant implements BackupSectionParticipant {
   }
 }
 
-Future<Uint8List> readBackupFile(File file, int maxBytes) async {
+Future<Uint8List> readBackupFile(File file, int? maxBytes) async {
   if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) {
     throw const BackupFailure(BackupFailureKind.corrupted);
   }
   final bytes = BytesBuilder(copy: false);
-  await for (final chunk in file.openRead(0, maxBytes + 1)) {
-    if (chunk.length > maxBytes - bytes.length) {
+  await for (final chunk in file.openRead(0, maxBytes == null ? null : maxBytes + 1)) {
+    if (maxBytes != null && chunk.length > maxBytes - bytes.length) {
       throw const BackupFailure(BackupFailureKind.limitExceeded);
     }
     bytes.add(chunk);
@@ -364,13 +364,13 @@ Future<Uint8List> readBackupFile(File file, int maxBytes) async {
 
 /// Keeps the feature mapper as the format authority while rejecting duplicate
 /// object keys and excessive nesting before JSON decoders can discard them.
-Future<Uint8List> readBackupJsonFile(File file, int maxBytes) async {
+Future<Uint8List> readBackupJsonFile(File file, int? maxBytes) async {
   final bytes = await readBackupFile(file, maxBytes);
   decodeStrictJson(bytes, maxBytes: maxBytes, maxDepth: 128);
   return bytes;
 }
 
-Future<void> copyBackupFile(File source, File output, int maxBytes) async {
+Future<void> copyBackupFile(File source, File output, int? maxBytes) async {
   if (await FileSystemEntity.type(source.path, followLinks: false)
       != FileSystemEntityType.file) {
     throw const BackupFailure(BackupFailureKind.corrupted);
@@ -378,7 +378,7 @@ Future<void> copyBackupFile(File source, File output, int maxBytes) async {
   var size = 0;
   await writeBackupStream(output, source.openRead().map((chunk) {
     size += chunk.length;
-    if (size > maxBytes) {
+    if (maxBytes != null && size > maxBytes) {
       throw const BackupFailure(BackupFailureKind.limitExceeded);
     }
     return chunk;

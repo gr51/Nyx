@@ -1,4 +1,4 @@
-// 为角色、插件和全量备份共用严格 ZIP 预检，拒绝链接、穿越、重复与无界解压。
+// 为角色、插件和备份共用严格 ZIP 预检，校验路径、重复条目及实际解压完整性。
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -44,17 +44,17 @@ void checkSafeArchivePath(String path) {
 
 final class SafeZipLimits {
   const SafeZipLimits({
-    required this.archiveBytes,
-    required this.totalBytes,
-    required this.fileBytes,
-    required this.entries,
+    this.archiveBytes,
+    this.totalBytes,
+    this.fileBytes,
+    this.entries,
     this.compressionRatio,
   });
 
-  final int archiveBytes;
-  final int totalBytes;
-  final int fileBytes;
-  final int entries;
+  final int? archiveBytes;
+  final int? totalBytes;
+  final int? fileBytes;
+  final int? entries;
   final int? compressionRatio;
 }
 
@@ -202,7 +202,7 @@ final class SafeZipIndex {
   }
 
   Map<String, SafeZipEntry> _index() {
-    if (source.length > limits.archiveBytes) {
+    if (limits.archiveBytes != null && source.length > limits.archiveBytes!) {
       _limit();
     }
     if (source.length < 22) {
@@ -229,8 +229,11 @@ final class SafeZipIndex {
     final count = _u16(end + 10);
     final centralSize = _u32(end + 12);
     final central = _u32(end + 16);
-    if (count > limits.entries || count == 65535) {
+    if (limits.entries != null && count > limits.entries!) {
       _limit();
+    }
+    if (count == 65535) {
+      _throwUnsafe(UnsafeZipReason.archive);
     }
     if (count == 0 || central + centralSize != end) {
       _throwUnsafe(invalidDirectoryReason);
@@ -285,8 +288,8 @@ final class SafeZipIndex {
       if (directory && (size != 0 || compressed != 0)) {
         _throwUnsafe(UnsafeZipReason.archive);
       }
-      if (compressed > limits.archiveBytes ||
-          size > limits.fileBytes ||
+      if ((limits.archiveBytes != null && compressed > limits.archiveBytes!) ||
+          (limits.fileBytes != null && size > limits.fileBytes!) ||
           (limits.compressionRatio != null &&
               size > max(1, compressed) * limits.compressionRatio!)) {
         _limit();
@@ -295,7 +298,7 @@ final class SafeZipIndex {
         _throwUnsafe(UnsafeZipReason.archive);
       }
       total += size;
-      if (total > limits.totalBytes) {
+      if (limits.totalBytes != null && total > limits.totalBytes!) {
         _limit();
       }
       _extra(cursor + 46 + nameLength, extraLength);

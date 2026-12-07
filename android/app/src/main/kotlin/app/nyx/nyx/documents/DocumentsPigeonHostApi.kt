@@ -75,7 +75,7 @@ internal class DocumentsPigeonHostApi(
     private fun transfer(
         scope: LocalDocumentRequestScope,
         method: String,
-        arguments: Map<String, Any>,
+        arguments: Map<String, Any?>,
         callback: (Result<LocalDocumentTransferResult>) -> Unit,
         pickingDocument: Boolean = false,
     ) {
@@ -106,7 +106,7 @@ internal class DocumentsPigeonHostApi(
         }
     }
 
-    private fun saveArguments(request: LocalDocumentSaveRequest): Map<String, Any> = mapOf(
+    private fun saveArguments(request: LocalDocumentSaveRequest): Map<String, Any?> = mapOf(
         "suggestedName" to request.suggestedName,
         "mimeType" to request.mimeType,
         "bytes" to request.bytes,

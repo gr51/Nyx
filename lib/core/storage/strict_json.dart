@@ -1,11 +1,20 @@
 // 在解码前拒绝重复对象键与过深嵌套，供严格版本文档复用。
 import 'dart:convert';
 
-Object? decodeStrictJson(List<int> bytes, {required int maxBytes, int maxDepth = 16}) {
-  if (bytes.isEmpty || bytes.length > maxBytes) {
+Object? decodeStrictJson(
+  List<int> bytes, {
+  int? maxBytes,
+  int maxDepth = 16,
+  bool rejectDuplicateKeys = true,
+}) {
+  if (bytes.isEmpty || (maxBytes != null && bytes.length > maxBytes)) {
     throw const FormatException('Invalid document size');
   }
-  return decodeStrictJsonText(utf8.decode(bytes), maxDepth: maxDepth);
+  return decodeStrictJsonText(
+    utf8.decode(bytes),
+    maxDepth: maxDepth,
+    rejectDuplicateKeys: rejectDuplicateKeys,
+  );
 }
 
 /// 预检后解码；指定根字段时，严格深度与重复键检查只应用于匹配格式。
@@ -13,6 +22,7 @@ Object? decodeStrictJsonText(
   String source, {
   required int maxDepth,
   int? maxNodes,
+  bool rejectDuplicateKeys = true,
   ({String key, String value})? onlyWhenRootField,
 }) {
   final stack = <({bool object, Set<String>? keys})>[];
@@ -61,7 +71,12 @@ Object? decodeStrictJsonText(
     if (char == '{' || char == '[') {
       stack.add((
         object: char == '{',
-        keys: char == '{' && stack.length < maxDepth ? <String>{} : null,
+        keys: char == '{' &&
+                stack.length < maxDepth &&
+                (rejectDuplicateKeys ||
+                    (stack.isEmpty && onlyWhenRootField != null))
+            ? <String>{}
+            : null,
       ));
       if (stack.length > maxDepth) {
         recordViolation('Document nesting limit');
@@ -89,8 +104,7 @@ Object? decodeStrictJsonText(
       if (!closed) {
         throw const FormatException('Unclosed JSON string');
       }
-      final objectKey = isObjectKey(start);
-      if (!objectKey && maxNodes != null && ++nodes > maxNodes) {
+      if (maxNodes != null && !isObjectKey(start) && ++nodes > maxNodes) {
         throw const FormatException('Document node limit');
       }
       if (isRootFieldValue && onlyWhenRootField != null &&
@@ -102,7 +116,9 @@ Object? decodeStrictJsonText(
       if (next < source.length && source[next] == ':' &&
           stack.isNotEmpty && stack.last.keys != null) {
         final key = jsonDecode(source.substring(start, i)) as String;
-        if (!stack.last.keys!.add(key)) recordViolation('Duplicate JSON key');
+        if (rejectDuplicateKeys && !stack.last.keys!.add(key)) {
+          recordViolation('Duplicate JSON key');
+        }
         if (stack.length == 1 && key == onlyWhenRootField?.key) {
           rootFieldValueStart = skipWhitespace(next + 1);
         }

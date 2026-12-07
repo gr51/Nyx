@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:nyx/core/storage/strict_json.dart';
-import 'package:nyx/features/library/data/services/character_native_script_document.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 
 final class TrashIndexEntry {
@@ -31,9 +30,8 @@ abstract final class TrashCodec {
   static const maxItems = 500;
   static const maxBytes = 32 * 1024 * 1024;
   static const maxPayloadBytes = 4 * 1024 * 1024;
-  // 卡片快照除既有正文预算外，完整容纳原生脚本侧车的 Base64 信封。
-  static const maxCharacterPayloadBytes =
-      maxPayloadBytes + CharacterNativeScriptDocument.maxDocumentBytes;
+  // 回收站快照维持独立的旧预算，不与导入文件的可选配额耦合。
+  static const maxCharacterPayloadBytes = maxPayloadBytes + 23 * 1024 * 1024;
   static int _payloadLimit(TrashItemCategory category) =>
       category == TrashItemCategory.character
       ? maxCharacterPayloadBytes
