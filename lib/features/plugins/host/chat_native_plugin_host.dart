@@ -1097,15 +1097,30 @@ final class ChatNativePluginHost
     return lease;
   }
 
+  static const _permissionCapabilities = <String, String>{
+    'imports.write': 'resources.write',
+    'packages.install': 'resources.write',
+    'packages.update': 'resources.write',
+    'packages.remove': 'resources.write',
+    'records.read': 'storage.local',
+    'records.write': 'storage.local',
+    'tables.read': 'tables.read',
+    'tables.write': 'tables.write',
+    'files.read': 'files.read',
+    'files.write': 'files.read',
+    'files.delete': 'files.read',
+  };
+
   void _require(NyxPluginAccess access, String permission) {
     _check(access);
     final permissions = _scriptBindings[access.pluginId]?.explicitPermissions;
-    if (permissions != null &&
-        PluginCapability.values.any(
-          (capability) => capability.id == permission,
+    if (permissions == null) return;
+    final capability = _permissionCapabilities[permission] ?? permission;
+    if (PluginCapability.values.any(
+          (value) => value.id == capability,
         ) &&
-        !permissions.contains(permission)) {
-      throw StateError('当前会话未授权插件能力：$permission');
+        !permissions.contains(capability)) {
+      throw StateError('当前会话未授权插件能力：$capability');
     }
   }
 
