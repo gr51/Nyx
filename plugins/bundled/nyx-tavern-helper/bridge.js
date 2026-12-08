@@ -1725,6 +1725,30 @@ function installHelper(installScope) {
       }
       return values;
     },
+    getLorebookSettings: async () => {
+      check();
+      const result = await request('worldbook.settings.get');
+      return result && typeof result === 'object' ? clone(result.settings ?? {}) : {};
+    },
+    setLorebookSettings: async (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      const settings = record(args[0]);
+      const current = await request('worldbook.settings.get');
+      await request('worldbook.settings.set', {
+        settings,
+        expectedSessionRevision: current?.sessionRevision ?? 0,
+      });
+      return true;
+    },
+    refreshOneMessage: async (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      const index = args[0];
+      if (!Number.isSafeInteger(index) || index < 0) fail('invalid');
+      await request('display.refresh', {index});
+      return true;
+    },
     getProxyPresetNames: async () => {
       check();
       const names = await request('preset.names');
