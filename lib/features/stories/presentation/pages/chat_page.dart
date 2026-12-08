@@ -865,39 +865,48 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             defaults: defaults,
             child: ListenableBuilder(
               listenable: model,
-              builder: (context, _) => MemorySettingsPage(
-                repository: model.isSettingsCurrent(token) ? repo : null,
-                registerBackupWriter: widget.registerBackupWriter,
-                sessionId: token.sessionId,
-                sessionTitle: title,
-                characterId: session.isGroup ? null : session.character.id,
-                characterName: session.isGroup
-                    ? null
-                    : session.displayCharacterName,
-                canGenerateSummary: model.canGenerateMemorySummary(token),
-                onStartSummary: () => model.startMemorySummary(token),
-                autoSummary: model.isSettingsCurrent(token)
-                    ? model.autoSummary
-                    : null,
-                tablesTabBuilder:
-                    tables != null &&
-                        tableSource != null &&
-                        model.isSettingsCurrent(token)
-                    ? (_) => TablesPage(
-                        repository: tables,
-                        sessionId: token.sessionId,
-                        extractor: tableSource.extractor,
-                        captureApprovalGuard: tableSource.captureApprovalGuard,
-                        sourceChanges: tableSource.sourceChanges,
-                        embedded: true,
-                      )
-                    : null,
-                onConfigureModel: () {
-                  if (model.isSettingsCurrent(token)) {
-                    unawaited(_openModelPicker());
-                  }
-                },
-              ),
+              builder: (context, _) {
+                final liveSession = model.isSettingsCurrent(token)
+                    ? model.currentSession ?? session
+                    : session;
+                return MemorySettingsPage(
+                  repository: model.isSettingsCurrent(token) ? repo : null,
+                  registerBackupWriter: widget.registerBackupWriter,
+                  sessionId: token.sessionId,
+                  sessionTitle: title,
+                  characterId: liveSession.promptCharacter.id,
+                  characterName: liveSession.isGroup
+                      ? liveSession.promptCharacter.name
+                      : liveSession.displayCharacterName,
+                  memoryVectors: model.isSettingsCurrent(token)
+                      ? widget.memoryVectors
+                      : null,
+                  canGenerateSummary: model.canGenerateMemorySummary(token),
+                  onStartSummary: () => model.startMemorySummary(token),
+                  autoSummary: model.isSettingsCurrent(token)
+                      ? model.autoSummary
+                      : null,
+                  tablesTabBuilder:
+                      tables != null &&
+                          tableSource != null &&
+                          model.isSettingsCurrent(token)
+                      ? (_) => TablesPage(
+                          repository: tables,
+                          sessionId: token.sessionId,
+                          extractor: tableSource.extractor,
+                          captureApprovalGuard:
+                              tableSource.captureApprovalGuard,
+                          sourceChanges: tableSource.sourceChanges,
+                          embedded: true,
+                        )
+                      : null,
+                  onConfigureModel: () {
+                    if (model.isSettingsCurrent(token)) {
+                      unawaited(_openModelPicker());
+                    }
+                  },
+                );
+              },
             ),
           ),
         ),

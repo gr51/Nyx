@@ -43,11 +43,13 @@ Future<MemoryRecallCandidates?> loadChatMemoryRecall({
           settings: settings.vector,
           contextTexts: const [],
           currentSession: session,
-          summaries: entries,
+          summarySources: entries,
           deferLimitToInjection: true,
         )
         .timeout(timeout)
-        .whenComplete(() => indexer.scheduleIndex(session, summaries: entries));
+        .whenComplete(
+          () => indexer.scheduleIndex(session, summarySources: entries),
+        );
     if (hits.isEmpty) return null;
     return MemoryRecallCandidates(
       hits: hits,
@@ -81,32 +83,38 @@ Future<void> scheduleChatMemoryIndex({
       snapshot.id,
       characterId: snapshot.promptCharacter.id,
     );
-    indexer.scheduleIndex(snapshot, summaries: summaries);
+    indexer.scheduleIndex(snapshot, summarySources: summaries);
   } catch (_) {
     // 辅助索引失败时下一次发送再重试。
   }
 }
 
-Future<List<String>> _enabledEntries(
+Future<List<MemorySummarySource>> _enabledEntries(
   MemoryRepository repository,
   String sessionId, {
   String? characterId,
 }) async {
   final seenIds = <String>{};
-  final contents = <String>[];
-  void collect(Iterable<MemoryEntry> items) {
+  final sources = <MemorySummarySource>[];
+  void collect(
+    Iterable<MemoryEntry> items,
+    String Function(String entryId) buildSourceId,
+  ) {
     for (final entry in items) {
       if (entry.isValid &&
           entry.enabled &&
           entry.content.trim().isNotEmpty &&
           seenIds.add(entry.id)) {
-        contents.add(entry.content);
+        sources.add((id: buildSourceId(entry.id), text: entry.content));
       }
     }
   }
 
   try {
-    collect(await repository.loadEntries(sessionId));
+    collect(
+      await repository.loadEntries(sessionId),
+      MemoryVectorIndexer.sessionSummarySourceId,
+    );
   } catch (_) {
     // 会话摘要读不到时仍可索引角色跨会话记忆与消息。
   }
@@ -114,12 +122,16 @@ Future<List<String>> _enabledEntries(
       isValidMemoryCharacterId(characterId) &&
       repository is CharacterMemoryRepository) {
     try {
-      collect(await repository.loadCharacterEntries(characterId));
+      collect(
+        await repository.loadCharacterEntries(characterId),
+        (entryId) =>
+            MemoryVectorIndexer.characterSummarySourceId(characterId, entryId),
+      );
     } catch (_) {
       // 角色跨会话记忆不可用时降级，不影响会话摘要与消息索引。
     }
   }
-  return contents;
+  return sources;
 }
 
 String? _queryText(ChatSession session, String currentInput) {

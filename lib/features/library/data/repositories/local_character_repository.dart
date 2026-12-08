@@ -13,6 +13,8 @@ import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../../memory/data/repositories/local_memory_repository.dart';
+import '../../../memory/data/repositories/sqlite_memory_vector_repository.dart';
+import '../../../memory/domain/services/memory_vector_indexer.dart';
 import '../../../plugins/data/repositories/local_plugin_session_state_repository.dart';
 import '../../../stories/data/repositories/local_chat_session_repository.dart';
 import '../../../stories/domain/models/chat_session.dart';
@@ -1422,6 +1424,27 @@ final class LocalCharacterRepository
           for (final session in matching) session.id,
         }),
       ]);
+      final root = await _documentsDirectory();
+      final vectorFile = File.fromUri(
+        root.uri.resolve(SqliteMemoryVectorRepository.defaultFileName),
+      );
+      if (await vectorFile.exists()) {
+        final vectors = SqliteMemoryVectorRepository(
+          documentsDirectory: _documentsDirectory,
+        );
+        try {
+          for (final session in matching) {
+            await vectors.deleteSession(session.id);
+          }
+          await vectors.deleteBySourcePrefix(
+            MemoryVectorIndexer.characterSummaryPrefix(characterId),
+          );
+        } catch (_) {
+          // 向量索引库不可用或无原生 SQLite 运行时，不阻塞删卡清理。
+        } finally {
+          await vectors.close();
+        }
+      }
       if (loaded.hasUnreadableRecords) {
         throw const ChatSessionFailure(ChatSessionFailureKind.load);
       }

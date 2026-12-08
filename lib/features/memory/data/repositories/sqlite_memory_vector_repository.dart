@@ -11,7 +11,8 @@ import '../../domain/repositories/memory_vector_repository.dart';
 import '../services/memory_vector_codec.dart';
 
 /// 向量是可由会话消息与摘要重新计算的派生数据，单独成库，不进入备份分区。
-final class SqliteMemoryVectorRepository implements MemoryVectorRepository {
+final class SqliteMemoryVectorRepository
+    implements MemoryVectorRepository, MemoryVectorSourcePurge {
   SqliteMemoryVectorRepository({
     Future<Directory> Function() documentsDirectory =
         getApplicationDocumentsDirectory,
@@ -268,6 +269,30 @@ final class SqliteMemoryVectorRepository implements MemoryVectorRepository {
         [sessionId],
       );
     });
+  }
+
+  @override
+  Future<void> deleteBySourcePrefix(String sourceIdPrefix) async {
+    if (sourceIdPrefix.isEmpty) return;
+    final db = await _db();
+    final escaped = sourceIdPrefix
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+    await db.customStatement(
+      r"DELETE FROM memory_vector_chunks WHERE source_id LIKE ? ESCAPE '\'",
+      ['$escaped%'],
+    );
+  }
+
+  @override
+  Future<void> deleteBySourceId(String sourceId) async {
+    if (sourceId.isEmpty) return;
+    final db = await _db();
+    await db.customStatement(
+      'DELETE FROM memory_vector_chunks WHERE source_id = ?',
+      [sourceId],
+    );
   }
 
   @override

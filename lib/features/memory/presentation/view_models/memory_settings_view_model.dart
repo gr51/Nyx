@@ -1,5 +1,6 @@
 // 管理工坊与会话记忆设置、条目写入和待用户确认的摘要草稿。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
@@ -10,6 +11,8 @@ import '../../domain/models/memory_entry.dart';
 import '../../domain/models/memory_settings.dart';
 import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
+import '../../domain/services/memory_injector.dart';
+import '../../domain/services/memory_vector_indexer.dart';
 
 enum _MemoryWriteScope { settings, entries, characterEntries }
 
@@ -28,13 +31,35 @@ final class MemorySettingsViewModel extends ChangeNotifier
     this._repository, {
     this.sessionId,
     this.characterId,
+    this.memoryVectors,
   });
 
+  static const maxEntries = MemoryInjector.maxEntries;
   static const _entrySaveFailure = '保存会话记忆条目失败。';
   static const _characterEntrySaveFailure = '保存角色跨会话记忆失败。';
   static const _characterForgetFailure = '清除角色跨会话记忆失败。';
   static const _summaryStale = '对话已变化，请重新生成摘要。';
+
+  static String? validateEntryContent(String content) {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return '请填写记忆内容';
+    if (utf8.encode(trimmed).length > MemoryEntry.maxContentBytes) {
+      return '单条记忆内容不能超过 64 KB';
+    }
+    return null;
+  }
+
+  static bool _areEntriesValid(List<MemoryEntry> entries) {
+    if (entries.length > maxEntries) return false;
+    final seen = <String>{};
+    for (final entry in entries) {
+      if (!entry.isValid || !seen.add(entry.id)) return false;
+    }
+    return true;
+  }
+
   final MemoryRepository _repository;
+  final MemoryVectorIndexer? memoryVectors;
   final String? sessionId;
   final String? characterId;
   Future<void> _writes = Future<void>.value();
@@ -313,43 +338,87 @@ final class MemorySettingsViewModel extends ChangeNotifier
   }
 
   Future<void> saveEntries(List<MemoryEntry> next) async {
+    await _saveEntriesTracked(next);
+  }
+
+  Future<bool> _saveEntriesTracked(List<MemoryEntry> next) async {
     final id = sessionId;
-    if (!canEditEntries || id == null) return;
+    if (!canEditEntries || id == null || !_areEntriesValid(next)) {
+      return false;
+    }
     final entries = List<MemoryEntry>.unmodifiable(next);
     _entries = entries;
-    final saved = _save(
-      _MemoryWrite(
-        _MemoryWriteScope.entries,
-        () => _repository.saveEntries(id, entries),
-        _entrySaveFailure,
-      ),
+    final write = _MemoryWrite(
+      _MemoryWriteScope.entries,
+      () => _repository.saveEntries(id, entries),
+      _entrySaveFailure,
     );
+    final saved = _save(write);
     _notify();
     await saved;
+    return !_disposed && !_retired && !write.failed;
   }
 
   Future<void> saveCharacterEntries(List<MemoryEntry> next) async {
+    await _saveCharacterEntriesTracked(next);
+  }
+
+  Future<bool> _saveCharacterEntriesTracked(List<MemoryEntry> next) async {
     final charId = characterId;
     final repository = _repository;
     if (!canEditCharacterEntries ||
         charId == null ||
-        repository is! CharacterMemoryRepository) {
-      return;
+        repository is! CharacterMemoryRepository ||
+        !_areEntriesValid(next)) {
+      return false;
     }
+    final previousIds = {for (final item in _characterEntries) item.id};
+    final nextIds = {for (final item in next) item.id};
+    final removedIds = previousIds.difference(nextIds);
     final entries = List<MemoryEntry>.unmodifiable(next);
     _characterEntries = entries;
-    final saved = _save(
-      _MemoryWrite(
-        _MemoryWriteScope.characterEntries,
-        () => repository.saveCharacterEntries(charId, entries),
-        _characterEntrySaveFailure,
-      ),
+    final write = _MemoryWrite(
+      _MemoryWriteScope.characterEntries,
+      () async {
+        await repository.saveCharacterEntries(charId, entries);
+        if (entries.isEmpty) {
+          await _purgeCharacterVectors(charId);
+        } else if (removedIds.isNotEmpty) {
+          await _purgeCharacterEntryVectors(charId, removedIds);
+        }
+      },
+      _characterEntrySaveFailure,
     );
+    final saved = _save(write);
     _notify();
     await saved;
+    return !_disposed && !_retired && !write.failed;
   }
 
-  /// 物理遗忘该角色的全部跨会话记忆条目，删除本地侧车文档。
+  Future<void> _purgeCharacterVectors(String charId) async {
+    final indexer = memoryVectors;
+    if (indexer == null) return;
+    try {
+      await indexer.purgeCharacterMemories(charId);
+    } catch (_) {
+      // 派生向量库不可用时不影响本地侧车文档的物理遗忘。
+    }
+  }
+
+  Future<void> _purgeCharacterEntryVectors(
+    String charId,
+    Set<String> entryIds,
+  ) async {
+    final indexer = memoryVectors;
+    if (indexer == null || entryIds.isEmpty) return;
+    try {
+      await indexer.purgeCharacterMemoryEntries(charId, entryIds);
+    } catch (_) {
+      // 派生向量库不可用时不影响本地侧车文档的条目删除。
+    }
+  }
+
+  /// 物理遗忘该角色的全部跨会话记忆条目，删除本地侧车文档与派生向量分块。
   /// 当侧车文件损坏导致读取失败时同样允许执行，以清空重建本地存储。
   Future<bool> forgetAllCharacterEntries() async {
     final charId = characterId;
@@ -364,6 +433,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
       _MemoryWriteScope.characterEntries,
       () async {
         await repository.deleteCharacterMemory(charId);
+        await _purgeCharacterVectors(charId);
         if (!_disposed && !_retired) {
           _characterLoadError = null;
         }
@@ -373,10 +443,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
     final saved = _save(write);
     _notify();
     await saved;
-    return !_disposed &&
-        !_retired &&
-        !write.failed &&
-        !_writeOwners.containsKey(_MemoryWriteScope.characterEntries);
+    return !_disposed && !_retired && !write.failed;
   }
 
   /// 将当前会话记忆条目升格为角色跨会话记忆。
@@ -384,7 +451,8 @@ final class MemorySettingsViewModel extends ChangeNotifier
   Future<bool> promoteEntryToCharacter(String entryId) async {
     if (!canEditEntries ||
         !canEditCharacterEntries ||
-        _promotingEntryIds.contains(entryId)) {
+        _promotingEntryIds.contains(entryId) ||
+        _characterEntries.length >= maxEntries) {
       return false;
     }
     final index = _entries.indexWhere((item) => item.id == entryId);
@@ -398,22 +466,21 @@ final class MemorySettingsViewModel extends ChangeNotifier
       enabled: source.enabled,
       pinned: source.pinned,
     );
+    if (!promoted.isValid) return false;
     _promotingEntryIds.add(entryId);
     _notify();
     try {
-      await saveCharacterEntries([promoted, ..._characterEntries]);
-      if (_disposed ||
-          _retired ||
-          _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
+      final promotedSaved = await _saveCharacterEntriesTracked([
+        promoted,
+        ..._characterEntries,
+      ]);
+      if (!promotedSaved || _disposed || _retired) {
         return false;
       }
       if (!canEditEntries) return false;
       if (!_entries.any((item) => item.id == entryId)) return true;
       final remaining = _entries.where((item) => item.id != entryId).toList();
-      await saveEntries(remaining);
-      return !_disposed &&
-          !_retired &&
-          !_writeOwners.containsKey(_MemoryWriteScope.entries);
+      return await _saveEntriesTracked(remaining);
     } finally {
       _promotingEntryIds.remove(entryId);
       _notify();
@@ -542,6 +609,8 @@ final class MemorySettingsViewModel extends ChangeNotifier
       return;
     }
     _retrying = true;
+    write.failed = false;
+    _notify();
     try {
       await _save(write);
     } finally {
@@ -561,8 +630,8 @@ final class MemorySettingsViewModel extends ChangeNotifier
           _notify();
         }
       } catch (_) {
+        write.failed = true;
         if (identical(_writeOwners[write.scope], write)) {
-          write.failed = true;
           _notify();
         }
       }

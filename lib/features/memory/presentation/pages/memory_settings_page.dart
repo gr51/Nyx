@@ -17,6 +17,7 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/memory_entry.dart';
 import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
+import '../../domain/services/memory_vector_indexer.dart';
 import '../view_models/memory_settings_view_model.dart';
 import '../widgets/context_budget_section.dart';
 import '../widgets/long_term_memory_section.dart';
@@ -33,6 +34,7 @@ class MemorySettingsPage extends StatefulWidget {
     this.sessionTitle,
     this.characterId,
     this.characterName,
+    this.memoryVectors,
     this.canGenerateSummary = false,
     this.onStartSummary,
     this.onConfigureModel,
@@ -48,6 +50,7 @@ class MemorySettingsPage extends StatefulWidget {
   final String? sessionTitle;
   final String? characterId;
   final String? characterName;
+  final MemoryVectorIndexer? memoryVectors;
   final bool canGenerateSummary;
   final StartMemorySummary? onStartSummary;
   final VoidCallback? onConfigureModel;
@@ -126,6 +129,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
       repository,
       sessionId: widget.sessionId,
       characterId: widget.characterId,
+      memoryVectors: widget.memoryVectors,
     );
     try {
       _unregisterWriter = widget.registerBackupWriter?.call(model);
@@ -188,6 +192,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         initialText: existing?.content,
         model: model,
         canSubmit: () => model.canEditEntries,
+        validate: (_) =>
+            existing == null &&
+                model.entries.length >= MemorySettingsViewModel.maxEntries
+            ? '会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）'
+            : null,
         onSubmit: (content) {
           // 弹窗期间既有写入可能失败；只有新草稿被当前 owner 接收后才关闭。
           if (!mounted || !identical(model, _model) || !model.canEditEntries) {
@@ -195,6 +204,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           }
           final next = [...model.entries];
           if (existing == null) {
+            if (next.length >= MemorySettingsViewModel.maxEntries) {
+              return false;
+            }
             next.insert(
               0,
               MemoryEntry(
@@ -227,6 +239,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         initialText: existing?.content,
         model: model,
         canSubmit: () => model.canEditCharacterEntries,
+        validate: (_) =>
+            existing == null &&
+                model.characterEntries.length >=
+                    MemorySettingsViewModel.maxEntries
+            ? '角色跨会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）'
+            : null,
         onSubmit: (content) {
           if (!mounted ||
               !identical(model, _model) ||
@@ -235,6 +253,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           }
           final next = [...model.characterEntries];
           if (existing == null) {
+            if (next.length >= MemorySettingsViewModel.maxEntries) {
+              return false;
+            }
             next.insert(
               0,
               MemoryEntry(
@@ -814,7 +835,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                               message:
                                   '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
                             );
-                            if (!confirmed || !mounted) return;
+                            if (!confirmed ||
+                                !mounted ||
+                                !identical(model, _model) ||
+                                !model.canEditCharacterEntries) {
+                              return;
+                            }
                             final ok = await model.forgetAllCharacterEntries();
                             if (ok && mounted) {
                               showNyxNotice(context, '已物理遗忘全部角色跨会话记忆');
@@ -862,7 +888,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                       targetName,
                       message: '将物理删除无法读取的本地侧车文档并清空角色跨会话记忆，此操作无法撤销。',
                     );
-                    if (!confirmed || !mounted) return;
+                    if (!confirmed ||
+                        !mounted ||
+                        !identical(model, _model) ||
+                        !model.canResetCorruptedCharacterMemory) {
+                      return;
+                    }
                     final ok = await model.forgetAllCharacterEntries();
                     if (ok && mounted) {
                       showNyxNotice(context, '已清空并重建角色跨会话记忆');
@@ -971,7 +1002,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                           '这条角色跨会话记忆',
                                           message: '将从本地物理移除这条跨会话记忆，此操作无法撤销。',
                                         );
-                                        if (!confirmed || !mounted) return;
+                                        if (!confirmed ||
+                                            !mounted ||
+                                            !identical(model, _model) ||
+                                            !model.canEditCharacterEntries) {
+                                          return;
+                                        }
                                         final next = [
                                           ...model.characterEntries,
                                         ]..removeWhere(
@@ -1003,6 +1039,7 @@ class _MemoryEntryDialog extends StatefulWidget {
     required this.model,
     required this.onSubmit,
     required this.canSubmit,
+    this.validate,
     this.title,
     this.hintText,
     this.initialText,
@@ -1011,6 +1048,7 @@ class _MemoryEntryDialog extends StatefulWidget {
   final MemorySettingsViewModel model;
   final bool Function(String content) onSubmit;
   final bool Function() canSubmit;
+  final String? Function(String content)? validate;
   final String? title;
   final String? hintText;
   final String? initialText;
@@ -1090,8 +1128,11 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
             onPressed: widget.canSubmit()
                 ? () {
                     final content = _controller.text.trim();
-                    if (content.isEmpty) {
-                      setState(() => _validationError = '请填写记忆内容');
+                    final issue =
+                        MemorySettingsViewModel.validateEntryContent(content) ??
+                        widget.validate?.call(content);
+                    if (issue != null) {
+                      setState(() => _validationError = issue);
                       return;
                     }
                     if (!widget.onSubmit(content)) return;

@@ -12,12 +12,23 @@ import '../repositories/memory_vector_repository.dart';
 import 'memory_chunker.dart';
 import 'memory_vector_math.dart';
 
+/// 带稳定来源标识的摘要条目，避免列表增删或角色切换导致下标漂移和重复向量化。
+typedef MemorySummarySource = ({String id, String text});
+
 final class MemoryVectorIndexer {
   MemoryVectorIndexer({
     required this.vectors,
     required this.resolveEmbedder,
     this.chunker = const MemoryChunker(),
   });
+
+  static String sessionSummarySourceId(String entryId) => 'session:$entryId';
+
+  static String characterSummaryPrefix(String characterId) =>
+      'char:$characterId:';
+
+  static String characterSummarySourceId(String characterId, String entryId) =>
+      'char:$characterId:$entryId';
 
   final MemoryVectorRepository vectors;
 
@@ -29,15 +40,24 @@ final class MemoryVectorIndexer {
   bool _closed = false;
 
   /// 在当前发送完成后 unawaited 调用；同一会话内串行，避免索引交错。
-  void scheduleIndex(ChatSession session, {List<String> summaries = const []}) {
+  void scheduleIndex(
+    ChatSession session, {
+    List<String> summaries = const [],
+    List<MemorySummarySource> summarySources = const [],
+  }) {
     if (_closed || _deleting.contains(session.id)) return;
     final previous = _sessions[session.id] ?? Future<void>.value();
     final snapshot = ChatSession.fromSnapshot(session.snapshot());
     final summarySnapshot = List<String>.of(summaries);
+    final summarySourceSnapshot = List<MemorySummarySource>.of(summarySources);
     final run = previous.then<void>((_) async {
       if (_closed || _deleting.contains(session.id)) return;
       try {
-        await index(snapshot, summaries: summarySnapshot);
+        await index(
+          snapshot,
+          summaries: summarySnapshot,
+          summarySources: summarySourceSnapshot,
+        );
       } catch (_) {
         // 建索引失败不能影响聊天；下一次发送会重试变化的片段。
       }
@@ -54,11 +74,16 @@ final class MemoryVectorIndexer {
   Future<void> index(
     ChatSession session, {
     List<String> summaries = const [],
+    List<MemorySummarySource> summarySources = const [],
   }) async {
     if (_closed || _deleting.contains(session.id)) return;
     final encoder = await resolveEmbedder();
     if (_closed || encoder == null) return;
-    final sources = _sources(session, summaries);
+    final sources = _sources(
+      session,
+      summaries,
+      summarySources: summarySources,
+    );
     final chunks = chunker.chunk(sources);
     final state = await vectors.loadState(session.id);
     final sameModel =
@@ -120,6 +145,35 @@ final class MemoryVectorIndexer {
     }
   }
 
+  /// 先等待当前已排队的索引任务，再物理清除该角色在全部会话中的跨会话记忆分块。
+  Future<void> purgeCharacterMemories(String characterId) async {
+    if (_closed || characterId.isEmpty) return;
+    if (vectors case final MemoryVectorSourcePurge purge) {
+      await Future.wait(_sessions.values.toList());
+      if (_closed) return;
+      await purge.deleteBySourcePrefix(characterSummaryPrefix(characterId));
+    }
+  }
+
+  /// 先等待当前已排队的索引任务，再物理清除指定角色记忆条目的派生向量分块。
+  Future<void> purgeCharacterMemoryEntries(
+    String characterId,
+    Iterable<String> entryIds,
+  ) async {
+    if (_closed || characterId.isEmpty) return;
+    if (vectors case final MemoryVectorSourcePurge purge) {
+      final ids = entryIds.where((id) => id.isNotEmpty).toSet();
+      if (ids.isEmpty) return;
+      await Future.wait(_sessions.values.toList());
+      if (_closed) return;
+      for (final entryId in ids) {
+        await purge.deleteBySourceId(
+          characterSummarySourceId(characterId, entryId),
+        );
+      }
+    }
+  }
+
   Future<List<MemoryRecallHit>> recall({
     required String sessionId,
     required String query,
@@ -127,6 +181,7 @@ final class MemoryVectorIndexer {
     required List<String> contextTexts,
     ChatSession? currentSession,
     List<String> summaries = const [],
+    List<MemorySummarySource> summarySources = const [],
     bool deferLimitToInjection = false,
   }) async {
     if (_closed ||
@@ -165,7 +220,11 @@ final class MemoryVectorIndexer {
         ? null
         : {
             for (final chunk in chunker.chunk(
-              _sources(currentSession, summaries),
+              _sources(
+                currentSession,
+                summaries,
+                summarySources: summarySources,
+              ),
             ))
               chunk.id: chunk.hash,
           };
@@ -202,8 +261,9 @@ final class MemoryVectorIndexer {
 
   static List<MemorySource> _sources(
     ChatSession session,
-    List<String> summaries,
-  ) => [
+    List<String> summaries, {
+    List<MemorySummarySource> summarySources = const [],
+  }) => [
     for (final (index, message) in session.messageStream.messages.indexed)
       if (!message.hidden && message.mes.trim().isNotEmpty)
         MemorySource(
@@ -215,6 +275,14 @@ final class MemoryVectorIndexer {
           ),
           order: index,
           speaker: message.role == ChatMessageRole.user ? '用户' : '角色',
+        ),
+    for (final entry in summarySources)
+      if (entry.id.isNotEmpty && entry.text.trim().isNotEmpty)
+        MemorySource(
+          id: entry.id,
+          kind: MemorySourceKind.summary,
+          text: entry.text,
+          speaker: '摘要',
         ),
     for (final (index, summary) in summaries.indexed)
       if (summary.trim().isNotEmpty)

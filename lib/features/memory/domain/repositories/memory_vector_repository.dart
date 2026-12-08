@@ -64,3 +64,12 @@ abstract interface class MemoryVectorRepository {
 
   Future<void> close();
 }
+
+/// 可选的按来源 ID 清理接口，用于在物理遗忘或删卡后同步清除派生向量分块。
+abstract interface class MemoryVectorSourcePurge {
+  /// 物理删除所有会话中 `source_id` 以 [sourceIdPrefix] 开头的派生分块。
+  Future<void> deleteBySourcePrefix(String sourceIdPrefix);
+
+  /// 物理删除所有会话中 `source_id` 等于 [sourceId] 的派生分块。
+  Future<void> deleteBySourceId(String sourceId);
+}
