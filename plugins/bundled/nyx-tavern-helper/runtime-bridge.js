@@ -60,7 +60,7 @@ function installRuntime(seed, factories, version) {
   const api = {...author.api, ...state.api, ...resources.api, ...scripts.api, ...local.api};
   const generation = factories.generation({check, fail, clone, request, readSnapshot: state.readSnapshot, flush, api, author});
   Object.assign(api, generation.api);
-  Object.assign(api, createSlashApi({api, fail}));
+  Object.assign(api, factories.slash({api, fail}));
   const messageId = () => {
     check(); const index = window.__nyxCardMessageIndex;
     if (!Number.isSafeInteger(index) || index < 0 || index >= state.readSnapshot().messages.length) fail('not_found');
@@ -150,7 +150,7 @@ export function buildHelperBridge(seed, version = '1.0.0') {
   const json = JSON.stringify(seed).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028')
     .split(String.fromCharCode(0x2029)).join('\\u2029');
   const factories = `{events:${createEventScope.toString()},transfer:${createTransferClient.toString()},shared:${createSharedStateClient.toString()},
-state:${createStateApi.toString()},local:${createLocalApi.toString()},scripts:${createScriptApi.toString()},generation:${createGenerationApi.toString()},
+state:${createStateApi.toString()},local:${createLocalApi.toString()},scripts:${createScriptApi.toString()},generation:${createGenerationApi.toString()},slash:${createSlashApi.toString()},
 resources:${createResourceApi.toString()},document:${createDocumentRuntime.toString()}}`;
   const source = `;(${installRuntime.toString()})(${json},${factories},${JSON.stringify(version)});`;
   if (new TextEncoder().encode(source).length > 2 * 1024 * 1024) throw Object.assign(new Error('limit'), {code: 'limit'});
