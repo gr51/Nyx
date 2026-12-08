@@ -3,7 +3,13 @@ export function createSlashApi({api, fail}) {
   const injected = [];
   async function run(raw) {
     if (typeof raw !== 'string') fail('invalid');
-    const original = JSON.parse(JSON.stringify(api.getVariables()));
+    const chatValues = await api.getVariables({type: 'chat'});
+    const original = new Map([['chat', JSON.parse(JSON.stringify(chatValues))]]);
+    const readVariables = async options => {
+      const values = await api.getVariables(options);
+      if (!original.has(options.type)) original.set(options.type, JSON.parse(JSON.stringify(values)));
+      return values;
+    };
     const messages = [];
     let pipe = '';
     try {
@@ -14,23 +20,42 @@ export function createSlashApi({api, fail}) {
         const space = command.indexOf(' ');
         const name = (space < 0 ? command.slice(1) : command.slice(1, space)).toLowerCase();
         const argument = (space < 0 ? '' : command.slice(space + 1)).replaceAll('{{pipe}}', pipe).trim();
-        if (name === 'getvar') {
-          const value = api.getVariables()[argument];
+        const options = {type: name.endsWith('globalvar') ? 'global' : 'chat'};
+        if (name === 'getvar' || name === 'getglobalvar') {
+          if (name === 'getglobalvar' && !argument) fail('invalid');
+          const value = (await readVariables(options))[argument];
           pipe = value == null ? '' : String(value);
           continue;
         }
-        if (name === 'setvar' || name === 'addvar') {
+        if (name === 'setvar' || name === 'addvar' || name === 'setglobalvar' ||
+            name === 'addglobalvar' || name === 'setchatvar') {
           const index = argument.indexOf('=');
           if (index <= 0) fail('invalid');
           const key = argument.slice(0, index).trim(), value = argument.slice(index + 1);
-          const current = api.getVariables();
-          const next = name === 'setvar' ? value : String(Number(current[key] ?? 0) + Number(value));
-          api.replaceVariables({...current, [key]: next});
+          const current = await readVariables(options);
+          const next = name === 'addvar' || name === 'addglobalvar'
+            ? String(Number(current[key] ?? 0) + Number(value)) : value;
+          if (name === 'addglobalvar' && !Number.isFinite(Number(next))) fail('invalid');
+          await api.replaceVariables({...current, [key]: next}, options);
           pipe = next;
           continue;
         }
         if (name === 'delvar') {
-          api.deleteVariable(argument);
+          await api.deleteVariable(argument, {type: 'chat'});
+          pipe = '';
+          continue;
+        }
+        if (name === 'delglobalvar') {
+          if (!argument) fail('invalid');
+          const current = {...await readVariables(options)};
+          delete current[argument];
+          await api.replaceVariables(current, options);
+          pipe = '';
+          continue;
+        }
+        if (name === 'flushvar') {
+          if (argument) fail('invalid');
+          await api.replaceVariables({}, {type: 'chat'});
           pipe = '';
           continue;
         }
@@ -39,14 +64,14 @@ export function createSlashApi({api, fail}) {
           if (index <= 0) fail('invalid');
           const key = argument.slice(0, index).trim(), value = Number(argument.slice(index + 1));
           if (!Number.isFinite(value) || name === 'divvar' && value === 0) fail('invalid');
-          const current = api.getVariables();
+          const current = await api.getVariables({type: 'chat'});
           const next = String(Number(current[key] ?? 0) * (name === 'mulvar' ? value : 1 / value));
-          api.replaceVariables({...current, [key]: next});
+          await api.replaceVariables({...current, [key]: next}, {type: 'chat'});
           pipe = next;
           continue;
         }
         if (name === 'listvar') {
-          pipe = Object.keys(api.getVariables()).join(' ');
+          pipe = Object.keys(await api.getVariables({type: 'chat'})).join(' ');
           continue;
         }
         if (name === 'stop') {
@@ -112,9 +137,11 @@ export function createSlashApi({api, fail}) {
       if (messages.length) await api.createChatMessages(messages);
       return pipe;
     } catch (error) {
-      try {
-        api.replaceVariables(original);
-      } catch (_) {}
+      for (const [type, values] of original) {
+        try {
+          await api.replaceVariables(values, {type});
+        } catch {}
+      }
       throw error;
     }
   }
