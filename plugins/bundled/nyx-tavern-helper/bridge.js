@@ -44,6 +44,8 @@ function installHelper(installScope) {
   };
   let temporaryMessageSequence = 0;
   const variableSchemas = new Map();
+  const buttonListeners = new Set();
+  let lastButtonEvent = null;
   const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
   const exactOptions = (options, allowed) => {
     record(options);
@@ -1166,6 +1168,60 @@ function installHelper(installScope) {
         await chatSdk.insertMessage(message, begin + offset);
         check();
       }
+    },
+    getScriptButtons: async () => {
+      check();
+      const raw = await window.Nyx.storage.get('script.buttons');
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    },
+    replaceScriptButtons: async (...args) => {
+      check();
+      if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length > 64) fail('invalid');
+      const list = args[0].map(item => {
+        record(item);
+        const name = textValue(item.name, 64);
+        return {name, visible: item.visible !== false};
+      });
+      await window.Nyx.storage.set('script.buttons', JSON.stringify(list));
+      return true;
+    },
+    appendScriptButtons: async (...args) => {
+      check();
+      if (args.length !== 1 || !Array.isArray(args[0])) fail('invalid');
+      const current = await api.getScriptButtons();
+      const names = new Set(current.map(item => item.name));
+      const merged = [...current];
+      for (const item of args[0]) {
+        record(item);
+        const name = textValue(item.name, 64);
+        if (names.has(name)) continue;
+        names.add(name);
+        merged.push({name, visible: item.visible !== false});
+      }
+      if (merged.length > 64) fail('invalid');
+      await window.Nyx.storage.set('script.buttons', JSON.stringify(merged));
+      return true;
+    },
+    updateScriptButtonsWith: async (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'function') fail('invalid');
+      const next = args[0](await api.getScriptButtons());
+      if (!Array.isArray(next)) fail('invalid');
+      return api.replaceScriptButtons(next);
+    },
+    getAllEnabledScriptButtons: async () => (await api.getScriptButtons()).filter(item => item.visible !== false),
+    eventOnButton: (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      const callback = args.at(-1);
+      if (typeof callback !== 'function') fail('invalid');
+      buttonListeners.add(callback);
+      return () => buttonListeners.delete(callback);
+    },
+    getButtonEvent: () => {
+      check();
+      return lastButtonEvent;
     },
     reloadIframe: () => { check(); window.location.reload(); },
     errorCatched: callback => {
