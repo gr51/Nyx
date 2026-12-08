@@ -352,6 +352,11 @@ function installHelper(installScope) {
     if (!Number.isSafeInteger(uid) || uid < 0) fail('invalid');
     return uid;
   };
+  const lorebookUids = value => {
+    const uids = Array.isArray(value) ? value : [value];
+    if (uids.length > 1000) fail('invalid');
+    return Array.from(uids, lorebookUid);
+  };
   const lorebookValues = values => worldbookEntries(values).map(value => {
     exactOptions(value, lorebookFields);
     if (hasOwn(value, 'uid')) lorebookUid(value.uid);
@@ -405,6 +410,7 @@ function installHelper(installScope) {
     if (hasOwn(value, 'scan_depth')) next.strategy.scan_depth = value.scan_depth === 'same_as_global'
       ? value.scan_depth : integer(value.scan_depth, 1000);
     if (hasOwn(value, 'position')) {
+      if (typeof value.position !== 'string') fail('invalid');
       const match = /^at_depth_as_(system|user|assistant)$/.exec(value.position);
       if (match) { next.position.type = 'at_depth'; next.position.role = match[1]; }
       else {
@@ -2060,11 +2066,14 @@ function installHelper(installScope) {
     getLorebookEntries: async (name, option = {}) => {
       const values = exactOptions(option, ['filter']);
       const filter = values.filter == null || values.filter === 'none' ? null
-        : exactOptions(jsonRecord(values.filter), lorebookFields);
+        : typeof values.filter === 'number' || Array.isArray(values.filter) ? {uid: values.filter}
+          : exactOptions(jsonRecord(values.filter), lorebookFields);
+      if (filter !== null && hasOwn(filter, 'uid')) filter.uid = lorebookUids(filter.uid);
       const entries = (await readLorebook(name)).entries.map(outputLorebookEntry);
       return filter === null ? entries : entries.filter(entry => Object.entries(filter).every(([key, value]) =>
-        Array.isArray(entry[key]) ? (Array.isArray(value) ? value : [value]).every(item => entry[key].includes(item))
-          : typeof entry[key] === 'string' && typeof value === 'string' ? entry[key].includes(value) : entry[key] === value));
+        key === 'uid' ? value.includes(entry.uid)
+          : Array.isArray(entry[key]) ? (Array.isArray(value) ? value : [value]).every(item => entry[key].includes(item))
+            : typeof entry[key] === 'string' && typeof value === 'string' ? entry[key].includes(value) : entry[key] === value));
     },
     replaceLorebookEntries: async (name, values) => {
       const entries = lorebookValues(values), current = await readLorebook(name, true);
@@ -2080,17 +2089,22 @@ function installHelper(installScope) {
     },
     updatelorebookEntriesWith: (name, updater) => api.updateLorebookEntriesWith(name, updater),
     setLorebookEntries: async (name, values) => {
-      const patches = lorebookValues(values), current = await readLorebook(name, true), byUid = new Map();
+      const patches = lorebookValues(values), byUid = new Map();
       for (const patch of patches) {
         lorebookUid(patch.uid);
         if (byUid.has(patch.uid)) fail('invalid');
-        if (!current.entries.some(entry => entry.uid === patch.uid)) fail('not_found');
         byUid.set(patch.uid, patch);
       }
+      const current = await readLorebook(name, true);
       const rows = current.entries.map((entry, index) => {
         const patch = byUid.get(entry.uid);
+        byUid.delete(entry.uid);
         return {entry: patch ? inputLorebookEntry(patch, entry.uid, entry) : entry, order: patch?.display_index ?? index, index};
       });
+      for (const patch of byUid.values()) {
+        const index = rows.length;
+        rows.push({entry: inputLorebookEntry(patch, patch.uid), order: patch.display_index ?? index, index});
+      }
       return writeLorebook(name, orderLorebookEntries(rows), current);
     },
     createLorebookEntries: async (name, values) => {
@@ -2118,7 +2132,7 @@ function installHelper(installScope) {
       const entries = deleted ? await writeLorebook(name, next, current) : next.map(outputLorebookEntry);
       return {entries, delete_occurred: deleted};
     },
-    deleteLorebookEntry: async (name, uid) => (await api.deleteLorebookEntries(name, [uid])).delete_occurred,
+    deleteLorebookEntry: async (name, uid) => (await api.deleteLorebookEntries(name, lorebookUids(uid))).delete_occurred,
     setChatLorebook: name => api.rebindChatWorldbook('current', name),
     isInstalledExtension: async id => {
       check();
