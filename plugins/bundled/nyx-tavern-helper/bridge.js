@@ -87,7 +87,7 @@ function installHelper(installScope) {
     check();
     if (!presetSdk || methods.some(method => typeof presetSdk[method] !== 'function')) fail('unsupported');
   };
-  const presetContent = (value, name) => {
+  const jsonRecord = value => {
     record(value);
     const active = new Set();
     let nodes = 0;
@@ -115,12 +115,16 @@ function installHelper(installScope) {
       active.delete(item);
     };
     validate(value, 0);
+    return clone(value);
+  };
+  const presetContent = (value, name) => {
+    value = jsonRecord(value);
     if (hasOwn(value, 'name')) {
       resourceName(value.name);
       if (name !== undefined && name !== 'in_use' && value.name !== name) fail('invalid');
     }
     if (hasOwn(value, 'revision') && (!Number.isSafeInteger(value.revision) || value.revision < 0)) fail('invalid');
-    return clone(value);
+    return value;
   };
   const presetCatalog = async (...methods) => {
     requirePresetSdk('catalog', ...methods);
@@ -204,6 +208,77 @@ function installHelper(installScope) {
     if (data?.avatar == null) return null;
     const avatar = textValue(data.avatar, 65536, true);
     return /[\\/]|^[a-z][a-z\d+.-]*:/i.test(avatar) ? avatar : null;
+  };
+  const resourceContent = (kind, value, update = false) => {
+    const content = jsonRecord(value), character = kind === 'character';
+    const allowed = character ? ['name', 'description', 'personality', 'scenario', 'first_messages']
+      : ['name', 'avatar_id', 'description', 'position', 'depth', 'role', 'is_default'];
+    if (Object.keys(content).some(key => !allowed.includes(key))) fail('unsupported');
+    if (hasOwn(content, 'name')) {
+      resourceName(content.name);
+      if (!character && content.name.length > 96) fail('invalid');
+    }
+    for (const field of character ? ['description', 'personality', 'scenario'] : ['description']) {
+      if (hasOwn(content, field)) textValue(content[field], 65536, true);
+    }
+    if (character && hasOwn(content, 'first_messages')) {
+      if (!Array.isArray(content.first_messages)) fail('invalid');
+      for (const message of content.first_messages) textValue(message, 65536, true);
+      if (update || content.first_messages.length > 1) fail('unsupported');
+    }
+    if (!character) {
+      if (hasOwn(content, 'avatar_id') && content.avatar_id !== null) textValue(content.avatar_id, 256);
+      if (hasOwn(content, 'position') && ![0, 4, 9].includes(content.position) ||
+          hasOwn(content, 'role') && ![0, 1, 2].includes(content.role) ||
+          hasOwn(content, 'depth') && (!Number.isSafeInteger(content.depth) || content.depth < 0 || content.depth > 999) ||
+          hasOwn(content, 'is_default') && typeof content.is_default !== 'boolean') fail('invalid');
+    }
+    return content;
+  };
+  const resourceCatalog = async kind => {
+    let result;
+    try { result = await request(`${kind}.catalog`); }
+    catch (error) {
+      check();
+      if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
+      throw error;
+    }
+    if (result == null) return null;
+    const catalog = kind === 'character' ? {items: result} : record(result);
+    if (catalog.items == null || kind === 'persona' && catalog.revision == null) return null;
+    if (!Array.isArray(catalog.items) || kind === 'persona' &&
+        (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0)) fail('invalid');
+    const snapshot = jsonRecord(catalog);
+    for (const item of snapshot.items) {
+      record(item);
+      if (item.id == null || item.name == null) return null;
+      textValue(item.id, 256);
+      resourceName(item.name);
+      if (kind === 'persona' && item.avatar_id != null) textValue(item.avatar_id, 256);
+    }
+    return snapshot;
+  };
+  const resourceTarget = async (kind, catalog, name) => {
+    if (name === 'current') {
+      const current = await resourceData(`${kind}.get`);
+      name = current?.id ?? current?.avatar_id ?? current?.name;
+      if (name == null) return null;
+      resourceName(name);
+    }
+    const matches = catalog.items.filter(item => item.id === name || item.name === name ||
+      kind === 'persona' && item.avatar_id === name);
+    if (matches.length > 1) fail('unsupported');
+    return matches[0] ?? null;
+  };
+  const personaWriteTarget = async args => {
+    check();
+    if (args.length !== 2) fail('invalid');
+    const [name, value] = args;
+    resourceName(name);
+    if (name.length > 96) fail('invalid');
+    const persona = resourceContent('persona', value), catalog = await resourceCatalog('persona');
+    if (!catalog) return null;
+    return {name, persona, catalog, current: await resourceTarget('persona', catalog, name)};
   };
   const regexSources = {user_input: 'userInput', ai_output: 'aiOutput', slash_command: 'slashCommand',
     world_info: 'worldInfo', reasoning: 'reasoning'};
@@ -536,6 +611,43 @@ function installHelper(installScope) {
       if (typeof receipt?.created !== 'boolean') fail('invalid_response');
       return receipt.created;
     },
+    createOrReplaceCharacter: async (...args) => {
+      check();
+      if (args.length !== 2) fail('invalid');
+      const [name, value] = args;
+      resourceName(name);
+      const character = resourceContent('character', value), catalog = await resourceCatalog('character');
+      if (!catalog) return null;
+      const current = await resourceTarget('character', catalog, name);
+      if (name === 'current' && !current) return null;
+      if (current) resourceContent('character', character, true);
+      else if (hasOwn(character, 'name') && character.name !== name) fail('invalid');
+      const receipt = await request(current ? 'character.update' : 'character.create', {name: current?.id ?? name, character});
+      if (receipt == null || record(receipt).created == null) return null;
+      if (typeof receipt.created !== 'boolean') fail('invalid');
+      return receipt.created;
+    },
+    updateCharacterWith: async (...args) => {
+      check();
+      if (args.length !== 2 || typeof args[1] !== 'function') fail('invalid');
+      const [name, updater] = args;
+      resourceName(name);
+      const catalog = await resourceCatalog('character');
+      if (!catalog) return null;
+      const current = await resourceTarget('character', catalog, name);
+      if (!current) return null;
+      const previous = await api.getCharData(current.id);
+      if (previous == null) return null;
+      const next = jsonRecord(updater(clone(previous)));
+      check();
+      const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+        !hasOwn(previous, key) || JSON.stringify(value) !== JSON.stringify(previous[key])));
+      const character = resourceContent('character', changed, true);
+      const receipt = await request('character.update', {name: current.id, character});
+      if (receipt == null || record(receipt).created == null) return null;
+      if (receipt.created !== false) fail('invalid');
+      return clone(next);
+    },
     replaceCharacter: async (name, character) => { await request('character.update', {name, character}); },
     deleteCharacter: async (name, options = {}) => {
       record(options);
@@ -548,6 +660,32 @@ function installHelper(installScope) {
     getCurrentPersonaName: (...args) => currentResourceValue(args, 'persona.get', ['name']),
     getCurrentPersonaId: (...args) => currentResourceValue(args, 'persona.get', ['avatar_id', 'avatarId']),
     getPersonaAvatarPath: (...args) => resourceAvatarPath(args, 'persona.get'),
+    createPersona: async (...args) => {
+      const target = await personaWriteTarget(args);
+      if (!target) return null;
+      const {name, persona, catalog, current} = target;
+      if (current) return false;
+      if (name === 'current') return null;
+      if (hasOwn(persona, 'name') && persona.name !== name) fail('invalid');
+      const result = await request('persona.create', {name, persona, expectedRevision: catalog.revision});
+      if (result == null) return null;
+      if (typeof result !== 'boolean') fail('invalid');
+      return result;
+    },
+    createOrReplacePersona: async (...args) => {
+      const target = await personaWriteTarget(args);
+      if (!target) return null;
+      const {name, persona, catalog, current} = target;
+      if (name === 'current' && !current) return null;
+      if (!current && hasOwn(persona, 'name') && persona.name !== name) fail('invalid');
+      const result = await request(current ? 'persona.update' : 'persona.create', {
+        name: current?.id ?? name, persona: {...(current ? {name: current.name} : {}), ...persona},
+        expectedRevision: catalog.revision,
+      });
+      if (result == null) return null;
+      if (typeof result !== 'boolean') fail('invalid');
+      return result && !current;
+    },
     replacePersona: async (name, persona) => {
       const catalog = await request('persona.catalog');
       await request('persona.update', {name, persona, expectedRevision: catalog.revision});
@@ -893,6 +1031,33 @@ function installHelper(installScope) {
       check();
       return record(values);
     },
+    getAllVariables: async (...args) => {
+      check();
+      if (args.length) fail('invalid');
+      requireVariablesSdk('readScope');
+      const scopes = ['global', 'character', 'chat'];
+      if (Number.isSafeInteger(window.__nyxCardMessageIndex) && window.__nyxCardMessageIndex >= 0) scopes.push('message', 'swipe');
+      let values = null;
+      for (const scope of scopes) {
+        let current;
+        try { current = await variablesSdk.readScope(scope); }
+        catch (error) {
+          check();
+          if (error?.code === 'not_found' || error?.code === 'resource_not_found') continue;
+          throw error;
+        }
+        check();
+        if (current != null) values = {...values, ...jsonRecord(current)};
+      }
+      return values;
+    },
+    registerVariableSchema: (...args) => {
+      check();
+      if (args.length !== 2) fail('invalid');
+      resourceName(args[0]);
+      jsonRecord(args[1]);
+      fail('unsupported');
+    },
     replaceVariables: async (values, options) => {
       check();
       record(values);
@@ -991,6 +1156,16 @@ function installHelper(installScope) {
       if (typeof id !== 'string' || !id) fail('invalid');
       return (await window.Nyx.packages.list()).find(item => item.id === id) ?? null;
     },
+    getExtensionStatus: async (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      const id = resourceName(args[0]), items = await request('packages.list');
+      if (items == null) return null;
+      if (!Array.isArray(items)) fail('invalid');
+      const matches = items.map(record).filter(item => item.id === id);
+      if (matches.length > 1) fail('unsupported');
+      return matches.length ? jsonRecord(matches[0]) : null;
+    },
     getExtensionType: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
@@ -1063,8 +1238,17 @@ updateScriptButtonsWith getButtonEvent eventOnButton getAllEnabledScriptButtons 
 isPresetSystemPrompt getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   for (const name of missing) if (!(name in api)) api[name] = unsupported;
   api.getNyxCapabilities = () => { check(); return capabilities; };
+  api.getNyxCapabilityDetails = (...args) => {
+    check();
+    if (args.length) fail('invalid');
+    return capabilityDetails;
+  };
   api.getNyxBridgeState = () => { check(); return Object.freeze({lifecycle: 'ready', capabilities}); };
-  const capabilities = Object.freeze(Object.fromEntries(Object.keys(api).map(name => [name, api[name] === unsupported ? 'unsupported' : 'partial'])));
+  const capabilities = Object.freeze(Object.fromEntries(Object.keys(api).map(name =>
+    [name, api[name] === unsupported || name === 'registerVariableSchema' ||
+      name === 'getAllVariables' && typeof variablesSdk?.readScope !== 'function' ? 'unsupported' : 'partial'])));
+  const capabilityDetails = Object.freeze(Object.fromEntries(Object.entries(capabilities).map(([name, status]) =>
+    [name, Object.freeze({available: status !== 'unsupported', status})])));
   const nyx = Object.freeze({
     apiVersion: '1.0.0',
     supports: method => !closed && supportedMethods.has(method),
