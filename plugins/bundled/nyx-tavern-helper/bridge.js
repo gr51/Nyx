@@ -1211,6 +1211,11 @@ function installHelper(installScope) {
       return request('character.delete', {name, deleteChats: options.delete_chats === true});
     },
     getPersona: (name = 'current') => request('persona.get', {name}),
+    getPersonas: async () => {
+      check();
+      const catalog = await request('persona.catalog');
+      return Array.isArray(catalog?.items) ? catalog.items.map(item => clone(item)) : [];
+    },
     getPersonaNames: async () => (await request('persona.catalog')).items.map(item => item.name),
     getPersonaIds: async () => (await request('persona.catalog')).items.map(item => item.avatar_id),
     getCurrentPersonaName: (...args) => currentResourceValue(args, 'persona.get', ['name']),
