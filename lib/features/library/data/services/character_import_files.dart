@@ -1,7 +1,9 @@
 // 协调角色卡与头像文件选择、后台解析及图片解码校验。
+import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, kDebugMode;
+import 'package:path_provider/path_provider.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 
@@ -23,10 +25,10 @@ final class CharacterImportFiles {
   Future<CharacterImportDraft?> pickCard() async {
     final LocalFile? file;
     try {
-      file = await _pickFile(
+      file = (await _debugPendingImport() ?? await _pickFile(
         extensions: const ['png', 'json', 'charx', 'nyxcard', 'zip'],
         maxBytes: null,
-      );
+      ));
     } on LocalDocumentTooLarge {
       throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
     } on Exception {
@@ -91,4 +93,20 @@ final class CharacterImportFiles {
 
 void _inspectPortrait(Uint8List bytes) {
   inspectCharacterPng(bytes, readMetadata: false);
+}
+
+/// 仅调试构建：允许把卡片放在应用文档目录的 debug-import.json，
+/// 绕开系统文件选择器完成导入验证。
+Future<LocalFile?> _debugPendingImport() async {
+  if (!kDebugMode) return null;
+  try {
+    final directory = await getApplicationDocumentsDirectory();
+    final file = File('${directory.path}/debug-import.json');
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return null;
+    return (name: 'debug-import.json', bytes: bytes);
+  } on Object {
+    return null;
+  }
 }
