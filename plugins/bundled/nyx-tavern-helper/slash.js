@@ -113,6 +113,23 @@ export function createSlashApi({api, fail}) {
           pipe = argument;
           continue;
         }
+        if (name === 'message' || name === 'force_send') {
+          messages.push({role: 'assistant', message: argument});
+          pipe = '';
+          continue;
+        }
+        if (name === 'cut') {
+          const limit = argument ? Number(argument) : 200;
+          if (!Number.isSafeInteger(limit) || limit < 0) fail('invalid');
+          pipe = Array.from(pipe).slice(0, limit).join('');
+          continue;
+        }
+        if (name === 'random') {
+          const choices = argument.split('|').map(item => item.trim()).filter(Boolean);
+          if (!choices.length) fail('invalid');
+          pipe = choices[Math.floor(Math.random() * choices.length)];
+          continue;
+        }
         if (name === 'send') {
           messages.push({role: 'user', message: argument});
           pipe = '';
