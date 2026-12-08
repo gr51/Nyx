@@ -56,6 +56,9 @@ final class _ChatPluginGrantsOwner {
       return grant.capabilities.length == 1 &&
           grant.capabilities.contains('card.rules');
     }
+    if (grant.id.startsWith('nyx-card-script-')) {
+      return true;
+    }
     final repository = _repository;
     return repository == null ||
         ChatPluginAuthorization.fromRepository(

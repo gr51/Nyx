@@ -32,8 +32,8 @@ final class ChatPluginAuthorization {
       if (!seen.add(grant.id)) {
         throw const FormatException('Duplicate session plugin grant');
       }
-      // 原生卡规则有自己的文档授权，不依赖脚本包安装。
-      if (grant.id == 'nyx-card-rules') continue;
+      // 原生卡规则与卡内脚本有自己的文档摘要授权，不依赖脚本包安装。
+      if (grant.isNativeCardGrant) continue;
       final installation = retained[grant.id]?[grant.digest];
       if (!installedIds.contains(grant.id)) {
         issues[grant.id] = ChatPluginAuthorizationIssue.notInstalled;

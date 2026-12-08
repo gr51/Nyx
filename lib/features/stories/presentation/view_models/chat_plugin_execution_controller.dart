@@ -147,7 +147,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     final grants = [
       if (token != null)
         for (final grant in saved)
-          if (grant.id != 'nyx-card-rules' &&
+          if (!grant.isNativeCardGrant &&
               model.isPluginGrantActive(token, grant))
             grant,
     ];

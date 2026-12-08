@@ -165,11 +165,15 @@ final class _ChatMessageEditor {
         session.failure = session.turns.last.failure;
       }
     }
-    model._changed(session);
-    final saved = model._trackWrite(model._persistence.save(session));
-    model._notify();
     if (visibility == ChatMessageVisibility.deleted) {
       final firstTarget = targets.firstOrNull;
+      model._recordMessageDeleted(
+        session.id,
+        messageId: firstTarget?.turn?.id,
+        turnId: firstTarget?.turn?.id,
+        part: firstTarget?.part.name ?? 'message',
+        count: targets.length,
+      );
       unawaited(
         model._evaluateNativeRuleEvent(
           session,
@@ -184,6 +188,9 @@ final class _ChatMessageEditor {
         ),
       );
     }
+    model._changed(session);
+    final saved = model._trackWrite(model._persistence.save(session));
+    model._notify();
     return saved;
   }
 
@@ -313,6 +320,12 @@ final class _ChatMessageEditor {
       session.changed(DateTime.now().toUtc());
       final saved = await model._trackWrite(model._persistence.save(session));
       if (saved) {
+        model._recordMessageEdited(
+          session.id,
+          messageId: edit.record?.id,
+          turnId: edit.turn?.id,
+          part: edit.part.name,
+        );
         unawaited(
           model._evaluateNativeRuleEvent(
             session,
@@ -439,6 +452,13 @@ final class _ChatMessageEditor {
     );
     final updatedTurn = session.messageStream.projectTurns().last;
     session.failure = updatedTurn.failure;
+    model._recordMessageDeleted(
+      session.id,
+      messageId: target.turn!.id,
+      turnId: target.turn!.id,
+      part: 'reply',
+      count: 1,
+    );
     model._changed(session, immediate: true);
     model._notify();
     unawaited(

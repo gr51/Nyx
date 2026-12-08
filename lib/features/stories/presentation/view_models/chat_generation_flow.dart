@@ -540,6 +540,13 @@ final class _ChatGenerationFlow {
       (serial) => serial + 1,
       ifAbsent: () => 1,
     );
+    if (attempt.isRegeneration) {
+      model._recordReplyRegenerated(
+        session.id,
+        turnId: completedTurn.id,
+        swipeIndex: completedTurn.selectedReply,
+      );
+    }
     model._consumeNativePluginEphemeral?.call(
       model._nativePromptSnapshots[attempt] ?? const [],
     );
@@ -597,6 +604,10 @@ final class _ChatGenerationFlow {
     attempt.restoreDraft();
     attempt.discardEmptyRegeneration();
     attempt.operation?.cancel();
+    model._recordGenerationCancelled(
+      attempt.session.id,
+      turnId: attempt.turnId,
+    );
     final pendingSave = model._acceptanceSaves[attempt.session.id];
     if (pendingSave == null) {
       if (persist) {

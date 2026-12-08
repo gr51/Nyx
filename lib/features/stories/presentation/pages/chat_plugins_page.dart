@@ -120,7 +120,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       };
       if (repository is! PluginInstallationRepository) {
         for (final grant in widget.grants) {
-          if (grant.id == 'nyx-card-rules' ||
+          if (grant.isNativeCardGrant ||
               retained[grant.id]?[grant.digest] != null) {
             continue;
           }
@@ -345,7 +345,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     };
     final missingGrants = [
       for (final grant in widget.grants)
-        if (grant.id != 'nyx-card-rules' && !installedIds.contains(grant.id))
+        if (!grant.isNativeCardGrant && !installedIds.contains(grant.id))
           grant,
     ];
     return Theme(

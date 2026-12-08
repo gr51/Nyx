@@ -508,6 +508,17 @@ final class ChatViewModel extends ChangeNotifier
   final Map<String, String?> _turnEventIdBySession = {};
   final Map<String, int> _completedReplySerialBySession = {};
   final Map<String, String?> _completedReplyTurnIdBySession = {};
+  final Map<String, ({int serial, String? messageId, String? turnId, String part})>
+      _editedMessageEventBySession = {};
+  final Map<
+    String,
+    ({int serial, String? messageId, String? turnId, String part, int count})
+  >
+      _deletedMessageEventBySession = {};
+  final Map<String, ({int serial, String? turnId})>
+      _cancelledGenerationEventBySession = {};
+  final Map<String, ({int serial, String? turnId, int swipeIndex})>
+      _regeneratedReplyEventBySession = {};
   final Map<String, String> _dismissedRetryTurnBySession = {};
 
   /// 每次用户回合落盘成功后递增，供只读观察者区分“已保存”和“刚显示”。
@@ -531,6 +542,82 @@ final class ChatViewModel extends ChangeNotifier
   String? get completedReplyTurnId {
     final id = sessionId;
     return id == null ? null : _completedReplyTurnIdBySession[id];
+  }
+
+  /// 最近一次消息编辑事件；供会话宿主向插件发布 `chat.message.edited`。
+  ({int serial, String? messageId, String? turnId, String part})?
+  get editedMessageEvent {
+    final id = sessionId;
+    return id == null ? null : _editedMessageEventBySession[id];
+  }
+
+  /// 最近一次消息或候选删除事件；供会话宿主发布 `chat.message.deleted`。
+  ({int serial, String? messageId, String? turnId, String part, int count})?
+  get deletedMessageEvent {
+    final id = sessionId;
+    return id == null ? null : _deletedMessageEventBySession[id];
+  }
+
+  /// 最近一次取消生成事件；供会话宿主发布 `chat.generation.cancelled`。
+  ({int serial, String? turnId})? get cancelledGenerationEvent {
+    final id = sessionId;
+    return id == null ? null : _cancelledGenerationEventBySession[id];
+  }
+
+  /// 最近一次重生成完成事件；供会话宿主发布 `chat.reply.regenerated`。
+  ({int serial, String? turnId, int swipeIndex})? get regeneratedReplyEvent {
+    final id = sessionId;
+    return id == null ? null : _regeneratedReplyEventBySession[id];
+  }
+
+  void _recordMessageEdited(
+    String id, {
+    String? messageId,
+    String? turnId,
+    required String part,
+  }) {
+    final next = (_editedMessageEventBySession[id]?.serial ?? 0) + 1;
+    _editedMessageEventBySession[id] = (
+      serial: next,
+      messageId: messageId,
+      turnId: turnId,
+      part: part,
+    );
+  }
+
+  void _recordMessageDeleted(
+    String id, {
+    String? messageId,
+    String? turnId,
+    required String part,
+    int count = 1,
+  }) {
+    final next = (_deletedMessageEventBySession[id]?.serial ?? 0) + 1;
+    _deletedMessageEventBySession[id] = (
+      serial: next,
+      messageId: messageId,
+      turnId: turnId,
+      part: part,
+      count: count,
+    );
+  }
+
+  void _recordGenerationCancelled(String id, {String? turnId}) {
+    final next = (_cancelledGenerationEventBySession[id]?.serial ?? 0) + 1;
+    _cancelledGenerationEventBySession[id] = (serial: next, turnId: turnId);
+  }
+
+  void _recordReplyRegenerated(
+    String id, {
+    String? turnId,
+    required int swipeIndex,
+  }) {
+    final next = (_regeneratedReplyEventBySession[id]?.serial ?? 0) + 1;
+    _regeneratedReplyEventBySession[id] = (
+      serial: next,
+      turnId: turnId,
+      swipeIndex: swipeIndex,
+    );
   }
 
   PluginSessionPolicy? get pluginGenerationPolicy =>

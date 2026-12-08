@@ -231,6 +231,10 @@ final class ChatNativePluginHost
     );
     _accepted = model.acceptedTurnSerial;
     _completed = model.completedReplySerial;
+    _editedSerial = model.editedMessageEvent?.serial ?? 0;
+    _deletedSerial = model.deletedMessageEvent?.serial ?? 0;
+    _cancelledSerial = model.cancelledGenerationEvent?.serial ?? 0;
+    _regeneratedSerial = model.regeneratedReplyEvent?.serial ?? 0;
     _observedSessionRevision = model.currentSession!.revision;
     _observedVariableContentRevision = model.variableContentRevision;
     _snapshotSelectedSwipes();
@@ -621,6 +625,10 @@ final class ChatNativePluginHost
   _ChatNativeGenerationLease? _generationLease;
   int _accepted = 0;
   int _completed = 0;
+  int _editedSerial = 0;
+  int _deletedSerial = 0;
+  int _cancelledSerial = 0;
+  int _regeneratedSerial = 0;
   int _observedSessionRevision = 0;
   int _observedVariableContentRevision = 0;
   ChatMessageStream? _observedSwipeStream;
@@ -1237,6 +1245,44 @@ final class ChatNativePluginHost
         'turnId': ?completedId,
       });
       unawaited(_runReplyProcessors(completed, completedId));
+    }
+    final edited = model.editedMessageEvent;
+    if (edited != null && edited.serial != _editedSerial) {
+      _editedSerial = edited.serial;
+      eventBus.publish('chat.message.edited', sessionId, {
+        'serial': edited.serial,
+        'part': edited.part,
+        if (edited.messageId != null) 'messageId': edited.messageId,
+        if (edited.turnId != null) 'turnId': edited.turnId,
+      });
+    }
+    final deleted = model.deletedMessageEvent;
+    if (deleted != null && deleted.serial != _deletedSerial) {
+      _deletedSerial = deleted.serial;
+      eventBus.publish('chat.message.deleted', sessionId, {
+        'serial': deleted.serial,
+        'part': deleted.part,
+        'count': deleted.count,
+        if (deleted.messageId != null) 'messageId': deleted.messageId,
+        if (deleted.turnId != null) 'turnId': deleted.turnId,
+      });
+    }
+    final cancelled = model.cancelledGenerationEvent;
+    if (cancelled != null && cancelled.serial != _cancelledSerial) {
+      _cancelledSerial = cancelled.serial;
+      eventBus.publish('chat.generation.cancelled', sessionId, {
+        'serial': cancelled.serial,
+        if (cancelled.turnId != null) 'turnId': cancelled.turnId,
+      });
+    }
+    final regenerated = model.regeneratedReplyEvent;
+    if (regenerated != null && regenerated.serial != _regeneratedSerial) {
+      _regeneratedSerial = regenerated.serial;
+      eventBus.publish('chat.reply.regenerated', sessionId, {
+        'serial': regenerated.serial,
+        'swipeIndex': regenerated.swipeIndex,
+        if (regenerated.turnId != null) 'turnId': regenerated.turnId,
+      });
     }
   }
 

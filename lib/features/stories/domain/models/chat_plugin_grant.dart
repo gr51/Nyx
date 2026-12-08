@@ -45,6 +45,10 @@ final class ChatPluginGrant {
   final String digest;
   final Set<String> capabilities;
 
+  /// 是否属于角色卡内嵌规则或原生卡脚本的逐会话授权，不依赖已安装插件包。
+  bool get isNativeCardGrant =>
+      id == 'nyx-card-rules' || id.startsWith('nyx-card-script-');
+
   @override
   bool operator ==(Object other) =>
       other is ChatPluginGrant &&

@@ -8,7 +8,15 @@ import '../../../plugins/domain/models/plugin_package.dart';
 
 abstract final class NyxCardScriptCodec {
   static const limits = PluginPackageLimits();
-  static const _keys = {'entry', 'css', 'files', 'contributions'};
+  static const _keys = {
+    'entry',
+    'css',
+    'files',
+    'permissions',
+    'ui',
+    'contributions',
+  };
+  static const _uiKeys = {'mode', 'height', 'collapsible', 'initiallyExpanded'};
 
   static NyxCardScriptBlueprint decode(Object? raw) {
     try {
@@ -38,6 +46,16 @@ abstract final class NyxCardScriptCodec {
           separator = path.indexOf('/', separator + 1);
         }
       }
+      final ui = _decodeUi(raw['ui'], hasKey: raw.containsKey('ui'));
+      final rawPermissions = raw['permissions'];
+      if (raw.containsKey('permissions') &&
+          (rawPermissions is! List<Object?> ||
+              rawPermissions.any((item) => item is! String))) {
+        _invalid();
+      }
+      final declaredPermissions = rawPermissions == null
+          ? const <String>[]
+          : (rawPermissions as List<Object?>).cast<String>();
       // 复用当前插件清单对槽位、设置、权限和依赖的唯一校验契约。
       final manifest = PluginManifestCodec.decode(utf8.encode(jsonEncode({
         'schemaVersion': 1,
@@ -47,7 +65,7 @@ abstract final class NyxCardScriptCodec {
         'version': '1.0.0',
         'entry': entry,
         'css': css,
-        'capabilities': <String>[],
+        'capabilities': declaredPermissions,
         if (raw.containsKey('contributions'))
           'contributions': raw['contributions'],
       })));
@@ -55,11 +73,49 @@ abstract final class NyxCardScriptCodec {
         entry: entry,
         css: css,
         files: files,
+        permissions: manifest.capabilities.map((cap) => cap.id),
+        ui: ui,
         contributions: manifest.contributions,
       );
     } on PluginPackageException {
       _invalid();
     }
+  }
+
+  static NyxCardScriptUiConfig _decodeUi(Object? raw, {required bool hasKey}) {
+    if (!hasKey) return const NyxCardScriptUiConfig();
+    if (raw is! Map<String, Object?> ||
+        raw.keys.any((key) => !_uiKeys.contains(key))) {
+      _invalid();
+    }
+    final mode = raw.containsKey('mode')
+        ? NyxCardScriptUiMode.tryParse(raw['mode'])
+        : NyxCardScriptUiMode.panel;
+    if (mode == null) _invalid();
+    var height = NyxCardScriptUiConfig.defaultHeight;
+    if (raw.containsKey('height')) {
+      final rawHeight = raw['height'];
+      if (rawHeight is! num ||
+          !rawHeight.isFinite ||
+          rawHeight < NyxCardScriptUiConfig.minHeight ||
+          rawHeight > NyxCardScriptUiConfig.maxHeight) {
+        _invalid();
+      }
+      height = rawHeight.toDouble();
+    }
+    final collapsible = raw.containsKey('collapsible')
+        ? raw['collapsible']
+        : true;
+    final initiallyExpanded = raw.containsKey('initiallyExpanded')
+        ? raw['initiallyExpanded']
+        : true;
+    if (collapsible is! bool || initiallyExpanded is! bool) _invalid();
+    return NyxCardScriptUiConfig(
+      mode: mode,
+      height: height,
+      collapsible: collapsible,
+      initiallyExpanded: initiallyExpanded,
+    );
   }
 
   static Map<String, Object?> encode(NyxCardScriptBlueprint script) =>

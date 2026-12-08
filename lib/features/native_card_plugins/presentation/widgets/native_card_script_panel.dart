@@ -1,4 +1,4 @@
-// 仅在打开原生角色卡会话时挂载其 ESM 面板，并复用会话原生 SDK 能力与撤销链。
+// 仅在打开原生角色卡会话并获逐会话授权后启动其 ESM 生命周期，支持无头模式与可折叠 UI 槽位。
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_script_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
@@ -14,6 +15,7 @@ import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.d
 import 'package:nyx/features/plugins/presentation/widgets/plugin_session_routes.dart';
 
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/domain/models/chat_plugin_grant.dart';
 import 'package:nyx/features/stories/presentation/services/chat_plugin_script_lease.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
@@ -39,13 +41,30 @@ class NativeCardScriptPanel extends StatefulWidget {
   State<NativeCardScriptPanel> createState() => _NativeCardScriptPanelState();
 }
 
+final class _PreparedCardScript {
+  const _PreparedCardScript({
+    required this.script,
+    required this.files,
+    required this.release,
+    required this.grant,
+  });
+
+  final NyxCardScriptBlueprint script;
+  final Map<String, List<int>> files;
+  final NyxPluginRelease release;
+  final ChatPluginGrant grant;
+}
+
 class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   LocalPluginRuntime? _runtime;
+  _PreparedCardScript? _prepared;
   ModalRoute<dynamic>? _route;
   PluginSessionRoutes? _sessionRoutes;
   bool _routeCurrent = true;
   int _generation = 0;
   bool _failed = false;
+  bool _authorizing = false;
+  bool _expanded = true;
 
   bool _current(int generation) =>
       mounted &&
@@ -111,7 +130,9 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
     _generation++;
     _runtime?.dispose();
     _runtime = null;
+    _prepared = null;
     _failed = false;
+    _authorizing = false;
     final generation = _generation;
     if (_current(generation)) unawaited(_load(generation));
   }
@@ -140,9 +161,11 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
             ),
           )
           .toString();
+      final pluginId =
+          'nyx-card-script-${sha256.convert(utf8.encode(widget.characterId)).toString().substring(0, 24)}';
       final release = NyxPluginRelease(
         manifest: PluginManifestV2(
-          id: 'nyx-card-script-${sha256.convert(utf8.encode(widget.characterId)).toString().substring(0, 24)}',
+          id: pluginId,
           name: widget.name,
           version: '1.0.0',
           minAppVersion: '0.0.0',
@@ -152,44 +175,112 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
         ),
         digest: digest,
       );
-      late final LocalPluginRuntime runtime;
-      final lease = ChatPluginScriptLease(
-        host: widget.host,
+      final grantCapabilities = <String>{
+        ...script.permissions,
+        if (script.ui.mode == NyxCardScriptUiMode.panel) 'ui.render',
+      };
+      final grant = ChatPluginGrant(
+        id: pluginId,
+        digest: digest,
+        capabilities: grantCapabilities,
+      );
+      final prepared = _PreparedCardScript(
+        script: script,
+        files: files,
         release: release,
-        isCurrent: () => _current(generation),
-        readAsset: (path) async {
-          if (!_current(generation) || !files.containsKey(path)) {
-            throw StateError('原生卡脚本资源不可用');
-          }
-          return files[path]!;
-        },
-        publishEvent: (event) => runtime.publishSdk(event),
+        grant: grant,
       );
-      runtime = LocalPluginRuntime(
-        configuration: PluginRuntimeConfiguration(
-          sessionId: widget.host.sessionId,
-          instanceId: '${release.manifest.id}:$generation',
-          epoch: widget.model.captureSettings()!.epoch,
-          entry: script.entry,
-          css: script.css,
-          files: {
-            for (final item in files.entries)
-              item.key: Uint8List.fromList(item.value),
-          },
-          capabilities: const {'ui.render', 'sdk.invoke'},
-        ),
-        isCurrent: () => _current(generation),
-        onStorage: (_) async => throw StateError('原生脚本请通过 SDK 访问存储'),
-        onSdk: lease.invoke,
-        onDocumentRevoked: lease.revoke,
-      );
-      if (!_current(generation)) {
-        runtime.dispose();
+      final token = widget.model.captureSettings();
+      if (token == null || !_current(generation)) return;
+      final authorized = widget.model.isPluginGrantActive(token, grant);
+      _expanded = script.ui.initiallyExpanded;
+      if (!authorized) {
+        setState(() => _prepared = prepared);
         return;
       }
-      setState(() => _runtime = runtime);
+      _startRuntime(generation, prepared, epoch: token.epoch);
     } catch (_) {
       if (_current(generation)) setState(() => _failed = true);
+    }
+  }
+
+  void _startRuntime(
+    int generation,
+    _PreparedCardScript prepared, {
+    required int epoch,
+  }) {
+    final script = prepared.script;
+    final files = prepared.files;
+    final release = prepared.release;
+    final isPanel = script.ui.mode == NyxCardScriptUiMode.panel;
+    late final LocalPluginRuntime runtime;
+    final lease = ChatPluginScriptLease(
+      host: widget.host,
+      release: release,
+      explicitPermissions: script.permissions.isEmpty
+          ? null
+          : prepared.grant.capabilities,
+      isCurrent: () => _current(generation),
+      readAsset: (path) async {
+        if (!_current(generation) || !files.containsKey(path)) {
+          throw StateError('原生卡脚本资源不可用');
+        }
+        return files[path]!;
+      },
+      publishEvent: (event) => runtime.publishSdk(event),
+    );
+    runtime = LocalPluginRuntime(
+      configuration: PluginRuntimeConfiguration(
+        sessionId: widget.host.sessionId,
+        instanceId: '${release.manifest.id}:$generation',
+        epoch: epoch,
+        entry: script.entry,
+        css: script.css,
+        files: {
+          for (final item in files.entries)
+            item.key: Uint8List.fromList(item.value),
+        },
+        capabilities: isPanel
+            ? const {'ui.render', 'sdk.invoke'}
+            : const {'sdk.invoke'},
+      ),
+      isCurrent: () => _current(generation),
+      onStorage: (_) async => throw StateError('原生脚本请通过 SDK 访问存储'),
+      onSdk: lease.invoke,
+      onDocumentRevoked: lease.revoke,
+    );
+    if (!_current(generation)) {
+      runtime.dispose();
+      return;
+    }
+    setState(() {
+      _prepared = prepared;
+      _runtime = runtime;
+    });
+  }
+
+  Future<void> _authorizeAndStart() async {
+    final prepared = _prepared;
+    final generation = _generation;
+    if (prepared == null || _authorizing || !_current(generation)) return;
+    final session = widget.model.currentSession;
+    final token = widget.model.captureSettings();
+    if (session == null || token == null) return;
+    setState(() => _authorizing = true);
+    try {
+      final saved = await widget.model.setPluginGrants(token, [
+        ...session.pluginGrants.where((item) => item.id != prepared.grant.id),
+        prepared.grant,
+      ]);
+      if (!_current(generation)) return;
+      if (saved && widget.model.isPluginGrantActive(token, prepared.grant)) {
+        _authorizing = false;
+        _startRuntime(generation, prepared, epoch: token.epoch);
+      } else {
+        setState(() => _authorizing = false);
+      }
+    } catch (_) {
+      if (_current(generation)) setState(() => _authorizing = false);
     }
   }
 
@@ -205,8 +296,101 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   @override
   Widget build(BuildContext context) {
     final runtime = _runtime;
-    if (runtime != null) {
-      return PluginRuntimePanel(runtime: runtime, height: 96);
+    final prepared = _prepared;
+    if (runtime != null && prepared != null) {
+      final ui = prepared.script.ui;
+      if (ui.mode == NyxCardScriptUiMode.headless) {
+        return ValueListenableBuilder<PluginRuntimeState>(
+          valueListenable: runtime.state,
+          builder: (context, state, _) {
+            if (state != PluginRuntimeState.failed) {
+              return const SizedBox.shrink();
+            }
+            return TextButton(
+              onPressed: () => setState(_restart),
+              child: const Text('原生卡后台脚本未能运行，重试'),
+            );
+          },
+        );
+      }
+      final panel = PluginRuntimePanel(runtime: runtime, height: ui.height);
+      if (!ui.collapsible) return panel;
+      final theme = Theme.of(context);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.extension_outlined,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${widget.name} · 卡片脚本',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    _expanded
+                        ? Icons.expand_more_rounded
+                        : Icons.expand_less_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded) panel,
+        ],
+      );
+    }
+    if (prepared != null && runtime == null && !_failed) {
+      final theme = Theme.of(context);
+      final perms = prepared.script.permissions;
+      final summary = perms.isEmpty
+          ? '原生卡脚本（逐会话授权后运行）'
+          : '原生卡脚本 · 权限：${perms.join('、')}';
+      return ColoredBox(
+        color: theme.colorScheme.surfaceContainerLow,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Icon(
+                Icons.shield_outlined,
+                size: 16,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: _authorizing ? null : _authorizeAndStart,
+                child: Text(_authorizing ? '启用中' : '启用脚本'),
+              ),
+            ],
+          ),
+        ),
+      );
     }
     if (!_failed) return const SizedBox.shrink();
     return TextButton(
