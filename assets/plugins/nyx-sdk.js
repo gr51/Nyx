@@ -560,6 +560,16 @@ export function createNyxSdk(transport, legacyGeneration) {
         return mapTask(call('sharedDocuments.replace', {...options, namespace, id, valuesBytes: documentBytes(values)}), readDocument);
       },
     },
+    regex: {
+      list() { return mapTask(call('regex.read'), readDocument); },
+      replace(rules, expectedRevision) {
+        if (!Array.isArray(rules) || rules.length > 128 ||
+            !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+          throw makeError('invalid_arguments');
+        }
+        return call('regex.replace', {rulesBytes: documentBytes(rules), expectedRevision});
+      },
+    },
     resources: {
       replaceCollection(kind, items, options = {}) {
         return mapTask(call('resources.replaceCollection', {...options, kind, itemsBytes: documentBytes(items)}), readDocument);

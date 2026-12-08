@@ -18,7 +18,9 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
@@ -2784,19 +2786,43 @@ final class ChatNativePluginHost
   );
 
   @override
-  Future<Map<String, Object?>> readResourceSelection(NyxPluginAccess access) =>
-      _resourceService.readResourceSelection(access);
+  Future<Map<String, Object?>> readResourceSelection(
+    NyxPluginAccess access,
+  ) async {
+    _require(access, 'resources.read');
+    final selection = await _resourceService.readResourceSelection(access);
+    final regex = await readRegexRules(access);
+    if (selection['sessionRevision'] != regex['revision']) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+    return {...selection, 'regexRules': regex['rules']};
+  }
 
   @override
   Future<void> updateResourceSelection(
     NyxPluginAccess access,
     Map<String, Object?> overrides, {
     required int expectedSessionRevision,
-  }) => _resourceService.updateResourceSelection(
-    access,
-    overrides,
-    expectedSessionRevision: expectedSessionRevision,
-  );
+  }) {
+    if (overrides.containsKey('regexRules')) {
+      final rules = overrides['regexRules'];
+      if (overrides.length != 1 ||
+          rules is! List ||
+          rules.any((rule) => rule is! Map<String, Object?>)) {
+        throw ArgumentError('会话正则替换参数无效');
+      }
+      return replaceRegexRules(
+        access,
+        rules.cast<Map<String, Object?>>(),
+        expectedRevision: expectedSessionRevision,
+      );
+    }
+    return _resourceService.updateResourceSelection(
+      access,
+      overrides,
+      expectedSessionRevision: expectedSessionRevision,
+    );
+  }
 
   @override
   Future<int> setDefaultPreset(
@@ -3148,6 +3174,142 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) =>
       _resourceService.readCurrentCharacter(access);
 
+  Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access) async {
+    _require(access, 'resources.read');
+    final session = model.currentSession!;
+    final selection = session.resources;
+    final revision = session.revision;
+    final catalog = await _loadResources(access, selection);
+    _checkRegexRevision(access, session, selection, revision);
+    final privateRules =
+        selection.bodyOverrides?.regexRules ?? const <RegexRule>[];
+    final rules = {for (final rule in catalog.regexRules) rule.id: rule};
+    return {
+      'revision': revision,
+      'rules': [
+        for (final rule in privateRules)
+          if (rules.containsKey(rule.id))
+            RegexRuleMapper.encode(rules.remove(rule.id)!),
+        for (final rule in rules.values) RegexRuleMapper.encode(rule),
+      ],
+    };
+  }
+
+  Future<void> replaceRegexRules(
+    NyxPluginAccess access,
+    List<Map<String, Object?>> rules, {
+    required int expectedRevision,
+  }) async {
+    _require(access, 'resources.write');
+    if (expectedRevision < 0 ||
+        expectedRevision > ResourceCatalogLimits.revision ||
+        rules.length > ResourceCatalogLimits.resourcesPerKind) {
+      throw ArgumentError('会话正则替换修订或数量无效');
+    }
+    final decoded = <RegexRule>[];
+    final ids = <String>{};
+    for (final value in rules) {
+      final rule = RegexRuleMapper.decode(value);
+      ResourceCatalogMapper.validateResource(rule);
+      if (rule.pattern.length > ResourceCatalogLimits.pattern ||
+          rule.replacement.length > ResourceCatalogLimits.replacement ||
+          rule.trimStrings.length > ResourceCatalogLimits.trimStrings ||
+          rule.trimStrings.any(
+            (trim) => trim.length > ResourceCatalogLimits.trimString,
+          )) {
+        throw ArgumentError('会话正则字段超出长度限制');
+      }
+      if (!ids.add(rule.id)) throw ArgumentError('会话正则 ID 重复');
+      decoded.add(rule);
+    }
+    final session = model.currentSession!;
+    final previous = session.resources;
+    _checkRegexRevision(access, session, previous, expectedRevision);
+    final token = model.captureSettings();
+    if (token == null || token.sessionId != sessionId) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    final catalog = await _loadResources(
+      access,
+      previous,
+      includeOverrides: false,
+    );
+    _checkRegexRevision(access, session, previous, expectedRevision);
+    final otherIds = {
+      for (final kind in ResourceKind.values)
+        if (kind != ResourceKind.regex)
+          for (final resource in catalog.resources(kind)) resource.id,
+      for (final preset
+          in previous.bodyOverrides?.presets ?? const <Preset>[])
+        preset.id,
+      for (final worldbook
+          in previous.bodyOverrides?.worldbooks ?? const <Worldbook>[])
+        worldbook.id,
+    };
+    if (ids.any(otherIds.contains)) {
+      throw ArgumentError('会话正则 ID 与其他资源冲突');
+    }
+    final previousRevision = previous.bodyOverrides?.revision ?? 0;
+    final bodyRevision =
+        (catalog.revision > previousRevision
+            ? catalog.revision
+            : previousRevision) +
+        1;
+    if (bodyRevision > ResourceCatalogLimits.revision) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+    }
+    final bodies = (previous.bodyOverrides ?? ResourceCatalogSnapshot())
+        .copyWith(
+          revision: bodyRevision,
+          regexRules: [
+            for (final rule in decoded) rule.withRevision(bodyRevision),
+          ],
+        );
+    ResourceCatalogMapper.validate(bodies);
+    final hidden = previous.hiddenResourceIds.toSet()..removeAll(ids);
+    for (final rule in [
+      ...catalog.regexRules,
+      ...?previous.bodyOverrides?.regexRules,
+    ]) {
+      if (!ids.contains(rule.id)) hidden.add(rule.id);
+    }
+    final selected = previous.regexRuleIds.toSet();
+    final selection = previous
+        .withBodies(bodies, hiddenResourceIds: hidden)
+        .withIds(ResourceKind.regex, [
+          for (final rule in decoded)
+            if (selected.contains(rule.id)) rule.id,
+        ]);
+    try {
+      await model.commitCardResourceSelection(
+        token,
+        selection,
+        expectedRevision: expectedRevision,
+        isCurrent: () {
+          _check(access);
+          return identical(model.currentSession, session) &&
+              model.isSettingsCurrent(token);
+        },
+      );
+    } on StateError {
+      _checkRegexRevision(access, session, previous, expectedRevision);
+      rethrow;
+    }
+    _check(access);
+  }
+
+  void _checkRegexRevision(
+    NyxPluginAccess access,
+    ChatSession session,
+    ChatResourceSelection selection,
+    int expectedRevision,
+  ) {
+    _check(access);
+    if (session.revision != expectedRevision || session.resources != selection) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+  }
+
   @override
   Future<NyxPluginResourceSnapshot> readResources(
     NyxPluginAccess access,
@@ -3219,8 +3381,9 @@ final class ChatNativePluginHost
 
   Future<ResourceCatalogSnapshot> _loadResources(
     NyxPluginAccess access,
-    ChatResourceSelection selection,
-  ) async {
+    ChatResourceSelection selection, {
+    bool includeOverrides = true,
+  }) async {
     _check(access);
     final repository = model.resources;
     if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
@@ -3231,6 +3394,7 @@ final class ChatNativePluginHost
       useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
     );
     _check(access);
+    if (!includeOverrides) return snapshot;
     final merged = selection.effectiveCatalog(snapshot);
     final activeId = selection.presetMode == ChatPresetMode.inherit
         ? merged.defaultPresetId

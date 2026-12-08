@@ -148,6 +148,39 @@ extension _ScriptData on NyxPluginScriptBridge {
               'ephemeral': p.ephemeral,
             },
         ];
+      case 'regex.read':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        final selection = await _host.resources.selection();
+        _check();
+        if (!selection.containsKey('regexRules')) {
+          throw _failure('unsupported');
+        }
+        return _encodeResourceDocument({
+          'revision': _resourceRevision(selection, 'sessionRevision'),
+          'rules': _list(selection, 'regexRules'),
+        });
+      case 'regex.replace':
+        const fields = {'rules', 'rulesBytes', 'expectedRevision'};
+        if (a.keys.any((key) => !fields.contains(key)) ||
+            a.containsKey('rules') == a.containsKey('rulesBytes')) {
+          throw _failure('invalid_arguments');
+        }
+        final revision = _resourceRevision(a, 'expectedRevision');
+        final rules = a.containsKey('rulesBytes')
+            ? _decodeResourceItems({'itemsBytes': a['rulesBytes']})
+            : [
+                for (final rule in _list(a, 'rules'))
+                  Map<String, Object?>.of(_map(rule)),
+              ];
+        if (rules.length > NyxPluginResourceCollectionPorts.maxItems) {
+          throw _failure('invalid_arguments');
+        }
+        await _host.resources.setSelection(
+          {'regexRules': rules},
+          expectedSessionRevision: revision,
+        );
+        _check();
+        return null;
       case 'characters.list':
         return _encodeJsonDocument(_host.characters.list());
       case 'characters.get':
