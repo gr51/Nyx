@@ -33,6 +33,9 @@ final class CharacterImportFiles {
       throw const CharacterImportException(CharacterImportIssue.unreadableFile);
     }
     if (file == null) return null;
+    if (file.bytes.isEmpty) {
+      throw const CharacterImportException(CharacterImportIssue.unreadableFile);
+    }
     final CharacterImportDraft draft;
     try {
       draft = await compute(decodeNyxCharacterImport, file.bytes);

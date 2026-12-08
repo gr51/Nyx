@@ -144,6 +144,9 @@ final class AndroidLocalDocumentAdapter
       if (!extensions.any((extension) => lowerName.endsWith('.$extension'))) {
         throw const LocalDocumentException(LocalDocumentIssue.failed);
       }
+      if (bytes.isEmpty) {
+        throw const LocalDocumentException(LocalDocumentIssue.failed);
+      }
       if (maxBytes != null && bytes.length > maxBytes) {
         throw const LocalDocumentTooLarge();
       }
