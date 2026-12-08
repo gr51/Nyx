@@ -1,5 +1,7 @@
 // 按宿主给出的逐条位置与深度应用酒馆正则；规则读取失败时保留原文。
-export function createRegexRewriter(nyx, isCurrent) {
+export function createRegexRewriter(nyx, isCurrent, expander = null) {
+  const expand = typeof expander === 'function' ? expander
+    : typeof nyx.macros?.expand === 'function' ? text => nyx.macros.expand(text) : null;
   return async ({texts, stage, isEdit = false, is_edit = isEdit}) => {
     if (!isCurrent()) throw new Error('stale_context');
     const originals = texts.map(item => item.text);
@@ -20,7 +22,10 @@ export function createRegexRewriter(nyx, isCurrent) {
     } catch (_) { rules = null; }
     if (!isCurrent()) throw new Error('stale_context');
     if (!Array.isArray(rules) || !rules.length) return originals;
-    return texts.map(item => rewriteOne(item, rules, is_edit === true || stage === 'edit'));
+    const rewritten = await Promise.all(texts.map(item => rewriteOne(item, rules,
+      is_edit === true || stage === 'edit', expand)));
+    if (!isCurrent()) throw new Error('stale_context');
+    return rewritten;
   };
 }
 
@@ -33,7 +38,7 @@ function normalizePlacement(value) {
   return placementNames.find(names => names.includes(value))?.[0];
 }
 
-function rewriteOne(item, rules, isEdit) {
+async function rewriteOne(item, rules, isEdit, expand) {
   const {text, placement, depth} = item;
   const target = normalizePlacement(placement);
   if (typeof text !== 'string' || !text || !target) return text;
@@ -53,21 +58,27 @@ function rewriteOne(item, rules, isEdit) {
         if (Number.isFinite(min) && min >= 0 && depth < min) continue;
         if (Number.isFinite(max) && max >= 0 && depth > max) continue;
       }
-      out = replaceText(out, rule);
+      out = await replaceText(out, rule, expand);
     } catch (_) { return text; }
   }
   return out;
 }
 
-function replaceText(text, rule) {
+async function replaceText(text, rule, expand) {
   const pattern = rule.pattern ?? rule.find_regex ?? rule.findRegex;
   if (!pattern) return text;
   const close = pattern.startsWith('/') ? pattern.lastIndexOf('/') : -1;
   const raw = close > 0 ? pattern.slice(1, close) : pattern;
   const flags = close > 0 ? pattern.slice(close + 1) : '';
   const regex = new RegExp(raw, flags.includes('g') || flags.includes('y') ? flags : `${flags}g`);
-  const replacement = rule.replacement ?? rule.replace_string ?? rule.replaceString ?? '';
+  let replacement = rule.replacement ?? rule.replace_string ?? rule.replaceString ?? '';
   if (typeof replacement !== 'string') throw new Error('invalid_regex_replacement');
+  if (expand && replacement.includes('{{')) {
+    try {
+      const expanded = await expand(replacement);
+      if (typeof expanded === 'string') replacement = expanded;
+    } catch (_) {}
+  }
   if (rule.literalReplacement === true) return text.replace(regex, () => replacement);
   const trims = rule.trim_strings ?? rule.trimStrings ?? rule.trim ?? [];
   if (!Array.isArray(trims) || trims.some(value => typeof value !== 'string')) throw new Error('invalid_regex_trim');
