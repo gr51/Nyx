@@ -1,10 +1,11 @@
-// 在公开会话沙箱内发布酒馆助手兼容入口；同步快照能力缺失时明确拒绝，宿主调用保持逐请求租约。
+// 在公开会话沙箱内发布酒馆助手兼容入口，消息读写映射到宿主 SDK，调用保持逐请求租约。
 import {installAuthorScope} from './author-scope.js';
 
 function installHelper(installScope) {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   const transport = window.NyxSandbox;
   if (!transport || typeof transport.request !== 'function') fail('unsupported');
+  const chatSdk = window.Nyx?.chat;
   const author = installScope();
   let closed = false, pending = 0;
   const check = () => { if (closed) fail('closed'); };
@@ -35,6 +36,106 @@ function installHelper(installScope) {
     const id = window.__nyxCardMessageIndex;
     if (!Number.isSafeInteger(id) || id < 0) fail('unsupported');
     return id;
+  };
+  let temporaryMessageSequence = 0;
+  const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+  const exactOptions = (options, allowed) => {
+    record(options);
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== null && prototype !== Object.prototype ||
+        Reflect.ownKeys(options).some(key => !allowed.includes(key))) fail('invalid');
+    return options;
+  };
+  const messageList = value => {
+    if (!Array.isArray(value) || value.length > 1024) fail('invalid');
+    return Array.from(value);
+  };
+  const requireChatSdk = (...methods) => {
+    check();
+    if (!chatSdk || methods.some(name => typeof chatSdk[name] !== 'function')) fail('unsupported');
+  };
+  const chatSnapshot = async (...methods) => {
+    requireChatSdk('readMessages', ...methods);
+    const messages = await chatSdk.readMessages(1024);
+    check();
+    if (!Array.isArray(messages)) fail('invalid');
+    if (messages.length >= 1024) fail('unsupported');
+    const ids = new Set();
+    for (const message of messages) {
+      record(message);
+      if (typeof message.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(message.id) || ids.has(message.id) ||
+          !['system', 'assistant', 'user'].includes(message.role) || typeof message.text !== 'string' ||
+          message.text.length > 65536 || !Number.isSafeInteger(message.swipeIndex) || message.swipeIndex < 0 ||
+          message.swipeIndex > 63 || typeof message.hidden !== 'boolean' || !Array.isArray(message.swipes) ||
+          message.swipes.length > 64 || Array.from(message.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
+      const swipes = message.swipes.length ? message.swipes : [message.text];
+      if (message.swipeIndex >= swipes.length) fail('invalid');
+      ids.add(message.id);
+    }
+    return messages;
+  };
+  const outputMessage = (message, index, includeSwipes) => {
+    const result = {
+      message_id: index,
+      role: message.role,
+      is_hidden: message.hidden,
+      swipe_id: message.swipeIndex,
+      swipes: message.swipes.length ? [...message.swipes] : [message.text],
+    };
+    if (!includeSwipes) result.message = message.text;
+    return result;
+  };
+  const messageIndex = (value, length, boundary = false) => {
+    if (!Number.isSafeInteger(value)) fail('invalid');
+    const index = value < 0 ? length + value : value;
+    if (index < 0 || index > length || (!boundary && index === length)) fail('invalid');
+    return index;
+  };
+  const queryRange = (value, length) => {
+    if (typeof value !== 'string' && !Number.isSafeInteger(value)) fail('invalid');
+    const text = String(value).replace(/\{\{lastMessageId\}\}/gi, String(length - 1)).trim();
+    const match = /^(-?\d+)(?:\s*-\s*(-?\d+))?$/.exec(text);
+    if (!match) fail('invalid');
+    const raw = [Number(match[1]), Number(match[2] ?? match[1])];
+    if (raw.some(index => !Number.isSafeInteger(index))) fail('invalid');
+    if (!length) return null;
+    const bounds = raw.map(index => index < 0 ? length + index : index).sort((left, right) => left - right);
+    if (bounds[1] < 0 || bounds[0] >= length) return null;
+    return [Math.max(0, bounds[0]), Math.min(length - 1, bounds[1])];
+  };
+  const temporaryMessageId = () => `th-${Date.now().toString(36)}-${++temporaryMessageSequence}`;
+  const setMessagePatch = (patch, message) => {
+    const unsupportedFields = ['name', 'data', 'extra', 'swipes_data', 'swipes_info'];
+    const allowed = ['message_id', 'message', 'role', 'is_hidden', 'swipe_id', 'swipes'];
+    exactOptions(patch, [...allowed, ...unsupportedFields]);
+    if (Object.keys(patch).some(key => unsupportedFields.includes(key))) fail('unsupported');
+    if (hasOwn(patch, 'role')) {
+      if (!['system', 'assistant', 'user'].includes(patch.role)) fail('invalid');
+      if (patch.role !== message.role) fail('unsupported');
+    }
+    if (hasOwn(patch, 'is_hidden') && typeof patch.is_hidden !== 'boolean') fail('invalid');
+    if (hasOwn(patch, 'message') && (typeof patch.message !== 'string' || patch.message.length > 65536)) fail('invalid');
+    let swipes = message.swipes.length ? [...message.swipes] : [message.text];
+    if (hasOwn(patch, 'swipes')) {
+      if (!Array.isArray(patch.swipes) || patch.swipes.length < 1 || patch.swipes.length > 64 ||
+          Array.from(patch.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
+      swipes = [...patch.swipes];
+    }
+    const swipeIndex = hasOwn(patch, 'swipe_id') ? patch.swipe_id : message.swipeIndex;
+    if (!Number.isSafeInteger(swipeIndex) || swipeIndex < 0 || swipeIndex >= swipes.length) fail('invalid');
+    if (hasOwn(patch, 'message')) swipes[swipeIndex] = patch.message;
+    return {
+      ...message,
+      text: swipes[swipeIndex],
+      swipeIndex,
+      hidden: hasOwn(patch, 'is_hidden') ? patch.is_hidden : message.hidden,
+      swipes,
+    };
+  };
+  const requireRefresh = options => {
+    if (hasOwn(options, 'refresh') && options.refresh !== undefined &&
+        !['none', 'affected', 'all'].includes(options.refresh)) fail('invalid');
+    if ((options.refresh === undefined ? 'affected' : options.refresh) !== 'affected') fail('unsupported');
   };
   const currentScope = scope => {
     if (scope !== 'current') fail('unsupported');
@@ -154,6 +255,138 @@ function installHelper(installScope) {
       const match = /^TH-message--(\d+)--\d+$/.exec(name);
       if (!match || !Number.isSafeInteger(Number(match[1]))) fail('invalid');
       return Number(match[1]);
+    },
+    getChatMessages: async (...args) => {
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      const options = exactOptions(args[1] === undefined ? {} : args[1], ['role', 'hide_state', 'include_swipes']);
+      const role = options.role === undefined ? 'all' : options.role;
+      const hideState = options.hide_state === undefined ? 'all' : options.hide_state;
+      const includeSwipes = options.include_swipes === undefined ? false : options.include_swipes;
+      if (!['all', 'system', 'assistant', 'user'].includes(role) ||
+          !['all', 'hidden', 'unhidden'].includes(hideState) || typeof includeSwipes !== 'boolean') fail('invalid');
+      const messages = await chatSnapshot(), bounds = queryRange(args[0], messages.length);
+      if (!bounds) return [];
+      const result = [];
+      for (let index = bounds[0]; index <= bounds[1]; index++) {
+        const message = messages[index];
+        if (role !== 'all' && role !== message.role ||
+            hideState === 'hidden' && !message.hidden || hideState === 'unhidden' && message.hidden) continue;
+        result.push(outputMessage(message, index, includeSwipes));
+      }
+      return result;
+    },
+    getLastMessageId: async (...args) => {
+      if (args.length) fail('invalid');
+      return (await chatSnapshot()).length - 1;
+    },
+    setChatMessages: async (...args) => {
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      const changes = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['refresh']);
+      requireRefresh(options);
+      const messages = await chatSnapshot('updateMessage'), seen = new Set();
+      const updates = changes.map(patch => {
+        record(patch);
+        const index = messageIndex(patch.message_id, messages.length);
+        if (seen.has(index)) fail('invalid');
+        seen.add(index);
+        return {message: messages[index], next: setMessagePatch(patch, messages[index])};
+      });
+      for (const update of updates) {
+        await chatSdk.updateMessage(update.message.id, update.next);
+        check();
+      }
+    },
+    setChatMessage: async (...args) => {
+      if (args.length < 2 || args.length > 3) fail('invalid');
+      const fields = typeof args[0] === 'string' ? {message: args[0]} : record(args[0]);
+      const options = exactOptions(args[2] === undefined ? {} : args[2], ['swipe_id', 'refresh']);
+      const swipeId = options.swipe_id === undefined ? 'current' : options.swipe_id;
+      if (swipeId !== 'current' && (!Number.isSafeInteger(swipeId) || swipeId < 0 || swipeId > 63)) fail('invalid');
+      const refresh = options.refresh === undefined ? 'display_and_render_current' : options.refresh;
+      if (!['none', 'display_current', 'display_and_render_current', 'all'].includes(refresh)) fail('invalid');
+      if (refresh === 'none' || refresh === 'all') fail('unsupported');
+      exactOptions(fields, ['message_id', 'message', 'role', 'is_hidden', 'swipe_id', 'swipes',
+        'name', 'data', 'extra', 'swipes_data', 'swipes_info']);
+      if (hasOwn(fields, 'message_id') && fields.message_id !== args[1] ||
+          swipeId !== 'current' && hasOwn(fields, 'swipe_id') && fields.swipe_id !== swipeId) fail('invalid');
+      const patch = {...fields, message_id: args[1]};
+      if (swipeId !== 'current') patch.swipe_id = swipeId;
+      await api.setChatMessages([patch]);
+    },
+    createChatMessages: async (...args) => {
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      const values = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['insert_before', 'insert_at', 'refresh']);
+      requireRefresh(options);
+      if (options.insert_before !== undefined && options.insert_at !== undefined &&
+          options.insert_before !== options.insert_at) fail('invalid');
+      const position = options.insert_before !== undefined ? options.insert_before
+        : options.insert_at === undefined ? 'end' : options.insert_at;
+      if (position !== 'end' && !Number.isSafeInteger(position)) fail('invalid');
+      const messages = await chatSnapshot('insertMessage');
+      const beforeIndex = position === 'end' ? messages.length : messageIndex(position, messages.length, true);
+      const inserts = values.map(value => {
+        exactOptions(value, ['role', 'is_hidden', 'message', 'name', 'data', 'extra']);
+        if (hasOwn(value, 'name') || hasOwn(value, 'data') || hasOwn(value, 'extra')) fail('unsupported');
+        if (Object.keys(value).some(key => !['role', 'is_hidden', 'message'].includes(key)) ||
+            !['system', 'assistant', 'user'].includes(value.role) || typeof value.message !== 'string' ||
+            value.message.length > 65536 || hasOwn(value, 'is_hidden') && typeof value.is_hidden !== 'boolean') fail('invalid');
+        return {
+          id: temporaryMessageId(), role: value.role, text: value.message,
+          swipeIndex: 0, hidden: value.is_hidden ?? false, swipes: [value.message],
+        };
+      });
+      for (let offset = inserts.length - 1; offset >= 0; offset--) {
+        await chatSdk.insertMessage(inserts[offset], beforeIndex);
+        check();
+      }
+    },
+    deleteChatMessages: async (...args) => {
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      const indices = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['refresh']);
+      requireRefresh(options);
+      const messages = await chatSnapshot('deleteMessage'), seen = new Set();
+      const ids = indices.map(value => {
+        const index = messageIndex(value, messages.length);
+        if (seen.has(index)) fail('invalid');
+        seen.add(index);
+        return messages[index].id;
+      });
+      for (const id of ids) {
+        await chatSdk.deleteMessage(id);
+        check();
+      }
+    },
+    rotateChatMessages: async (...args) => {
+      if (args.length < 3 || args.length > 4) fail('invalid');
+      const withOffset = typeof args[2] === 'object' && args[2] !== null;
+      if (withOffset && args.length !== 3) fail('invalid');
+      const options = exactOptions(withOffset ? args[2] : args[3] === undefined ? {} : args[3],
+        withOffset ? ['by', 'refresh'] : ['refresh']);
+      requireRefresh(options);
+      if (withOffset && !Number.isSafeInteger(options.by)) fail('invalid');
+      const messages = await chatSnapshot('deleteMessage', 'insertMessage');
+      const begin = messageIndex(args[0], messages.length, true);
+      const end = messageIndex(args[withOffset ? 1 : 2], messages.length, true);
+      const middle = withOffset ? begin : messageIndex(args[1], messages.length, true);
+      if (begin > middle || middle > end) fail('invalid');
+      const length = end - begin;
+      if (length < 2) return;
+      const by = withOffset ? options.by : begin - middle;
+      const offset = ((by % length) + length) % length;
+      if (!offset) return;
+      const selected = messages.slice(begin, end);
+      const moved = [...selected.slice(length - offset), ...selected.slice(0, length - offset)];
+      if (moved.some(message => message.toolCalls?.length || message.toolCallId != null ||
+          message.toolName != null || message.providerParts?.length)) fail('unsupported');
+      for (const message of selected) {
+        await chatSdk.deleteMessage(message.id);
+        check();
+      }
+      for (let offset = 0; offset < moved.length; offset++) {
+        const message = moved[offset];
+        await chatSdk.insertMessage(message, begin + offset);
+        check();
+      }
     },
     reloadIframe: () => { check(); window.location.reload(); },
     errorCatched: callback => {
@@ -303,8 +536,7 @@ function installHelper(installScope) {
     },
   };
   // 同步旧 API 依赖宿主尚未公开的完整镜像，不能用 Promise 或空集合替代原返回契约。
-  const missing = `getChatMessages setChatMessages setChatMessage createChatMessages deleteChatMessages rotateChatMessages
-getLastMessageId getVariables getAllVariables replaceVariables insertOrAssignVariables insertVariables updateVariablesWith
+  const missing = `getVariables getAllVariables replaceVariables insertOrAssignVariables insertVariables updateVariablesWith
  deleteVariable registerVariableSchema getCharData getChatHistoryBrief getChatHistoryDetail getCurrentCharacterName
 getCurrentCharacterId getCurrentPersonaName getCurrentPersonaId getCharAvatarPath getPersonaAvatarPath createOrReplaceCharacter
 updateCharacterWith createPersona createOrReplacePersona getPresetCatalog createPreset createOrReplacePreset replacePreset
