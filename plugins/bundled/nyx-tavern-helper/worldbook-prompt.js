@@ -3,6 +3,12 @@ import {activateWorldbook} from './worldbook-engine.js';
 import {worldbookDto} from './resources.js';
 
 const prefix = 'tavern-worldbook:';
+const enginePositions = new Map([
+  ['before_char_defs', 'beforePrompt'], ['after_char_defs', 'afterPrompt'],
+  ['before_example_messages', 5], ['after_example_messages', 6],
+  ['examplesTop', 5], ['examplesBottom', 6],
+]);
+const budgetLimit = (value, fallback) => Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
 const sameTurn = (left, right) => left && right && left.userText === right.userText &&
   left.generationMode === right.generationMode && left.messageCount === right.messageCount;
 function keyPart(value) {
@@ -46,6 +52,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
     process({fragments}, guard, signal) {
       const currentSerial = ++serial;
       return enqueue(async () => {
+        const result = {fragments, unappliedEntryIds: []};
         const check = () => {
           guard?.();
           if (!isCurrent() || currentSerial !== serial || signal?.aborted) throw new Error('stale_context');
@@ -55,13 +62,13 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           check();
           await clear();
           check();
-          if (ownedKeys.size) return fragments;
+          if (ownedKeys.size) return result;
           const [settings, turn] = await Promise.all([sdk.settings.read(), sdk.chat.turn()]);
           check();
-          if (settings.semanticsTakeover === false || !turn || !cardId()) return fragments;
+          if (settings.semanticsTakeover === false || !turn || !cardId()) return result;
           const [messages, selection] = await Promise.all([sdk.chat.readMessages(1024), sdk.resources.selection()]);
           check();
-          if (selection.characterId !== cardId()) return fragments;
+          if (selection.characterId !== cardId()) return result;
           if (effectsCard !== selection.characterId) { effectsCard = selection.characterId; effects.clear(); }
           const sessionIds = selection.worldbookIds ?? [];
           const ids = [...new Set([
@@ -74,15 +81,20 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             check();
             if (document) entries.push(...worldbookDto(document)
               .filter(entry => typeof entry.content === 'string' && encoder.encode(JSON.stringify(entry.content)).length <= 60 * 1024)
-              .map(entry => ({...entry, bookId: id})));
+              .map(entry => ({...entry, bookId: id, position: {...entry.position,
+                type: enginePositions.get(entry.position.type) ?? entry.position.type}})));
           }
           const history = scanHistory(messages, turn);
           const scanSettings = selection.worldbookSettings?.effective ?? selection.worldbookSettings ?? {};
+          const characterLimit = Math.min(budgetLimit(settings.worldbookBudget, 32768),
+            budgetLimit(scanSettings.characterBudget, 65536), 65536);
+          const tokenLimit = Math.min(budgetLimit(settings.worldbookTokenBudget, 8192),
+            budgetLimit(scanSettings.tokenBudget, 65536), 65536);
           const pendingEffects = new Map(effects);
           // sdk.settings 键：semanticsTakeover 默认开启，显式 false 关闭；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
           // worldbookRecursive=true、worldbookMaxRecursionDepth=8、worldbookMinActivations=0、worldbookMinActivationsDepthMax=0。
           const blocks = activateWorldbook(entries, history.messages, history.userText, {
-            scanDepth: settings.worldbookScanDepth ?? scanSettings.scanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
+            scanDepth: settings.worldbookScanDepth ?? scanSettings.scanDepth, budget: 1000000,
             recursive: settings.worldbookRecursive ?? scanSettings.recursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
             caseSensitive: settings.worldbookCaseSensitive ?? settings.case_sensitive ?? scanSettings.caseSensitive,
             matchWholeWords: settings.worldbookMatchWholeWords ?? settings.match_whole_words ?? scanSettings.matchWholeWords,
@@ -91,20 +103,29 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             minimumDepthMax: settings.worldbookMinActivationsDepthMax ?? settings.max_depth ?? scanSettings.minimumDepthMax,
             state: pendingEffects, turn: turn.messageCount, seed: Math.random(),
           });
-          const latest = await sdk.resources.selection();
-          check();
-          if (JSON.stringify(selection) !== JSON.stringify(latest)) return fragments;
-          const tokenLimit = Math.max(0, Number(settings.worldbookTokenBudget ?? 8192));
-          let usedTokens = 0;
-          const kept = [];
+          let usedCharacters = Math.max(0, blocks.length - 1), usedTokens = 0;
+          const measured = [];
           for (const block of blocks) {
             let tokens;
             try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
+            check();
             if (!Number.isFinite(tokens) || tokens < 0) tokens = Math.ceil(block.text.length / 4);
-            if (usedTokens + tokens > tokenLimit) break;
+            usedCharacters += block.text.length;
             usedTokens += tokens;
-            kept.push(block);
+            measured.push({block, tokens});
           }
+          const discarded = new Set();
+          for (const {block, tokens} of measured.slice().sort((left, right) => left.block.order - right.block.order)) {
+            if (usedCharacters <= characterLimit && usedTokens <= tokenLimit) break;
+            discarded.add(block);
+            result.unappliedEntryIds.push(block.entryId);
+            usedCharacters -= block.text.length + (discarded.size < blocks.length ? 1 : 0);
+            usedTokens -= tokens;
+          }
+          const latest = await sdk.resources.selection();
+          check();
+          if (JSON.stringify(selection) !== JSON.stringify(latest)) return result;
+          const kept = blocks.filter(block => !discarded.has(block));
           for (const block of kept) {
             if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
             check();
@@ -112,7 +133,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             ownedKeys.add(key);
             inserted.push(key);
             await sdk.prompt.inject({key, content: block.text, position: block.position,
-              role: block.role, depth: block.depth, order: block.order, ephemeral: true});
+              role: block.position === 'inChat' ? block.role : 'system', depth: block.depth, order: block.order, ephemeral: true});
             check();
           }
           if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
@@ -126,7 +147,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
           }
         }
-        return fragments;
+        return result;
       });
     },
   };
