@@ -224,16 +224,75 @@ function installHelper(installScope) {
     if (!Array.isArray(names)) fail('invalid_response');
     return Array.from(names, resourceName);
   };
+  const requireResourcesSdk = (...methods) => {
+    check();
+    if (!resourcesSdk || methods.some(method => typeof resourcesSdk[method] !== 'function')) fail('unsupported');
+  };
+  const resourceCatalogSnapshot = async (scope = 'global') => {
+    requireResourcesSdk('catalog');
+    const catalog = record(await resourcesSdk.catalog({scope}));
+    check();
+    const catalogRevision = catalog.catalogRevision ?? catalog.revision;
+    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0 || !Array.isArray(catalog.resources)) fail('invalid_response');
+    const resources = catalog.resources.map(item => {
+      record(item);
+      textValue(item.id, 256);
+      resourceName(item.name);
+      return {...item};
+    });
+    return {catalogRevision, resources};
+  };
+  const namedWorldbook = (catalog, name) => {
+    resourceName(name);
+    const matches = catalog.resources.filter(item => item.kind === 'worldbook' && item.name === name);
+    if (matches.length > 1) fail('conflict');
+    return matches[0] ?? null;
+  };
+  const boundWorldbookNames = names => {
+    const result = worldbookNames(names);
+    if (result.length > 128 || new Set(result).size !== result.length) fail('invalid');
+    return result;
+  };
+  const characterWorldbooks = value => {
+    const bindings = exactOptions(value, ['primary', 'additional']);
+    return {primary: bindings.primary == null ? null : resourceName(bindings.primary),
+      additional: boundWorldbookNames(bindings.additional ?? [])};
+  };
+  const worldbookIds = (catalog, names) => boundWorldbookNames(names).map(name => {
+    const item = namedWorldbook(catalog, name);
+    if (!item) fail('not_found');
+    return item.id;
+  });
+  const worldbookNamesForIds = (catalog, ids) => {
+    if (!Array.isArray(ids) || ids.length > 128) fail('invalid_response');
+    return ids.map(id => {
+      textValue(id, 256);
+      const item = catalog.resources.find(resource => resource.kind === 'worldbook' && resource.id === id);
+      if (!item) fail('not_found');
+      return item.name;
+    });
+  };
+  const chatWorldbookName = names => {
+    if (names == null) return null;
+    const values = boundWorldbookNames(names);
+    if (values.length > 1) fail('unsupported');
+    return values[0] ?? null;
+  };
+  const resourceSelection = async () => {
+    requireResourcesSdk('selection');
+    const selection = jsonRecord(await resourcesSdk.selection());
+    check();
+    if (!Number.isSafeInteger(selection.sessionRevision) || selection.sessionRevision < 0) fail('invalid_response');
+    return selection;
+  };
   const worldbookCatalog = async () => {
     const result = await request('worldbook.names');
     let names = worldbookNames(result);
     let catalogRevision = Array.isArray(result) ? undefined : result.catalogRevision;
     if (catalogRevision == null) {
-      const snapshot = record(await request('resource.snapshot'));
-      const catalog = record(record(snapshot.catalog).global);
-      catalogRevision = catalog.catalogRevision ?? catalog.revision;
-      if (!Array.isArray(catalog.resources)) fail('invalid_response');
-      names = Array.from(catalog.resources, record).filter(item => item.kind === 'worldbook')
+      const catalog = await resourceCatalogSnapshot();
+      catalogRevision = catalog.catalogRevision;
+      names = catalog.resources.filter(item => item.kind === 'worldbook')
         .map(item => resourceName(item.name));
     }
     if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0) fail('invalid_response');
@@ -253,6 +312,135 @@ function installHelper(installScope) {
   const writeWorldbook = (method, name, entries, catalog) => request(method, {
     name, entries, expectedCatalogRevision: catalog.catalogRevision,
   });
+  const lorebookFields = ['uid', 'display_index', 'comment', 'enabled', 'type', 'position', 'depth', 'order',
+    'probability', 'keys', 'logic', 'filters', 'scan_depth', 'case_sensitive', 'match_whole_words', 'use_group_scoring',
+    'automation_id', 'exclude_recursion', 'prevent_recursion', 'delay_until_recursion', 'content', 'group',
+    'group_prioritized', 'group_weight', 'sticky', 'cooldown', 'delay'];
+  const lorebookUid = uid => {
+    if (!Number.isSafeInteger(uid) || uid < 0) fail('invalid');
+    return uid;
+  };
+  const lorebookValues = values => worldbookEntries(values).map(value => {
+    exactOptions(value, lorebookFields);
+    if (hasOwn(value, 'uid')) lorebookUid(value.uid);
+    if (hasOwn(value, 'display_index')) lorebookUid(value.display_index);
+    return value;
+  });
+  const outputLorebookEntry = (entry, index) => {
+    const strategy = record(entry.strategy), position = record(entry.position), extra = entry.extra ?? {};
+    return {uid: entry.uid, display_index: index, comment: entry.name, enabled: entry.enabled, type: strategy.type,
+      position: position.type === 'at_depth' ? `at_depth_as_${position.role}` : position.type,
+      depth: position.type === 'at_depth' ? position.depth : null, order: position.order, probability: entry.probability,
+      keys: clone(strategy.keys), logic: strategy.keys_secondary.logic, filters: clone(strategy.keys_secondary.keys),
+      scan_depth: strategy.scan_depth, case_sensitive: extra.caseSensitive ?? 'same_as_global',
+      match_whole_words: extra.matchWholeWords ?? 'same_as_global', use_group_scoring: extra.useGroupScoring ?? false,
+      automation_id: extra.automationId || null, exclude_recursion: entry.recursion.prevent_incoming,
+      prevent_recursion: entry.recursion.prevent_outgoing, delay_until_recursion: entry.recursion.delay_until ?? false,
+      content: entry.content, group: extra.group ?? '', group_prioritized: extra.groupOverride ?? false,
+      group_weight: extra.groupWeight ?? 100, sticky: entry.effect.sticky, cooldown: entry.effect.cooldown, delay: entry.effect.delay};
+  };
+  const inputLorebookEntry = (value, uid, baseline) => {
+    const next = baseline ? clone(baseline) : {uid, name: '', enabled: true,
+      strategy: {type: 'selective', keys: [], keys_secondary: {logic: 'and_any', keys: []}, scan_depth: 'same_as_global'},
+      position: {type: 'before_character_definition', role: 'system', depth: 4, order: 100},
+      content: '', probability: 100, recursion: {prevent_incoming: false, prevent_outgoing: false, delay_until: null},
+      effect: {sticky: null, cooldown: null, delay: null}, extra: {}};
+    next.uid = lorebookUid(uid);
+    const integer = (item, maximum) => {
+      if (!Number.isSafeInteger(item) || item < 0 || item > maximum) fail('invalid');
+      return item;
+    };
+    const boolean = item => { if (typeof item !== 'boolean') fail('invalid'); return item; };
+    const strings = item => {
+      if (!Array.isArray(item) || item.length > 1000) fail('invalid');
+      return item.map(text => textValue(text, 65536, true));
+    };
+    for (const [source, target] of Object.entries({comment: 'name', content: 'content', enabled: 'enabled', probability: 'probability'})) {
+      if (!hasOwn(value, source)) continue;
+      next[target] = source === 'enabled' ? boolean(value[source]) : source === 'probability'
+        ? integer(value[source], 100) : textValue(value[source], source === 'content' ? 32768 : 65536, true);
+    }
+    if (hasOwn(value, 'type')) {
+      if (!['constant', 'selective', 'vectorized'].includes(value.type)) fail('invalid');
+      next.strategy.type = value.type;
+    }
+    if (hasOwn(value, 'keys')) next.strategy.keys = strings(value.keys);
+    if (hasOwn(value, 'filters')) next.strategy.keys_secondary.keys = strings(value.filters);
+    if (hasOwn(value, 'logic')) {
+      if (!['and_any', 'and_all', 'not_any', 'not_all'].includes(value.logic)) fail('invalid');
+      next.strategy.keys_secondary.logic = value.logic;
+    }
+    if (hasOwn(value, 'scan_depth')) next.strategy.scan_depth = value.scan_depth === 'same_as_global'
+      ? value.scan_depth : integer(value.scan_depth, 1000);
+    if (hasOwn(value, 'position')) {
+      const match = /^at_depth_as_(system|user|assistant)$/.exec(value.position);
+      if (match) { next.position.type = 'at_depth'; next.position.role = match[1]; }
+      else {
+        if (!['before_character_definition', 'after_character_definition', 'before_example_messages', 'after_example_messages',
+          'before_author_note', 'after_author_note', 'outlet'].includes(value.position)) fail('invalid');
+        next.position.type = value.position;
+      }
+    }
+    if (hasOwn(value, 'depth') && value.depth !== null) next.position.depth = integer(value.depth, 999);
+    if (hasOwn(value, 'order')) next.position.order = integer(value.order, 99999);
+    for (const [source, target] of Object.entries({exclude_recursion: 'prevent_incoming', prevent_recursion: 'prevent_outgoing'})) {
+      if (hasOwn(value, source)) next.recursion[target] = boolean(value[source]);
+    }
+    if (hasOwn(value, 'delay_until_recursion')) next.recursion.delay_until = value.delay_until_recursion === false ? null
+      : value.delay_until_recursion === true ? 1 : integer(value.delay_until_recursion, 10000);
+    for (const field of ['sticky', 'cooldown', 'delay']) {
+      if (hasOwn(value, field)) next.effect[field] = value[field] === null ? null : integer(value[field], 10000);
+    }
+    next.extra ??= {};
+    for (const [source, target] of Object.entries({case_sensitive: 'caseSensitive', match_whole_words: 'matchWholeWords'})) {
+      if (hasOwn(value, source)) next.extra[target] = value[source] === 'same_as_global' ? null : boolean(value[source]);
+    }
+    if (hasOwn(value, 'use_group_scoring')) {
+      if (value.use_group_scoring === 'same_as_global') fail('unsupported');
+      next.extra.useGroupScoring = boolean(value.use_group_scoring);
+    }
+    if (hasOwn(value, 'automation_id')) next.extra.automationId = value.automation_id === null
+      ? '' : textValue(value.automation_id, 65536, true);
+    if (hasOwn(value, 'group')) next.extra.group = textValue(value.group, 65536, true);
+    if (hasOwn(value, 'group_prioritized')) next.extra.groupOverride = boolean(value.group_prioritized);
+    if (hasOwn(value, 'group_weight')) next.extra.groupWeight = integer(value.group_weight, 10000);
+    return next;
+  };
+  const readLorebook = async (name, write = false) => {
+    resourceName(name);
+    const current = record(await request('worldbook.get', {name}));
+    const entries = worldbookEntries(current.entries), ids = new Set();
+    for (const entry of entries) {
+      lorebookUid(entry.uid);
+      if (ids.has(entry.uid)) fail('invalid_response');
+      ids.add(entry.uid);
+    }
+    const expected = current.expected == null ? null : jsonRecord(current.expected);
+    if (write && expected == null) fail('unsupported');
+    return {entries, expected};
+  };
+  const orderLorebookEntries = rows => rows.sort((left, right) => left.order - right.order || left.index - right.index)
+    .map(row => row.entry);
+  const replaceLorebookValues = (values, current) => {
+    const reserved = new Set([...current.entries.map(entry => entry.uid), ...values.filter(value => hasOwn(value, 'uid')).map(value => value.uid)]);
+    const assigned = new Set();
+    let nextUid = 0;
+    return orderLorebookEntries(values.map((value, index) => {
+      while (reserved.has(nextUid)) nextUid++;
+      const uid = hasOwn(value, 'uid') ? value.uid : nextUid++;
+      if (assigned.has(uid)) fail('invalid');
+      reserved.add(uid);
+      assigned.add(uid);
+      return {entry: inputLorebookEntry(value, uid, current.entries.find(entry => entry.uid === uid)),
+        order: value.display_index ?? index, index};
+    }));
+  };
+  const writeLorebook = async (name, entries, current) => {
+    check();
+    if (entries.length > 1000) fail('invalid');
+    await request('worldbook.replace', {name, entries, expected: current.expected});
+    return entries.map(outputLorebookEntry);
+  };
   const resourceData = async (method, name = 'current') => {
     try {
       const result = await request(method, {name});
@@ -340,10 +528,72 @@ function installHelper(installScope) {
       if (name == null) return null;
       resourceName(name);
     }
-    const matches = catalog.items.filter(item => item.id === name || item.name === name ||
+    const ids = catalog.items.filter(item => item.id === name || kind === 'character' && `${item.id}.png` === name ||
       kind === 'persona' && item.avatar_id === name);
+    const matches = ids.length ? ids : catalog.items.filter(item => item.name === name);
     if (matches.length > 1) fail('unsupported');
     return matches[0] ?? null;
+  };
+  const readCharacterWorldbooks = async (name = 'current') => {
+    resourceName(name);
+    const bindings = record(await request('worldbook.bindings'));
+    const current = () => characterWorldbooks({primary: bindings.primary, additional: bindings.additional});
+    if (name === 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional')) return current();
+    const characters = await resourceCatalog('character');
+    if (!characters) fail('unsupported');
+    const target = await resourceTarget('character', characters, name);
+    if (!target) fail('not_found');
+    if (name !== 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional') &&
+        (await resourceData('character.get'))?.id === target.id) return current();
+    if (bindings.characters != null) {
+      const all = record(bindings.characters);
+      return characterWorldbooks(hasOwn(all, target.id) ? all[target.id] : {primary: null, additional: []});
+    }
+    requireResourcesSdk('bindings');
+    const shared = record(await resourcesSdk.bindings());
+    check();
+    const catalog = await resourceCatalogSnapshot();
+    if (shared.catalogRevision !== catalog.catalogRevision) fail('conflict');
+    const all = record(shared.characterWorldbookBindings);
+    const value = hasOwn(all, target.id) ? record(all[target.id]) : {primaryId: null, additionalIds: []};
+    return {primary: worldbookNamesForIds(catalog, value.primaryId == null ? [] : [value.primaryId])[0] ?? null,
+      additional: worldbookNamesForIds(catalog, value.additionalIds)};
+  };
+  const writeCharacterWorldbooks = async (name, value, partial = false) => {
+    resourceName(name);
+    const patch = exactOptions(jsonRecord(value), ['primary', 'additional']);
+    if (!partial && (!hasOwn(patch, 'primary') || !hasOwn(patch, 'additional'))) fail('invalid');
+    if (hasOwn(patch, 'primary') && patch.primary !== null) resourceName(patch.primary);
+    if (hasOwn(patch, 'additional')) boundWorldbookNames(patch.additional);
+    requireResourcesSdk('setCharacterBindings');
+    if (partial && !Object.keys(patch).length) return;
+    let characterId, primaryId = null, additionalIds = [], selection, shared;
+    if (partial) {
+      requireResourcesSdk('bindings');
+      selection = await resourceSelection();
+      characterId = textValue(selection.characterId, 256);
+      primaryId = selection.characterWorldbookId ?? null;
+      additionalIds = selection.characterAdditionalWorldbookIds;
+      shared = record(await resourcesSdk.bindings());
+      check();
+    } else {
+      const characters = await resourceCatalog('character');
+      if (!characters) fail('unsupported');
+      const target = await resourceTarget('character', characters, name);
+      if (!target) fail('not_found');
+      characterId = target.id;
+    }
+    const catalog = await resourceCatalogSnapshot();
+    if (partial) {
+      if (shared.catalogRevision !== catalog.catalogRevision ||
+          JSON.stringify(selection) !== JSON.stringify(await resourceSelection())) fail('conflict');
+      if (primaryId !== null) worldbookNamesForIds(catalog, [primaryId]);
+      worldbookNamesForIds(catalog, additionalIds);
+    }
+    if (hasOwn(patch, 'primary')) primaryId = patch.primary === null ? null : worldbookIds(catalog, [patch.primary])[0];
+    if (hasOwn(patch, 'additional')) additionalIds = worldbookIds(catalog, patch.additional);
+    await resourcesSdk.setCharacterBindings(characterId, {primaryId, additionalIds, expectedCatalogRevision: catalog.catalogRevision});
+    check();
   };
   const personaWriteTarget = async args => {
     check();
@@ -440,6 +690,42 @@ function installHelper(installScope) {
       enabled: rule.enabled, runOnEdit: rule.run_on_edit, literalReplacement: previous?.literalReplacement ?? false,
       macros: previous?.macros ?? 'none', minDepth: rule.min_depth, maxDepth: rule.max_depth};
   });
+  let importedRegexSequence = 0;
+  const importTavernRegex = async args => {
+    check();
+    if (args.length !== 2) fail('invalid');
+    const [fileName, content] = args;
+    textValue(fileName, 512);
+    if (!fileName.trim() || /[\x00-\x1f\x7f]/.test(fileName)) fail('invalid');
+    textValue(content, 1024 * 1024);
+    let parsed;
+    try { parsed = JSON.parse(content); } catch (_) { return false; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.findRegex !== 'string' || !parsed.findRegex) return false;
+    const source = jsonRecord(parsed), snapshot = await regexSnapshot(true);
+    if (snapshot.rules.length >= 128) fail('invalid');
+    let id;
+    do { id = `regex_${Date.now().toString(36)}_${(++importedRegexSequence).toString(36)}`; }
+    while (snapshot.rules.some(rule => rule.id === id));
+    const placements = Array.isArray(source.placement) ? source.placement.filter(Number.isSafeInteger) : [];
+    const retired = placements.includes(0);
+    const rule = tavernRegexes([{id, script_name: fileName, enabled: source.disabled !== true,
+      find_regex: source.findRegex, replace_string: source.replaceString ?? '',
+      trim_strings: Array.isArray(source.trimStrings) ? [...new Set(source.trimStrings.filter(item =>
+        typeof item === 'string' && item && !item.includes('\0')))] : [],
+      source: Object.fromEntries(Object.entries(regexCodes).map(([key, code]) =>
+        [key, placements.includes(code) || retired && placements.length === 1 && [1, 2, 5].includes(code)])),
+      destination: {display: retired || source.markdownOnly === true, prompt: retired || source.promptOnly === true},
+      run_on_edit: source.runOnEdit === true,
+      min_depth: source.minDepth == null || source.minDepth < 0 ? null : source.minDepth,
+      max_depth: source.maxDepth == null || source.maxDepth < 0 ? null : source.maxDepth}])[0];
+    const imported = inputRegexes([rule], snapshot)[0];
+    imported.macros = source.substituteRegex === true || source.substituteRegex === 1 ? 'raw'
+      : source.substituteRegex === 2 ? 'escaped' : 'none';
+    imported.scriptSource = {document: JSON.stringify({...source, id, scriptName: fileName}), fallbackName: fileName};
+    await regexSdk.replace([...snapshot.rules, imported], snapshot.revision);
+    check();
+    return true;
+  };
   const formatRegexText = async (text, source, destination, depth) => {
     check();
     try {
@@ -635,6 +921,7 @@ function installHelper(installScope) {
   const currentScope = scope => {
     if (scope !== 'current') fail('unsupported');
   };
+  let chatWorldbookQueue = Promise.resolve(), chatWorldbookSequence = 0;
   const scriptScope = option => {
     if (!option || option.type !== 'character' || Object.keys(option).some(key => key !== 'type')) fail('unsupported');
     scriptId();
@@ -1095,7 +1382,45 @@ function installHelper(installScope) {
     },
     rebindChatWorldbook: async (chat = 'current', name) => {
       currentScope(chat);
-      await request('worldbook.bindChat', {name});
+      if (name !== null) resourceName(name);
+      requireResourcesSdk('setSelection');
+      const selection = await resourceSelection();
+      const catalog = await resourceCatalogSnapshot('session');
+      const ids = name === null ? [] : worldbookIds(catalog, [name]);
+      await resourcesSdk.setSelection({worldbookIds: ids}, {expectedSessionRevision: selection.sessionRevision});
+      check();
+    },
+    getOrCreateChatWorldbook: (...args) => {
+      check();
+      if (args.length > 2) fail('invalid');
+      currentScope(args[0] === undefined ? 'current' : args[0]);
+      const requestedName = args[1] === undefined ? undefined : resourceName(args[1]);
+      const operation = chatWorldbookQueue.then(async () => {
+        const selection = await resourceSelection(), catalog = await resourceCatalogSnapshot('session');
+        const current = chatWorldbookName(worldbookNamesForIds(catalog, selection.worldbookIds));
+        if (current !== null) return current;
+        requireResourcesSdk('setSelection');
+        let name = requestedName ?? `Chat ${Date.now()}-${++chatWorldbookSequence}`;
+        if (requestedName === undefined) {
+          while (namedWorldbook(catalog, name)) name = `Chat ${Date.now()}-${++chatWorldbookSequence}`;
+        }
+        let item = namedWorldbook(catalog, name);
+        if (!item) {
+          requireResourcesSdk('create');
+          const global = await resourceCatalogSnapshot();
+          if (namedWorldbook(global, name)) fail('conflict');
+          const document = record(await resourcesSdk.create('worldbook', {name, entries: []},
+            {scope: 'global', expectedCatalogRevision: global.catalogRevision}));
+          check();
+          item = record(document.content);
+          textValue(item.id, 256);
+        }
+        await resourcesSdk.setSelection({worldbookIds: [item.id]}, {expectedSessionRevision: selection.sessionRevision});
+        check();
+        return name;
+      });
+      chatWorldbookQueue = operation.catch(() => {});
+      return operation;
     },
     getTavernRegexes: async (...args) => {
       check();
@@ -1129,6 +1454,7 @@ function installHelper(installScope) {
       check();
       return outputRegexes(rules, option.legacy);
     },
+    importRawTavernRegex: (...args) => importTavernRegex(args),
     formatAsDisplayedMessage: formatDisplayedMessage,
     formatAsTavernRegexedString: formatTavernRegex,
     substitudeMacros: substituteMacros,
@@ -1399,6 +1725,52 @@ function installHelper(installScope) {
       }
       return values;
     },
+    generate: (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string') fail('invalid');
+      return window.Nyx.generation.legacy.generate(args[0]);
+    },
+    generateRaw: (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      return window.Nyx.generation.legacy.generateRaw(record(args[0]));
+    },
+    stopGenerationById: (...args) => {
+      check();
+      if (args.length > 1) fail('invalid');
+      return window.Nyx.generation.legacy.stopGenerationById(args[0]);
+    },
+    stopAllGeneration: (...args) => {
+      check();
+      if (args.length) fail('invalid');
+      return window.Nyx.generation.legacy.stopAllGeneration();
+    },
+    injectPrompts: async (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2 || !Array.isArray(args[0])) fail('invalid');
+      for (const entry of args[0]) {
+        record(entry);
+        await window.Nyx.prompt.inject({
+          id: entry.id,
+          content: entry.content,
+          position: entry.position,
+          depth: entry.depth,
+          role: entry.role,
+        });
+      }
+      return true;
+    },
+    uninjectPrompts: async (...args) => {
+      check();
+      if (args.length !== 1 || !Array.isArray(args[0])) fail('invalid');
+      for (const id of args[0]) await window.Nyx.prompt.uninject(id);
+      return true;
+    },
+    substituteMacros: async (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
+      return request('macro.expand', {text: args[0]});
+    },
     registerMacroLike: async (...args) => {
       check();
       if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string') fail('invalid');
@@ -1475,47 +1847,115 @@ function installHelper(installScope) {
       return true;
     },
     getWorldbookNames: async () => worldbookNames(await request('worldbook.names')),
-    getChatWorldbookName: async () => {
-      check();
-      return (await request('worldbook.bindings')).chat ?? null;
+    getGlobalWorldbookNames: async () => boundWorldbookNames(record(await request('worldbook.bindings')).global),
+    getChatWorldbookName: async (chat = 'current') => {
+      currentScope(chat);
+      return chatWorldbookName(record(await request('worldbook.bindings')).chat);
     },
-    getCharWorldbookNames: async name => {
+    getCharWorldbookNames: (name = 'current') => readCharacterWorldbooks(name),
+    rebindGlobalWorldbooks: async names => {
+      const values = boundWorldbookNames(names);
+      requireResourcesSdk('setGlobalBindings');
+      const catalog = await resourceCatalogSnapshot();
+      await resourcesSdk.setGlobalBindings(worldbookIds(catalog, values), {expectedCatalogRevision: catalog.catalogRevision});
       check();
-      const bindings = await request('worldbook.bindings');
-      const target = name || 'current';
-      const characters = bindings.characters || {};
-      return characters[target] ?? (target === 'current' ? bindings.character ?? null : null);
     },
-    getLorebooks: async name => (await request('worldbook.get', {name})).entries,
-    getLorebookEntries: (name, filter) => request('worldbook.get', {name}).then(result => filter
-      ? result.entries.filter(entry => Object.entries(filter).every(([key, value]) => entry[key] === value))
-      : result.entries),
-    setLorebookEntries: async (name, entries) => {
+    rebindCharWorldbooks: (name, bindings) => writeCharacterWorldbooks(name, bindings),
+    setCurrentCharLorebooks: patch => writeCharacterWorldbooks('current', patch, true),
+    getLorebooks: () => api.getWorldbookNames(),
+    getCharLorebooks: async (option = {}) => {
+      const values = exactOptions(option, ['name', 'type']);
+      if (values.type !== undefined && !['all', 'primary', 'additional'].includes(values.type)) fail('invalid');
+      const bindings = await readCharacterWorldbooks(values.name === undefined ? 'current' : values.name);
+      return values.type === 'primary' ? {...bindings, additional: []}
+        : values.type === 'additional' ? {...bindings, primary: null} : bindings;
+    },
+    getCurrentCharPrimaryLorebook: async () => (await readCharacterWorldbooks()).primary,
+    getChatLorebook: () => api.getChatWorldbookName('current'),
+    getOrCreateChatLorebook: name => api.getOrCreateChatWorldbook('current', name),
+    createLorebook: async name => {
+      resourceName(name);
+      requireResourcesSdk('create');
+      const catalog = await resourceCatalogSnapshot();
+      if (namedWorldbook(catalog, name)) return false;
+      await resourcesSdk.create('worldbook', {name, entries: []}, {scope: 'global', expectedCatalogRevision: catalog.catalogRevision});
       check();
-      const current = await request('worldbook.get', {name});
-      await request('worldbook.replace', {name, entries, expected: current.expected});
       return true;
     },
-    createLorebookEntry: async (name, entry) => {
+    deleteLorebook: async name => {
+      resourceName(name);
+      requireResourcesSdk('delete');
+      const catalog = await resourceCatalogSnapshot(), item = namedWorldbook(catalog, name);
+      if (!item) return false;
+      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('invalid_response');
+      await resourcesSdk.delete('worldbook', item.id, {scope: 'global', expectedRevision: item.revision,
+        expectedCatalogRevision: catalog.catalogRevision});
       check();
-      const current = await request('worldbook.get', {name});
-      const uid = Math.max(0, ...current.entries.map(item => Number(item.uid) || 0)) + 1;
-      const next = [...current.entries, {...entry, uid}];
-      await request('worldbook.replace', {name, entries: next, expected: current.expected});
-      return uid;
-    },
-    deleteLorebookEntry: async (name, uid) => {
-      check();
-      const current = await request('worldbook.get', {name});
-      const next = current.entries.filter(entry => Number(entry.uid) !== Number(uid));
-      await request('worldbook.replace', {name, entries: next, expected: current.expected});
       return true;
     },
-    setChatLorebook: async name => {
-      check();
-      await request('worldbook.bindChat', {name});
-      return true;
+    getLorebookEntries: async (name, option = {}) => {
+      const values = exactOptions(option, ['filter']);
+      const filter = values.filter == null || values.filter === 'none' ? null
+        : exactOptions(jsonRecord(values.filter), lorebookFields);
+      const entries = (await readLorebook(name)).entries.map(outputLorebookEntry);
+      return filter === null ? entries : entries.filter(entry => Object.entries(filter).every(([key, value]) =>
+        Array.isArray(entry[key]) ? (Array.isArray(value) ? value : [value]).every(item => entry[key].includes(item))
+          : typeof entry[key] === 'string' && typeof value === 'string' ? entry[key].includes(value) : entry[key] === value));
     },
+    replaceLorebookEntries: async (name, values) => {
+      const entries = lorebookValues(values), current = await readLorebook(name, true);
+      await writeLorebook(name, replaceLorebookValues(entries, current), current);
+    },
+    updateLorebookEntriesWith: async (name, updater) => {
+      check();
+      if (typeof updater !== 'function') fail('invalid');
+      const current = await readLorebook(name, true);
+      const values = lorebookValues(await updater(current.entries.map(outputLorebookEntry)));
+      check();
+      return writeLorebook(name, replaceLorebookValues(values, current), current);
+    },
+    updatelorebookEntriesWith: (name, updater) => api.updateLorebookEntriesWith(name, updater),
+    setLorebookEntries: async (name, values) => {
+      const patches = lorebookValues(values), current = await readLorebook(name, true), byUid = new Map();
+      for (const patch of patches) {
+        lorebookUid(patch.uid);
+        if (byUid.has(patch.uid)) fail('invalid');
+        if (!current.entries.some(entry => entry.uid === patch.uid)) fail('not_found');
+        byUid.set(patch.uid, patch);
+      }
+      const rows = current.entries.map((entry, index) => {
+        const patch = byUid.get(entry.uid);
+        return {entry: patch ? inputLorebookEntry(patch, entry.uid, entry) : entry, order: patch?.display_index ?? index, index};
+      });
+      return writeLorebook(name, orderLorebookEntries(rows), current);
+    },
+    createLorebookEntries: async (name, values) => {
+      const added = lorebookValues(values), current = await readLorebook(name, true);
+      if (current.entries.length + added.length > 1000) fail('invalid');
+      const reserved = new Set(current.entries.map(entry => entry.uid)), newUids = [];
+      const rows = current.entries.map((entry, index) => ({entry, order: index, index}));
+      let nextUid = 0;
+      for (const value of added) {
+        while (reserved.has(nextUid)) nextUid++;
+        const uid = nextUid++, index = rows.length;
+        reserved.add(uid);
+        newUids.push(uid);
+        rows.push({entry: inputLorebookEntry(value, uid), order: value.display_index ?? index, index});
+      }
+      const entries = await writeLorebook(name, orderLorebookEntries(rows), current);
+      return {entries, new_uids: newUids};
+    },
+    createLorebookEntry: async (name, entry = {}) => (await api.createLorebookEntries(name, [entry])).new_uids[0],
+    deleteLorebookEntries: async (name, uids) => {
+      check();
+      if (!Array.isArray(uids) || uids.length > 1000) fail('invalid');
+      const ids = new Set(Array.from(uids, lorebookUid)), current = await readLorebook(name, true);
+      const next = current.entries.filter(entry => !ids.has(entry.uid)), deleted = next.length !== current.entries.length;
+      const entries = deleted ? await writeLorebook(name, next, current) : next.map(outputLorebookEntry);
+      return {entries, delete_occurred: deleted};
+    },
+    deleteLorebookEntry: async (name, uid) => (await api.deleteLorebookEntries(name, [uid])).delete_occurred,
+    setChatLorebook: name => api.rebindChatWorldbook('current', name),
     isInstalledExtension: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
