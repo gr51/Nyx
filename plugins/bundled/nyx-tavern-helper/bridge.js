@@ -1435,6 +1435,7 @@ function installHelper(installScope) {
       await resourcesSdk.setSelection({worldbookIds: ids}, {expectedSessionRevision: selection.sessionRevision});
       check();
     },
+    setChatWorldbook: (...args) => api.setChatLorebook(...args),
     getOrCreateChatWorldbook: (...args) => {
       check();
       if (args.length > 2) fail('invalid');
