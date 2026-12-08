@@ -239,6 +239,75 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _encodeJsonDocument(
           _host.scripts.replace(_string(a, 'scriptId'), _list(a, 'trees')),
         );
+      case 'preset.catalog':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        return _encodeResourceDocument(await _presetCatalog());
+      case 'preset.create':
+      case 'preset.update':
+        const fields = {'name', 'preset', 'presetBytes', 'expectedRevision'};
+        if (a.keys.any((key) => !fields.contains(key)) ||
+            a.containsKey('preset') == a.containsKey('presetBytes')) {
+          throw _failure('invalid_arguments');
+        }
+        final name = _presetName(a);
+        final revision = _resourceRevision(a, 'expectedRevision');
+        final Map<String, Object?> content;
+        try {
+          content = a.containsKey('preset')
+              ? _map(a['preset'])
+              : _decodeResourceContent(a, key: 'presetBytes');
+        } on ResourceCatalogException catch (error) {
+          if (error.issue == ResourceCatalogIssue.corrupt) {
+            throw _failure('invalid_arguments');
+          }
+          rethrow;
+        }
+        if (content.containsKey('name') && content['name'] != name) {
+          throw _failure('invalid_arguments');
+        }
+        if (content.containsKey('revision')) {
+          _resourceRevision(content, 'revision');
+        }
+        final preset = {...content, 'name': name};
+        final NyxPluginResourceDocument document;
+        if (operation == 'preset.create') {
+          document = await _host.resources.create(
+            NyxResourceKind.preset,
+            preset,
+            scope: NyxResourceScope.global,
+            expectedCatalogRevision: revision,
+          );
+        } else {
+          final current = await _presetForWrite(name, revision);
+          if (current == null) throw _failure('resource_conflict');
+          document = await _host.resources.update(
+            NyxResourceKind.preset,
+            _string(current, 'id'),
+            preset,
+            scope: NyxResourceScope.global,
+            expectedRevision: _resourceRevision(current, 'revision'),
+            expectedCatalogRevision: revision,
+          );
+        }
+        _check();
+        return _encodeResourceDocument(document.toJson());
+      case 'preset.delete':
+        if (a.keys.any((key) => key != 'name' && key != 'expectedRevision')) {
+          throw _failure('invalid_arguments');
+        }
+        final name = _presetName(a);
+        final revision = _resourceRevision(a, 'expectedRevision');
+        final current = await _presetForWrite(name, revision);
+        if (current == null) return false;
+        await _host.resources.delete(
+          NyxResourceKind.preset,
+          _string(current, 'id'),
+          scope: NyxResourceScope.global,
+          expectedRevision: _resourceRevision(current, 'revision'),
+          expectedCatalogRevision: revision,
+        );
+        _check();
+        return true;
       case 'personas.current':
         return _encodeJsonDocument(_host.personas.current());
       case 'personas.catalog':
@@ -293,6 +362,42 @@ extension _ScriptData on NyxPluginScriptBridge {
     final document = await value;
     _check();
     return _bytes.encode(utf8.encode(jsonEncode(document)));
+  }
+
+  Future<Map<String, Object?>> _presetCatalog() async {
+    final catalog = await _host.resources.catalog(scope: NyxResourceScope.global);
+    _check();
+    final presets = _list(catalog, 'resources')
+        .map(_map)
+        .where((item) => item['kind'] == 'preset');
+    return {
+      'revision': _resourceRevision(catalog, 'catalogRevision'),
+      'defaultPresetId': catalog['defaultPresetId'],
+      'items': [
+        for (final preset in presets)
+          {
+            'id': _string(preset, 'id'),
+            'name': _string(preset, 'name'),
+            'revision': _resourceRevision(preset, 'revision'),
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, Object?>?> _presetForWrite(
+    String name,
+    int expectedRevision,
+  ) async {
+    final catalog = await _presetCatalog();
+    if (catalog['revision'] != expectedRevision) {
+      throw _failure('resource_conflict');
+    }
+    final matches = [
+      for (final item in _list(catalog, 'items'))
+        if (_map(item)['name'] == name) _map(item),
+    ];
+    if (matches.length > 1) throw _failure('resource_conflict');
+    return matches.firstOrNull;
   }
 
   Future<Object?> _tables(String operation, Map<String, Object?> a) async {
@@ -528,6 +633,15 @@ NyxVariableScope _scope(Map<String, Object?> a) =>
 
 NyxPersonaScope _personaScope(Map<String, Object?> a) =>
     NyxPersonaScope.values.byName(_nullableString(a, 'scope') ?? 'global');
+
+String _presetName(Map<String, Object?> args) {
+  final name = _string(args, 'name');
+  if (name.trim().isEmpty || name.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
+    throw _failure('invalid_arguments');
+  }
+  return name;
+}
+
 NyxPluginMessage _message(Object? value) {
   final a = _map(value);
   return NyxPluginMessage(

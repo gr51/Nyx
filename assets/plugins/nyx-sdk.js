@@ -287,7 +287,10 @@ export function createNyxSdk(transport, legacyGeneration) {
       if (tasks.get(taskId) !== task) throw makeError('cancelled');
     };
     result.then(() => { settled = true; release(); }, () => { settled = true; release(); });
-    Promise.resolve().then(() => encodeBytes(argumentsValue, owned, guard)).then(encoded => {
+    Promise.resolve().then(() => {
+      guard();
+      return options.prepareArguments ? options.prepareArguments(guard) : argumentsValue;
+    }).then(value => encodeBytes(value, owned, guard)).then(encoded => {
       guard();
       const request = direct ? {...encoded, taskId} : {id: taskId, operation, arguments: encoded};
       if (options.callbackLeaseId !== undefined) request.callbackLeaseId = options.callbackLeaseId;
@@ -434,6 +437,30 @@ export function createNyxSdk(transport, legacyGeneration) {
     try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); }
     catch (_) { throw makeError('invalid_response'); }
   };
+  const presetName = name => {
+    if (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name)) {
+      throw makeError('invalid_arguments');
+    }
+    return name;
+  };
+  const presetArguments = (name, preset) => {
+    presetName(name);
+    if (!preset || typeof preset !== 'object' || Array.isArray(preset) ||
+        (Object.getPrototypeOf(preset) !== Object.prototype && Object.getPrototypeOf(preset) !== null)) {
+      throw makeError('invalid_arguments');
+    }
+    return {name, presetBytes: documentBytes(preset)};
+  };
+  const writePreset = (operation, args) => mapTask(startTask(operation, args, undefined, {
+    prepareArguments: async guard => {
+      const catalog = readDocument(await call('preset.catalog'));
+      guard();
+      if (!catalog || !Number.isSafeInteger(catalog.revision) || catalog.revision < 0) {
+        throw makeError('invalid_response');
+      }
+      return {...args, expectedRevision: catalog.revision};
+    },
+  }), readDocument);
 
   // 文本流与结构化终态共享有界消费队列；工具调用只在 done 中交付，不伪装成文字。
   const streamGeneration = (operation, request, taskId, onDelta, onReasoning) => {
@@ -612,6 +639,23 @@ export function createNyxSdk(transport, legacyGeneration) {
           id,
           expectedCatalogRevision: options.expectedCatalogRevision,
         });
+      },
+    },
+    preset: {
+      catalog() { return mapTask(call('preset.catalog'), readDocument); },
+      create(name, preset) {
+        return writePreset('preset.create', presetArguments(name, preset));
+      },
+      update(name, preset, expectedRevision) {
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+          throw makeError('invalid_arguments');
+        }
+        return mapTask(call('preset.update', {
+          ...presetArguments(name, preset), expectedRevision,
+        }), readDocument);
+      },
+      delete(name) {
+        return writePreset('preset.delete', {name: presetName(name)});
       },
     },
     personas: {

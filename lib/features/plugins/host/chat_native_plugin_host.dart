@@ -2711,6 +2711,37 @@ final class ChatNativePluginHost
     checkCurrent: _check,
   );
 
+  Future<void> _checkGlobalPresetName(
+    NyxPluginAccess access,
+    Map<String, Object?> content,
+    int expectedCatalogRevision, {
+    String? id,
+  }) async {
+    _check(access);
+    if (expectedCatalogRevision < 0 ||
+        expectedCatalogRevision > ResourceCatalogLimits.revision) {
+      throw ArgumentError('预设目录修订无效');
+    }
+    final repository = model.resources;
+    if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
+    final catalog = await repository.load();
+    _check(access);
+    final current = id == null
+        ? null
+        : catalog.presets.where((preset) => preset.id == id).firstOrNull;
+    if (catalog.revision != expectedCatalogRevision ||
+        (id != null && current == null)) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+    final name = content.containsKey('name') ? content['name'] : current?.name;
+    if (name is! String || !ResourceCatalogLimits.validStoredLabel(name)) {
+      throw ArgumentError('预设名称无效');
+    }
+    if (catalog.presets.any((preset) => preset.id != id && preset.name == name)) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+  }
+
   @override
   Future<Map<String, Object?>> readResourceCatalog(
     NyxPluginAccess access,
@@ -2739,13 +2770,18 @@ final class ChatNativePluginHost
     Map<String, Object?> content,
     NyxResourceScope scope, {
     required int expectedCatalogRevision,
-  }) => _resourceService.createResourceDocument(
-    access,
-    kind,
-    content,
-    scope,
-    expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) async {
+    if (kind == NyxResourceKind.preset && scope == NyxResourceScope.global) {
+      await _checkGlobalPresetName(access, content, expectedCatalogRevision);
+    }
+    return _resourceService.createResourceDocument(
+      access,
+      kind,
+      content,
+      scope,
+      expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
   Future<NyxPluginResourceDocument> updateResourceDocument(
@@ -2757,16 +2793,26 @@ final class ChatNativePluginHost
     required int expectedRevision,
     required int expectedCatalogRevision,
     void Function(int committedSessionRevision)? onCommitted,
-  }) => _resourceService.updateResourceDocument(
-    access,
-    kind,
-    id,
-    content,
-    scope,
-    expectedRevision: expectedRevision,
-    expectedCatalogRevision: expectedCatalogRevision,
-    onCommitted: onCommitted,
-  );
+  }) async {
+    if (kind == NyxResourceKind.preset && scope == NyxResourceScope.global) {
+      await _checkGlobalPresetName(
+        access,
+        content,
+        expectedCatalogRevision,
+        id: id,
+      );
+    }
+    return _resourceService.updateResourceDocument(
+      access,
+      kind,
+      id,
+      content,
+      scope,
+      expectedRevision: expectedRevision,
+      expectedCatalogRevision: expectedCatalogRevision,
+      onCommitted: onCommitted,
+    );
+  }
 
   @override
   Future<void> deleteResourceDocument(
