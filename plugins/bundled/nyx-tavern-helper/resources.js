@@ -54,6 +54,7 @@ export function characterDto(document, details = {}) {
       : [text(raw.first_mes ?? '', 16 * 1024 * 1024), ...strings(raw.alternate_greetings ?? [], 1000, 16 * 1024 * 1024)],
     extensions: copy(raw.extensions ?? {})};
   if (raw.avatar != null) result.avatar = raw.avatar;
+  if (raw.avatarPath != null || details.avatarPath != null) result.avatar_path = details.avatarPath ?? raw.avatarPath;
   if (own(details, 'worldbook')) result.worldbook = details.worldbook;
   if (own(raw, 'name')) result.name = raw.name;
   if (Array.isArray(result.extensions.regex_scripts)) result.extensions.regex_scripts = result.extensions.regex_scripts.map(regexFromSource);
@@ -89,7 +90,9 @@ export function personaDto(raw) {
   object(raw);
   const position = {inPrompt: 0, atDepth: 4, none: 9}[raw.placement], role = {system: 0, user: 1, assistant: 2}[raw.role];
   if (position === undefined || role === undefined) fail('invalid_response');
-  return {id: raw.id, avatar_id: raw.avatarId, name: raw.name, description: raw.description,
+  return {id: raw.id, avatar_id: raw.avatarId,
+    ...(raw.avatarPath != null ? {avatar_path: raw.avatarPath} : {}),
+    name: raw.name, description: raw.description,
     position, depth: raw.depth, role, is_default: raw.isDefault === true};
 }
 export function personaInput(name, raw) {

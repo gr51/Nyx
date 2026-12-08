@@ -68,7 +68,7 @@ async function resourceSnapshot(context, args) {
     context.check();
     const stored = await context.document('characters.documents.read', {idOrName: row.id});
     if (!stored) fail('conflict');
-    characters.push({...row, dto: characterDto(stored.content), document: stored.content,
+    characters.push({...row, dto: characterDto(stored.content, {avatarPath: row.avatarPath ?? null}), document: stored.content,
       expected: {characterId: stored.characterId, content: stored.content}});
   }
   const metadata = {session, global, selection, bindings, personaCatalog, currentPersona, currentCharacter,
@@ -365,7 +365,8 @@ async function resourceOtherOperation(context, envelope, method, args) {
     case 'character.catalog': keys(args, []); value = await context.document('characters.list'); break;
     case 'character.get': {
       keys(args, ['name']); const stored = await characterDocument(context, args.name ?? 'current');
-      value = {dto: characterDto(stored.content), expected: {characterId: stored.characterId, content: stored.content}}; break;
+      const summary = await context.document('characters.get', {idOrName: stored.characterId});
+      value = {dto: characterDto(stored.content, {avatarPath: summary?.avatarPath ?? null}), expected: {characterId: stored.characterId, content: stored.content}}; break;
     }
     case 'character.create': case 'character.upsert': case 'character.update':
       keys(args, ['name', 'character', 'expected']);

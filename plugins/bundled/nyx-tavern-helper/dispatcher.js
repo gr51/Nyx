@@ -42,7 +42,9 @@ async function dispatch(context, envelope, method, args) {
       const stored = await document('characters.documents.read', {idOrName: text(name, 256, false)});
       if (!stored) fail('not_found');
       const content = object(stored.content);
-      return characterDto(['chara_card_v2', 'chara_card_v3'].includes(content.spec) ? object(content.data) : content);
+      const raw = ['chara_card_v2', 'chara_card_v3'].includes(content.spec) ? object(content.data) : content;
+      const summary = await document('characters.get', {idOrName: text(name, 256, false)});
+      return characterDto(summary?.avatarPath != null ? {...raw, avatarPath: summary.avatarPath} : raw);
     }
     case 'character.create':
     case 'character.update': {

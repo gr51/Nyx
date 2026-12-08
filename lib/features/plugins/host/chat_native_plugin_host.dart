@@ -1308,7 +1308,14 @@ final class ChatNativePluginHost
     final items = await repository.loadImported();
     _check(access);
     return List.unmodifiable([
-      for (final item in items) {'id': item.id, 'name': item.name},
+      for (final item in items)
+        {
+          'id': item.id,
+          'name': item.name,
+          'avatarPath': item.portraitPath == null
+              ? null
+              : 'nyx-asset://characters/${item.id}/portrait.png',
+        },
     ]);
   }
 
@@ -1331,6 +1338,9 @@ final class ChatNativePluginHost
     return {
       'id': matches.single.id,
       'name': matches.single.name,
+      'avatarPath': matches.single.portraitPath == null
+          ? null
+          : 'nyx-asset://characters/${matches.single.id}/portrait.png',
       'description': matches.single.description,
       'personality': matches.single.personality,
       'scenario': matches.single.scenario,
@@ -3421,6 +3431,9 @@ final class ChatNativePluginHost
           'depth': persona.depth,
           'role': persona.role.name,
           'avatarId': persona.avatarId,
+          'avatarPath': persona.avatarId == null
+              ? null
+              : 'nyx-asset://personas/${persona.avatarId}',
           'scope': scope,
           'inherited': inherited,
           'isDefault': isDefault,

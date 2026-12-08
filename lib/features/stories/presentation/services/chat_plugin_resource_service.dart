@@ -824,6 +824,9 @@ final class ChatPluginResourceService
       'depth': value.depth,
       'role': value.role.name,
       'avatarId': value.avatarId,
+      'avatarPath': value.avatarId == null
+          ? null
+          : 'nyx-asset://personas/${value.avatarId}',
       'inherited': model.currentSession!.personaId == null,
       'scope': 'session',
     };
@@ -845,6 +848,9 @@ final class ChatPluginResourceService
       'sessionRevision': session.revision,
       'id': value.id,
       'name': value.name,
+      'avatarPath': value.portraitPath == null
+          ? null
+          : 'nyx-asset://characters/${value.id}/portrait.png',
       'description': own
           ? overrides.description ?? value.description
           : value.description,
