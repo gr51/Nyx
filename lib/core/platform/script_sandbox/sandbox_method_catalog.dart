@@ -131,6 +131,7 @@ abstract final class SandboxMethodCatalog {
       operation: 'worldbook.names',
       androidOperation: true,
       bridgePassthrough: true,
+      surfaceOperation: true,
     ),
     SandboxMethodDefinition(
       'resource.worldbook.characterNames',

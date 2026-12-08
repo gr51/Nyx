@@ -355,6 +355,24 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _encodeJsonDocument(
           _host.scripts.replace(_string(a, 'scriptId'), _list(a, 'trees')),
         );
+      case 'worldbook.names':
+      case 'resource.worldbook.names':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        final catalog = await _host.resources.catalog(
+          scope: NyxResourceScope.global,
+        );
+        _check();
+        return {
+          'names': [
+            for (final resource in _list(catalog, 'resources'))
+              if (_map(resource)['kind'] == 'worldbook')
+                _string(_map(resource), 'name'),
+          ],
+          'catalogRevision': _resourceRevision(
+            catalog,
+            catalog['catalogRevision'] == null ? 'revision' : 'catalogRevision',
+          ),
+        };
       case 'worldbook.create':
       case 'worldbook.upsert':
         const fields = {'name', 'entries', 'expectedCatalogRevision'};
@@ -512,6 +530,16 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _host.personas.delete(
           _string(a, 'idOrName'),
           expectedRevision: _nullableInteger(a, 'expectedRevision'),
+        );
+      case 'persona.default.set':
+        if (a.keys.any((key) => key != 'name' && key != 'expectedRevision')) {
+          throw _failure('invalid_arguments');
+        }
+        return _encodeJsonDocument(
+          _host.personas.setDefault(
+            _nullableString(a, 'name'),
+            expectedRevision: _resourceRevision(a, 'expectedRevision'),
+          ),
         );
       case 'personas.setDefault':
         return _encodeJsonDocument(

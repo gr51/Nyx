@@ -71,11 +71,11 @@ function installHelper(installScope) {
     if (!fileName.trim() || /[\x00-\x1f\x7f]/.test(fileName)) fail('invalid');
     const maximum = 16 * 1024 * 1024;
     if (typeof content !== 'string' && !(content instanceof Uint8Array) || !content.length || content.length > maximum) fail('invalid');
-    if (!resourcesSdk || typeof resourcesSdk.importRaw !== 'function' ||
+    if (typeof window.Nyx?.resources?.importRaw !== 'function' ||
         typeof content === 'string' && typeof TextEncoder !== 'function') fail('unsupported');
     const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content);
     if (bytes.length > maximum) fail('invalid');
-    const receipt = await resourcesSdk.importRaw(kind, fileName, bytes);
+    const receipt = await window.Nyx.resources.importRaw(kind, fileName, bytes);
     check();
     return record(receipt);
   };
@@ -219,6 +219,40 @@ function installHelper(installScope) {
     if (args.length !== 1) fail('invalid');
     return presetRequest('preset.session', args[0]);
   };
+  const worldbookNames = value => {
+    const names = Array.isArray(value) ? value : record(value).names;
+    if (!Array.isArray(names)) fail('invalid_response');
+    return Array.from(names, resourceName);
+  };
+  const worldbookCatalog = async () => {
+    const result = await request('worldbook.names');
+    let names = worldbookNames(result);
+    let catalogRevision = Array.isArray(result) ? undefined : result.catalogRevision;
+    if (catalogRevision == null) {
+      const snapshot = record(await request('resource.snapshot'));
+      const catalog = record(record(snapshot.catalog).global);
+      catalogRevision = catalog.catalogRevision ?? catalog.revision;
+      if (!Array.isArray(catalog.resources)) fail('invalid_response');
+      names = Array.from(catalog.resources, record).filter(item => item.kind === 'worldbook')
+        .map(item => resourceName(item.name));
+    }
+    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0) fail('invalid_response');
+    return {names, catalogRevision};
+  };
+  const worldbookEntries = entries => {
+    if (!Array.isArray(entries) || entries.length > 1000) fail('invalid');
+    return Array.from(entries, jsonRecord);
+  };
+  const readWorldbookForWrite = async name => {
+    resourceName(name);
+    const catalog = await worldbookCatalog();
+    if (!catalog.names.includes(name)) fail('not_found');
+    const current = record(await request('worldbook.get', {name}));
+    return {catalog, entries: worldbookEntries(current.entries)};
+  };
+  const writeWorldbook = (method, name, entries, catalog) => request(method, {
+    name, entries, expectedCatalogRevision: catalog.catalogRevision,
+  });
   const resourceData = async (method, name = 'current') => {
     try {
       const result = await request(method, {name});
@@ -607,8 +641,9 @@ function installHelper(installScope) {
   };
   const supportedMethods = new Set([
     'context.read', 'character.catalog', 'character.get', 'character.create', 'character.update', 'character.delete',
-    'persona.get', 'persona.catalog', 'persona.create', 'persona.update', 'persona.delete', 'persona.session',
+    'persona.get', 'persona.catalog', 'persona.create', 'persona.update', 'persona.delete', 'persona.session', 'persona.default.set',
     'preset.get', 'preset.names', 'preset.session', 'worldbook.names', 'worldbook.get', 'worldbook.replace',
+    'worldbook.create', 'worldbook.upsert', 'worldbook.delete',
     'worldbook.bindings', 'worldbook.bindChat', 'script.read', 'script.info', 'script.replace',
     'display.message', 'models.list', 'macro.expand', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear',
     'file.read', 'file.write', 'file.delete', 'packages.list',
@@ -897,6 +932,15 @@ function installHelper(installScope) {
       const catalog = await request('persona.catalog');
       return request('persona.delete', {name, expectedRevision: catalog.revision});
     },
+    setDefaultPersona: async (name = null) => {
+      check();
+      if (name !== null) resourceName(name);
+      const catalog = await resourceCatalog('persona');
+      if (!catalog) return null;
+      const current = name === null ? null : await resourceTarget('persona', catalog, name);
+      if (name !== null && !current) fail('not_found');
+      await request('persona.default.set', {name: current?.id ?? null, expectedRevision: catalog.revision});
+    },
     getPreset: readPreset,
     getLoadedPresetName: async () => (await readPreset())?.name ?? null,
     getPresetCatalog: async () => (await presetCatalog())?.items ?? [],
@@ -987,16 +1031,67 @@ function installHelper(installScope) {
     setPreset: (...args) => selectPreset(args),
     loadPreset: (...args) => selectPreset(args),
     getWorldbook: async name => (await request('worldbook.get', {name})).entries,
+    createWorldbook: async (name, entries = []) => {
+      check();
+      resourceName(name);
+      const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      if (catalog.names.includes(name)) return false;
+      await writeWorldbook('worldbook.create', name, next, catalog);
+      return true;
+    },
+    createOrReplaceWorldbook: async (name, entries = []) => {
+      check();
+      resourceName(name);
+      const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      await writeWorldbook('worldbook.upsert', name, next, catalog);
+      return !catalog.names.includes(name);
+    },
     replaceWorldbook: async (name, entries) => {
-      const current = await request('worldbook.get', {name});
-      await request('worldbook.replace', {name, entries, expected: current.expected});
+      check();
+      resourceName(name);
+      const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      if (!catalog.names.includes(name)) fail('not_found');
+      await writeWorldbook('worldbook.upsert', name, next, catalog);
     },
     updateWorldbookWith: async (name, updater) => {
       if (typeof updater !== 'function') fail('invalid');
-      const current = await request('worldbook.get', {name});
-      const next = await updater(clone(current.entries));
-      await request('worldbook.replace', {name, entries: next, expected: current.expected});
+      const current = await readWorldbookForWrite(name);
+      const next = worldbookEntries(await updater(clone(current.entries)));
+      await writeWorldbook('worldbook.upsert', name, next, current.catalog);
       return clone(next);
+    },
+    deleteWorldbook: async name => {
+      check();
+      resourceName(name);
+      const catalog = await worldbookCatalog();
+      const result = await request('worldbook.delete', {name, expectedCatalogRevision: catalog.catalogRevision});
+      if (typeof result !== 'boolean') fail('invalid_response');
+      return result;
+    },
+    createWorldbookEntries: async (name, entries) => {
+      const added = worldbookEntries(entries), current = await readWorldbookForWrite(name);
+      const reserved = new Set(current.entries.map(entry => entry.uid));
+      let nextUid = 0;
+      const newEntries = added.map(entry => {
+        while (reserved.has(nextUid)) nextUid++;
+        const uid = nextUid++;
+        reserved.add(uid);
+        return {...entry, uid};
+      });
+      const worldbook = [...current.entries, ...newEntries];
+      await writeWorldbook('worldbook.upsert', name, worldbook, current.catalog);
+      return {worldbook: clone(worldbook), new_entries: clone(newEntries)};
+    },
+    deleteWorldbookEntries: async (name, predicate) => {
+      if (typeof predicate !== 'function') fail('invalid');
+      const current = await readWorldbookForWrite(name), worldbook = [], deletedEntries = [];
+      for (const entry of current.entries) {
+        const remove = predicate(clone(entry));
+        if (typeof remove !== 'boolean') fail('invalid');
+        (remove ? deletedEntries : worldbook).push(entry);
+      }
+      if (deletedEntries.length) await writeWorldbook('worldbook.upsert', name, worldbook, current.catalog);
+      return {worldbook: clone(worldbook), deleted_entries: clone(deletedEntries)};
     },
     rebindChatWorldbook: async (chat = 'current', name) => {
       currentScope(chat);
@@ -1379,7 +1474,7 @@ function installHelper(installScope) {
       await window.Nyx.variables.replaceScope(scope, current);
       return true;
     },
-    getWorldbookNames: () => { check(); return request('worldbook.names'); },
+    getWorldbookNames: async () => worldbookNames(await request('worldbook.names')),
     getChatWorldbookName: async () => {
       check();
       return (await request('worldbook.bindings')).chat ?? null;
@@ -1633,6 +1728,7 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
     [name, Object.freeze({available: status !== 'unsupported', status})])));
   const nyx = Object.freeze({
     apiVersion: '1.0.0',
+    resources: resourcesSdk,
     supports: method => !closed && supportedMethods.has(method),
     call(method, params = {}) {
       if (!supportedMethods.has(method)) fail('unsupported');
