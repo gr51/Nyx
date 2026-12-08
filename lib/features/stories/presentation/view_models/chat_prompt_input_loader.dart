@@ -323,6 +323,9 @@ final class _ChatPromptInputLoader {
       }
     }
     attempt.nativeRules = ruleEvaluation;
+    if (ruleEvaluation != null && ruleEvaluation.before.notices.isNotEmpty) {
+      model._publishNativeRuleNotices(session, ruleEvaluation.before.notices);
+    }
     return (
       variables: ChatPromptVariables(
         snapshot:

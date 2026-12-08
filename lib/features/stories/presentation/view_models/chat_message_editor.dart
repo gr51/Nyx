@@ -168,6 +168,22 @@ final class _ChatMessageEditor {
     model._changed(session);
     final saved = model._trackWrite(model._persistence.save(session));
     model._notify();
+    if (visibility == ChatMessageVisibility.deleted) {
+      final firstTarget = targets.firstOrNull;
+      unawaited(
+        model._evaluateNativeRuleEvent(
+          session,
+          RuleTriggerEvent.messageDeleted,
+          messageId: firstTarget?.turn?.id,
+          swipeIndex: firstTarget?.turn?.selectedReply ?? 0,
+          eventPayload: {
+            'deletedCount': targets.length,
+            if (firstTarget?.turn != null) 'turnId': firstTarget!.turn!.id,
+            if (firstTarget != null) 'part': firstTarget.part.name,
+          },
+        ),
+      );
+    }
     return saved;
   }
 
@@ -296,6 +312,23 @@ final class _ChatMessageEditor {
       }
       session.changed(DateTime.now().toUtc());
       final saved = await model._trackWrite(model._persistence.save(session));
+      if (saved) {
+        unawaited(
+          model._evaluateNativeRuleEvent(
+            session,
+            RuleTriggerEvent.messageEdited,
+            messageText: rewritten,
+            swipeIndex: edit.turn?.selectedReply ?? 0,
+            messageId: edit.record?.id,
+            eventId: 'messageEdited:${session.revision}',
+            eventPayload: {
+              'part': edit.part.name,
+              if (edit.turn != null) 'turnId': edit.turn!.id,
+              if (edit.record != null) 'messageId': edit.record!.id,
+            },
+          ),
+        );
+      }
       return saved
           ? ChatMessageEditResult.saved
           : ChatMessageEditResult.saveFailed;
@@ -371,6 +404,22 @@ final class _ChatMessageEditor {
     session.failure = selected.failure;
     model._changed(session, immediate: true);
     model._notify();
+    unawaited(
+      model._evaluateNativeRuleEvent(
+        session,
+        RuleTriggerEvent.swipeChanged,
+        messageText: selected.assistantText,
+        swipeIndex: selected.selectedReply,
+        messageId: selectedMessage.id,
+        eventId: 'swipeChanged:${session.revision}',
+        eventPayload: {
+          'turnId': selected.id,
+          'messageId': selectedMessage.id,
+          'previousSwipeIndex': previous.selectedReply,
+          'swipeIndex': selected.selectedReply,
+        },
+      ),
+    );
     return true;
   }
 
@@ -388,9 +437,25 @@ final class _ChatMessageEditor {
     session.replaceMessageStream(
       session.messageStream.removeSelectedReply(target.turn!.id),
     );
-    session.failure = session.messageStream.projectTurns().last.failure;
+    final updatedTurn = session.messageStream.projectTurns().last;
+    session.failure = updatedTurn.failure;
     model._changed(session, immediate: true);
     model._notify();
+    unawaited(
+      model._evaluateNativeRuleEvent(
+        session,
+        RuleTriggerEvent.messageDeleted,
+        messageText: updatedTurn.assistantText,
+        swipeIndex: updatedTurn.selectedReply,
+        messageId: target.turn!.id,
+        eventId: 'replyDeleted:${session.revision}',
+        eventPayload: {
+          'turnId': target.turn!.id,
+          'part': 'reply',
+          'swipeIndex': updatedTurn.selectedReply,
+        },
+      ),
+    );
     return true;
   }
 }

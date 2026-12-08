@@ -166,8 +166,11 @@ enum NyxCardStatusHudItemKind {
 
 enum NyxCardStatusHudLayout { column, wrap }
 
+enum NyxCardDiagnosticSeverity { error, warning, info }
+
 /// 原生卡诊断只描述位置和原因，不携带原始节点或会话变量。
 abstract interface class NyxCardNativeDiagnostic {
+  NyxCardDiagnosticSeverity get severity;
   String get path;
   String get message;
 }
@@ -176,10 +179,13 @@ final class NyxCardRulePackDiagnostic implements NyxCardNativeDiagnostic {
   const NyxCardRulePackDiagnostic();
 
   @override
+  NyxCardDiagnosticSeverity get severity => NyxCardDiagnosticSeverity.error;
+
+  @override
   String get path => 'card.native.rulePack';
 
   @override
-  String get message => '规则包格式无效或超出 NyxCard v1 支持范围，未启用卡片规则';
+  String get message => '规则包格式无效或超出 NyxCard 支持范围，未启用卡片规则';
 }
 
 final class NyxCardStatusHudDiagnostic implements NyxCardNativeDiagnostic {
@@ -187,10 +193,19 @@ final class NyxCardStatusHudDiagnostic implements NyxCardNativeDiagnostic {
     required this.code,
     required String path,
     required String message,
-  }) : path = String.fromCharCodes(path.runes.take(160)),
+    NyxCardDiagnosticSeverity? severity,
+  }) : severity =
+           severity ??
+           (code == NyxCardStatusHudDiagnosticCode.nodeLimitReached
+               ? NyxCardDiagnosticSeverity.warning
+               : NyxCardDiagnosticSeverity.error),
+       path = String.fromCharCodes(path.runes.take(160)),
        message = String.fromCharCodes(message.runes.take(160));
 
   final NyxCardStatusHudDiagnosticCode code;
+
+  @override
+  final NyxCardDiagnosticSeverity severity;
 
   /// 文档位置，例如 card.native.statusHud[0].children[1]。
   @override

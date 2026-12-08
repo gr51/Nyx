@@ -60,8 +60,17 @@ final class ChatRuleEvaluation {
         const <String, Object?>{};
     final overrides = _applicableOverrides(state, sources);
     final once = _readOnce(state);
-    final context = <String, Object?>{...sources, ...overrides};
+    final storedVersion = _readPackVersion(state);
+    final rawContext = <String, Object?>{...sources, ...overrides};
     final frozenPack = pack.frozenCopy();
+    final migrated = storedVersion < frozenPack.version
+        ? _engine.migrateVariables(
+            frozenPack,
+            rawContext,
+            fromVersion: storedVersion,
+          )
+        : (variables: rawContext, version: storedVersion);
+    final context = migrated.variables;
     final result = _engine.evaluate(
       pack: frozenPack,
       event: RuleTriggerEvent.beforeSend,
@@ -76,7 +85,7 @@ final class ChatRuleEvaluation {
     return ChatRuleEvaluation._(
       frozenPack,
       result,
-      _changes(overrides, context, result.variables),
+      _changes(overrides, rawContext, result.variables),
       {...once, ...result.newlyEmittedOnceIds},
       sources,
       session.turns.lastOrNull?.id,
@@ -87,6 +96,173 @@ final class ChatRuleEvaluation {
       text,
       swipeIndex,
       isAuthorized,
+    );
+  }
+
+  /// 对显式生命周期事件（编辑/删除/切换候选/变量变更）求值并把变更写回当前分支。
+  static ({
+    bool stateChanged,
+    List<String> notices,
+    List<RuleDiagnostic> diagnostics,
+  })
+  applyEvent({
+    required RulePack pack,
+    required ChatSession session,
+    required RuleTriggerEvent event,
+    String messageText = '',
+    int swipeIndex = 0,
+    String? messageId,
+    String? eventId,
+    Map<String, Object?> eventPayload = const {},
+    bool Function()? isAuthorized,
+  }) {
+    if (isAuthorized != null && !isAuthorized()) {
+      return (stateChanged: false, notices: const [], diagnostics: const []);
+    }
+    final frozenPack = pack.frozenCopy();
+    final hasMatchingRules = frozenPack.rules.any(
+      (rule) =>
+          rule.enabled &&
+          rule.trigger == event &&
+          rule.schemaVersion == RuleDefinition.currentSchemaVersion,
+    );
+    final stream = session.messageStream;
+    final state = _selectedState(stream);
+    final storedVersion = _readPackVersion(state);
+    final needsMigration =
+        storedVersion < frozenPack.version && frozenPack.migrations.isNotEmpty;
+    if (!hasMatchingRules && !needsMigration) {
+      return (stateChanged: false, notices: const [], diagnostics: const []);
+    }
+    final sources = session.projectedChatVariables();
+    final overrides = _applicableOverrides(state, sources);
+    final once = _readOnce(state);
+    final rawContext = <String, Object?>{...sources, ...overrides};
+    final migrated = needsMigration
+        ? _engine.migrateVariables(
+            frozenPack,
+            rawContext,
+            fromVersion: storedVersion,
+          )
+        : (variables: rawContext, version: storedVersion);
+    final result = _engine.evaluate(
+      pack: frozenPack,
+      event: event,
+      context: RuleExecutionContext(
+        variables: migrated.variables,
+        messageText: messageText,
+        swipeIndex: swipeIndex,
+        emittedOnceIds: once,
+        messageId: messageId,
+        eventId: eventId,
+        eventPayload: eventPayload,
+      ),
+    );
+    if (isAuthorized != null && !isAuthorized()) {
+      return (stateChanged: false, notices: const [], diagnostics: const []);
+    }
+    final nextVariables = VariableValues(
+      _changes(overrides, rawContext, result.variables),
+    ).entries;
+    final nextOnce = {...once, ...result.newlyEmittedOnceIds}.toList()..sort();
+    if (nextOnce.length > 4096) {
+      throw const FormatException('规则去重状态超出预算');
+    }
+    final variablesChanged = !_same(overrides, nextVariables);
+    final onceChanged = nextOnce.length != once.length;
+    final versionChanged = storedVersion < frozenPack.version;
+    if (!variablesChanged && !onceChanged && !versionChanged) {
+      return (
+        stateChanged: false,
+        notices: result.notices,
+        diagnostics: result.diagnostics,
+      );
+    }
+    final anchor = _latestActiveAssistantAnchor(stream);
+    final oldState = _asMap(stream.chatMetadata[metadataKey]);
+    final nextSources = <String, Object?>{
+      for (final key in nextVariables.keys)
+        if (sources.containsKey(key)) key: sources[key],
+    };
+    if (anchor != null) {
+      final message = anchor.record;
+      final candidateIndex = message.swipeId;
+      final branch = <String, Object?>{
+        'path': anchor.path,
+        'packVersion': frozenPack.version,
+        'variables': nextVariables,
+        'sources': nextSources,
+        'onceIds': nextOnce,
+      };
+      final updated = ChatMessageRecord(
+        id: message.id,
+        role: message.role,
+        name: message.name,
+        hidden: message.hidden,
+        mes: message.mes,
+        createdAt: message.createdAt,
+        swipes: message.swipes,
+        candidateIds: message.candidateIds,
+        swipeId: message.swipeId,
+        variables: message.variables,
+        extra: message.extra,
+        swipeInfo: [
+          for (final (index, info) in message.swipeInfo.indexed)
+            if (index == candidateIndex)
+              {...info, metadataKey: branch}
+            else
+              info,
+        ],
+      );
+      session.replaceMessageStream(
+        stream.copyWith(
+          messages: [
+            for (final item in stream.messages)
+              if (item.id == updated.id) updated else item,
+          ],
+          chatMetadata: {
+            ...stream.chatMetadata,
+            metadataKey: {
+              ...oldState,
+              'packVersion': frozenPack.version,
+              'variables': nextVariables,
+              'onceIds': nextOnce,
+              'branchVersion': 1,
+              'legacy': oldState['branchVersion'] == 1
+                  ? _asMap(oldState['legacy'])
+                  : oldState,
+            },
+          },
+        ),
+      );
+    } else {
+      final rootState = <String, Object?>{
+        'packVersion': frozenPack.version,
+        'variables': nextVariables,
+        'sources': nextSources,
+        'onceIds': nextOnce,
+      };
+      session.replaceMessageStream(
+        stream.copyWith(
+          chatMetadata: {
+            ...stream.chatMetadata,
+            metadataKey: oldState['branchVersion'] == 1
+                ? {
+                    ...oldState,
+                    'packVersion': frozenPack.version,
+                    'variables': nextVariables,
+                    'onceIds': nextOnce,
+                    'legacy': rootState,
+                  }
+                : {...oldState, ...rootState},
+          },
+        ),
+      );
+    }
+    return (
+      stateChanged: true,
+      notices: result.notices,
+      diagnostics: result.diagnostics,
     );
   }
 
@@ -216,6 +392,7 @@ final class ChatRuleEvaluation {
     if (once.length > 4096) throw const FormatException('规则去重状态超出预算');
     final branch = <String, Object?>{
       'path': path,
+      'packVersion': pack.version,
       'variables': variables,
       'sources': {
         for (final key in variables.keys)
@@ -256,6 +433,7 @@ final class ChatRuleEvaluation {
           // 保留旧调用者读取的字段；新求值以候选记录为准。
           metadataKey: {
             ...oldState,
+            'packVersion': pack.version,
             'variables': variables,
             'onceIds': once,
             'branchVersion': 1,
@@ -266,7 +444,36 @@ final class ChatRuleEvaluation {
         },
       ),
     );
-    return result.notices;
+    return List<String>.unmodifiable([...before.notices, ...result.notices]);
+  }
+
+  static int _readPackVersion(Map<String, Object?> state) {
+    final raw = state['packVersion'];
+    return raw is int && raw >= 1 ? raw : 1;
+  }
+
+  static ({ChatMessageRecord record, String path})?
+  _latestActiveAssistantAnchor(ChatMessageStream stream) {
+    final projected = {
+      for (final link in stream.turnLinks) link.state.id: link.state,
+    };
+    var path = '';
+    var legacyPath = '';
+    ({ChatMessageRecord record, String path})? last;
+    for (final entry in stream.projectEntries()) {
+      final link = entry.turn;
+      final paths = _advancePaths(path, legacyPath, entry, projected);
+      path = paths.canonical;
+      legacyPath = paths.legacy;
+      if (entry.record.role != ChatMessageRole.assistant ||
+          (link != null &&
+              link.state.assistantVisibility ==
+                  ChatMessageVisibility.deleted)) {
+        continue;
+      }
+      last = (record: entry.record, path: path);
+    }
+    return last;
   }
 
   static Map<String, Object?> _asMap(Object? value) =>

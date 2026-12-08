@@ -1,6 +1,13 @@
 // 解释酒馆 Slash 的常用子集：变量在失败时回滚，消息整批写入，未实现命令明确报错。
 export function createSlashApi({api, fail}) {
   const injected = [];
+  const namedMessage = argument => {
+    const match = /^name=(?:"([^"]*)"|'([^']*)'|([^\s"']+))(?:\s+([\s\S]*))?$/.exec(argument);
+    if (!match) fail('invalid');
+    const speaker = (match[1] ?? match[2] ?? match[3]).trim();
+    if (!speaker) fail('invalid');
+    return {name: speaker, message: match[4] ?? ''};
+  };
   async function run(raw) {
     if (typeof raw !== 'string') fail('invalid');
     const chatValues = await api.getVariables({type: 'chat'});
@@ -74,6 +81,10 @@ export function createSlashApi({api, fail}) {
           pipe = Object.keys(await api.getVariables({type: 'chat'})).join(' ');
           continue;
         }
+        if (name === 'buttons') {
+          pipe = (await api.getScriptButtons()).map(button => button.name).join(' ');
+          continue;
+        }
         if (name === 'stop') {
           api.stopAllGeneration();
           pipe = '';
@@ -86,7 +97,7 @@ export function createSlashApi({api, fail}) {
           continue;
         }
         if (name === 'continue' || name === 'impersonate') {
-          const generated = await api.generate({});
+          const generated = await api.generate(argument ? {user_input: argument} : {});
           const text = typeof generated === 'string' ? generated : '';
           pipe = text;
           if (text) messages.push({role: name === 'continue' ? 'assistant' : 'user', message: text});
@@ -136,15 +147,18 @@ export function createSlashApi({api, fail}) {
           continue;
         }
         if (name === 'sys' || name === 'comment') {
-          messages.push({role: 'system', message: argument, is_hidden: name === 'comment'});
+          const value = name === 'sys' && argument.startsWith('name=')
+            ? namedMessage(argument) : {message: argument};
+          messages.push({role: 'system', ...value, is_hidden: name === 'comment'});
           pipe = '';
           continue;
         }
         if (name === 'sendas') {
           const index = argument.indexOf('=');
           if (index <= 0) fail('invalid');
-          messages.push({role: 'assistant', name: argument.slice(0, index).trim(),
-            message: argument.slice(index + 1)});
+          const value = argument.startsWith('name=') ? namedMessage(argument)
+            : {name: argument.slice(0, index).trim(), message: argument.slice(index + 1)};
+          messages.push({role: 'assistant', ...value});
           pipe = '';
           continue;
         }

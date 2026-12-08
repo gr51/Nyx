@@ -20,6 +20,23 @@ Future<void> showNativeCardDiagnostics(
             for (final diagnostic in diagnostics)
               ListTile(
                 dense: true,
+                leading: Text(
+                  switch (diagnostic.severity) {
+                    NyxCardDiagnosticSeverity.error => '错误',
+                    NyxCardDiagnosticSeverity.warning => '警告',
+                    NyxCardDiagnosticSeverity.info => '提示',
+                  },
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: switch (diagnostic.severity) {
+                      NyxCardDiagnosticSeverity.error =>
+                        Theme.of(context).colorScheme.error,
+                      NyxCardDiagnosticSeverity.warning =>
+                        Theme.of(context).colorScheme.tertiary,
+                      NyxCardDiagnosticSeverity.info =>
+                        Theme.of(context).colorScheme.primary,
+                    },
+                  ),
+                ),
                 title: Text(diagnostic.message),
                 subtitle: Text(diagnostic.path),
               ),

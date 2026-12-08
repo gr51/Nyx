@@ -98,7 +98,7 @@ RulePack _decodeRulePack(Object raw) {
       rawRuleList.length > 128 ||
       rawFieldList == null ||
       rawFieldList.length > 128 ||
-      rawMigrationList.isNotEmpty) {
+      rawMigrationList.length > 32) {
     throw const FormatException('原生角色卡规则超出支持范围');
   }
   for (final rawRule in rawRuleList) {
@@ -115,19 +115,22 @@ RulePack _decodeRulePack(Object raw) {
   final pack = RulePackCodec.fromJson(raw);
   if (pack.rules.length > 128 ||
       pack.variableSchema.fields.length > 128 ||
-      pack.migrations.isNotEmpty) {
+      pack.migrations.length > 32) {
     throw const FormatException('原生角色卡规则超出支持范围');
   }
   for (final rule in pack.rules) {
-    if ((rule.trigger != RuleTriggerEvent.beforeSend &&
-            rule.trigger != RuleTriggerEvent.afterReply) ||
-        rule.conditions.length > 32 ||
+    if (rule.conditions.length > 32 ||
         rule.actions.length > 32 ||
-        rule.actions.any((action) =>
-            !action.writesVariable &&
-            action.type != RuleActionType.emitPromptContribution) ||
-        (rule.trigger == RuleTriggerEvent.afterReply &&
-            rule.actions.any((action) => !action.writesVariable))) {
+        rule.actions.any(
+          (action) =>
+              !action.writesVariable &&
+              action.type != RuleActionType.emitPromptContribution &&
+              action.type != RuleActionType.emitNotice,
+        ) ||
+        (rule.trigger != RuleTriggerEvent.beforeSend &&
+            rule.actions.any(
+              (action) => action.type == RuleActionType.emitPromptContribution,
+            ))) {
       throw const FormatException('原生角色卡规则使用了尚未支持的事件或动作');
     }
   }

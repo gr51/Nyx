@@ -95,6 +95,49 @@ final class RuleExecutionResult {
 final class RuleEngine {
   const RuleEngine();
 
+  /// 按规则包版本顺序执行声明式变量迁移（重命名、补默认值、移除旧键）并按当前模式钳制。
+  ({Map<String, Object?> variables, int version}) migrateVariables(
+    RulePack pack,
+    Map<String, Object?> variables, {
+    required int fromVersion,
+  }) {
+    final working = Map<String, Object?>.from(variables);
+    var currentVersion = fromVersion;
+    if (currentVersion < pack.version && pack.migrations.isNotEmpty) {
+      final steps = pack.migrations.toList()
+        ..sort((a, b) {
+          final byFrom = a.fromVersion.compareTo(b.fromVersion);
+          return byFrom != 0 ? byFrom : a.toVersion.compareTo(b.toVersion);
+        });
+      for (final step in steps) {
+        if (step.fromVersion < currentVersion ||
+            step.toVersion <= step.fromVersion ||
+            step.toVersion > pack.version) {
+          continue;
+        }
+        for (final entry in step.renameKeys.entries) {
+          if (working.containsKey(entry.key)) {
+            final value = working.remove(entry.key);
+            if (!working.containsKey(entry.value)) {
+              working[entry.value] = value;
+            }
+          }
+        }
+        for (final entry in step.addDefaults.entries) {
+          working.putIfAbsent(entry.key, () => entry.value);
+        }
+        for (final key in step.removeKeys) {
+          working.remove(key);
+        }
+        currentVersion = step.toVersion;
+      }
+    }
+    return (
+      variables: pack.variableSchema.applyDefaultsAndClamp(working),
+      version: currentVersion < pack.version ? pack.version : currentVersion,
+    );
+  }
+
   /// 每次只处理一个显式事件；写变量不会递归触发 variableChanged。
   RuleExecutionResult evaluate({
     required RulePack pack,

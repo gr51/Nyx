@@ -2409,6 +2409,87 @@ final class ChatViewModel extends ChangeNotifier
   ValueListenable<List<String>> get nativeRuleNotices => _nativeRuleNotices;
   String? get nativeRuleNoticeSessionId => _nativeRuleNoticeSessionId;
 
+  void _publishNativeRuleNotices(ChatSession session, List<String> notices) {
+    if (!identical(currentSession, session) || notices.isEmpty) return;
+    _nativeRuleNoticeSessionId = session.id;
+    _nativeRuleNotices.value = List.unmodifiable(notices);
+  }
+
+  Future<void> _evaluateNativeRuleEvent(
+    ChatSession session,
+    RuleTriggerEvent event, {
+    String messageText = '',
+    int swipeIndex = 0,
+    String? messageId,
+    String? eventId,
+    Map<String, Object?> eventPayload = const {},
+  }) async {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !identical(currentSession, session) ||
+        (_rules == null && _nativeCardRules == null)) {
+      return;
+    }
+    final token = captureSettings();
+    if (token == null || token.sessionId != session.id) return;
+    final startingRevision = session.revision;
+    try {
+      final stored = await _rules?.loadPack(session.id);
+      if (_disposed ||
+          !identical(currentSession, session) ||
+          !isSettingsCurrent(token)) {
+        return;
+      }
+      final pack = stored?.pack ?? await _nativeCardRules?.call(session);
+      if (pack == null ||
+          _disposed ||
+          !identical(currentSession, session) ||
+          !isSettingsCurrent(token)) {
+        return;
+      }
+      ChatPluginGrant? cardGrant;
+      if (stored == null) {
+        final digest = sha256
+            .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
+            .toString();
+        cardGrant = ChatPluginGrant(
+          id: 'nyx-card-rules',
+          digest: digest,
+          capabilities: const {'card.rules'},
+        );
+        if (!isPluginGrantActive(token, cardGrant)) return;
+      }
+      if (session.revision != startingRevision) return;
+      final outcome = ChatRuleEvaluation.applyEvent(
+        pack: pack,
+        session: session,
+        event: event,
+        messageText: messageText,
+        swipeIndex: swipeIndex,
+        messageId: messageId,
+        eventId: eventId,
+        eventPayload: eventPayload,
+        isAuthorized: cardGrant == null
+            ? null
+            : () =>
+                  !_disposed &&
+                  isSettingsCurrent(token) &&
+                  isPluginGrantActive(token, cardGrant!),
+      );
+      if (outcome.notices.isNotEmpty) {
+        _publishNativeRuleNotices(session, outcome.notices);
+      }
+      if (outcome.stateChanged) {
+        _changed(session);
+        unawaited(_trackWrite(_persistence.save(session)));
+        _notify();
+      }
+    } catch (_) {
+      // 规则事件是辅助状态，不阻断编辑、删除、切换候选或变量写入。
+    }
+  }
+
   bool get impersonating => _attempt?.isImpersonation == true;
 
   /// 请求已发出但尚未落盘生成中回合的准备阶段（如群聊选人、加载提示词/资源）。
@@ -2721,6 +2802,16 @@ final class ChatViewModel extends ChangeNotifier
           session.revision == expectedRevision &&
           identical(currentSession, session) &&
           isCurrent(),
+    );
+    unawaited(
+      _evaluateNativeRuleEvent(
+        session,
+        RuleTriggerEvent.variableChanged,
+        eventPayload: {
+          'revision': session.revision,
+          'sessionId': session.id,
+        },
+      ),
     );
     return true;
   }
