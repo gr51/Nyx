@@ -13,6 +13,7 @@ class MessageContextSheet extends StatelessWidget {
     this.onFold,
     this.onDelete,
     this.onRegenerate,
+    this.onRegenerateWithGuidance,
     this.onContinue,
     this.onDeleteReply,
     this.onBookmark,
@@ -34,6 +35,7 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onRegenerateWithGuidance;
   final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
   final VoidCallback? onBookmark;
@@ -109,6 +111,13 @@ class MessageContextSheet extends StatelessWidget {
               icon: Icons.refresh_rounded,
               label: '重新生成',
               onTap: onRegenerate,
+              danger: false,
+            ),
+          if (onRegenerateWithGuidance != null)
+            (
+              icon: Icons.edit_note_rounded,
+              label: '带意见重写',
+              onTap: onRegenerateWithGuidance,
               danger: false,
             ),
           if (onBookmark != null)

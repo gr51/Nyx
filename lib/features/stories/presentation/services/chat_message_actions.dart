@@ -7,6 +7,7 @@ import 'package:nyx/features/translate/presentation/widgets/translation_language
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_visibility.dart';
+import '../view_models/chat_generation_attempt.dart';
 import '../view_models/chat_message_target.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_preferences_scope.dart';
@@ -83,6 +84,88 @@ final class ChatMessageActions {
         model.turns.isEmpty ||
         model.turns.last.id != target.turn?.id ||
         !model.regenerateLast()) {
+      _messageChanged();
+    }
+  }
+
+  /// 收集本轮临时重写意见并重新生成最新一条回复，原版本保留为候选。
+  Future<void> regenerateWithGuidance(ChatMessageTarget target) async {
+    if (!context.mounted) return;
+    final controller = TextEditingController();
+    const presets = ['更精炼紧凑', '增加心理描写', '放慢剧情节奏', '加强情绪张力'];
+    String? guidance;
+    try {
+      guidance = await showDialog<String>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            title: const Text('带意见重写'),
+            scrollable: true,
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: ChatGenerationAttempt.maxGuidanceLength,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: '输入本轮修改要求，例如：保留事件经过，减少旁白，增加对白细节',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final preset in presets)
+                        ActionChip(
+                          label: Text(preset),
+                          onPressed: () {
+                            final current = controller.text.trim();
+                            controller.text = current.isEmpty
+                                ? preset
+                                : '$current；$preset';
+                            controller.selection = TextSelection.collapsed(
+                              offset: controller.text.length,
+                            );
+                            setState(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: controller.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(context, controller.text.trim()),
+                child: const Text('重写'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (guidance == null || guidance.isEmpty || !context.mounted) return;
+    if (!model.isMessageCurrent(target) ||
+        model.turns.isEmpty ||
+        model.turns.last.id != target.turn?.id ||
+        !model.regenerateLast(guidance: guidance)) {
       _messageChanged();
     }
   }

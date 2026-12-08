@@ -3809,7 +3809,7 @@ final class ChatViewModel extends ChangeNotifier
             turn.replies.length < ChatTurn.maxReplies);
   }
 
-  bool regenerateLast() {
+  bool regenerateLast({String? guidance}) {
     if (!canRegenerate) {
       return false;
     }
@@ -3819,6 +3819,7 @@ final class ChatViewModel extends ChangeNotifier
       turn.userText,
       turn,
       mode: ChatGenerationMode.regenerate,
+      guidance: guidance,
     );
   }
 

@@ -31,7 +31,9 @@ final class ChatGenerationAttempt {
     this.existingUser,
     this.assistantOnly = false,
     this.images = const [],
-  }) : draftRevision = session.draftRevision,
+    String? guidance,
+  }) : guidance = _normalizeGuidance(guidance),
+       draftRevision = session.draftRevision,
        mayClearDraft =
            !assistantOnly &&
            existingUser == null &&
@@ -43,10 +45,23 @@ final class ChatGenerationAttempt {
                : session.restoredTurnId == retryId &&
                      session.draft.trim() == text);
 
+  static const maxGuidanceLength = 2000;
+
+  static String? _normalizeGuidance(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    return trimmed.length > maxGuidanceLength
+        ? trimmed.substring(0, maxGuidanceLength)
+        : trimmed;
+  }
+
   final ChatSession session;
 
   /// What was typed. The turn keeps what the rules of the session made of it.
   final String text;
+
+  /// 仅限本轮重写的临时修改意见，不写入历史也不延续到下一轮。
+  final String? guidance;
   final ChatMessageRecord? existingUser;
   final List<ChatImageAttachment> images;
   final bool assistantOnly;

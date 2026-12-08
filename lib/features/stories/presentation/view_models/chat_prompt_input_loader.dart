@@ -394,6 +394,17 @@ final class _ChatPromptInputLoader {
       extraNotes: [
         ...tables.depthNotes,
         ...?ruleEvaluation?.depthNotes,
+        if (attempt.isRegeneration &&
+            attempt.guidance != null &&
+            attempt.guidance!.isNotEmpty)
+          (
+            depth: 0,
+            order: 950,
+            role: PromptRole.system,
+            text:
+                '【本轮重写意见】请保留当前剧情上下文，按以下要求重新生成本轮回复：\n'
+                '${attempt.guidance!}',
+          ),
         for (final injection in orderedInjections)
           if (injection.position == NyxPromptPosition.inChat)
             (

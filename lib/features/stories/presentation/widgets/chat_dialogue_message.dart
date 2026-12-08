@@ -88,6 +88,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.replyControls,
     this.greetingControls,
     this.onRegenerate,
+    this.onRegenerateWithGuidance,
     this.onContinue,
     this.onDeleteReply,
     this.onTranslate,
@@ -125,6 +126,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final ChatReplyControls? replyControls;
   final Widget? greetingControls;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onRegenerateWithGuidance;
   final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
 
@@ -257,6 +259,10 @@ class ChatDialogueMessage extends StatelessWidget {
         onFold: _dismissThen(context, onFold),
         onDelete: _dismissThen(context, onDelete),
         onRegenerate: _dismissThen(context, onRegenerate),
+        onRegenerateWithGuidance: _dismissThen(
+          context,
+          onRegenerateWithGuidance,
+        ),
         onContinue: _dismissThen(context, onContinue),
         onDeleteReply: _dismissThen(context, onDeleteReply),
         onBookmark: _dismissThen(context, onBookmark),

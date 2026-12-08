@@ -14,6 +14,7 @@ final class _ChatGenerationFlow {
     List<ChatImageAttachment> images = const [],
     ChatMessageRecord? existingUser,
     bool assistantOnly = false,
+    String? guidance,
   }) {
     if (model._disposed || model._writesFrozen || model._retiredAfterRestore) {
       return false;
@@ -27,6 +28,7 @@ final class _ChatGenerationFlow {
       mode: mode,
       images: images,
       existingUser: existingUser,
+      guidance: guidance,
       assistantOnly:
           assistantOnly ||
           (target != null &&
