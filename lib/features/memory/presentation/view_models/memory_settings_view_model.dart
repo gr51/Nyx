@@ -11,7 +11,7 @@ import '../../domain/models/memory_settings.dart';
 import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
 
-enum _MemoryWriteScope { settings, entries }
+enum _MemoryWriteScope { settings, entries, characterEntries }
 
 final class _MemoryWrite {
   _MemoryWrite(this.scope, this.run, this.failure);
@@ -24,12 +24,19 @@ final class _MemoryWrite {
 
 final class MemorySettingsViewModel extends ChangeNotifier
     implements BackupWriterLifecycleOwner {
-  MemorySettingsViewModel(this._repository, {this.sessionId});
+  MemorySettingsViewModel(
+    this._repository, {
+    this.sessionId,
+    this.characterId,
+  });
 
   static const _entrySaveFailure = '保存会话记忆条目失败。';
+  static const _characterEntrySaveFailure = '保存角色跨会话记忆失败。';
+  static const _characterForgetFailure = '清除角色跨会话记忆失败。';
   static const _summaryStale = '对话已变化，请重新生成摘要。';
   final MemoryRepository _repository;
   final String? sessionId;
+  final String? characterId;
   Future<void> _writes = Future<void>.value();
   final _writeOwners = <_MemoryWriteScope, _MemoryWrite>{};
   bool _disposed = false;
@@ -45,6 +52,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
       _writeOwners.values.where((write) => write.failed).firstOrNull;
   MemorySettings _settings = const MemorySettings();
   List<MemoryEntry> _entries = const [];
+  List<MemoryEntry> _characterEntries = const [];
   MemorySummaryOperation? _summaryOperation;
   MemorySummaryDraft? _summaryDraft;
   String _summaryText = '';
@@ -55,6 +63,10 @@ final class MemorySettingsViewModel extends ChangeNotifier
   Future<void>? _summarySave;
 
   bool get isSession => sessionId != null;
+  bool get supportsCharacterMemory =>
+      characterId != null &&
+      isValidMemoryCharacterId(characterId!) &&
+      _repository is CharacterMemoryRepository;
   bool get loading => _loading;
   bool get hasData => _hasData;
   bool get hasSessionOverride => _hasSessionOverride;
@@ -72,6 +84,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
       error == null;
   bool get canEditInjection => _canEdit && showsInjectionSettings;
   bool get canEditEntries => _canEdit && isSession;
+  bool get canEditCharacterEntries => _canEdit && supportsCharacterMemory;
   String? get error => _pendingWrite?.failure ?? _loadError;
   bool get hasPendingRetry => _pendingWrite != null;
   bool get hasUnresolvedSave => hasPendingRetry || _summarySaveFailed;
@@ -82,6 +95,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
       _writeOwners.values.any((write) => !write.failed);
   MemorySettings get settings => _settings;
   List<MemoryEntry> get entries => _entries;
+  List<MemoryEntry> get characterEntries => _characterEntries;
   MemorySummaryDraft? get summaryDraft => _summaryDraft;
   String get summaryText => _summaryText;
   String? get summaryError => _summaryError;
@@ -127,6 +141,15 @@ final class MemorySettingsViewModel extends ChangeNotifier
         } else {
           _entries = List.unmodifiable(await repository.loadEntries(id));
         }
+      }
+      if (supportsCharacterMemory) {
+        _characterEntries = List.unmodifiable(
+          await (repository as CharacterMemoryRepository).loadCharacterEntries(
+            characterId!,
+          ),
+        );
+      } else {
+        _characterEntries = const [];
       }
       _hasData = true;
     } catch (_) {
@@ -246,6 +269,77 @@ final class MemorySettingsViewModel extends ChangeNotifier
     );
     _notify();
     await saved;
+  }
+
+  Future<void> saveCharacterEntries(List<MemoryEntry> next) async {
+    final charId = characterId;
+    final repository = _repository;
+    if (!canEditCharacterEntries ||
+        charId == null ||
+        repository is! CharacterMemoryRepository) {
+      return;
+    }
+    final entries = List<MemoryEntry>.unmodifiable(next);
+    _characterEntries = entries;
+    final saved = _save(
+      _MemoryWrite(
+        _MemoryWriteScope.characterEntries,
+        () => repository.saveCharacterEntries(charId, entries),
+        _characterEntrySaveFailure,
+      ),
+    );
+    _notify();
+    await saved;
+  }
+
+  /// 物理遗忘该角色的全部跨会话记忆条目，删除本地侧车文档。
+  Future<void> forgetAllCharacterEntries() async {
+    final charId = characterId;
+    final repository = _repository;
+    if (!canEditCharacterEntries ||
+        charId == null ||
+        repository is! CharacterMemoryRepository) {
+      return;
+    }
+    _characterEntries = const [];
+    final saved = _save(
+      _MemoryWrite(
+        _MemoryWriteScope.characterEntries,
+        () => repository.deleteCharacterMemory(charId),
+        _characterForgetFailure,
+      ),
+    );
+    _notify();
+    await saved;
+  }
+
+  /// 将当前会话记忆条目升格为角色跨会话记忆。
+  /// 先落盘角色记忆，成功后再从会话记忆移除，避免写入失败时丢条目。
+  Future<bool> promoteEntryToCharacter(String entryId) async {
+    if (!canEditEntries || !canEditCharacterEntries) return false;
+    final index = _entries.indexWhere((item) => item.id == entryId);
+    if (index < 0) return false;
+    final source = _entries[index];
+    final hasSameId = _characterEntries.any((item) => item.id == source.id);
+    final promoted = MemoryEntry(
+      id: hasSameId ? 'cmem-${newOpaqueId()}' : source.id,
+      content: source.content,
+      createdAt: source.createdAt,
+      enabled: source.enabled,
+      pinned: source.pinned,
+    );
+    await saveCharacterEntries([promoted, ..._characterEntries]);
+    if (_disposed ||
+        _retired ||
+        error != null ||
+        _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
+      return false;
+    }
+    if (!canEditEntries) return false;
+    if (!_entries.any((item) => item.id == entryId)) return true;
+    final remaining = _entries.where((item) => item.id != entryId).toList();
+    await saveEntries(remaining);
+    return error == null;
   }
 
   Future<void> generateSummary(StartMemorySummary start) async {

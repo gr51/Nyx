@@ -100,7 +100,7 @@ final class AppStorageRegistry {
           final name = entry.uri.pathSegments.last;
           if (ChatBookmarkMapper.sessionIdFromFileName(name) != null) {
             bookmarks.add(name);
-          } else if (MemoryMapper.sessionIdFromFileName(name) != null) {
+          } else if (MemoryMapper.isMemorySidecarFileName(name)) {
             memory.add(name);
           }
         }
@@ -133,9 +133,7 @@ final class AppStorageRegistry {
       if (memoryPlan != null) {
         memory
           ..clear()
-          ..addAll(memoryPlan.where(
-            (name) => MemoryMapper.sessionIdFromFileName(name) != null,
-          ));
+          ..addAll(memoryPlan.where(MemoryMapper.isMemorySidecarFileName));
       } else if (restoreStage != null && restoreRollback == null) {
         final stage = Directory('${restoreStage.path}/sections/memory');
         if (await FileSystemEntity.type(stage.path, followLinks: false) ==

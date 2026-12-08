@@ -32,6 +32,21 @@ abstract interface class SessionMemoryDeletion {
   Future<void> deleteSessionMemory(String sessionId);
 }
 
+/// 可选能力：按角色卡跨会话共享的长期记忆，支持物理遗忘。
+abstract interface class CharacterMemoryRepository implements MemoryRepository {
+  /// 读取 [characterId] 的跨会话记忆条目；不存在时返回空列表。
+  Future<List<MemoryEntry>> loadCharacterEntries(String characterId);
+
+  /// 保存 [characterId] 的跨会话记忆条目；为空时移除本地侧车文档。
+  Future<void> saveCharacterEntries(
+    String characterId,
+    List<MemoryEntry> entries,
+  );
+
+  /// 从本地物理删除 [characterId] 的跨会话记忆文档。
+  Future<void> deleteCharacterMemory(String characterId);
+}
+
 final _unsafeSessionId = RegExp(r'[\\/%?#:*"<>|\x00-\x1f\x7f]');
 
 bool isValidMemorySessionId(String id) =>
@@ -41,3 +56,5 @@ bool isValidMemorySessionId(String id) =>
     id != '.' &&
     id != '..' &&
     !_unsafeSessionId.hasMatch(id);
+
+bool isValidMemoryCharacterId(String id) => isValidMemorySessionId(id);

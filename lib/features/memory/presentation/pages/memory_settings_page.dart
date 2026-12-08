@@ -9,6 +9,7 @@ import 'package:nyx/core/widgets/confirm_discard.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -30,6 +31,8 @@ class MemorySettingsPage extends StatefulWidget {
     this.registerBackupWriter,
     this.sessionId,
     this.sessionTitle,
+    this.characterId,
+    this.characterName,
     this.canGenerateSummary = false,
     this.onStartSummary,
     this.onConfigureModel,
@@ -43,6 +46,8 @@ class MemorySettingsPage extends StatefulWidget {
   registerBackupWriter;
   final String? sessionId;
   final String? sessionTitle;
+  final String? characterId;
+  final String? characterName;
   final bool canGenerateSummary;
   final StartMemorySummary? onStartSummary;
   final VoidCallback? onConfigureModel;
@@ -101,7 +106,8 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.repository, widget.repository) ||
         oldWidget.registerBackupWriter != widget.registerBackupWriter ||
-        oldWidget.sessionId != widget.sessionId) {
+        oldWidget.sessionId != widget.sessionId ||
+        oldWidget.characterId != widget.characterId) {
       _bindModel();
     }
     if (!identical(oldWidget.autoSummary, widget.autoSummary)) {
@@ -116,7 +122,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
       _model = null;
       return;
     }
-    final model = MemorySettingsViewModel(repository, sessionId: widget.sessionId);
+    final model = MemorySettingsViewModel(
+      repository,
+      sessionId: widget.sessionId,
+      characterId: widget.characterId,
+    );
     try {
       _unregisterWriter = widget.registerBackupWriter?.call(model);
     } catch (_) {
@@ -177,6 +187,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
       builder: (context) => _MemoryEntryDialog(
         initialText: existing?.content,
         model: model,
+        canSubmit: () => model.canEditEntries,
         onSubmit: (content) {
           // 弹窗期间既有写入可能失败；只有新草稿被当前 owner 接收后才关闭。
           if (!mounted || !identical(model, _model) || !model.canEditEntries) {
@@ -198,6 +209,46 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             next[index] = next[index].copyWith(content: content);
           }
           unawaited(model.saveEntries(next));
+          return true;
+        },
+      ),
+    );
+  }
+
+  Future<void> _editCharacterEntry(
+    MemorySettingsViewModel model, {
+    MemoryEntry? existing,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _MemoryEntryDialog(
+        title: existing == null ? '添加角色跨会话记忆' : '编辑角色跨会话记忆',
+        hintText: '记录该角色在所有会话中应记住的设定、关系变化或长期承诺…',
+        initialText: existing?.content,
+        model: model,
+        canSubmit: () => model.canEditCharacterEntries,
+        onSubmit: (content) {
+          if (!mounted ||
+              !identical(model, _model) ||
+              !model.canEditCharacterEntries) {
+            return false;
+          }
+          final next = [...model.characterEntries];
+          if (existing == null) {
+            next.insert(
+              0,
+              MemoryEntry(
+                id: 'cmem-${newOpaqueId()}',
+                content: content,
+                createdAt: DateTime.now().toUtc(),
+              ),
+            );
+          } else {
+            final index = next.indexWhere((entry) => entry.id == existing.id);
+            if (index < 0) return false;
+            next[index] = next[index].copyWith(content: content);
+          }
+          unawaited(model.saveCharacterEntries(next));
           return true;
         },
       ),
@@ -331,6 +382,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                     const SizedBox(height: 16),
                   ],
                   _buildEntries(theme, model),
+                  if (model.supportsCharacterMemory) ...[
+                    const SizedBox(height: 20),
+                    _buildCharacterEntries(theme, model),
+                  ],
                 ] else
                   _buildSummaryPrompt(theme, model),
               ],
@@ -632,6 +687,27 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                 ),
                               ),
                               const Spacer(),
+                              if (model.supportsCharacterMemory)
+                                IconButton(
+                                  key: Key('memory-entry-promote-${entry.id}'),
+                                  tooltip: '升格为角色跨会话记忆',
+                                  icon: const Icon(Icons.person_pin_outlined),
+                                  onPressed:
+                                      editable && model.canEditCharacterEntries
+                                      ? () async {
+                                          final promoted = await model
+                                              .promoteEntryToCharacter(
+                                                entry.id,
+                                              );
+                                          if (promoted && mounted) {
+                                            showNyxNotice(
+                                              context,
+                                              '已升格为角色跨会话记忆',
+                                            );
+                                          }
+                                        }
+                                      : null,
+                                ),
                               IconButton(
                                 key: Key('memory-entry-pin-${entry.id}'),
                                 tooltip: entry.pinned ? '取消固定' : '固定条目',
@@ -686,17 +762,211 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
       ],
     );
   }
+
+  Widget _buildCharacterEntries(
+    ThemeData theme,
+    MemorySettingsViewModel model,
+  ) {
+    final entries = model.characterEntries;
+    final editable = model.canEditCharacterEntries;
+    final name = widget.characterName?.trim();
+    final scopeDescription = (name != null && name.isNotEmpty)
+        ? '与「$name」的所有对话共享；删除或清空后会从本地物理移除。'
+        : '该角色的所有对话共享；删除或清空后会从本地物理移除。';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '角色跨会话记忆 (${entries.length})',
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            TextButton.icon(
+              key: const Key('character-memory-entry-add'),
+              onPressed: editable ? () => _editCharacterEntry(model) : null,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('新增'),
+            ),
+            if (entries.isNotEmpty)
+              TextButton.icon(
+                key: const Key('character-memory-forget-all'),
+                onPressed: editable
+                    ? () async {
+                        final targetName = (name != null && name.isNotEmpty)
+                            ? '「$name」的全部跨会话记忆'
+                            : '该角色的全部跨会话记忆';
+                        final confirmed = await confirmDelete(
+                          context,
+                          targetName,
+                          message: '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
+                        );
+                        if (!confirmed || !mounted) return;
+                        await model.forgetAllCharacterEntries();
+                        if (mounted && model.error == null) {
+                          showNyxNotice(context, '已物理遗忘全部角色跨会话记忆');
+                        }
+                      }
+                    : null,
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                ),
+                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                label: const Text('物理遗忘'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          scopeDescription,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (entries.isEmpty)
+          const Card(
+            child: NyxEmptyNote(
+              '还没有角色跨会话记忆',
+              hint: '可点击上方「新增」，或将任意会话记忆升格至此',
+              padding: EdgeInsets.all(20),
+            ),
+          )
+        else
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, entry) in entries.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  InkWell(
+                    onTap: editable
+                        ? () => _editCharacterEntry(model, existing: entry)
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AnimatedOpacity(
+                            opacity: entry.enabled ? 1 : 0.55,
+                            duration: NyxMotion.duration(context),
+                            curve: NyxMotion.curve,
+                            child: Text(
+                              entry.content,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Semantics(
+                                label: '启用角色记忆条目',
+                                child: Switch(
+                                  value: entry.enabled,
+                                  onChanged: editable
+                                      ? (enabled) {
+                                          final next = [
+                                            ...model.characterEntries,
+                                          ];
+                                          final entryIndex = next.indexWhere(
+                                            (item) => item.id == entry.id,
+                                          );
+                                          if (entryIndex < 0) return;
+                                          next[entryIndex] = next[entryIndex]
+                                              .copyWith(enabled: enabled);
+                                          unawaited(
+                                            model.saveCharacterEntries(next),
+                                          );
+                                        }
+                                      : null,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                key: Key('character-memory-pin-${entry.id}'),
+                                tooltip: entry.pinned ? '取消固定' : '固定条目',
+                                isSelected: entry.pinned,
+                                icon: const Icon(Icons.push_pin_outlined),
+                                selectedIcon: const Icon(Icons.push_pin),
+                                onPressed: editable
+                                    ? () {
+                                        final next = [
+                                          ...model.characterEntries,
+                                        ];
+                                        final entryIndex = next.indexWhere(
+                                          (item) => item.id == entry.id,
+                                        );
+                                        if (entryIndex < 0) return;
+                                        next[entryIndex] = next[entryIndex]
+                                            .copyWith(pinned: !entry.pinned);
+                                        unawaited(
+                                          model.saveCharacterEntries(next),
+                                        );
+                                      }
+                                    : null,
+                              ),
+                              IconButton(
+                                tooltip: '物理遗忘条目',
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: theme.colorScheme.error,
+                                ),
+                                onPressed: editable
+                                    ? () async {
+                                        final confirmed = await confirmDelete(
+                                          context,
+                                          '这条角色跨会话记忆',
+                                          message: '将从本地物理移除这条跨会话记忆，此操作无法撤销。',
+                                        );
+                                        if (!confirmed || !mounted) return;
+                                        final next = [
+                                          ...model.characterEntries,
+                                        ]..removeWhere(
+                                          (item) => item.id == entry.id,
+                                        );
+                                        unawaited(
+                                          model.saveCharacterEntries(next),
+                                        );
+                                      }
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _MemoryEntryDialog extends StatefulWidget {
   const _MemoryEntryDialog({
     required this.model,
     required this.onSubmit,
+    required this.canSubmit,
+    this.title,
+    this.hintText,
     this.initialText,
   });
 
   final MemorySettingsViewModel model;
   final bool Function(String content) onSubmit;
+  final bool Function() canSubmit;
+  final String? title;
+  final String? hintText;
   final String? initialText;
 
   @override
@@ -722,7 +992,9 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
       final error = _validationError ?? widget.model.error;
       return AlertDialog(
         scrollable: true,
-        title: Text(widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
+        title: Text(
+          widget.title ?? (widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -733,7 +1005,9 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
               maxLines: 5,
               minLines: 3,
               autofocus: true,
-              decoration: const InputDecoration(hintText: '记录关键人物关系、伏笔或世界状态…'),
+              decoration: InputDecoration(
+                hintText: widget.hintText ?? '记录关键人物关系、伏笔或世界状态…',
+              ),
               onChanged: (_) {
                 if (_validationError != null) {
                   setState(() => _validationError = null);
@@ -767,7 +1041,7 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
           ),
           FilledButton(
             key: const Key('memory-entry-save'),
-            onPressed: widget.model.canEditEntries
+            onPressed: widget.canSubmit()
                 ? () {
                     final content = _controller.text.trim();
                     if (content.isEmpty) {

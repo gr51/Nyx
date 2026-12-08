@@ -25,7 +25,7 @@ final class MemoryBackupParticipant extends FileBackupParticipant {
       }
       if (entry is! File) continue;
       final name = entry.uri.pathSegments.last;
-      if (MemoryMapper.sessionIdFromFileName(name) != null) names.add(name);
+      if (MemoryMapper.isMemorySidecarFileName(name)) names.add(name);
     }
     return names;
   }
@@ -49,7 +49,7 @@ final class MemoryBackupParticipant extends FileBackupParticipant {
   @override
   bool accepts(String path) =>
       path == MemoryMapper.settingsFileName ||
-      MemoryMapper.sessionIdFromFileName(path) != null;
+      MemoryMapper.isMemorySidecarFileName(path);
 
   @override
   Future<Map<String, File>> stagedFiles(Directory sectionRoot) async {
@@ -68,8 +68,13 @@ final class MemoryBackupParticipant extends FileBackupParticipant {
     final bytes = await readBackupJsonFile(files.values.single, maxFileBytes);
     if (name == MemoryMapper.settingsFileName) {
       MemoryMapper.decodeSettings(bytes);
+    } else if (MemoryMapper.sessionIdFromFileName(name) case final sessionId?) {
+      MemoryMapper.decodeSession(bytes, sessionId);
     } else {
-      MemoryMapper.decodeSession(bytes, MemoryMapper.sessionIdFromFileName(name)!);
+      MemoryMapper.decodeCharacterEntries(
+        bytes,
+        MemoryMapper.characterIdFromFileName(name)!,
+      );
     }
   }
 

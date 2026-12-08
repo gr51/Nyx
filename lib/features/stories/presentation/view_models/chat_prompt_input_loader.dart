@@ -202,7 +202,11 @@ final class _ChatPromptInputLoader {
     if (!isCurrent()) {
       throw const ChatFailure(ChatFailureKind.interrupted);
     }
-    final memory = loadChatMemoryNote(model._memory, session.id);
+    final memory = loadChatMemoryNote(
+      model._memory,
+      session.id,
+      characterId: session.promptCharacter.id,
+    );
     final recall = loadChatMemoryRecall(
       repository: model._memory,
       indexer: model._memoryVectors,

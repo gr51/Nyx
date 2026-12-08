@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
+import '../../../memory/data/repositories/local_memory_repository.dart';
 import '../../../plugins/data/repositories/local_plugin_session_state_repository.dart';
 import '../../../stories/data/repositories/local_chat_session_repository.dart';
 import '../../../stories/domain/models/chat_session.dart';
@@ -1401,12 +1402,22 @@ final class LocalCharacterRepository
       final pluginStates = LocalPluginSessionStateRepository(
         directoryProvider: _documentsDirectory,
       );
+      final memories = LocalMemoryRepository(
+        documentFactory: (fileName, maxBytes) => AtomicDocumentFile(
+          fileName: fileName,
+          maxBytes: maxBytes,
+          documentsDirectory: _documentsDirectory,
+        ),
+      );
       await Future.wait<void>([
-        for (final session in matching)
+        for (final session in matching) ...[
           sessions.delete(
             session.snapshot(),
             savedRevision: session.savedRevision,
           ),
+          memories.deleteSessionMemory(session.id),
+        ],
+        memories.deleteCharacterMemory(characterId),
         pluginStates.deleteForSessions({
           for (final session in matching) session.id,
         }),

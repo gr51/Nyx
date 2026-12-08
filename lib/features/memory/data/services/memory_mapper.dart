@@ -14,9 +14,11 @@ abstract final class MemoryMapper {
   static const maxEntries = 4096;
   static const settingsFileName = 'nyx-memory-settings-v1.json';
   static const _sessionFilePrefix = 'nyx-session-memory-v1-';
+  static const _characterFilePrefix = 'nyx-character-memory-v1-';
 
   static const _settingsNamespace = 'nyx.memory-settings';
   static const _entriesNamespace = 'nyx.session-memory';
+  static const _characterEntriesNamespace = 'nyx.character-memory';
   static const _settingsKeys = {
     'namespace',
     'version',
@@ -38,6 +40,12 @@ abstract final class MemoryMapper {
     'namespace',
     'version',
     'sessionId',
+    'entries',
+  };
+  static const _characterEntriesKeys = {
+    'namespace',
+    'version',
+    'characterId',
     'entries',
   };
   static const _sessionV2Keys = {..._entriesKeys, 'injectionSettings'};
@@ -113,21 +121,10 @@ abstract final class MemoryMapper {
     MemoryInjectionSettings? injectionSettings,
   }) {
     _validateSessionId(sessionId);
-    _validateEntries(entries);
     if (injectionSettings != null && !injectionSettings.isValid) {
       throw const FormatException('Invalid memory injection settings');
     }
-    var estimatedBytes = 64;
-    final rows = <Map<String, Object?>>[];
-    for (final entry in entries) {
-      final row = _entryRow(entry);
-      final encoded = utf8.encode(jsonEncode(row));
-      estimatedBytes += encoded.length + 1;
-      if (estimatedBytes > maxBytes) {
-        throw const FormatException('Memory entries document too large');
-      }
-      rows.add(row);
-    }
+    final rows = _encodeEntryRows(entries);
     return _encode({
       'namespace': _entriesNamespace,
       'version': injectionSettings == null ? 1 : 2,
@@ -140,6 +137,20 @@ abstract final class MemoryMapper {
           'injectionDepth': injectionSettings.injectionDepth,
           'injectionRole': injectionSettings.injectionRole.name,
         },
+    });
+  }
+
+  static Uint8List encodeCharacterEntries(
+    String characterId,
+    List<MemoryEntry> entries,
+  ) {
+    _validateCharacterId(characterId);
+    final rows = _encodeEntryRows(entries);
+    return _encode({
+      'namespace': _characterEntriesNamespace,
+      'version': 1,
+      'characterId': characterId,
+      'entries': rows,
     });
   }
 
@@ -166,6 +177,53 @@ abstract final class MemoryMapper {
     final injectionSettings = map['version'] == 2
         ? _decodeInjectionSettings(map['injectionSettings'])
         : null;
+    return (
+      entries: _decodeEntryRows(rows),
+      injectionSettings: injectionSettings,
+    );
+  }
+
+  static List<MemoryEntry> decodeCharacterEntries(
+    Uint8List? bytes,
+    String characterId,
+  ) {
+    _validateCharacterId(characterId);
+    if (bytes == null) {
+      return const <MemoryEntry>[];
+    }
+    final map = _object(
+      bytes,
+      namespace: _characterEntriesNamespace,
+      keys: _characterEntriesKeys,
+    );
+    final rows = map['entries'];
+    if (map['characterId'] != characterId ||
+        rows is! List ||
+        rows.length > maxEntries) {
+      throw const FormatException('Invalid character memory entries');
+    }
+    return _decodeEntryRows(rows);
+  }
+
+  static List<Map<String, Object?>> _encodeEntryRows(
+    List<MemoryEntry> entries,
+  ) {
+    _validateEntries(entries);
+    var estimatedBytes = 64;
+    final rows = <Map<String, Object?>>[];
+    for (final entry in entries) {
+      final row = _entryRow(entry);
+      final encoded = utf8.encode(jsonEncode(row));
+      estimatedBytes += encoded.length + 1;
+      if (estimatedBytes > maxBytes) {
+        throw const FormatException('Memory entries document too large');
+      }
+      rows.add(row);
+    }
+    return rows;
+  }
+
+  static List<MemoryEntry> _decodeEntryRows(List<dynamic> rows) {
     final ids = <String>{};
     final result = <MemoryEntry>[];
     for (final Object? row in rows) {
@@ -206,10 +264,7 @@ abstract final class MemoryMapper {
       }
       result.add(entry);
     }
-    return (
-      entries: List<MemoryEntry>.unmodifiable(result),
-      injectionSettings: injectionSettings,
-    );
+    return List<MemoryEntry>.unmodifiable(result);
   }
 
   static MemoryVectorSettings _decodeVectorSettings(Object? value) {
@@ -253,6 +308,23 @@ abstract final class MemoryMapper {
     final id = name.substring(_sessionFilePrefix.length, name.length - 5);
     return isValidMemorySessionId(id) ? id : null;
   }
+
+  static String characterFileName(String characterId) {
+    _validateCharacterId(characterId);
+    return '$_characterFilePrefix$characterId.json';
+  }
+
+  static String? characterIdFromFileName(String name) {
+    if (!name.startsWith(_characterFilePrefix) || !name.endsWith('.json')) {
+      return null;
+    }
+    final id = name.substring(_characterFilePrefix.length, name.length - 5);
+    return isValidMemoryCharacterId(id) ? id : null;
+  }
+
+  static bool isMemorySidecarFileName(String name) =>
+      sessionIdFromFileName(name) != null ||
+      characterIdFromFileName(name) != null;
 
   static void _validateSettings(MemorySettings value) {
     if (!value.isValid) {
@@ -337,6 +409,12 @@ abstract final class MemoryMapper {
   static void _validateSessionId(String id) {
     if (!isValidMemorySessionId(id)) {
       throw const FormatException('Invalid session id');
+    }
+  }
+
+  static void _validateCharacterId(String id) {
+    if (!isValidMemoryCharacterId(id)) {
+      throw const FormatException('Invalid character id');
     }
   }
 }

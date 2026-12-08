@@ -7,7 +7,10 @@ import '../../domain/repositories/memory_repository.dart';
 import '../services/memory_mapper.dart';
 
 final class LocalMemoryRepository
-    implements SessionMemoryRepository, SessionMemoryDeletion {
+    implements
+        SessionMemoryRepository,
+        SessionMemoryDeletion,
+        CharacterMemoryRepository {
   const LocalMemoryRepository({this.documentFactory});
   final AtomicDocumentFile Function(String fileName, int maxBytes)?
   documentFactory;
@@ -18,6 +21,9 @@ final class LocalMemoryRepository
 
   AtomicDocumentFile _sessionDocument(String sessionId) =>
       _document(MemoryMapper.sessionFileName(sessionId));
+
+  AtomicDocumentFile _characterDocument(String characterId) =>
+      _document(MemoryMapper.characterFileName(characterId));
 
   @override
   Future<MemorySettings> loadSettings() async {
@@ -90,5 +96,41 @@ final class LocalMemoryRepository
   @override
   Future<void> deleteSessionMemory(String sessionId) async {
     await _sessionDocument(sessionId).delete();
+  }
+
+  @override
+  Future<List<MemoryEntry>> loadCharacterEntries(String characterId) async {
+    final file = _characterDocument(characterId);
+    return file.exclusive(
+      () async =>
+          MemoryMapper.decodeCharacterEntries(await file.read(), characterId),
+    );
+  }
+
+  @override
+  Future<void> saveCharacterEntries(
+    String characterId,
+    List<MemoryEntry> entries,
+  ) async {
+    final file = _characterDocument(characterId);
+    if (entries.length > MemoryMapper.maxEntries) {
+      throw const FormatException('Too many memory entries');
+    }
+    final snapshot = List<MemoryEntry>.unmodifiable(entries);
+    if (snapshot.isEmpty) {
+      await file.exclusive(() => file.delete());
+      return;
+    }
+    final next = MemoryMapper.encodeCharacterEntries(characterId, snapshot);
+    await file.exclusive(() async {
+      final previous = await file.read();
+      await file.replace(expected: previous, next: next);
+    });
+  }
+
+  @override
+  Future<void> deleteCharacterMemory(String characterId) async {
+    final file = _characterDocument(characterId);
+    await file.exclusive(() => file.delete());
   }
 }

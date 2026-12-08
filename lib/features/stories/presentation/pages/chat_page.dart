@@ -858,6 +858,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 registerBackupWriter: widget.registerBackupWriter,
                 sessionId: token.sessionId,
                 sessionTitle: title,
+                characterId: session.isGroup ? null : session.character.id,
+                characterName: session.isGroup
+                    ? null
+                    : session.displayCharacterName,
                 canGenerateSummary: model.canGenerateMemorySummary(token),
                 onStartSummary: () => model.startMemorySummary(token),
                 autoSummary: model.isSettingsCurrent(token)
