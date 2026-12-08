@@ -164,6 +164,43 @@ function installHelper(installScope) {
         catch (error) { console.error('[TavernHelper script]', error); }
       };
     },
+    isInstalledExtension: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      return (await window.Nyx.packages.list()).some(item => item.id === id);
+    },
+    getExtensionInstallationInfo: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      return (await window.Nyx.packages.list()).find(item => item.id === id) ?? null;
+    },
+    getExtensionType: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      const item = (await window.Nyx.packages.list()).find(entry => entry.id === id);
+      return item ? 'local' : null;
+    },
+    installExtension: async url => {
+      check();
+      if (typeof url !== 'string' || !url) fail('invalid');
+      const result = await window.Nyx.packages.install(url);
+      return result != null;
+    },
+    uninstallExtension: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      return window.Nyx.packages.remove(id);
+    },
+    updateExtension: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      return (await window.Nyx.packages.update(id)) != null;
+    },
+    reinstallExtension: async id => {
+      check();
+      if (typeof id !== 'string' || !id) fail('invalid');
+      return (await window.Nyx.packages.update(id, {reinstall: true})) != null;
+    },
     isAdmin: () => { check(); return false; },
     getTavernVersion: () => { check(); return '1.0.0'; },
     getFrontendVersion: () => { check(); return '1.0.0'; },
