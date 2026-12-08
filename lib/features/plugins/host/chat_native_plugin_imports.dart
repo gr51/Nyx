@@ -13,13 +13,150 @@ extension ChatNativePluginImports on ChatNativePluginHost {
     _check(access);
     if (kind == NyxPluginImportKind.character) {
       final result = await importCharacter(access, name, bytes);
-      _check(access);
       return {'kind': kind.name, ...result};
     }
     if (kind == NyxPluginImportKind.chat) {
       return _importPluginChat(access, name, bytes);
     }
     return _importPluginResources(access, name, bytes, kind, scope);
+  }
+
+  Future<Map<String, Object?>> _commitPluginCharacterImport(
+    CharacterRepository repository,
+    CharacterImportDraft draft, {
+    required bool Function() isCurrent,
+    required void Function() checkCurrent,
+  }) async {
+    final native = await readNativeCharacterResources(
+      draft.sourceDocument,
+      draft.card.id,
+    );
+    checkCurrent();
+    if (native.issues.worldbookLost || native.issues.regexLost) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+    }
+    final catalog = model.resources;
+    final hasResources =
+        native.resources.isNotEmpty || draft.importedResources.isNotEmpty;
+    if (hasResources && catalog == null) {
+      throw UnsupportedError('当前会话未提供资源目录');
+    }
+    final characterWasAvailable = await repository.withAvailableImported(
+      draft.card.id,
+      (_) {},
+    );
+    checkCurrent();
+    final createdResources = <CatalogResource>[];
+    SavedCharacter? saved;
+    var characterSaveStarted = false;
+    try {
+      if (catalog != null && hasResources) {
+        await _appendPluginCharacterResources(
+          catalog,
+          draft.importedResources,
+          native.resources,
+          createdResources,
+          checkCurrent: checkCurrent,
+        );
+        checkCurrent();
+      }
+      characterSaveStarted = true;
+      saved = await repository.saveImportGuarded(draft, isCurrent: isCurrent);
+      checkCurrent();
+      return {
+        'created': saved.added,
+        'id': saved.card.id,
+        'worldbookLost': false,
+        'regexLost': false,
+        'catalogResourcesLost': false,
+      };
+    } catch (error, stackTrace) {
+      final rollbackErrors = <Object>[];
+      if (saved?.added == true ||
+          (saved == null && characterSaveStarted && !characterWasAvailable)) {
+        try {
+          final available = await repository.withAvailableImported(
+            draft.card.id,
+            (_) {},
+          );
+          if (available) await repository.deleteImported(draft.card.id);
+        } catch (rollbackError) {
+          rollbackErrors.add(rollbackError);
+        }
+      }
+      for (final resource in createdResources.reversed) {
+        try {
+          await catalog!.delete(resource);
+        } catch (rollbackError) {
+          rollbackErrors.add(rollbackError);
+        }
+      }
+      if (rollbackErrors.isNotEmpty) {
+        throw StateError('角色导入失败，回滚未完成：$error；${rollbackErrors.join('；')}');
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> _appendPluginCharacterResources(
+    ResourceCatalogRepository catalog,
+    List<CatalogResource> importedResources,
+    List<CatalogResource> nativeResources,
+    List<CatalogResource> createdResources, {
+    required void Function() checkCurrent,
+  }) async {
+    var current = await catalog.read();
+    checkCurrent();
+    final imported = importedResources.isEmpty
+        ? const <CatalogResource>[]
+        : prepareSmartImportResourceDrafts(
+            [
+              for (final resource in importedResources)
+                resource.withRevision(1),
+            ],
+            null,
+            current,
+          );
+    for (var attempt = 0; attempt < 3; attempt++) {
+      checkCurrent();
+      final existing = {
+        for (final kind in ResourceKind.values)
+          for (final resource in current.resources(kind))
+            resource.id: resource.kind,
+      };
+      final drafts = <CatalogResource>[...imported];
+      for (final resource in nativeResources) {
+        final kind = existing[resource.id];
+        if (kind == null) {
+          drafts.add(resource);
+        } else if (kind != resource.kind) {
+          throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+        }
+      }
+      if (drafts.isEmpty) return;
+      prepareCatalogAppend(current, drafts, expectedRevision: current.revision);
+      try {
+        final saved = await catalog.appendGuarded(
+          drafts,
+          expectedRevision: current.revision,
+          checkCurrent: checkCurrent,
+        );
+        createdResources.addAll([
+          for (final draft in drafts)
+            for (final resource in saved.resources(draft.kind))
+              if (resource.id == draft.id) resource,
+        ]);
+        checkCurrent();
+        return;
+      } on ResourceCatalogException catch (error) {
+        checkCurrent();
+        if (error.issue != ResourceCatalogIssue.conflict || attempt == 2) {
+          rethrow;
+        }
+        current = await catalog.read();
+        checkCurrent();
+      }
+    }
   }
 
   Future<Map<String, Object?>> _importPluginChat(

@@ -20,6 +20,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_append.dart';
 import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
@@ -56,8 +57,6 @@ import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_prompt_injection_ledger.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_order_projection.dart';
-import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
-import 'package:nyx/features/chat_resources/data/services/imported_character_resources.dart';
 import 'package:nyx/features/chat_resources/data/services/native_character_resources.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
@@ -1561,56 +1560,12 @@ final class ChatNativePluginHost
       draft.withImportLease(importIsCurrent),
     );
     checkImportCurrent();
-    final saved = await repository.saveImportGuarded(
+    return _commitPluginCharacterImport(
+      repository,
       draft,
       isCurrent: importIsCurrent,
+      checkCurrent: checkImportCurrent,
     );
-    checkImportCurrent();
-    final catalog = model.resources;
-    var catalogResourcesLost = false;
-    if (draft.importedResources.isNotEmpty) {
-      if (catalog == null) {
-        catalogResourcesLost = true;
-      } else {
-        try {
-          await adoptImportedCharacterResources(catalog, draft);
-        } on Exception {
-          catalogResourcesLost = true;
-        }
-      }
-      checkImportCurrent();
-    }
-    var worldbookLost = false;
-    var regexLost = false;
-    if (catalog != null) {
-      final adoption = await CharacterResourceAdopter(catalog).adopt(draft);
-      worldbookLost = adoption.worldbookLost;
-      regexLost = adoption.regexLost;
-    } else {
-      try {
-        final native = await readNativeCharacterResources(
-          draft.sourceDocument,
-          draft.card.id,
-        );
-        worldbookLost =
-            native.issues.worldbookLost ||
-            native.resources.any((resource) => resource is Worldbook);
-        regexLost =
-            native.issues.regexLost ||
-            native.resources.any((resource) => resource is RegexRule);
-      } on Exception {
-        worldbookLost = draft.card.hasLorebook;
-        regexLost = true;
-      }
-    }
-    checkImportCurrent();
-    return {
-      'created': saved.added,
-      'id': saved.card.id,
-      'worldbookLost': worldbookLost,
-      'regexLost': regexLost,
-      'catalogResourcesLost': catalogResourcesLost,
-    };
   }
 
   @override
