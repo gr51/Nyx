@@ -39,6 +39,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
   final String? characterId;
   Future<void> _writes = Future<void>.value();
   final _writeOwners = <_MemoryWriteScope, _MemoryWrite>{};
+  final _promotingEntryIds = <String>{};
   bool _disposed = false;
   bool _paused = false;
   bool _retired = false;
@@ -87,6 +88,19 @@ final class MemorySettingsViewModel extends ChangeNotifier
   bool get canEditEntries => _canEdit && isSession;
   bool get canEditCharacterEntries =>
       _canEdit && supportsCharacterMemory && _characterLoadError == null;
+  bool get canResetCorruptedCharacterMemory =>
+      _hasData &&
+      !_disposed &&
+      !_paused &&
+      !_retired &&
+      !_loading &&
+      !_resetting &&
+      !_retrying &&
+      !_savingSummary &&
+      supportsCharacterMemory &&
+      _characterLoadError != null &&
+      !_writeOwners.containsKey(_MemoryWriteScope.characterEntries);
+  bool isPromotingEntry(String entryId) => _promotingEntryIds.contains(entryId);
   String? get error => _pendingWrite?.failure ?? _loadError;
   String? get characterLoadError => _characterLoadError;
   bool get hasPendingRetry => _pendingWrite != null;
@@ -336,30 +350,43 @@ final class MemorySettingsViewModel extends ChangeNotifier
   }
 
   /// 物理遗忘该角色的全部跨会话记忆条目，删除本地侧车文档。
-  Future<void> forgetAllCharacterEntries() async {
+  /// 当侧车文件损坏导致读取失败时同样允许执行，以清空重建本地存储。
+  Future<bool> forgetAllCharacterEntries() async {
     final charId = characterId;
     final repository = _repository;
-    if (!canEditCharacterEntries ||
+    if (!(canEditCharacterEntries || canResetCorruptedCharacterMemory) ||
         charId == null ||
         repository is! CharacterMemoryRepository) {
-      return;
+      return false;
     }
     _characterEntries = const [];
-    final saved = _save(
-      _MemoryWrite(
-        _MemoryWriteScope.characterEntries,
-        () => repository.deleteCharacterMemory(charId),
-        _characterForgetFailure,
-      ),
+    final write = _MemoryWrite(
+      _MemoryWriteScope.characterEntries,
+      () async {
+        await repository.deleteCharacterMemory(charId);
+        if (!_disposed && !_retired) {
+          _characterLoadError = null;
+        }
+      },
+      _characterForgetFailure,
     );
+    final saved = _save(write);
     _notify();
     await saved;
+    return !_disposed &&
+        !_retired &&
+        !write.failed &&
+        !_writeOwners.containsKey(_MemoryWriteScope.characterEntries);
   }
 
   /// 将当前会话记忆条目升格为角色跨会话记忆。
-  /// 先落盘角色记忆，成功后再从会话记忆移除，避免写入失败时丢条目。
+  /// 先落盘角色记忆，成功后再从会话记忆移除，避免写入失败时丢条目或重复升格。
   Future<bool> promoteEntryToCharacter(String entryId) async {
-    if (!canEditEntries || !canEditCharacterEntries) return false;
+    if (!canEditEntries ||
+        !canEditCharacterEntries ||
+        _promotingEntryIds.contains(entryId)) {
+      return false;
+    }
     final index = _entries.indexWhere((item) => item.id == entryId);
     if (index < 0) return false;
     final source = _entries[index];
@@ -371,18 +398,26 @@ final class MemorySettingsViewModel extends ChangeNotifier
       enabled: source.enabled,
       pinned: source.pinned,
     );
-    await saveCharacterEntries([promoted, ..._characterEntries]);
-    if (_disposed ||
-        _retired ||
-        error != null ||
-        _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
-      return false;
+    _promotingEntryIds.add(entryId);
+    _notify();
+    try {
+      await saveCharacterEntries([promoted, ..._characterEntries]);
+      if (_disposed ||
+          _retired ||
+          _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
+        return false;
+      }
+      if (!canEditEntries) return false;
+      if (!_entries.any((item) => item.id == entryId)) return true;
+      final remaining = _entries.where((item) => item.id != entryId).toList();
+      await saveEntries(remaining);
+      return !_disposed &&
+          !_retired &&
+          !_writeOwners.containsKey(_MemoryWriteScope.entries);
+    } finally {
+      _promotingEntryIds.remove(entryId);
+      _notify();
     }
-    if (!canEditEntries) return false;
-    if (!_entries.any((item) => item.id == entryId)) return true;
-    final remaining = _entries.where((item) => item.id != entryId).toList();
-    await saveEntries(remaining);
-    return error == null;
   }
 
   Future<void> generateSummary(StartMemorySummary start) async {

@@ -693,7 +693,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                   tooltip: '升格为角色跨会话记忆',
                                   icon: const Icon(Icons.person_pin_outlined),
                                   onPressed:
-                                      editable && model.canEditCharacterEntries
+                                      editable &&
+                                          model.canEditCharacterEntries &&
+                                          !model.isPromotingEntry(entry.id)
                                       ? () async {
                                           final promoted = await model
                                               .promoteEntryToCharacter(
@@ -776,46 +778,57 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                '角色跨会话记忆 (${entries.length})',
-                style: theme.textTheme.titleMedium,
-              ),
+            Text(
+              '角色跨会话记忆 (${entries.length})',
+              style: theme.textTheme.titleMedium,
             ),
-            TextButton.icon(
-              key: const Key('character-memory-entry-add'),
-              onPressed: editable ? () => _editCharacterEntry(model) : null,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('新增'),
-            ),
-            if (entries.isNotEmpty)
-              TextButton.icon(
-                key: const Key('character-memory-forget-all'),
-                onPressed: editable
-                    ? () async {
-                        final targetName = (name != null && name.isNotEmpty)
-                            ? '「$name」的全部跨会话记忆'
-                            : '该角色的全部跨会话记忆';
-                        final confirmed = await confirmDelete(
-                          context,
-                          targetName,
-                          message: '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
-                        );
-                        if (!confirmed || !mounted) return;
-                        await model.forgetAllCharacterEntries();
-                        if (mounted && model.error == null) {
-                          showNyxNotice(context, '已物理遗忘全部角色跨会话记忆');
-                        }
-                      }
-                    : null,
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.error,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  key: const Key('character-memory-entry-add'),
+                  onPressed: editable
+                      ? () => _editCharacterEntry(model)
+                      : null,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('新增'),
                 ),
-                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                label: const Text('物理遗忘'),
-              ),
+                if (entries.isNotEmpty)
+                  TextButton.icon(
+                    key: const Key('character-memory-forget-all'),
+                    onPressed: editable
+                        ? () async {
+                            final targetName =
+                                (name != null && name.isNotEmpty)
+                                ? '「$name」的全部跨会话记忆'
+                                : '该角色的全部跨会话记忆';
+                            final confirmed = await confirmDelete(
+                              context,
+                              targetName,
+                              message:
+                                  '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
+                            );
+                            if (!confirmed || !mounted) return;
+                            final ok = await model.forgetAllCharacterEntries();
+                            if (ok && mounted) {
+                              showNyxNotice(context, '已物理遗忘全部角色跨会话记忆');
+                            }
+                          }
+                        : null,
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                    label: const Text('物理遗忘'),
+                  ),
+              ],
+            ),
           ],
         ),
         const SizedBox(height: 4),
@@ -834,6 +847,29 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                 onPressed: model.reloadCharacterEntries,
                 child: const Text('重新读取'),
               ),
+              if (model.canResetCorruptedCharacterMemory)
+                TextButton(
+                  key: const Key('character-memory-reset-corrupted'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                  ),
+                  onPressed: () async {
+                    final targetName = (name != null && name.isNotEmpty)
+                        ? '「$name」的损坏跨会话记忆文档'
+                        : '损坏的角色跨会话记忆文档';
+                    final confirmed = await confirmDelete(
+                      context,
+                      targetName,
+                      message: '将物理删除无法读取的本地侧车文档并清空角色跨会话记忆，此操作无法撤销。',
+                    );
+                    if (!confirmed || !mounted) return;
+                    final ok = await model.forgetAllCharacterEntries();
+                    if (ok && mounted) {
+                      showNyxNotice(context, '已清空并重建角色跨会话记忆');
+                    }
+                  },
+                  child: const Text('清空重建'),
+                ),
             ],
           )
         else if (entries.isEmpty)

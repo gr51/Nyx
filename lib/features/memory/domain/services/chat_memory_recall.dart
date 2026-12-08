@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
+import '../models/memory_entry.dart';
 import '../repositories/memory_repository.dart';
 import 'memory_recall_injector.dart';
 import 'memory_vector_indexer.dart';
@@ -29,7 +30,11 @@ Future<MemoryRecallCandidates?> loadChatMemoryRecall({
             .toMemorySettings();
     final query = _queryText(session, currentInput);
     if (query == null) return null;
-    final entries = await _enabledEntries(repository, session.id);
+    final entries = await _enabledEntries(
+      repository,
+      session.id,
+      characterId: session.promptCharacter.id,
+    );
     // 本轮只读旧索引；检索结束后后台核对历史，避免重建与查询互相竞争。
     final hits = await indexer
         .recall(
@@ -71,7 +76,11 @@ Future<void> scheduleChatMemoryIndex({
   try {
     final settings = await repository.loadSettings();
     if (!settings.isValid || !settings.vector.enabled) return;
-    final summaries = await _enabledEntries(repository, snapshot.id);
+    final summaries = await _enabledEntries(
+      repository,
+      snapshot.id,
+      characterId: snapshot.promptCharacter.id,
+    );
     indexer.scheduleIndex(snapshot, summaries: summaries);
   } catch (_) {
     // 辅助索引失败时下一次发送再重试。
@@ -80,19 +89,37 @@ Future<void> scheduleChatMemoryIndex({
 
 Future<List<String>> _enabledEntries(
   MemoryRepository repository,
-  String sessionId,
-) async {
-  try {
-    final entries = await repository.loadEntries(sessionId);
-    return [
-      for (final entry in entries)
-        if (entry.isValid && entry.enabled && entry.content.trim().isNotEmpty)
-          entry.content,
-    ];
-  } catch (_) {
-    // 摘要读不到时只索引消息。
-    return const [];
+  String sessionId, {
+  String? characterId,
+}) async {
+  final seenIds = <String>{};
+  final contents = <String>[];
+  void collect(Iterable<MemoryEntry> items) {
+    for (final entry in items) {
+      if (entry.isValid &&
+          entry.enabled &&
+          entry.content.trim().isNotEmpty &&
+          seenIds.add(entry.id)) {
+        contents.add(entry.content);
+      }
+    }
   }
+
+  try {
+    collect(await repository.loadEntries(sessionId));
+  } catch (_) {
+    // 会话摘要读不到时仍可索引角色跨会话记忆与消息。
+  }
+  if (characterId != null &&
+      isValidMemoryCharacterId(characterId) &&
+      repository is CharacterMemoryRepository) {
+    try {
+      collect(await repository.loadCharacterEntries(characterId));
+    } catch (_) {
+      // 角色跨会话记忆不可用时降级，不影响会话摘要与消息索引。
+    }
+  }
+  return contents;
 }
 
 String? _queryText(ChatSession session, String currentInput) {
