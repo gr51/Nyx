@@ -14,6 +14,7 @@ import '../pages/chat_resource_picker.dart';
 
 import '../pages/chat_appearance_page.dart';
 import '../pages/chat_session_note_page.dart';
+import '../pages/chat_story_script_page.dart';
 import '../pages/chat_sampling_page.dart';
 import '../pages/chat_character_overrides_page.dart';
 import '../view_models/chat_view_model.dart';
@@ -92,6 +93,45 @@ abstract final class ChatSessionSettingsRoutes {
                 if (!model.isSettingsCurrent(token)) return '会话已切换';
                 if (model.sessionNote == value) expected = value;
                 return saved ? null : '备注未保存或已变化，请重试';
+              },
+            ),
+          );
+        },
+      ),
+    ));
+  }
+
+  static Future<void> openStoryScript({
+    required BuildContext context,
+    required ChatViewModel model,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null) return;
+    var expected = model.storyScript;
+    final initial = expected;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          if (!model.isSettingsCurrent(token)) {
+            return const Scaffold(body: SafeArea(child: Center(child: Text('会话已切换'))));
+          }
+          return ChatAppearanceScope(
+            defaults: defaults,
+            overrides: model.currentSession!.appearanceOverrides,
+            child: ChatStoryScriptPage(
+              initial: initial,
+              canSave: model.canChangeModel,
+              onSave: (value) async {
+                final saved = await model.setStoryScript(
+                  token,
+                  value,
+                  expected: expected,
+                );
+                if (!model.isSettingsCurrent(token)) return '会话已切换';
+                if (model.storyScript == value) expected = value;
+                return saved ? null : '剧情剧本未保存或已变化，请重试';
               },
             ),
           );

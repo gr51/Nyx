@@ -30,6 +30,8 @@ import '../../domain/models/chat_auto_summary.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
 import 'chat_session_note_mapper.dart';
+import 'chat_story_script_mapper.dart';
+import '../../domain/models/chat_story_script.dart';
 import 'chat_sampling_mapper.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
 import 'chat_character_overrides_mapper.dart';
@@ -138,6 +140,10 @@ abstract final class ChatSessionMapper {
       'revision': value.revision,
       'customTitle': value.customTitle,
       'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
+      // 剧情剧本默认为空时省略字段，旧文档按未配置读取。
+      ChatStoryScriptMapper.key: ?ChatStoryScriptMapper.encode(
+        value.storyScript,
+      ),
       'characterOverrides': ChatCharacterOverridesMapper.encode(
         value.characterOverrides,
       ),
@@ -225,6 +231,9 @@ abstract final class ChatSessionMapper {
         ChatAutoSummaryMapper.key,
       // 群聊与自动摘要一样按需写入；缺少该键的旧文档仍是单角色会话。
       if (version >= 21 && value.containsKey('group')) 'group',
+      // 剧情剧本按需写入；缺少该键的旧文档按空剧本读取。
+      if (version >= 22 && value.containsKey(ChatStoryScriptMapper.key))
+        ChatStoryScriptMapper.key,
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -321,6 +330,9 @@ abstract final class ChatSessionMapper {
       sessionNote: version >= 13
           ? ChatSessionNoteMapper.read(root['sessionNote'])
           : const ChatSessionNote(),
+      storyScript: root.containsKey(ChatStoryScriptMapper.key)
+          ? ChatStoryScriptMapper.read(root[ChatStoryScriptMapper.key])
+          : const ChatStoryScript.empty(),
       autoSummary: root.containsKey(ChatAutoSummaryMapper.key)
           ? ChatAutoSummaryMapper.read(root[ChatAutoSummaryMapper.key])
           : const ChatAutoSummary(),

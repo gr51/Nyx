@@ -38,6 +38,7 @@ import 'chat_sampling_overrides.dart';
 import 'chat_session_failure.dart';
 import 'chat_session_note.dart';
 import 'chat_session_snapshot.dart';
+import 'chat_story_script.dart';
 import 'chat_turn.dart';
 import 'chat_worldbook_settings.dart';
 
@@ -64,6 +65,7 @@ final class ChatSession {
       updatedAt = snapshot.updatedAt,
       customTitle = snapshot.customTitle,
       sessionNote = snapshot.sessionNote,
+      storyScript = snapshot.storyScript,
       characterOverrides = snapshot.characterOverrides,
       samplingOverrides = snapshot.samplingOverrides,
       autoSummary = snapshot.autoSummary,
@@ -723,6 +725,9 @@ final class ChatSession {
   String? customTitle;
   ChatSessionNote sessionNote = const ChatSessionNote();
 
+  /// 本会话的剧情大纲与分幕节拍剧本。
+  ChatStoryScript storyScript = const ChatStoryScript.empty();
+
   /// 本会话的自动摘要间隔与上次自动摘要位置。
   ChatAutoSummary autoSummary = const ChatAutoSummary();
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides();
@@ -819,6 +824,7 @@ final class ChatSession {
     revision: revision,
     customTitle: customTitle,
     sessionNote: sessionNote,
+    storyScript: storyScript,
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
     autoSummary: autoSummary,
@@ -932,6 +938,28 @@ final class ChatSession {
   /// 按规范历史投影计数，不使用隐藏/删除槽位的物理下标。
   int worldbookMessageCountFor(ChatTurn pending) => historyFor(pending).length;
 
+  List<DepthNote> _withStoryScriptNote(
+    List<DepthNote> extraNotes, {
+    MacroContext? macroContext,
+    MacroVariableResolver? variables,
+  }) {
+    if (!storyScript.isActive) return extraNotes;
+    final context = macroContext ?? macros;
+    final text = storyScript.buildPromptText(
+      expand: (raw) => expandMacros(raw, context, variables: variables),
+    );
+    if (text == null || text.isEmpty) return extraNotes;
+    return [
+      ...extraNotes,
+      (
+        depth: storyScript.depth,
+        order: defaultNoteOrder + 2,
+        role: storyScript.role,
+        text: text,
+      ),
+    ];
+  }
+
   /// The whole request around [history], laid out by [preset] or, without
   /// one, by the standard preset. [lore] is activated worldbook text.
   List<ChatMessage> requestFor(
@@ -954,7 +982,11 @@ final class ChatSession {
     characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
-    extraNotes: extraNotes,
+    extraNotes: _withStoryScriptNote(
+      extraNotes,
+      macroContext: macroContext,
+      variables: variables,
+    ),
     extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,
@@ -987,7 +1019,11 @@ final class ChatSession {
     characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
-    extraNotes: extraNotes,
+    extraNotes: _withStoryScriptNote(
+      extraNotes,
+      macroContext: macroContext,
+      variables: variables,
+    ),
     extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,

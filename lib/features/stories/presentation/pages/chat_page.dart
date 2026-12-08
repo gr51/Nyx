@@ -794,6 +794,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  void _openStoryScript() {
+    final model = _model;
+    if (model == null) return;
+    unawaited(
+      ChatSessionSettingsRoutes.openStoryScript(
+        context: context,
+        model: model,
+        defaults: _appearanceDefaults,
+      ),
+    );
+  }
+
   Future<void> _openGroupSettings() async {
     final model = _model;
     final token = model?.captureSettings();
@@ -2031,6 +2043,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 defaults: _appearanceDefaults,
               ),
         onOpenSessionNote: model == null ? null : _openSessionNote,
+        onOpenStoryScript: model == null ? null : _openStoryScript,
         onOpenSessionMemory: model == null || widget.memoryRepository == null
             ? null
             : _openSessionMemory,

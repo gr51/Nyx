@@ -150,6 +150,7 @@ ChatSessionSnapshot? forkChatSession(
     revision: 1,
     customTitle: source.customTitle,
     sessionNote: source.sessionNote,
+    storyScript: source.storyScript,
     characterOverrides: source.characterOverrides,
     samplingOverrides: source.samplingOverrides,
     modelTarget: source.modelTarget,

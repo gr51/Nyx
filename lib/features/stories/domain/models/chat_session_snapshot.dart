@@ -16,6 +16,7 @@ import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
 import 'chat_sampling_overrides.dart';
 import 'chat_session_note.dart';
+import 'chat_story_script.dart';
 import 'chat_turn.dart';
 import 'chat_worldbook_settings.dart';
 
@@ -32,6 +33,7 @@ final class ChatSessionSnapshot {
     ChatMessageStream? messageStream,
     this.customTitle,
     this.sessionNote = const ChatSessionNote(),
+    this.storyScript = const ChatStoryScript.empty(),
     this.characterOverrides = const ChatCharacterOverrides(),
     this.samplingOverrides = const ChatSamplingOverrides.empty(),
     this.autoSummary = const ChatAutoSummary(),
@@ -66,6 +68,7 @@ final class ChatSessionSnapshot {
   final int revision;
   final String? customTitle;
   final ChatSessionNote sessionNote;
+  final ChatStoryScript storyScript;
   final ChatCharacterOverrides characterOverrides;
   final ChatSamplingOverrides samplingOverrides;
   final ChatAutoSummary autoSummary;
@@ -119,6 +122,7 @@ final class ChatSessionSnapshot {
     revision: revision,
     customTitle: customTitle,
     sessionNote: sessionNote,
+    storyScript: storyScript,
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
     autoSummary: autoSummary,

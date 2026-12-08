@@ -22,6 +22,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenGroup,
     this.groupSummary = '添加群聊成员',
     this.onOpenSessionNote,
+    this.onOpenStoryScript,
     this.onOpenSessionMemory,
     this.onOpenBookmarks,
     this.onOpenCharacterOverrides,
@@ -29,6 +30,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenTables,
     this.onOpenRules,
     this.sessionNoteEnabled = false,
+    this.storyScriptSummary = '未启用',
     this.personaLabel = '未设置人设',
     this.followsDefaultPersona = true,
     this.modelLabel = '未选择模型',
@@ -69,6 +71,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenGroup;
   final String groupSummary;
   final VoidCallback? onOpenSessionNote;
+  final VoidCallback? onOpenStoryScript;
   final VoidCallback? onOpenSessionMemory;
   final VoidCallback? onOpenBookmarks;
   final VoidCallback? onOpenCharacterOverrides;
@@ -76,6 +79,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenTables;
   final VoidCallback? onOpenRules;
   final bool sessionNoteEnabled;
+  final String storyScriptSummary;
   final String personaLabel;
   final bool followsDefaultPersona;
   final String modelLabel;
@@ -173,6 +177,7 @@ class CurrentSessionDrawer extends StatelessWidget {
 
     final hasMoreItems =
         onOpenSessionNote != null ||
+        onOpenStoryScript != null ||
         onOpenTables != null ||
         onOpenRules != null ||
         onOpenCharacterOverrides != null ||
@@ -423,6 +428,14 @@ class CurrentSessionDrawer extends StatelessWidget {
                                   trailingValue:
                                       sessionNoteEnabled ? '已启用' : '未启用',
                                   onTap: _afterClose(context, note),
+                                ),
+                              if (onOpenStoryScript case final script?)
+                                _DrawerEntryTile(
+                                  tileKey: const Key('current-story-script'),
+                                  icon: Icons.auto_stories_outlined,
+                                  title: '剧情剧本',
+                                  trailingValue: storyScriptSummary,
+                                  onTap: _afterClose(context, script),
                                 ),
                               if (onOpenTables case final open?)
                                 _DrawerEntryTile(

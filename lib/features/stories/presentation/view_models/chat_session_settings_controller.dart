@@ -65,6 +65,33 @@ final class _ChatSessionSettingsController {
     }
   }
 
+  Future<bool> setStoryScript(
+    ChatSessionSettingsToken token,
+    ChatStoryScript value, {
+    ChatStoryScript? expected,
+  }) async {
+    if (!model.isSettingsCurrent(token) ||
+        !model.canChangeModel ||
+        !value.valid) {
+      return false;
+    }
+    final session = model.currentSession!;
+    if (expected != null && session.storyScript != expected) return false;
+    model._savingSessionSettings = true;
+    try {
+      if (session.storyScript != value) {
+        session.storyScript = value;
+        model._changed(session);
+      }
+      final saved = model._trackWrite(model._persistence.save(session));
+      model._notify();
+      return await saved && model.isSettingsCurrent(token);
+    } finally {
+      model._savingSessionSettings = false;
+      model._notify();
+    }
+  }
+
   Future<bool> setCharacterOverrides(
     ChatSessionSettingsToken token,
     ChatCharacterOverrides value, {

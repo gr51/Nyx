@@ -93,6 +93,7 @@ import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_note.dart';
+import '../../domain/models/chat_story_script.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
@@ -378,6 +379,12 @@ final class ChatViewModel extends ChangeNotifier
     ChatSessionNote value, {
     ChatSessionNote? expected,
   }) => _settings.setSessionNote(token, value, expected: expected);
+
+  Future<bool> setStoryScript(
+    ChatSessionSettingsToken token,
+    ChatStoryScript value, {
+    ChatStoryScript? expected,
+  }) => _settings.setStoryScript(token, value, expected: expected);
 
   Future<bool> setCharacterOverrides(
     ChatSessionSettingsToken token,
@@ -2471,6 +2478,9 @@ final class ChatViewModel extends ChangeNotifier
 
   ChatSessionNote get sessionNote =>
       currentSession?.sessionNote ?? const ChatSessionNote();
+
+  ChatStoryScript get storyScript =>
+      currentSession?.storyScript ?? const ChatStoryScript.empty();
 
   /// Every persona the user has, for choosing one in this conversation.
   PersonaLibrary get personaLibrary => _personas.library;

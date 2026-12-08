@@ -131,6 +131,7 @@ class ChatPageSessionDrawer extends StatelessWidget {
     required this.onOpenSampling,
     required this.onOpenCharacterOverrides,
     required this.onOpenSessionNote,
+    required this.onOpenStoryScript,
     required this.onOpenSessionMemory,
     required this.onOpenAppearance,
     required this.onOpenModelSettings,
@@ -168,6 +169,7 @@ class ChatPageSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenSampling;
   final VoidCallback? onOpenCharacterOverrides;
   final VoidCallback? onOpenSessionNote;
+  final VoidCallback? onOpenStoryScript;
   final VoidCallback? onOpenSessionMemory;
   final VoidCallback onOpenAppearance;
   final VoidCallback onOpenModelSettings;
@@ -200,6 +202,8 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenSampling: onOpenSampling,
       onOpenCharacterOverrides: onOpenCharacterOverrides,
       onOpenSessionNote: onOpenSessionNote,
+      onOpenStoryScript: onOpenStoryScript,
+      storyScriptSummary: model?.storyScript.summaryLabel ?? '未启用',
       onOpenSessionMemory: onOpenSessionMemory,
       sessionNoteEnabled:
           model?.sessionNote.enabled == true &&
