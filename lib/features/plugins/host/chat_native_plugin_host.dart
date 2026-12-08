@@ -43,7 +43,10 @@ import 'package:nyx/features/plugins/data/services/plugin_package_manager.dart';
 import 'package:nyx/features/plugins/data/services/plugin_package_downloader.dart';
 import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
 import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart'
-    show NyxPluginButtonPorts, NyxPluginMacroRegistrationPorts;
+    show
+        NyxPluginButtonPorts,
+        NyxPluginMacroRegistrationPorts,
+        NyxPluginMessagePaginationPorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -159,7 +162,8 @@ final class ChatNativePluginHost
         NyxPluginUserFilePorts,
         NyxPluginPackagePorts,
         NyxPluginButtonPorts,
-        NyxPluginMacroRegistrationPorts {
+        NyxPluginMacroRegistrationPorts,
+        NyxPluginMessagePaginationPorts {
   ChatNativePluginHost({
     required this.model,
     required this.sessionId,
@@ -220,6 +224,7 @@ final class ChatNativePluginHost
         if (registration == null) throw StateError('插件入口已撤销');
         NyxPluginMacroRegistrationPorts.bind(host, this);
         NyxPluginButtonPorts.bind(host, this);
+        NyxPluginMessagePaginationPorts.bind(host, this);
         unawaited(
           host.revoked.then((_) {
             _revokeMacros(host);
@@ -799,7 +804,7 @@ final class ChatNativePluginHost
     required bool Function() isDocumentCurrent,
     required Future<void> Function(String name) onPress,
   }) {
-    _checkButtonContext(plugin);
+    _checkPluginContext(plugin);
     if (!isDocumentCurrent()) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
@@ -826,7 +831,7 @@ final class ChatNativePluginHost
 
   @override
   List<Map<String, Object?>> listButtons(NyxPluginHostContext plugin) {
-    _checkButtonContext(plugin);
+    _checkPluginContext(plugin);
     _pruneButtons();
     return identical(_buttonBindings[plugin.pluginId]?.owner, plugin)
         ? _scriptButtons[plugin.pluginId] ?? const []
@@ -835,7 +840,7 @@ final class ChatNativePluginHost
 
   @override
   Future<void> pressButton(NyxPluginHostContext plugin, String name) async {
-    _checkButtonContext(plugin);
+    _checkPluginContext(plugin);
     _validateButtonName(name);
     _pruneButtons();
     final binding = _buttonBindings[plugin.pluginId];
@@ -848,13 +853,13 @@ final class ChatNativePluginHost
       throw StateError('脚本按钮不可用');
     }
     await binding.onPress(name);
-    _checkButtonContext(plugin);
+    _checkPluginContext(plugin);
     if (!binding.isDocumentCurrent()) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
   }
 
-  void _checkButtonContext(NyxPluginHostContext plugin) {
+  void _checkPluginContext(NyxPluginHostContext plugin) {
     if (!isCurrent ||
         !plugin.isCurrent ||
         plugin.sessionId != sessionId ||
@@ -1860,11 +1865,33 @@ final class ChatNativePluginHost
   Future<List<NyxPluginMessage>> readMessages(
     NyxPluginAccess access, {
     required int limit,
+    int offset = 0,
   }) async {
     _check(access);
-    RangeError.checkValueInInterval(limit, 1, 1024, 'limit');
-    final messages = [
-      for (final message in model.currentSession!.messageStream.messages)
+    return _readMessagePage(limit: limit, offset: offset);
+  }
+
+  @override
+  Future<List<NyxPluginMessage>> readMessagePage(
+    NyxPluginHostContext plugin, {
+    required int limit,
+    int offset = 0,
+  }) async {
+    _checkPluginContext(plugin);
+    return _readMessagePage(limit: limit, offset: offset);
+  }
+
+  List<NyxPluginMessage> _readMessagePage({
+    required int limit,
+    required int offset,
+  }) {
+    RangeError.checkValueInInterval(limit, 1, 256, 'limit');
+    RangeError.checkNotNegative(offset, 'offset');
+    final messages = model.currentSession!.messageStream.messages;
+    final end = (messages.length - offset).clamp(0, messages.length);
+    final start = (end - limit).clamp(0, end);
+    return List.unmodifiable([
+      for (final message in messages.getRange(start, end))
         NyxPluginMessage(
           id: message.id,
           role: message.role.value,
@@ -1873,10 +1900,7 @@ final class ChatNativePluginHost
           hidden: message.hidden,
           swipes: message.swipes,
         ),
-    ];
-    return List.unmodifiable(
-      messages.skip((messages.length - limit).clamp(0, messages.length)),
-    );
+    ]);
   }
 
   @override

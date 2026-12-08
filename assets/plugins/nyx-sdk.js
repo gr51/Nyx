@@ -583,8 +583,8 @@ export function createNyxSdk(transport, legacyGeneration) {
         if (args.length) throw new TypeError('chat.turn does not accept arguments');
         return mapTask(call('chat.turn'), value => value === null ? null : Object.freeze(value));
       },
-      readMessages(limit = 100) {
-        return mapTask(call('chat.readMessages', {limit, asBytes: true}), value =>
+      readMessages(limit = 100, offset = 0) {
+        return mapTask(call('chat.readMessages', {limit, offset, asBytes: true}), value =>
           Array.isArray(value) && value.length > 0 && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255)
             ? readDocument(value) : value);
       },

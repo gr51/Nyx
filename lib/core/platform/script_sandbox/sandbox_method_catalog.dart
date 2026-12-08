@@ -52,6 +52,7 @@ abstract final class SandboxMethodCatalog {
       bridgePassthrough: true,
       androidOperation: true,
     ),
+    SandboxMethodDefinition('chat.readMessages'),
     SandboxMethodDefinition(
       'chat.history',
       operation: 'chat.history',

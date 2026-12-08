@@ -1,6 +1,24 @@
 // 将通用脚本的数据、变量、生成和表格调用映射到现有会话 SDK。
 part of 'nyx_plugin_script_bridge.dart';
 
+abstract interface class NyxPluginMessagePaginationPorts {
+  static final _bindings = Expando<NyxPluginMessagePaginationPorts>();
+
+  static void bind(
+    NyxPluginHostContext host,
+    NyxPluginMessagePaginationPorts ports,
+  ) => _bindings[host] = ports;
+
+  static NyxPluginMessagePaginationPorts? forHost(NyxPluginHostContext host) =>
+      _bindings[host];
+
+  Future<List<NyxPluginMessage>> readMessagePage(
+    NyxPluginHostContext plugin, {
+    required int limit,
+    int offset = 0,
+  });
+}
+
 abstract interface class NyxPluginButtonPorts {
   static final _bindings = Expando<NyxPluginButtonPorts>();
 
@@ -154,11 +172,23 @@ extension _ScriptData on NyxPluginScriptBridge {
                 'messageCount': turn.messageCount,
               };
       case 'chat.readMessages':
+        final limit = RangeError.checkValueInInterval(
+          _integer(a, 'limit') ?? 100,
+          1,
+          256,
+          'limit',
+        );
+        final offset = RangeError.checkNotNegative(
+          _integer(a, 'offset') ?? 0,
+          'offset',
+        );
+        final page = offset == 0
+            ? await _host.chat.readMessages(limit: limit)
+            : await (NyxPluginMessagePaginationPorts.forHost(_host) ??
+                      (throw _failure('unsupported')))
+                  .readMessagePage(_host, limit: limit, offset: offset);
         final messages = [
-          for (final m in await _host.chat.readMessages(
-            limit: _integer(a, 'limit') ?? 100,
-          ))
-            _messageJson(m),
+          for (final message in page) _messageJson(message),
         ];
         _check();
         // 门面可选用现有字节通道读取大消息集；原始调用默认仍返回数组。
