@@ -164,6 +164,11 @@ function installHelper(installScope) {
         catch (error) { console.error('[TavernHelper script]', error); }
       };
     },
+    isAdmin: () => { check(); return false; },
+    getTavernVersion: () => { check(); return '1.0.0'; },
+    getFrontendVersion: () => { check(); return '1.0.0'; },
+    updateFrontendVersion: async () => { check(); return false; },
+    updateTavernHelper: async () => { check(); return false; },
     getTavernFile: async name => {
       check();
       const value = await window.Nyx.storage.get(fileKey(name));

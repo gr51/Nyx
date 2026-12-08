@@ -59,6 +59,13 @@ export function createSlashApi({api, fail}) {
           if (pipe) messages.push({role: 'assistant', message: pipe});
           continue;
         }
+        if (name === 'continue' || name === 'impersonate') {
+          const generated = await api.generate({});
+          const text = typeof generated === 'string' ? generated : '';
+          pipe = text;
+          if (text) messages.push({role: name === 'continue' ? 'assistant' : 'user', message: text});
+          continue;
+        }
         if (name === 'echo' || name === 'pass') {
           pipe = argument;
           continue;
