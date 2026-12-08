@@ -55,6 +55,7 @@ function installHelper(installScope) {
   const macrosSdk = window.Nyx?.macros;
   const presetSdk = window.Nyx?.preset;
   const resourcesSdk = window.Nyx?.resources;
+  const worldbookStorage = window.Nyx?.storage;
   const audioStorage = window.Nyx?.storage;
   const author = guardErrors(installScope)();
   let closed = false, pending = 0;
@@ -400,6 +401,44 @@ function installHelper(installScope) {
     }
     if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0) fail('unavailable');
     return {names, catalogRevision};
+  };
+  const worldbookSettingLimits = {scanDepth: 1000, budget: 65536, tokenBudget: 65536,
+    maxRecursionDepth: 32, minActivations: 128};
+  const worldbookSettingsValue = value => {
+    const settings = exactOptions(jsonRecord(value), [...Object.keys(worldbookSettingLimits), 'recursive']);
+    for (const [field, setting] of Object.entries(settings)) {
+      if (field === 'recursive' ? typeof setting !== 'boolean'
+        : !Number.isSafeInteger(setting) || setting < 0 || setting > worldbookSettingLimits[field]) fail('invalid');
+    }
+    return settings;
+  };
+  const worldbookSettingsTarget = async name => {
+    const catalog = await resourceCatalogSnapshot('session');
+    check();
+    const books = catalog.resources.filter(item => item.kind === 'worldbook');
+    const ids = books.filter(item => item.id === name);
+    const matches = ids.length ? ids : books.filter(item => item.name === name);
+    if (matches.length > 1) fail('conflict');
+    return matches[0] ?? null;
+  };
+  const readWorldbookSettingsStore = async () => {
+    check();
+    if (!worldbookStorage || typeof worldbookStorage.get !== 'function') fail('unsupported');
+    const raw = await worldbookStorage.get('worldbook.perBook');
+    check();
+    if (raw == null) return {};
+    if (typeof raw !== 'string') fail('unavailable');
+    return hostValue(() => record(JSON.parse(raw)));
+  };
+  const storedWorldbookSettings = (values, book) => {
+    const key = hasOwn(values, book.id) ? book.id : hasOwn(values, book.name) ? book.name : null;
+    return key === null ? null : hostValue(() => worldbookSettingsValue(values[key]));
+  };
+  let worldbookSettingsQueue = Promise.resolve();
+  const withWorldbookSettings = action => {
+    const result = worldbookSettingsQueue.then(() => { check(); return action(); });
+    worldbookSettingsQueue = result.catch(() => {});
+    return result;
   };
   const worldbookEntries = entries => {
     if (!Array.isArray(entries)) fail('invalid');
@@ -2414,6 +2453,40 @@ function installHelper(installScope) {
       check();
       return true;
     },
+    getWorldbookSettings: (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      const name = resourceName(args[0]);
+      return withWorldbookSettings(async () => {
+        const book = await worldbookSettingsTarget(name);
+        check();
+        if (!book) return null;
+        const values = await readWorldbookSettingsStore();
+        check();
+        const settings = storedWorldbookSettings(values, book);
+        if (settings && Object.keys(settings).length) return settings;
+        const result = await request('worldbook.settings.get');
+        check();
+        return result?.settings == null ? null : hostValue(() => jsonRecord(result.settings));
+      });
+    },
+    setWorldbookSettings: (...args) => {
+      check();
+      if (args.length !== 2) fail('invalid');
+      const name = resourceName(args[0]), patch = worldbookSettingsValue(args[1]);
+      return withWorldbookSettings(async () => {
+        const book = await worldbookSettingsTarget(name);
+        check();
+        if (!book) return null;
+        if (!worldbookStorage || typeof worldbookStorage.set !== 'function') fail('unsupported');
+        const values = await readWorldbookSettingsStore();
+        check();
+        const settings = {...storedWorldbookSettings(values, book), ...patch};
+        await worldbookStorage.set('worldbook.perBook', JSON.stringify({...values, [book.id]: settings}));
+        check();
+        return true;
+      });
+    },
     refreshOneMessage: async (...args) => {
       check();
       if (args.length !== 1) fail('invalid');
@@ -3049,6 +3122,7 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   const nyx = Object.freeze({
     apiVersion: '1.0.0',
     resources: resourcesSdk,
+    storage: worldbookStorage,
     supports: method => !closed && supportedMethods.has(method),
     call: guardErrors(function (method, params = {}) {
       if (!supportedMethods.has(method)) fail('unsupported');
