@@ -1133,6 +1133,7 @@ function installHelper(installScope) {
   });
   const runSlash = async raw => {
     let pipe = '';
+    const injected = [];
     for (const line of raw.split('\n')) {
       const command = line.trim();
       if (!command) continue;
@@ -1158,6 +1159,31 @@ function installHelper(installScope) {
       } else if (name === 'delvar') {
         await api.deleteVariable(argument, {type: 'chat'});
         pipe = '';
+      } else if (name === 'continue' || name === 'impersonate') {
+        const text = await api.generate('');
+        if (typeof text === 'string') {
+          pipe = text;
+          if (text) await api.createChatMessages([{role: name === 'continue' ? 'assistant' : 'user', message: text}]);
+        }
+      } else if (name === 'inject') {
+        const id = `slash-inject-${injected.length}-${Date.now()}`;
+        await api.injectPrompts([{id, content: argument, position: 'inChat', depth: 0, role: 'system'}]);
+        injected.push(id);
+        pipe = '';
+      } else if (name === 'listinjects') {
+        pipe = injected.join(' ');
+      } else if (name === 'flushinject') {
+        await api.uninjectPrompts([...injected]);
+        injected.length = 0;
+        pipe = '';
+      } else if (name === 'cut') {
+        const limit = argument ? Number(argument) : 200;
+        if (!Number.isSafeInteger(limit) || limit < 0) fail('invalid');
+        pipe = Array.from(pipe).slice(0, limit).join('');
+      } else if (name === 'random') {
+        const choices = argument.split('|').map(item => item.trim()).filter(Boolean);
+        if (!choices.length) fail('invalid');
+        pipe = choices[Math.floor(Math.random() * choices.length)];
       } else if (name === 'echo' || name === 'pass') {
         pipe = argument;
       } else if (name === 'send' || name === 'message' || name === 'sys' || name === 'comment') {
