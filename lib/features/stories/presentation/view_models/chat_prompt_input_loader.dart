@@ -5,6 +5,13 @@ final class _ChatPromptInputLoader {
   _ChatPromptInputLoader(this.model);
 
   final ChatViewModel model;
+  static final _nativeRegexReplyTrigger = RegexRule(
+    id: 'nyx-native-regex-reply',
+    name: '卡运行时回复改写',
+    pattern: '',
+    replacement: '',
+    enabled: false,
+  );
 
   void _checkNativePromptSnapshot(ChatGenerationAttempt attempt) {
     final used = model._nativePromptSnapshots[attempt];
@@ -396,7 +403,7 @@ final class _ChatPromptInputLoader {
     final handlesWorldbooks =
         model._cardRuntimeHandlesWorldbooks?.call() ?? false;
     final handlesRegex = model._cardRuntimeHandlesRegex?.call() ?? false;
-    final rewriter = model._cardRuntimeTextRewriter?.call();
+    final rewriter = handlesRegex ? model._cardRuntimeTextRewriter?.call() : null;
     if (kDebugMode) {
       debugPrint(
         'NYX_TAKEOVER worldbooks=$handlesWorldbooks regex=$handlesRegex '
@@ -464,9 +471,6 @@ final class _ChatPromptInputLoader {
     final pins = (attempt.isRetry || attempt.isContinuation)
         ? previous?.resourcePins ?? const []
         : null;
-    Future<ChatTurnPlan> plain(WorldbookTokenizer? _) async =>
-        ChatTurnPlan.plain(messages);
-    if (pins != null && pins.isEmpty) return plain;
     final timing =
         session.worldbookTiming?.forTurn(
           attempt.isContinuation ? null : attempt.retryId,
@@ -474,6 +478,53 @@ final class _ChatPromptInputLoader {
         const WorldbookTimingState.empty();
     final worldbookSettings = session.worldbookSettings.effective;
     final macros = dryRun?.macros ?? session.macros;
+    Future<ChatTurnPlan> plan(
+      WorldbookTokenizer? tokenizer, {
+      required ResourceCatalogSnapshot catalog,
+      required ChatResourceSelection selection,
+    }) async {
+      final compiled = await model._planner.plan(
+        catalog: catalog,
+        selection: selection,
+        messages: messages,
+        retryPins: pins,
+        generationMode: attempt.promptMode,
+        rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
+        hasCurrentUserMessage: includeUserInput,
+        handlesWorldbooks: handlesWorldbooks,
+        handlesRegex: handlesRegex,
+        regexRewrite: regexRewrite,
+        character: session.promptCharacter,
+        timing: timing,
+        messageCount: messageCount,
+        worldbookSettings: worldbookSettings,
+        random: dryRun?.worldbookRandom ?? Random(seed),
+        macros: macros,
+        promptVariables: promptVariables,
+        tokenizer: tokenizer,
+      );
+      if (rewriter == null || compiled.rules.isNotEmpty) return compiled;
+      return ChatTurnPlan(
+        messages: compiled.messages,
+        userText: compiled.userText,
+        pins: compiled.pins,
+        preset: compiled.preset,
+        lore: compiled.lore,
+        timing: compiled.timing,
+        unappliedTokenBudgetBookIds: compiled.unappliedTokenBudgetBookIds,
+        rules: [_nativeRegexReplyTrigger],
+      );
+    }
+
+    Future<ChatTurnPlan> plain(WorldbookTokenizer? tokenizer) async =>
+        rewriter == null
+        ? ChatTurnPlan.plain(messages)
+        : plan(
+            tokenizer,
+            catalog: ResourceCatalogSnapshot(),
+            selection: const ChatResourceSelection.empty(),
+          );
+    if (pins != null && pins.isEmpty) return plain;
     ResourceCatalogSnapshot catalog;
     try {
       if (model.resources == null) {
@@ -526,25 +577,10 @@ final class _ChatPromptInputLoader {
         'Resource catalog unavailable',
       );
     }
-    return (tokenizer) => model._planner.plan(
+    return (tokenizer) => plan(
+      tokenizer,
       catalog: catalog,
       selection: selection,
-      messages: messages,
-      retryPins: pins,
-      generationMode: attempt.promptMode,
-      rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
-      hasCurrentUserMessage: includeUserInput,
-      handlesWorldbooks: handlesWorldbooks,
-      handlesRegex: handlesRegex,
-      regexRewrite: regexRewrite,
-      character: session.promptCharacter,
-      timing: timing,
-      messageCount: messageCount,
-      worldbookSettings: worldbookSettings,
-      random: dryRun?.worldbookRandom ?? Random(seed),
-      macros: macros,
-      promptVariables: promptVariables,
-      tokenizer: tokenizer,
     );
   }
 

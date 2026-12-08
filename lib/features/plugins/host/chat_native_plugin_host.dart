@@ -3889,11 +3889,23 @@ final class ChatNativePluginHost
   NyxCardTextRewriter? get cardRuntimeTextRewriter {
     final resolution = _activeCardRuntimeResolution();
     final runtime = resolution?.runtime;
-    return resolution != null &&
-            resolution.handlesRegex &&
-            runtime is NyxCardTextRewriter
-        ? runtime as NyxCardTextRewriter
-        : null;
+    if (resolution == null ||
+        !resolution.handlesRegex ||
+        runtime is! NyxCardTextRewriter) {
+      return null;
+    }
+    final attachment = _cardRuntimeAttachment;
+    return _ChatNativeCardTextRewriter(
+      runtime as NyxCardTextRewriter,
+      isCurrent: () {
+        final current = _activeCardRuntimeResolution();
+        return identical(_cardRuntimeAttachment, attachment) &&
+            current != null &&
+            current.handlesRegex &&
+            identical(current.runtime, runtime) &&
+            identical(current.registrationToken, resolution.registrationToken);
+      },
+    );
   }
 
   /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
@@ -4088,6 +4100,28 @@ final class _MessageVariableTarget {
   final ChatMessageRecord record;
   final int index;
   final String candidateId;
+}
+
+final class _ChatNativeCardTextRewriter implements NyxCardTextRewriter {
+  _ChatNativeCardTextRewriter(this.rewriter, {required this.isCurrent});
+
+  final NyxCardTextRewriter rewriter;
+  final bool Function() isCurrent;
+
+  @override
+  Future<List<String>> rewriteTexts(
+    List<({String text, String placement, int? depth})> texts, {
+    required String stage,
+  }) async {
+    if (!isCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    final rewritten = await rewriter.rewriteTexts(texts, stage: stage);
+    if (!isCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    return rewritten;
+  }
 }
 
 final class _ChatNativeCardRuntimeAttachment {
