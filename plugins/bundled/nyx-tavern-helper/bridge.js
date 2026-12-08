@@ -9,6 +9,7 @@ function installHelper(installScope) {
   const variablesSdk = window.Nyx?.variables;
   const regexSdk = window.Nyx?.regex;
   const presetSdk = window.Nyx?.preset;
+  const resourcesSdk = window.Nyx?.resources;
   const author = installScope();
   let closed = false, pending = 0;
   const check = () => { if (closed) fail('closed'); };
@@ -57,6 +58,30 @@ function installHelper(installScope) {
     textValue(value, 256);
     if (!value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
     return value;
+  };
+  const importRaw = async (kind, args) => {
+    check();
+    if (args.length !== 2) fail('invalid');
+    const [fileName, content] = args;
+    textValue(fileName, 512);
+    if (!fileName.trim() || /[\x00-\x1f\x7f]/.test(fileName)) fail('invalid');
+    const maximum = 16 * 1024 * 1024;
+    if (typeof content !== 'string' && !(content instanceof Uint8Array) || !content.length || content.length > maximum) fail('invalid');
+    if (!resourcesSdk || typeof resourcesSdk.importRaw !== 'function' ||
+        typeof content === 'string' && typeof TextEncoder !== 'function') fail('unsupported');
+    const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content);
+    if (bytes.length > maximum) fail('invalid');
+    const receipt = await resourcesSdk.importRaw(kind, fileName, bytes);
+    check();
+    return record(receipt);
+  };
+  const substituteMacros = async (...args) => {
+    check();
+    if (args.length !== 1) fail('invalid');
+    const text = textValue(args[0], 65536, true);
+    const result = await request('macro.expand', {text});
+    if (typeof result !== 'string') fail('invalid');
+    return result;
   };
   const requirePresetSdk = (...methods) => {
     check();
@@ -265,6 +290,85 @@ function installHelper(installScope) {
       enabled: rule.enabled, runOnEdit: rule.run_on_edit, literalReplacement: previous?.literalReplacement ?? false,
       macros: previous?.macros ?? 'none', minDepth: rule.min_depth, maxDepth: rule.max_depth};
   });
+  const formatRegexText = async (text, source, destination, depth) => {
+    check();
+    try {
+      const snapshot = await regexSnapshot();
+      let result = text;
+      for (const rule of snapshot.rules) {
+        if (!rule.enabled || rule.scriptType === 'unknown' || !rule.scriptPlacements.includes(regexSources[source]) ||
+            rule.scope !== destination && rule.scope !== 'displayAndPrompt' ||
+            depth !== undefined && (rule.minDepth !== null && depth < rule.minDepth ||
+              rule.maxDepth !== null && depth > rule.maxDepth)) continue;
+        if (rule.scriptType !== undefined && !['global', 'preset', 'scoped'].includes(rule.scriptType) ||
+            rule.literalReplacement !== undefined && typeof rule.literalReplacement !== 'boolean' ||
+            rule.macros !== undefined && !['none', 'raw', 'escaped'].includes(rule.macros)) return text;
+        const template = rule.literalReplacement ? rule.replacement : rule.replacement.replace(/\{\{match\}\}/gi, '$0');
+        if ((rule.macros === 'raw' || rule.macros === 'escaped') && rule.pattern.includes('{{') ||
+            !rule.literalReplacement && (template.includes('{{') || rule.trim.some(trim => trim.includes('{{')))) return text;
+        const close = rule.pattern.lastIndexOf('/');
+        const delimited = rule.pattern.startsWith('/') && close >= 2;
+        const pattern = delimited ? rule.pattern.slice(1, close) : rule.pattern;
+        const flags = delimited ? rule.pattern.slice(close + 1) : '';
+        if (!/^[gimsu]*$/.test(flags)) return text;
+        let length = result.length;
+        result = result.replace(new RegExp(pattern, flags), (...captures) => {
+          const named = typeof captures[captures.length - 1] === 'object' ? captures[captures.length - 1] : null;
+          const count = captures.length - (named ? 3 : 2);
+          let pieceLength = template.length;
+          const replacement = rule.literalReplacement ? template : template.replace(/\$(\d+)|\$<([^>]+)>/g, (reference, number, name) => {
+            let captured = number !== undefined ? Number(number) < count ? captures[Number(number)] : ''
+              : named && hasOwn(named, name) ? named[name] : '';
+            if (typeof captured !== 'string') captured = '';
+            for (const trim of rule.trim) if (trim) captured = captured.split(trim).join('');
+            pieceLength += captured.length - reference.length;
+            if (pieceLength > 1024 * 1024) fail('unsupported');
+            return captured;
+          });
+          length += replacement.length - captures[0].length;
+          if (length > 1024 * 1024) fail('unsupported');
+          return replacement;
+        });
+      }
+      return result;
+    } catch (_) {
+      check();
+      return text;
+    }
+  };
+  const formatTavernRegex = async (...args) => {
+    check();
+    if (args.length < 3 || args.length > 4) fail('invalid');
+    const text = textValue(args[0], 65536, true), source = args[1], destination = args[2];
+    const option = exactOptions(args[3] === undefined ? {} : args[3], ['depth', 'character_name']);
+    if (!Object.keys(regexSources).includes(source) || !['display', 'prompt'].includes(destination) ||
+        option.depth !== undefined && (!Number.isSafeInteger(option.depth) || option.depth < 0)) fail('invalid');
+    if (option.character_name !== undefined) {
+      textValue(option.character_name, 512);
+      return text;
+    }
+    return formatRegexText(text, source, destination, option.depth);
+  };
+  const formatDisplayedMessage = async (...args) => {
+    check();
+    if (args.length < 1 || args.length > 2) fail('invalid');
+    const text = textValue(args[0], 65536, true);
+    const option = exactOptions(args[1] === undefined ? {} : args[1], ['message_id']);
+    const target = option.message_id === undefined ? 'last' : option.message_id;
+    if (!['last', 'last_user', 'last_char'].includes(target) && !Number.isSafeInteger(target)) fail('invalid');
+    let messages;
+    try { messages = await chatSnapshot(); }
+    catch (_) { check(); return text; }
+    if (!messages.length) {
+      if (Number.isSafeInteger(target)) fail('invalid');
+      return text;
+    }
+    const index = target === 'last' ? messages.length - 1 : target === 'last_user' || target === 'last_char'
+      ? messages.map(message => message.role).lastIndexOf(target === 'last_user' ? 'user' : 'assistant')
+      : messageIndex(target, messages.length);
+    if (index < 0 || messages[index].role === 'system') return text;
+    return formatRegexText(text, messages[index].role === 'user' ? 'user_input' : 'ai_output', 'display', messages.length - index - 1);
+  };
   const messageList = value => {
     if (!Array.isArray(value) || value.length > 1024) fail('invalid');
     return Array.from(value);
@@ -420,6 +524,10 @@ function installHelper(installScope) {
     },
     getCharacterNames: async () => (await request('character.catalog')).map(item => item.name),
     getCharacterIds: async () => (await request('character.catalog')).map(item => `${item.id}.png`),
+    importRawCharacter: (...args) => importRaw('character', args),
+    importRawPreset: (...args) => importRaw('preset', args),
+    importRawWorldbook: (...args) => importRaw('worldbook', args),
+    importRawChat: (...args) => importRaw('chat', args),
     getCurrentCharacterName: (...args) => currentResourceValue(args, 'character.get', ['name']),
     getCurrentCharacterId: (...args) => currentResourceValue(args, 'character.get', ['id', 'avatar']),
     getCharAvatarPath: (...args) => resourceAvatarPath(args, 'character.get'),
@@ -589,6 +697,10 @@ function installHelper(installScope) {
       check();
       return outputRegexes(rules, option.legacy);
     },
+    formatAsDisplayedMessage: formatDisplayedMessage,
+    formatAsTavernRegexedString: formatTavernRegex,
+    substitudeMacros: substituteMacros,
+    substituteMacros,
     getScriptTrees: async (option = {}) => {
       scriptScope(option);
       return (await request('script.read')).trees;
