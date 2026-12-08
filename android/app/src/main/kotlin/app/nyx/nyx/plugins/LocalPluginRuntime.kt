@@ -221,7 +221,7 @@ internal class LocalPluginRuntime(
                 cb.onReceiveValue(null); return true
             }
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.w("NyxPluginConsole", "${message.message()} @${message.sourceId()}:${message.lineNumber()}")
+                Log.w("NyxPluginConsole", "${r.scope.getString("instanceId")}: ${message.message()} @${message.sourceId()}:${message.lineNumber()}")
                 return true
             }
             override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {

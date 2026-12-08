@@ -167,6 +167,18 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     _token = token;
     _readLease = readLease;
     _grants = grants;
+    if (kDebugMode) {
+      unawaited(
+        writeTakeoverDebug(
+          {
+            'grants': [for (final grant in grants) grant.id],
+            'saved': [for (final grant in saved) grant.id],
+            'token': token?.sessionId,
+          },
+          name: 'nyx-controller-debug.json',
+        ),
+      );
+    }
     final removed = {
       for (final slot in _slots.values)
         if (!grants.contains(slot.grant)) slot.grant.id,
