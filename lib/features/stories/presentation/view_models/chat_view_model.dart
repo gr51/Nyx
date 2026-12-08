@@ -3527,6 +3527,17 @@ final class ChatViewModel extends ChangeNotifier
     _notify();
   }
 
+  /// 仅调试构建：按角色 ID 直接创建会话，供端到端验证使用。
+  Future<bool> debugNewSessionFor(String characterId) async {
+    final repository = _characters;
+    if (repository == null || _disposed || _writesFrozen) return false;
+    final cards = await repository.loadImported();
+    final card = cards.where((item) => item.id == characterId).firstOrNull;
+    if (card == null) return false;
+    await newSession(card);
+    return currentSession != null;
+  }
+
   Future<void> newSession([CharacterCard? character]) async {
     final launch = character == null
         ? null

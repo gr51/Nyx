@@ -2215,13 +2215,15 @@ extension on _ChatPageState {
       final directory = await getApplicationDocumentsDirectory();
       final marker = File('${directory.path}/debug-new-session');
       if (!await marker.exists()) return;
+      final characterId = (await marker.readAsString()).trim();
+      if (characterId.isEmpty) return;
       for (var attempt = 0; attempt < 40; attempt++) {
         final model = _model;
-        final character = model?.character;
-        if (model != null && character != null && model.catalogReady) {
-          await model.newSession(character);
-          await marker.delete();
-          return;
+        if (model != null && model.catalogReady) {
+          if (await model.debugNewSessionFor(characterId)) {
+            await marker.delete();
+            return;
+          }
         }
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
