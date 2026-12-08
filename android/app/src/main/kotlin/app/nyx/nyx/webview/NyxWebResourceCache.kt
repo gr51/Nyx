@@ -288,7 +288,7 @@ internal class NyxWebResourceCache(
             totalByteLimit = DEFAULT_TOTAL_BYTES,
             responseByteLimit = 8 * 1024 * 1024,
             inFlightByteLimit = 32L * 1024 * 1024,
-            inFlightRequestLimit = DEFAULT_IN_FLIGHT_REQUESTS,
+            inFlightRequestLimit = 64,
         )
         private const val MAX_OWNER_KEY_LENGTH = 256
         private const val MAX_PATH_LENGTH = 1024

@@ -54,7 +54,11 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
                         val key = name.takeIf { it.startsWith("pkg/") }?.removePrefix("pkg/")
                         val type = key?.let { mime[it.substringAfterLast('.')] }
                         val bytes = content.files[key]
-                        if (type != null && bytes != null) NyxWebResourceCache.Entry(type, bytes) else null
+                        if (type != null && bytes != null) {
+                            NyxWebResourceCache.Entry(type, bytes)
+                        } else {
+                            null
+                        }
                     }
                 }
             }

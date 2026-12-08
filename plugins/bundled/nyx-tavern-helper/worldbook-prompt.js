@@ -90,7 +90,8 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
   };
   return {
     clear() { serial++; return enqueue(clear); },
-    process({fragments}, guard, signal) {
+    process(input, guard, signal) {
+      const fragments = Array.isArray(input) ? input : input?.fragments ?? [];
       const currentSerial = ++serial;
       return enqueue(async () => {
         const result = {fragments, unappliedEntryIds: []};
@@ -109,11 +110,15 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           ]);
           check();
           if (settings.semanticsTakeover === false || !turn || !cardId()) return result;
-          const [messages, selection, snapshot] = await Promise.all([
-            sdk.chat.readMessages(1024), sdk.resources.selection(),
-            typeof sdk.macros?.expand === 'function' && typeof sdk.conversation?.snapshot === 'function'
-              ? sdk.conversation.snapshot() : null,
-          ]);
+          const snapshotPromise = typeof sdk.macros?.expand === 'function' &&
+            typeof sdk.conversation?.snapshot === 'function'
+              ? sdk.conversation.snapshot().catch(() => null) : Promise.resolve(null);
+          let messages = [];
+          let selection = {};
+          let snapshot = null;
+          try { messages = await sdk.chat.readMessages(1024); } catch (_) {}
+          try { selection = await sdk.resources.selection(); } catch (_) {}
+          try { snapshot = await snapshotPromise; } catch (_) {}
           check();
           if (selection.characterId !== cardId()) return result;
           const context = snapshot?.context ?? {};

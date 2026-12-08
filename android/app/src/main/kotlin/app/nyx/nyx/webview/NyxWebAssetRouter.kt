@@ -90,7 +90,7 @@ internal class NyxWebAssetRouter(
     // WebViewAssetLoader 传入的是已解码路径，不能在这里二次解码。
     private fun handlePath(path: String): WebResourceResponse {
         if (!authorized() || !validRelativePath(path)) return denied()
-        val asset = cache.open(owner, "local/${sha256(path)}", ::authorized) {
+        val asset = cache.open(owner, "local/${sha256(path)}", ::authorized, waitForBudgetMillis = 2_000) {
             val sourceResolver = streamResolver
             if (sourceResolver != null) sourceResolver(path)
             else resolver(path)?.let { NyxWebResourceCache.Source(it.mimeType, it.bytes.inputStream(), it.bytes.size.toLong()) }
