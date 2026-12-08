@@ -1,5 +1,6 @@
 // 解释酒馆 Slash 的常用子集：变量在失败时回滚，消息整批写入，未实现命令明确报错。
 export function createSlashApi({api, fail}) {
+  const injected = [];
   async function run(raw) {
     if (typeof raw !== 'string') fail('invalid');
     const original = JSON.parse(JSON.stringify(api.getVariables()));
@@ -64,6 +65,23 @@ export function createSlashApi({api, fail}) {
           const text = typeof generated === 'string' ? generated : '';
           pipe = text;
           if (text) messages.push({role: name === 'continue' ? 'assistant' : 'user', message: text});
+          continue;
+        }
+        if (name === 'inject') {
+          const id = `slash-inject-${injected.length}-${Date.now()}`;
+          await api.injectPrompts([{id, content: argument, position: 'inChat', depth: 0, role: 'system'}]);
+          injected.push(id);
+          pipe = '';
+          continue;
+        }
+        if (name === 'listinjects') {
+          pipe = injected.join(' ');
+          continue;
+        }
+        if (name === 'flushinject') {
+          api.uninjectPrompts([...injected]);
+          injected.length = 0;
+          pipe = '';
           continue;
         }
         if (name === 'echo' || name === 'pass') {
