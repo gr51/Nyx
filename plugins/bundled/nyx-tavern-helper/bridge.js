@@ -2,9 +2,53 @@
 import {installAuthorScope} from './author-scope.js';
 
 function installHelper(installScope) {
-  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+  const errorMessages = Object.freeze({
+    invalid: 'Invalid arguments.',
+    unsupported: 'This capability is not supported.',
+    conflict: 'The request conflicts with the resource state or revision.',
+    not_found: 'The requested resource was not found.',
+    stale: 'The operation has been revoked or has expired.',
+    limit: 'The request exceeds a supported limit.',
+    unavailable: 'The host is unavailable or returned an invalid response.',
+  });
+  const errorAliases = Object.freeze({
+    invalid_arguments: 'invalid', invalid_tool_call: 'invalid', rpc_cycle: 'invalid',
+    unknown_operation: 'unsupported', method_unavailable: 'unsupported', tool_unavailable: 'unsupported',
+    permission_denied: 'unsupported', tool_denied: 'unsupported',
+    resource_conflict: 'conflict', revision_conflict: 'conflict', duplicate_id: 'conflict', stream_already_consumed: 'conflict',
+    resource_not_found: 'not_found',
+    closed: 'stale', stale_context: 'stale', cancelled: 'stale', callback_revoked: 'stale', service_revoked: 'stale',
+    timeout: 'stale', callback_timeout: 'stale', rpc_timeout: 'stale', agent_timeout: 'stale',
+    busy: 'limit', pending_limit: 'limit', callback_limit: 'limit', subscription_limit: 'limit', response_too_large: 'limit',
+    rpc_limit: 'limit', agent_history_limit: 'limit', consumer_too_slow: 'limit', invalid_response: 'unavailable',
+  });
+  const normalizeError = error => {
+    const originalCode = typeof error?.code === 'string' ? error.code : '';
+    const code = hasOwn(errorMessages, originalCode) ? originalCode
+      : hasOwn(errorAliases, originalCode) ? errorAliases[originalCode] : 'unavailable';
+    const originalMessage = typeof error?.message === 'string' ? error.message : typeof error === 'string' ? error : '';
+    const message = originalMessage.trim() && originalMessage !== originalCode ? originalMessage : errorMessages[code];
+    return Object.assign(new Error(message), {code});
+  };
+  const fail = (code, message = errorMessages[code]) => {
+    throw normalizeError({code, message});
+  };
+  const guardErrors = callback => function (...args) {
+    try {
+      const result = callback.apply(this, args);
+      return result instanceof Promise ? result.catch(error => { throw normalizeError(error); }) : result;
+    } catch (error) { throw normalizeError(error); }
+  };
+  const hostValue = action => {
+    try { return action(); }
+    catch (error) {
+      if (error?.code === 'invalid') fail('unavailable', 'The host returned invalid data.');
+      throw normalizeError(error);
+    }
+  };
   const transport = window.NyxSandbox;
-  if (!transport || typeof transport.request !== 'function') fail('unsupported');
+  if (!transport || typeof transport.request !== 'function') fail('unavailable', 'The host transport is unavailable.');
   const chatSdk = window.Nyx?.chat;
   const variablesSdk = window.Nyx?.variables;
   const regexSdk = window.Nyx?.regex;
@@ -12,9 +56,9 @@ function installHelper(installScope) {
   const presetSdk = window.Nyx?.preset;
   const resourcesSdk = window.Nyx?.resources;
   const audioStorage = window.Nyx?.storage;
-  const author = installScope();
+  const author = guardErrors(installScope)();
   let closed = false, pending = 0;
-  const check = () => { if (closed) fail('closed'); };
+  const check = () => { if (closed) fail('stale'); };
   const record = value => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid');
     return value;
@@ -23,7 +67,7 @@ function installHelper(installScope) {
   const unsupported = () => { check(); fail('unsupported'); };
   const request = async (method, params = {}) => {
     check();
-    if (pending >= 12) fail('busy');
+    if (pending >= 12) fail('limit', 'At most 12 host requests may be pending.');
     pending++;
     try {
       const result = await transport.request({method, params});
@@ -49,7 +93,6 @@ function installHelper(installScope) {
   const eventListeners = new Map();
   const localMacros = new Map();
   let lastButtonEvent = null;
-  const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
   const exactOptions = (options, allowed) => {
     record(options);
     const prototype = Object.getPrototypeOf(options);
@@ -58,7 +101,8 @@ function installHelper(installScope) {
     return options;
   };
   const textValue = (value, maximum, allowEmpty = false) => {
-    if (typeof value !== 'string' || !allowEmpty && !value || value.length > maximum || value.includes('\0')) fail('invalid');
+    if (typeof value !== 'string' || !allowEmpty && !value || value.includes('\0')) fail('invalid');
+    if (value.length > maximum) fail('limit', `Text exceeds the ${maximum} character limit.`);
     return value;
   };
   const macroName = value => {
@@ -78,14 +122,15 @@ function installHelper(installScope) {
     textValue(fileName, 512);
     if (!fileName.trim() || /[\x00-\x1f\x7f]/.test(fileName)) fail('invalid');
     const maximum = 16 * 1024 * 1024;
-    if (typeof content !== 'string' && !(content instanceof Uint8Array) || !content.length || content.length > maximum) fail('invalid');
+    if (typeof content !== 'string' && !(content instanceof Uint8Array) || !content.length) fail('invalid');
+    if (content.length > maximum) fail('limit', 'Import content exceeds the 16 MiB limit.');
     if (typeof window.Nyx?.resources?.importRaw !== 'function' ||
         typeof content === 'string' && typeof TextEncoder !== 'function') fail('unsupported');
     const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content);
-    if (bytes.length > maximum) fail('invalid');
+    if (bytes.length > maximum) fail('limit', 'Import content exceeds the 16 MiB limit.');
     const receipt = await window.Nyx.resources.importRaw(kind, fileName, bytes);
     check();
-    return record(receipt);
+    return hostValue(() => record(receipt));
   };
   const substituteMacros = async (...args) => {
     check();
@@ -96,7 +141,7 @@ function installHelper(installScope) {
     const replacementText = (value, original) => {
       textValue(value, 65536, true);
       const length = outputLength - original.length + value.length;
-      if (length > 65536) fail('invalid');
+      if (length > 65536) fail('limit', 'Expanded text exceeds the 65536 character limit.');
       outputLength = length;
       return value;
     };
@@ -128,7 +173,7 @@ function installHelper(installScope) {
     const active = new Set();
     let nodes = 0;
     const validate = (item, depth) => {
-      if (++nodes > 8000 || depth > 24) fail('invalid');
+      if (++nodes > 8000 || depth > 24) fail('limit', 'JSON exceeds the 8000 node or 24 level nesting limit.');
       if (item === null || typeof item === 'string' || typeof item === 'boolean') return;
       if (typeof item === 'number') {
         if (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item)) fail('invalid');
@@ -167,16 +212,16 @@ function installHelper(installScope) {
     const catalog = await presetSdk.catalog();
     check();
     if (catalog == null) return null;
-    record(catalog);
+    hostValue(() => record(catalog));
     if (catalog.revision == null || catalog.items == null) return null;
-    if (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0 || !Array.isArray(catalog.items)) fail('invalid');
-    const snapshot = presetContent(catalog);
+    if (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0 || !Array.isArray(catalog.items)) fail('unavailable');
+    const snapshot = hostValue(() => presetContent(catalog));
     for (const item of snapshot.items) {
-      record(item);
+      hostValue(() => record(item));
       if (item.name == null || item.id == null || item.revision == null) return null;
-      resourceName(item.name);
-      textValue(item.id, 256);
-      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('invalid');
+      hostValue(() => resourceName(item.name));
+      hostValue(() => textValue(item.id, 256));
+      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('unavailable');
     }
     return snapshot;
   };
@@ -189,7 +234,7 @@ function installHelper(installScope) {
   };
   const readPreset = async (name = 'in_use') => {
     const value = await presetRequest('preset.get', name);
-    return value == null ? null : presetContent(value);
+    return value == null ? null : hostValue(() => presetContent(value));
   };
   const presetPromptKind = async args => {
     check();
@@ -202,29 +247,30 @@ function installHelper(installScope) {
       name = resourceName(args[0]);
       id = textValue(args[1], 65536);
     } else fail('invalid');
-    let preset;
-    try { preset = await readPreset(name); }
+    let value;
+    try { value = await presetRequest('preset.get', name); }
     catch (error) {
       if (error?.code === 'unavailable') return null;
       throw error;
     }
+    const preset = value == null ? null : hostValue(() => presetContent(value));
     if (preset == null) return null;
     let field = null;
     for (const key of ['prompts', 'fields']) {
       if (!hasOwn(preset, key)) continue;
       const fields = preset[key];
       const matches = Array.isArray(fields)
-        ? fields.map(record).filter(prompt => prompt.id === id || prompt.identifier === id)
-        : hasOwn(record(fields), id) ? [record(fields[id])] : [];
+        ? fields.map(value => hostValue(() => record(value))).filter(prompt => prompt.id === id || prompt.identifier === id)
+        : hasOwn(hostValue(() => record(fields)), id) ? [hostValue(() => record(fields[id]))] : [];
       if (matches.length > 1 || field !== null && matches.length) fail('conflict');
       if (matches.length) field = matches[0];
     }
     if (field == null) return null;
-    const extra = hasOwn(field, 'extra') ? record(field.extra) : {};
+    const extra = hasOwn(field, 'extra') ? hostValue(() => record(field.extra)) : {};
     for (const source of [field, extra]) {
-      if (hasOwn(source, 'marker') && typeof source.marker !== 'boolean') fail('invalid');
+      if (hasOwn(source, 'marker') && typeof source.marker !== 'boolean') fail('unavailable');
     }
-    if (hasOwn(field, 'role') && !['system', 'user', 'assistant'].includes(field.role)) fail('invalid');
+    if (hasOwn(field, 'role') && !['system', 'user', 'assistant'].includes(field.role)) fail('unavailable');
     const marker = hasOwn(field, 'marker') ? field.marker : extra.marker;
     return marker === true ? 'placeholder' : field.role === 'system' ? 'system' : 'normal';
   };
@@ -244,7 +290,7 @@ function installHelper(installScope) {
     if (hasOwn(preset, 'name') && preset.name !== name) fail('invalid');
     const result = method === 'update' ? await presetSdk.update(name, preset, revision) : await presetSdk.create(name, preset);
     check();
-    return result == null ? null : record(result);
+    return result == null ? null : hostValue(() => record(result));
   };
   const selectPreset = async args => {
     check();
@@ -253,7 +299,7 @@ function installHelper(installScope) {
   };
   const worldbookNames = value => {
     const names = Array.isArray(value) ? value : record(value).names;
-    if (!Array.isArray(names)) fail('invalid_response');
+    if (!Array.isArray(names)) fail('invalid');
     return Array.from(names, resourceName);
   };
   const requireResourcesSdk = (...methods) => {
@@ -262,16 +308,17 @@ function installHelper(installScope) {
   };
   const resourceCatalogSnapshot = async (scope = 'global') => {
     requireResourcesSdk('catalog');
-    const catalog = record(await resourcesSdk.catalog({scope}));
+    const result = await resourcesSdk.catalog({scope});
     check();
+    const catalog = hostValue(() => record(result));
     const catalogRevision = catalog.catalogRevision ?? catalog.revision;
-    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0 || !Array.isArray(catalog.resources)) fail('invalid_response');
-    const resources = catalog.resources.map(item => {
+    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0 || !Array.isArray(catalog.resources)) fail('unavailable');
+    const resources = catalog.resources.map(item => hostValue(() => {
       record(item);
       textValue(item.id, 256);
       resourceName(item.name);
       return {...item};
-    });
+    }));
     return {catalogRevision, resources};
   };
   const namedWorldbook = (catalog, name) => {
@@ -282,7 +329,8 @@ function installHelper(installScope) {
   };
   const boundWorldbookNames = names => {
     const result = worldbookNames(names);
-    if (result.length > 128 || new Set(result).size !== result.length) fail('invalid');
+    if (result.length > 128) fail('limit', 'At most 128 worldbooks may be bound.');
+    if (new Set(result).size !== result.length) fail('invalid');
     return result;
   };
   const characterWorldbooks = value => {
@@ -296,9 +344,10 @@ function installHelper(installScope) {
     return item.id;
   });
   const worldbookNamesForIds = (catalog, ids) => {
-    if (!Array.isArray(ids) || ids.length > 128) fail('invalid_response');
+    if (!Array.isArray(ids)) fail('unavailable');
+    if (ids.length > 128) fail('limit', 'At most 128 worldbooks may be bound.');
     return ids.map(id => {
-      textValue(id, 256);
+      hostValue(() => textValue(id, 256));
       const item = catalog.resources.find(resource => resource.kind === 'worldbook' && resource.id === id);
       if (!item) fail('not_found');
       return item.name;
@@ -307,19 +356,20 @@ function installHelper(installScope) {
   const chatWorldbookName = names => {
     if (names == null) return null;
     const values = boundWorldbookNames(names);
-    if (values.length > 1) fail('unsupported');
+    if (values.length > 1) fail('limit', 'At most one chat worldbook may be bound.');
     return values[0] ?? null;
   };
   const resourceSelection = async () => {
     requireResourcesSdk('selection');
-    const selection = jsonRecord(await resourcesSdk.selection());
+    const result = await resourcesSdk.selection();
     check();
-    if (!Number.isSafeInteger(selection.sessionRevision) || selection.sessionRevision < 0) fail('invalid_response');
+    const selection = hostValue(() => jsonRecord(result));
+    if (!Number.isSafeInteger(selection.sessionRevision) || selection.sessionRevision < 0) fail('unavailable');
     return selection;
   };
   const worldbookCatalog = async () => {
     const result = await request('worldbook.names');
-    let names = worldbookNames(result);
+    let names = hostValue(() => worldbookNames(result));
     let catalogRevision = Array.isArray(result) ? undefined : result.catalogRevision;
     if (catalogRevision == null) {
       const catalog = await resourceCatalogSnapshot();
@@ -327,19 +377,20 @@ function installHelper(installScope) {
       names = catalog.resources.filter(item => item.kind === 'worldbook')
         .map(item => resourceName(item.name));
     }
-    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0) fail('invalid_response');
+    if (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0) fail('unavailable');
     return {names, catalogRevision};
   };
   const worldbookEntries = entries => {
-    if (!Array.isArray(entries) || entries.length > 1000) fail('invalid');
+    if (!Array.isArray(entries)) fail('invalid');
+    if (entries.length > 1000) fail('limit', 'At most 1000 worldbook entries are supported.');
     return Array.from(entries, jsonRecord);
   };
   const readWorldbookForWrite = async name => {
     resourceName(name);
     const catalog = await worldbookCatalog();
     if (!catalog.names.includes(name)) fail('not_found');
-    const current = record(await request('worldbook.get', {name}));
-    return {catalog, entries: worldbookEntries(current.entries)};
+    const current = await request('worldbook.get', {name});
+    return {catalog, entries: hostValue(() => worldbookEntries(record(current).entries))};
   };
   const writeWorldbook = (method, name, entries, catalog) => request(method, {
     name, entries, expectedCatalogRevision: catalog.catalogRevision,
@@ -354,7 +405,7 @@ function installHelper(installScope) {
   };
   const lorebookUids = value => {
     const uids = Array.isArray(value) ? value : [value];
-    if (uids.length > 1000) fail('invalid');
+    if (uids.length > 1000) fail('limit', 'At most 1000 lorebook entry IDs are supported.');
     return Array.from(uids, lorebookUid);
   };
   const lorebookValues = values => worldbookEntries(values).map(value => {
@@ -364,7 +415,7 @@ function installHelper(installScope) {
     return value;
   });
   const outputLorebookEntry = (entry, index) => {
-    const strategy = record(entry.strategy), position = record(entry.position), extra = entry.extra ?? {};
+    const strategy = hostValue(() => record(entry.strategy)), position = hostValue(() => record(entry.position)), extra = entry.extra ?? {};
     return {uid: entry.uid, display_index: index, comment: entry.name, enabled: entry.enabled, type: strategy.type,
       position: position.type === 'at_depth' ? `at_depth_as_${position.role}` : position.type,
       depth: position.type === 'at_depth' ? position.depth : null, order: position.order, probability: entry.probability,
@@ -389,7 +440,8 @@ function installHelper(installScope) {
     };
     const boolean = item => { if (typeof item !== 'boolean') fail('invalid'); return item; };
     const strings = item => {
-      if (!Array.isArray(item) || item.length > 1000) fail('invalid');
+      if (!Array.isArray(item)) fail('invalid');
+      if (item.length > 1000) fail('limit', 'At most 1000 lorebook keys are supported.');
       return item.map(text => textValue(text, 65536, true));
     };
     for (const [source, target] of Object.entries({comment: 'name', content: 'content', enabled: 'enabled', probability: 'probability'})) {
@@ -446,14 +498,15 @@ function installHelper(installScope) {
   };
   const readLorebook = async (name, write = false) => {
     resourceName(name);
-    const current = record(await request('worldbook.get', {name}));
-    const entries = worldbookEntries(current.entries), ids = new Set();
+    const result = await request('worldbook.get', {name});
+    const current = hostValue(() => record(result));
+    const entries = hostValue(() => worldbookEntries(current.entries)), ids = new Set();
     for (const entry of entries) {
-      lorebookUid(entry.uid);
-      if (ids.has(entry.uid)) fail('invalid_response');
+      hostValue(() => lorebookUid(entry.uid));
+      if (ids.has(entry.uid)) fail('unavailable');
       ids.add(entry.uid);
     }
-    const expected = current.expected == null ? null : jsonRecord(current.expected);
+    const expected = current.expected == null ? null : hostValue(() => jsonRecord(current.expected));
     if (write && expected == null) fail('unsupported');
     return {entries, expected};
   };
@@ -475,7 +528,7 @@ function installHelper(installScope) {
   };
   const writeLorebook = async (name, entries, current) => {
     check();
-    if (entries.length > 1000) fail('invalid');
+    if (entries.length > 1000) fail('limit', 'At most 1000 lorebook entries are supported.');
     await request('worldbook.replace', {name, entries, expected: current.expected});
     return entries.map(outputLorebookEntry);
   };
@@ -483,9 +536,9 @@ function installHelper(installScope) {
     try {
       const result = await request(method, {name});
       if (result == null) return null;
-      record(result);
+      hostValue(() => record(result));
       if (!hasOwn(result, 'dto')) return result;
-      const data = record(result.dto);
+      const data = hostValue(() => record(result.dto));
       return {...data, id: data.id ?? result.expected?.characterId ?? null};
     } catch (error) {
       if (error?.code === 'not_found' || error?.code === 'conflict') return null;
@@ -496,7 +549,7 @@ function installHelper(installScope) {
     check();
     if (args.length) fail('invalid');
     const data = await resourceData(method);
-    for (const field of fields) if (data?.[field] != null) return textValue(data[field], 65536);
+    for (const field of fields) if (data?.[field] != null) return hostValue(() => textValue(data[field], 65536));
     return null;
   };
   const resourceAvatarPath = async (args, method) => {
@@ -504,10 +557,10 @@ function installHelper(installScope) {
     if (args.length > 1) fail('invalid');
     const data = await resourceData(method, resourceName(args[0] === undefined ? 'current' : args[0]));
     for (const field of ['avatar_path', 'avatarPath']) {
-      if (data?.[field] != null) return textValue(data[field], 65536, true) || null;
+      if (data?.[field] != null) return hostValue(() => textValue(data[field], 65536, true)) || null;
     }
     if (data?.avatar == null) return null;
-    const avatar = textValue(data.avatar, 65536, true);
+    const avatar = hostValue(() => textValue(data.avatar, 65536, true));
     return /[\\/]|^[a-z][a-z\d+.-]*:/i.test(avatar) ? avatar : null;
   };
   const resourceContent = (kind, value, update = false) => {
@@ -516,11 +569,12 @@ function installHelper(installScope) {
       : ['name', 'avatar', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default'];
     if (Object.keys(content).some(key => !allowed.includes(key))) fail('unsupported');
     if (hasOwn(content, 'avatar') && content.avatar !== null) {
-      if (typeof content.avatar !== 'string' || content.avatar.length > 65536) fail('invalid');
+      if (typeof content.avatar !== 'string') fail('invalid');
+      if (content.avatar.length > 65536) fail('limit', 'Avatar text exceeds the 65536 character limit.');
     }
     if (hasOwn(content, 'name')) {
       resourceName(content.name);
-      if (!character && content.name.length > 96) fail('invalid');
+      if (!character && content.name.length > 96) fail('limit', 'Persona names may contain at most 96 characters.');
     }
     for (const field of character ? ['description', 'personality', 'scenario'] : ['description']) {
       if (hasOwn(content, field)) textValue(content[field], 65536, true);
@@ -528,14 +582,16 @@ function installHelper(installScope) {
     if (character && hasOwn(content, 'first_messages')) {
       if (!Array.isArray(content.first_messages)) fail('invalid');
       for (const message of content.first_messages) textValue(message, 65536, true);
-      if (update || content.first_messages.length > 1) fail('unsupported');
+      if (update) fail('unsupported');
+      if (content.first_messages.length > 1) fail('limit', 'At most one first message is supported.');
     }
     if (!character) {
       if (hasOwn(content, 'avatar_id') && content.avatar_id !== null) textValue(content.avatar_id, 256);
       if (hasOwn(content, 'title') && content.title !== null) textValue(content.title, 256, true);
       if (hasOwn(content, 'lorebook') && content.lorebook !== null) textValue(content.lorebook, 256, true);
       if (hasOwn(content, 'connections')) {
-        if (!Array.isArray(content.connections) || content.connections.length > 128) fail('invalid');
+        if (!Array.isArray(content.connections)) fail('invalid');
+        if (content.connections.length > 128) fail('limit', 'At most 128 persona connections are supported.');
         for (const item of content.connections) {
           exactOptions(item, ['type', 'id']);
           if (!['character', 'group'].includes(item.type)) fail('invalid');
@@ -558,17 +614,17 @@ function installHelper(installScope) {
       throw error;
     }
     if (result == null) return null;
-    const catalog = kind === 'character' ? {items: result} : record(result);
+    const catalog = kind === 'character' ? {items: result} : hostValue(() => record(result));
     if (catalog.items == null || kind === 'persona' && catalog.revision == null) return null;
     if (!Array.isArray(catalog.items) || kind === 'persona' &&
-        (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0)) fail('invalid');
-    const snapshot = jsonRecord(catalog);
+        (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0)) fail('unavailable');
+    const snapshot = hostValue(() => jsonRecord(catalog));
     for (const item of snapshot.items) {
-      record(item);
+      hostValue(() => record(item));
       if (item.id == null || item.name == null) return null;
-      textValue(item.id, 256);
-      resourceName(item.name);
-      if (kind === 'persona' && item.avatar_id != null) textValue(item.avatar_id, 256);
+      hostValue(() => textValue(item.id, 256));
+      hostValue(() => resourceName(item.name));
+      if (kind === 'persona' && item.avatar_id != null) hostValue(() => textValue(item.avatar_id, 256));
     }
     return snapshot;
   };
@@ -577,36 +633,38 @@ function installHelper(installScope) {
       const current = await resourceData(`${kind}.get`);
       name = current?.id ?? current?.avatar_id ?? current?.name;
       if (name == null) return null;
-      resourceName(name);
+      hostValue(() => resourceName(name));
     }
     const ids = catalog.items.filter(item => item.id === name || kind === 'character' && `${item.id}.png` === name ||
       kind === 'persona' && item.avatar_id === name);
     const matches = ids.length ? ids : catalog.items.filter(item => item.name === name);
-    if (matches.length > 1) fail('unsupported');
+    if (matches.length > 1) fail('conflict', 'Multiple resources match the requested name.');
     return matches[0] ?? null;
   };
   const readCharacterWorldbooks = async (name = 'current') => {
     resourceName(name);
-    const bindings = record(await request('worldbook.bindings'));
-    const current = () => characterWorldbooks({primary: bindings.primary, additional: bindings.additional});
+    const result = await request('worldbook.bindings');
+    const bindings = hostValue(() => record(result));
+    const current = () => hostValue(() => characterWorldbooks({primary: bindings.primary, additional: bindings.additional}));
     if (name === 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional')) return current();
     const characters = await resourceCatalog('character');
-    if (!characters) fail('unsupported');
+    if (!characters) fail('unavailable', 'The character catalog is unavailable.');
     const target = await resourceTarget('character', characters, name);
     if (!target) fail('not_found');
     if (name !== 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional') &&
         (await resourceData('character.get'))?.id === target.id) return current();
     if (bindings.characters != null) {
-      const all = record(bindings.characters);
-      return characterWorldbooks(hasOwn(all, target.id) ? all[target.id] : {primary: null, additional: []});
+      const all = hostValue(() => record(bindings.characters));
+      return hostValue(() => characterWorldbooks(hasOwn(all, target.id) ? all[target.id] : {primary: null, additional: []}));
     }
     requireResourcesSdk('bindings');
-    const shared = record(await resourcesSdk.bindings());
+    const response = await resourcesSdk.bindings();
     check();
+    const shared = hostValue(() => record(response));
     const catalog = await resourceCatalogSnapshot();
     if (shared.catalogRevision !== catalog.catalogRevision) fail('conflict');
-    const all = record(shared.characterWorldbookBindings);
-    const value = hasOwn(all, target.id) ? record(all[target.id]) : {primaryId: null, additionalIds: []};
+    const all = hostValue(() => record(shared.characterWorldbookBindings));
+    const value = hasOwn(all, target.id) ? hostValue(() => record(all[target.id])) : {primaryId: null, additionalIds: []};
     return {primary: worldbookNamesForIds(catalog, value.primaryId == null ? [] : [value.primaryId])[0] ?? null,
       additional: worldbookNamesForIds(catalog, value.additionalIds)};
   };
@@ -622,14 +680,15 @@ function installHelper(installScope) {
     if (partial) {
       requireResourcesSdk('bindings');
       selection = await resourceSelection();
-      characterId = textValue(selection.characterId, 256);
+      characterId = hostValue(() => textValue(selection.characterId, 256));
       primaryId = selection.characterWorldbookId ?? null;
       additionalIds = selection.characterAdditionalWorldbookIds;
-      shared = record(await resourcesSdk.bindings());
+      const response = await resourcesSdk.bindings();
       check();
+      shared = hostValue(() => record(response));
     } else {
       const characters = await resourceCatalog('character');
-      if (!characters) fail('unsupported');
+      if (!characters) fail('unavailable', 'The character catalog is unavailable.');
       const target = await resourceTarget('character', characters, name);
       if (!target) fail('not_found');
       characterId = target.id;
@@ -651,7 +710,7 @@ function installHelper(installScope) {
     if (args.length !== 2) fail('invalid');
     const [name, value] = args;
     resourceName(name);
-    if (name.length > 96) fail('invalid');
+    if (name.length > 96) fail('limit', 'Persona names may contain at most 96 characters.');
     const persona = resourceContent('persona', value), catalog = await resourceCatalog('persona');
     if (!catalog) return null;
     return {name, persona, catalog, current: await resourceTarget('persona', catalog, name)};
@@ -671,7 +730,8 @@ function installHelper(installScope) {
     return {legacy: option.scope !== undefined, enableState};
   };
   const tavernRegexes = value => {
-    if (!Array.isArray(value) || value.length > 128) fail('invalid');
+    if (!Array.isArray(value)) fail('invalid');
+    if (value.length > 128) fail('limit', 'At most 128 regex rules are supported.');
     const ids = new Set();
     return Array.from(value, rule => {
       exactOptions(rule, ['id', 'script_name', 'enabled', 'scope', 'find_regex', 'replace_string', 'trim_strings',
@@ -683,7 +743,8 @@ function installHelper(installScope) {
       if (!rule.script_name.trim() || /[\x00-\x1f\x7f]/.test(rule.script_name)) fail('invalid');
       textValue(rule.find_regex, 4096);
       textValue(rule.replace_string, 512 * 1024, true);
-      if (!Array.isArray(rule.trim_strings) || rule.trim_strings.length > 32) fail('invalid');
+      if (!Array.isArray(rule.trim_strings)) fail('invalid');
+      if (rule.trim_strings.length > 32) fail('limit', 'At most 32 trim strings are supported per regex rule.');
       Array.from(rule.trim_strings, item => textValue(item, 256, true));
       exactOptions(rule.source, Object.keys(regexSources));
       exactOptions(rule.destination, ['display', 'prompt']);
@@ -699,25 +760,29 @@ function installHelper(installScope) {
       return clone(rule);
     });
   };
-  const outputRegexes = (rules, legacy = false) => tavernRegexes(rules.map(rule => {
+  const outputRegexes = (rules, legacy = false) => hostValue(() => tavernRegexes(rules.map(rule => {
     record(rule);
     const placements = rule.scriptPlacements;
-    if (!Array.isArray(placements) || placements.length > 5 || new Set(placements).size !== placements.length ||
+    if (!Array.isArray(placements)) fail('unavailable');
+    if (placements.length > 5) fail('limit', 'At most five regex placements are supported.');
+    if (new Set(placements).size !== placements.length ||
         Array.from(placements).some(value => !Object.values(regexSources).includes(value)) ||
-        !['message', 'display', 'prompt', 'displayAndPrompt'].includes(rule.scope)) fail('invalid');
+        !['message', 'display', 'prompt', 'displayAndPrompt'].includes(rule.scope)) fail('unavailable');
     return {id: rule.id, script_name: rule.name, enabled: rule.enabled, ...(legacy ? {scope: 'global'} : {}),
       find_regex: rule.pattern, replace_string: rule.replacement, trim_strings: rule.trim,
       source: Object.fromEntries(Object.entries(regexSources).map(([key, value]) => [key, placements.includes(value)])),
       destination: {display: ['display', 'displayAndPrompt'].includes(rule.scope), prompt: ['prompt', 'displayAndPrompt'].includes(rule.scope)},
       run_on_edit: rule.runOnEdit, min_depth: rule.minDepth, max_depth: rule.maxDepth};
-  }));
+  })));
   const regexSnapshot = async (write = false) => {
     check();
     if (!regexSdk || typeof regexSdk.list !== 'function' || write && typeof regexSdk.replace !== 'function') fail('unsupported');
-    const snapshot = record(await regexSdk.list());
+    const result = await regexSdk.list();
     check();
+    const snapshot = hostValue(() => record(result));
     if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0 ||
-        !Array.isArray(snapshot.rules) || snapshot.rules.length > 128) fail('invalid');
+        !Array.isArray(snapshot.rules)) fail('unavailable');
+    if (snapshot.rules.length > 128) fail('limit', 'At most 128 regex rules are supported.');
     outputRegexes(snapshot.rules);
     return {revision: snapshot.revision, rules: clone(snapshot.rules)};
   };
@@ -725,8 +790,9 @@ function installHelper(installScope) {
     const previous = snapshot.rules.find(item => item.id === rule.id);
     let source = {};
     if (previous?.scriptSource != null) {
-      const document = textValue(record(previous.scriptSource).document, 1024 * 1024);
-      try { source = record(JSON.parse(document)); } catch (_) { fail('invalid'); }
+      const document = hostValue(() => textValue(record(previous.scriptSource).document, 1024 * 1024));
+      try { source = record(JSON.parse(document)); }
+      catch (_) { fail('unavailable', 'The host returned invalid regex source JSON.'); }
     }
     Object.assign(source, {id: rule.id, scriptName: rule.script_name, disabled: !rule.enabled,
       findRegex: rule.find_regex, replaceString: rule.replace_string, trimStrings: [...rule.trim_strings],
@@ -753,7 +819,7 @@ function installHelper(installScope) {
     try { parsed = JSON.parse(content); } catch (_) { return false; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.findRegex !== 'string' || !parsed.findRegex) return false;
     const source = jsonRecord(parsed), snapshot = await regexSnapshot(true);
-    if (snapshot.rules.length >= 128) fail('invalid');
+    if (snapshot.rules.length >= 128) fail('limit', 'At most 128 regex rules are supported.');
     let id;
     do { id = `regex_${Date.now().toString(36)}_${(++importedRegexSequence).toString(36)}`; }
     while (snapshot.rules.some(rule => rule.id === id));
@@ -809,11 +875,11 @@ function installHelper(installScope) {
             if (typeof captured !== 'string') captured = '';
             for (const trim of rule.trim) if (trim) captured = captured.split(trim).join('');
             pieceLength += captured.length - reference.length;
-            if (pieceLength > 1024 * 1024) fail('unsupported');
+            if (pieceLength > 1024 * 1024) fail('limit', 'Regex replacement exceeds the 1048576 character limit.');
             return captured;
           });
           length += replacement.length - captures[0].length;
-          if (length > 1024 * 1024) fail('unsupported');
+          if (length > 1024 * 1024) fail('limit', 'Regex output exceeds the 1048576 character limit.');
           return replacement;
         });
       }
@@ -847,7 +913,7 @@ function installHelper(installScope) {
     try { messages = await chatSnapshot(); }
     catch (_) { check(); return text; }
     if (!messages.length) {
-      if (Number.isSafeInteger(target)) fail('invalid');
+      if (Number.isSafeInteger(target)) fail('not_found', 'The requested message was not found.');
       return text;
     }
     const index = target === 'last' ? messages.length - 1 : target === 'last_user' || target === 'last_char'
@@ -857,7 +923,8 @@ function installHelper(installScope) {
     return formatRegexText(text, messages[index].role === 'user' ? 'user_input' : 'ai_output', 'display', messages.length - index - 1);
   };
   const messageList = value => {
-    if (!Array.isArray(value) || value.length > 1024) fail('invalid');
+    if (!Array.isArray(value)) fail('invalid');
+    if (value.length > 1024) fail('limit', 'At most 1024 messages may be supplied.');
     return Array.from(value);
   };
   const requireChatSdk = (...methods) => {
@@ -883,18 +950,20 @@ function installHelper(installScope) {
       const snapshot = (async () => {
         const messages = await chatSdk.readMessages(1024);
         check();
-        if (!Array.isArray(messages)) fail('invalid');
-        if (messages.length >= 1024) fail('unsupported');
+        if (!Array.isArray(messages)) fail('unavailable');
+        if (messages.length >= 1024) fail('limit', 'The chat snapshot must contain fewer than 1024 messages.');
         const ids = new Set();
         for (const message of messages) {
-          record(message);
+          hostValue(() => record(message));
           if (typeof message.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(message.id) || ids.has(message.id) ||
               !['system', 'assistant', 'user'].includes(message.role) || typeof message.text !== 'string' ||
-              message.text.length > 65536 || !Number.isSafeInteger(message.swipeIndex) || message.swipeIndex < 0 ||
+              !Number.isSafeInteger(message.swipeIndex) || message.swipeIndex < 0 ||
               message.swipeIndex > 63 || typeof message.hidden !== 'boolean' || !Array.isArray(message.swipes) ||
-              message.swipes.length > 64 || Array.from(message.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
+              Array.from(message.swipes).some(text => typeof text !== 'string')) fail('unavailable');
+          if (message.text.length > 65536 || message.swipes.length > 64 ||
+              Array.from(message.swipes).some(text => text.length > 65536)) fail('limit', 'Messages support 65536 characters and at most 64 swipes.');
           const swipes = message.swipes.length ? message.swipes : [message.text];
-          if (message.swipeIndex >= swipes.length) fail('invalid');
+          if (message.swipeIndex >= swipes.length) fail('unavailable');
           ids.add(message.id);
         }
         return freezeChatSnapshot(clone(messages));
@@ -927,7 +996,7 @@ function installHelper(installScope) {
     const index = args[0];
     if (index !== undefined && (!Number.isSafeInteger(index) || index < 0)) fail('invalid');
     const messages = await chatSnapshot();
-    if (index !== undefined && index >= messages.length) fail('invalid');
+    if (index !== undefined && index >= messages.length) fail('not_found', 'The requested message was not found.');
     const output = (message, index) => brief
       ? {index, role: message.role, text: Array.from(message.text).slice(0, 200).join('')}
       : clone(message);
@@ -957,7 +1026,7 @@ function installHelper(installScope) {
   const messageIndex = (value, length, boundary = false) => {
     if (!Number.isSafeInteger(value)) fail('invalid');
     const index = value < 0 ? length + value : value;
-    if (index < 0 || index > length || (!boundary && index === length)) fail('invalid');
+    if (index < 0 || index > length || (!boundary && index === length)) fail('not_found', 'The requested message index was not found.');
     return index;
   };
   const queryRange = (value, length) => {
@@ -983,15 +1052,20 @@ function installHelper(installScope) {
       if (patch.role !== message.role) fail('unsupported');
     }
     if (hasOwn(patch, 'is_hidden') && typeof patch.is_hidden !== 'boolean') fail('invalid');
-    if (hasOwn(patch, 'message') && (typeof patch.message !== 'string' || patch.message.length > 65536)) fail('invalid');
+    if (hasOwn(patch, 'message')) {
+      if (typeof patch.message !== 'string') fail('invalid');
+      if (patch.message.length > 65536) fail('limit', 'Message text exceeds the 65536 character limit.');
+    }
     let swipes = message.swipes.length ? [...message.swipes] : [message.text];
     if (hasOwn(patch, 'swipes')) {
-      if (!Array.isArray(patch.swipes) || patch.swipes.length < 1 || patch.swipes.length > 64 ||
-          Array.from(patch.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
+      if (!Array.isArray(patch.swipes) || patch.swipes.length < 1 ||
+          Array.from(patch.swipes).some(text => typeof text !== 'string')) fail('invalid');
+      if (patch.swipes.length > 64 || Array.from(patch.swipes).some(text => text.length > 65536)) fail('limit', 'Swipes support 65536 characters and at most 64 entries.');
       swipes = [...patch.swipes];
     }
     const swipeIndex = hasOwn(patch, 'swipe_id') ? patch.swipe_id : message.swipeIndex;
-    if (!Number.isSafeInteger(swipeIndex) || swipeIndex < 0 || swipeIndex >= swipes.length) fail('invalid');
+    if (!Number.isSafeInteger(swipeIndex) || swipeIndex < 0) fail('invalid');
+    if (swipeIndex >= swipes.length) fail('not_found', 'The requested swipe was not found.');
     if (hasOwn(patch, 'message')) swipes[swipeIndex] = patch.message;
     return {
       ...message,
@@ -1024,7 +1098,8 @@ function installHelper(installScope) {
     'file.read', 'file.write', 'file.delete', 'packages.list',
   ]);
   const fileKey = name => {
-    if (typeof name !== 'string' || !name || name.length > 104) fail('invalid');
+    if (typeof name !== 'string' || !name) fail('invalid');
+    if (name.length > 104) fail('limit', 'File names may contain at most 104 characters.');
     return 'tavern-file.' + Array.from(new TextEncoder().encode(name))
       .map(byte => byte.toString(16).padStart(2, '0')).join('');
   };
@@ -1061,7 +1136,8 @@ function installHelper(installScope) {
   };
   const audioSelector = value => {
     if (typeof value === 'number') {
-      if (!Number.isSafeInteger(value) || value < 0 || value >= 256) fail('invalid');
+      if (!Number.isSafeInteger(value) || value < 0) fail('invalid');
+      if (value >= 256) fail('not_found', 'The requested audio index was not found.');
     } else if (typeof value === 'string') {
       textValue(value, 512);
       if (!value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
@@ -1069,7 +1145,8 @@ function installHelper(installScope) {
     return value;
   };
   const audioList = value => {
-    if (!Array.isArray(value) || value.length > 256) fail('invalid');
+    if (!Array.isArray(value)) fail('invalid');
+    if (value.length > 256) fail('limit', 'At most 256 audio items are supported.');
     return jsonRecord({items: value}).items.map(audioItem);
   };
   const audioSettings = (value, partial = false) => {
@@ -1230,7 +1307,7 @@ function installHelper(installScope) {
       next.push(item);
       added = true;
     }
-    if (next.length > 256) fail('invalid');
+    if (next.length > 256) fail('limit', 'At most 256 audio items are supported.');
     if (!added) return false;
     await writeAudioStore('audio.list', {...data, [type]: next});
     if (replace) {
@@ -1363,8 +1440,8 @@ function installHelper(installScope) {
       try {
         const result = await request('character.get', {name});
         if (result == null) return null;
-        const data = hasOwn(record(result), 'dto') ? result.dto : result;
-        return data == null ? null : clone(record(data));
+        const data = hasOwn(hostValue(() => record(result)), 'dto') ? result.dto : result;
+        return data == null ? null : hostValue(() => clone(record(data)));
       } catch (error) {
         check();
         if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
@@ -1382,7 +1459,7 @@ function installHelper(installScope) {
     getCharAvatarPath: (...args) => resourceAvatarPath(args, 'character.get'),
     createCharacter: async (name, character = {}) => {
       const receipt = await request('character.create', {name, character});
-      if (typeof receipt?.created !== 'boolean') fail('invalid_response');
+      if (typeof receipt?.created !== 'boolean') fail('unavailable');
       return receipt.created;
     },
     createOrReplaceCharacter: async (...args) => {
@@ -1397,8 +1474,8 @@ function installHelper(installScope) {
       if (current) resourceContent('character', character, true);
       else if (hasOwn(character, 'name') && character.name !== name) fail('invalid');
       const receipt = await request(current ? 'character.update' : 'character.create', {name: current?.id ?? name, character});
-      if (receipt == null || record(receipt).created == null) return null;
-      if (typeof receipt.created !== 'boolean') fail('invalid');
+      if (receipt == null || hostValue(() => record(receipt)).created == null) return null;
+      if (typeof receipt.created !== 'boolean') fail('unavailable');
       return receipt.created;
     },
     updateCharacterWith: async (...args) => {
@@ -1418,8 +1495,8 @@ function installHelper(installScope) {
         !hasOwn(previous, key) || JSON.stringify(value) !== JSON.stringify(previous[key])));
       const character = resourceContent('character', changed, true);
       const receipt = await request('character.update', {name: current.id, character});
-      if (receipt == null || record(receipt).created == null) return null;
-      if (receipt.created !== false) fail('invalid');
+      if (receipt == null || hostValue(() => record(receipt)).created == null) return null;
+      if (receipt.created !== false) fail('unavailable');
       return clone(next);
     },
     replaceCharacter: async (name, character) => { await request('character.update', {name, character}); },
@@ -1448,7 +1525,7 @@ function installHelper(installScope) {
       if (hasOwn(persona, 'name') && persona.name !== name) fail('invalid');
       const result = await request('persona.create', {name, persona, expectedRevision: catalog.revision});
       if (result == null) return null;
-      if (typeof result !== 'boolean') fail('invalid');
+      if (typeof result !== 'boolean') fail('unavailable');
       return result;
     },
     createOrReplacePersona: async (...args) => {
@@ -1462,7 +1539,7 @@ function installHelper(installScope) {
         expectedRevision: catalog.revision,
       });
       if (result == null) return null;
-      if (typeof result !== 'boolean') fail('invalid');
+      if (typeof result !== 'boolean') fail('unavailable');
       return result && !current;
     },
     replacePersona: async (name, persona) => {
@@ -1499,8 +1576,8 @@ function installHelper(installScope) {
       if (args.length) fail('invalid');
       const names = await request('preset.names');
       if (names == null) return null;
-      if (!Array.isArray(names)) fail('invalid');
-      return Array.from(names, resourceName);
+      if (!Array.isArray(names)) fail('unavailable');
+      return hostValue(() => Array.from(names, resourceName));
     },
     isPresetNormalPrompt: async (...args) => await presetPromptKind(args) === 'normal',
     isPresetPlaceholderPrompt: async (...args) => await presetPromptKind(args) === 'placeholder',
@@ -1555,7 +1632,7 @@ function installHelper(installScope) {
       const result = await presetSdk.delete(current.name);
       check();
       if (result == null) return null;
-      if (typeof result !== 'boolean') fail('invalid');
+      if (typeof result !== 'boolean') fail('unavailable');
       return result;
     },
     renamePreset: async (name, nextName) => {
@@ -1574,7 +1651,7 @@ function installHelper(installScope) {
       const result = await presetSdk.update(name, content, catalog.revision);
       check();
       if (result == null) return null;
-      record(result);
+      hostValue(() => record(result));
       return true;
     },
     setDefaultPreset: (...args) => selectPreset(args),
@@ -1615,7 +1692,7 @@ function installHelper(installScope) {
       resourceName(name);
       const catalog = await worldbookCatalog();
       const result = await request('worldbook.delete', {name, expectedCatalogRevision: catalog.catalogRevision});
-      if (typeof result !== 'boolean') fail('invalid_response');
+      if (typeof result !== 'boolean') fail('unavailable');
       return result;
     },
     createWorldbookEntries: async (name, entries) => {
@@ -1673,11 +1750,11 @@ function installHelper(installScope) {
           requireResourcesSdk('create');
           const global = await resourceCatalogSnapshot();
           if (namedWorldbook(global, name)) fail('conflict');
-          const document = record(await resourcesSdk.create('worldbook', {name, entries: []},
-            {scope: 'global', expectedCatalogRevision: global.catalogRevision}));
+          const result = await resourcesSdk.create('worldbook', {name, entries: []},
+            {scope: 'global', expectedCatalogRevision: global.catalogRevision});
           check();
-          item = record(document.content);
-          textValue(item.id, 256);
+          item = hostValue(() => record(record(result).content));
+          hostValue(() => textValue(item.id, 256));
         }
         await resourcesSdk.setSelection({worldbookIds: [item.id]}, {expectedSessionRevision: selection.sessionRevision});
         check();
@@ -1815,7 +1892,8 @@ function installHelper(installScope) {
       const fields = typeof args[0] === 'string' ? {message: args[0]} : record(args[0]);
       const options = exactOptions(args[2] === undefined ? {} : args[2], ['swipe_id', 'refresh']);
       const swipeId = options.swipe_id === undefined ? 'current' : options.swipe_id;
-      if (swipeId !== 'current' && (!Number.isSafeInteger(swipeId) || swipeId < 0 || swipeId > 63)) fail('invalid');
+      if (swipeId !== 'current' && (!Number.isSafeInteger(swipeId) || swipeId < 0)) fail('invalid');
+      if (swipeId !== 'current' && swipeId > 63) fail('not_found', 'The requested swipe was not found.');
       const refresh = options.refresh === undefined ? 'display_and_render_current' : options.refresh;
       if (!['none', 'display_current', 'display_and_render_current', 'all'].includes(refresh)) fail('invalid');
       if (refresh === 'none' || refresh === 'all') fail('unsupported');
@@ -1843,7 +1921,8 @@ function installHelper(installScope) {
         if (hasOwn(value, 'name') || hasOwn(value, 'data') || hasOwn(value, 'extra')) fail('unsupported');
         if (Object.keys(value).some(key => !['role', 'is_hidden', 'message'].includes(key)) ||
             !['system', 'assistant', 'user'].includes(value.role) || typeof value.message !== 'string' ||
-            value.message.length > 65536 || hasOwn(value, 'is_hidden') && typeof value.is_hidden !== 'boolean') fail('invalid');
+            hasOwn(value, 'is_hidden') && typeof value.is_hidden !== 'boolean') fail('invalid');
+        if (value.message.length > 65536) fail('limit', 'Message text exceeds the 65536 character limit.');
         return {
           id: temporaryMessageId(), role: value.role, text: value.message,
           swipeIndex: 0, hidden: value.is_hidden ?? false, swipes: [value.message],
@@ -1906,7 +1985,8 @@ function installHelper(installScope) {
     },
     replaceScriptButtons: async (...args) => {
       check();
-      if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length > 64) fail('invalid');
+      if (args.length !== 1 || !Array.isArray(args[0])) fail('invalid');
+      if (args[0].length > 64) fail('limit', 'At most 64 script buttons are supported.');
       const list = args[0].map(item => {
         record(item);
         const name = textValue(item.name, 64);
@@ -1928,7 +2008,7 @@ function installHelper(installScope) {
         names.add(name);
         merged.push({name, visible: item.visible !== false});
       }
-      if (merged.length > 64) fail('invalid');
+      if (merged.length > 64) fail('limit', 'At most 64 script buttons are supported.');
       await window.Nyx.storage.set('script.buttons', JSON.stringify(merged));
       return true;
     },
@@ -1967,7 +2047,7 @@ function installHelper(installScope) {
       requireVariablesSdk('readScope');
       const values = await variablesSdk.readScope(type);
       check();
-      return record(values);
+      return hostValue(() => record(values));
     },
     getAllVariables: async (...args) => {
       check();
@@ -1985,7 +2065,7 @@ function installHelper(installScope) {
           throw error;
         }
         check();
-        if (current != null) values = {...values, ...jsonRecord(current)};
+        if (current != null) values = {...values, ...hostValue(() => jsonRecord(current))};
       }
       return values;
     },
@@ -2143,7 +2223,7 @@ function installHelper(installScope) {
       if (args.length !== 2) fail('invalid');
       const name = macroName(args[0]), callback = args[1];
       if (typeof callback === 'function') {
-        if (!localMacros.has(name) && localMacros.size >= 64) fail('invalid');
+        if (!localMacros.has(name) && localMacros.size >= 64) fail('limit', 'At most 64 local macros are supported.');
         localMacros.set(name, callback);
       } else {
         textValue(callback, 128);
@@ -2228,11 +2308,18 @@ function installHelper(installScope) {
       await window.Nyx.variables.replaceScope(scope, current);
       return true;
     },
-    getWorldbookNames: async () => worldbookNames(await request('worldbook.names')),
-    getGlobalWorldbookNames: async () => boundWorldbookNames(record(await request('worldbook.bindings')).global),
+    getWorldbookNames: async () => {
+      const result = await request('worldbook.names');
+      return hostValue(() => worldbookNames(result));
+    },
+    getGlobalWorldbookNames: async () => {
+      const result = await request('worldbook.bindings');
+      return hostValue(() => boundWorldbookNames(record(result).global));
+    },
     getChatWorldbookName: async (chat = 'current') => {
       currentScope(chat);
-      return chatWorldbookName(record(await request('worldbook.bindings')).chat);
+      const result = await request('worldbook.bindings');
+      return hostValue(() => chatWorldbookName(record(result).chat));
     },
     getCharWorldbookNames: (name = 'current') => readCharacterWorldbooks(name),
     rebindGlobalWorldbooks: async names => {
@@ -2269,7 +2356,7 @@ function installHelper(installScope) {
       requireResourcesSdk('delete');
       const catalog = await resourceCatalogSnapshot(), item = namedWorldbook(catalog, name);
       if (!item) return false;
-      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('invalid_response');
+      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('unavailable');
       await resourcesSdk.delete('worldbook', item.id, {scope: 'global', expectedRevision: item.revision,
         expectedCatalogRevision: catalog.catalogRevision});
       check();
@@ -2321,7 +2408,7 @@ function installHelper(installScope) {
     },
     createLorebookEntries: async (name, values) => {
       const added = lorebookValues(values), current = await readLorebook(name, true);
-      if (current.entries.length + added.length > 1000) fail('invalid');
+      if (current.entries.length + added.length > 1000) fail('limit', 'At most 1000 lorebook entries are supported.');
       const reserved = new Set(current.entries.map(entry => entry.uid)), newUids = [];
       const rows = current.entries.map((entry, index) => ({entry, order: index, index}));
       let nextUid = 0;
@@ -2338,7 +2425,8 @@ function installHelper(installScope) {
     createLorebookEntry: async (name, entry = {}) => (await api.createLorebookEntries(name, [entry])).new_uids[0],
     deleteLorebookEntries: async (name, uids) => {
       check();
-      if (!Array.isArray(uids) || uids.length > 1000) fail('invalid');
+      if (!Array.isArray(uids)) fail('invalid');
+      if (uids.length > 1000) fail('limit', 'At most 1000 lorebook entry IDs are supported.');
       const ids = new Set(Array.from(uids, lorebookUid)), current = await readLorebook(name, true);
       const next = current.entries.filter(entry => !ids.has(entry.uid)), deleted = next.length !== current.entries.length;
       const entries = deleted ? await writeLorebook(name, next, current) : next.map(outputLorebookEntry);
@@ -2361,10 +2449,10 @@ function installHelper(installScope) {
       if (args.length !== 1) fail('invalid');
       const id = resourceName(args[0]), items = await request('packages.list');
       if (items == null) return null;
-      if (!Array.isArray(items)) fail('invalid');
-      const matches = items.map(record).filter(item => item.id === id);
-      if (matches.length > 1) fail('unsupported');
-      return matches.length ? jsonRecord(matches[0]) : null;
+      if (!Array.isArray(items)) fail('unavailable');
+      const matches = items.map(value => hostValue(() => record(value))).filter(item => item.id === id);
+      if (matches.length > 1) fail('conflict', 'Multiple extensions match the requested ID.');
+      return matches.length ? hostValue(() => jsonRecord(matches[0])) : null;
     },
     getExtensionType: async id => {
       check();
@@ -2441,7 +2529,7 @@ function installHelper(installScope) {
           ? list.findIndex(entry => entry.title === choice)
           : list.findIndex(entry => entry.url === choice.url || choice.title && entry.title === choice.title);
         if (typeof choice === 'object' && index < 0) {
-          if (list.length >= 256) fail('invalid');
+          if (list.length >= 256) fail('limit', 'At most 256 audio items are supported.');
           index = list.length;
           list.push(choice);
           await writeAudioStore('audio.list', {...data, [type]: list});
@@ -2473,7 +2561,8 @@ function installHelper(installScope) {
     },
     audioSelect: async (...args) => {
       const type = audioArguments(args, 2), index = args[1];
-      if (!Number.isSafeInteger(index) || index < 0 || index >= 256) fail('invalid');
+      if (!Number.isSafeInteger(index) || index < 0) fail('invalid');
+      if (index >= 256) fail('not_found', 'The requested audio index was not found.');
       const request = ++audioRequest;
       audioIntent = type;
       const state = await withAudioStorage(() => audioSelection(type));
@@ -2577,14 +2666,17 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
       name === 'getAllVariables' && typeof variablesSdk?.readScope !== 'function' ? 'unsupported' : 'partial'])));
   const capabilityDetails = Object.freeze(Object.fromEntries(Object.entries(capabilities).map(([name, status]) =>
     [name, Object.freeze({available: status !== 'unsupported', status})])));
+  for (const [name, callback] of Object.entries(api)) {
+    if (typeof callback === 'function') api[name] = guardErrors(callback);
+  }
   const nyx = Object.freeze({
     apiVersion: '1.0.0',
     resources: resourcesSdk,
     supports: method => !closed && supportedMethods.has(method),
-    call(method, params = {}) {
+    call: guardErrors(function (method, params = {}) {
       if (!supportedMethods.has(method)) fail('unsupported');
       return request(method, params);
-    },
+    }),
   });
   Object.assign(window, api);
   window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
