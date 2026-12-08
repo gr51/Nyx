@@ -6,6 +6,7 @@ function installHelper(installScope) {
   const transport = window.NyxSandbox;
   if (!transport || typeof transport.request !== 'function') fail('unsupported');
   const chatSdk = window.Nyx?.chat;
+  const variablesSdk = window.Nyx?.variables;
   const regexSdk = window.Nyx?.regex;
   const presetSdk = window.Nyx?.preset;
   const author = installScope();
@@ -292,6 +293,28 @@ function installHelper(installScope) {
     }
     return messages;
   };
+  const chatHistory = async (args, brief) => {
+    check();
+    if (args.length > 1) fail('invalid');
+    const index = args[0];
+    if (index !== undefined && (!Number.isSafeInteger(index) || index < 0)) fail('invalid');
+    const messages = await chatSnapshot();
+    if (index !== undefined && index >= messages.length) fail('invalid');
+    const output = (message, index) => brief
+      ? {index, role: message.role, text: Array.from(message.text).slice(0, 200).join('')}
+      : clone(message);
+    return index === undefined ? messages.map(output) : output(messages[index], index);
+  };
+  const variableOptions = value => {
+    const option = exactOptions(value === undefined ? {} : value, ['type']);
+    const type = option.type === undefined ? 'chat' : option.type;
+    if (!['global', 'character', 'chat', 'message', 'swipe'].includes(type)) fail('invalid');
+    return {type};
+  };
+  const requireVariablesSdk = (...methods) => {
+    check();
+    if (!variablesSdk || methods.some(method => typeof variablesSdk[method] !== 'function')) fail('unsupported');
+  };
   const outputMessage = (message, index, includeSwipes) => {
     const result = {
       message_id: index,
@@ -380,6 +403,21 @@ function installHelper(installScope) {
     getTavernHelperVersion: () => { check(); return '1.0.0'; },
     getTavernHelperExtensionId: () => { check(); return 'nyx-tavern-helper'; },
     getCharacter: (name = 'current') => request('character.get', {name}),
+    getCharData: async (...args) => {
+      check();
+      if (args.length > 1) fail('invalid');
+      const name = resourceName(args[0] === undefined ? 'current' : args[0]);
+      try {
+        const result = await request('character.get', {name});
+        if (result == null) return null;
+        const data = hasOwn(record(result), 'dto') ? result.dto : result;
+        return data == null ? null : clone(record(data));
+      } catch (error) {
+        check();
+        if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
+        throw error;
+      }
+    },
     getCharacterNames: async () => (await request('character.catalog')).map(item => item.name),
     getCharacterIds: async () => (await request('character.catalog')).map(item => `${item.id}.png`),
     getCurrentCharacterName: (...args) => currentResourceValue(args, 'character.get', ['name']),
@@ -592,6 +630,8 @@ function installHelper(installScope) {
       if (!match || !Number.isSafeInteger(Number(match[1]))) fail('invalid');
       return Number(match[1]);
     },
+    getChatHistoryBrief: (...args) => chatHistory(args, true),
+    getChatHistoryDetail: (...args) => chatHistory(args, false),
     getChatMessages: async (...args) => {
       if (args.length < 1 || args.length > 2) fail('invalid');
       const options = exactOptions(args[1] === undefined ? {} : args[1], ['role', 'hide_state', 'include_swipes']);
@@ -735,15 +775,32 @@ function installHelper(installScope) {
     },
     getVariables: async options => {
       check();
-      const scope = options && options.type ? options.type : 'chat';
-      return window.Nyx.variables.readScope(scope);
+      const {type} = variableOptions(options);
+      requireVariablesSdk('readScope');
+      const values = await variablesSdk.readScope(type);
+      check();
+      return record(values);
     },
     replaceVariables: async (values, options) => {
       check();
-      if (!values || typeof values !== 'object' || Array.isArray(values)) fail('invalid');
-      const scope = options && options.type ? options.type : 'chat';
-      await window.Nyx.variables.replaceScope(scope, values);
+      record(values);
+      const {type} = variableOptions(options);
+      requireVariablesSdk('replaceScope');
+      await variablesSdk.replaceScope(type, values);
+      check();
       return true;
+    },
+    updateVariablesWith: async (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'function') fail('invalid');
+      const option = variableOptions(args[1]);
+      requireVariablesSdk('readScope', 'replaceScope');
+      const current = await api.getVariables(option);
+      check();
+      const next = record(await args[0](clone(current)));
+      check();
+      await api.replaceVariables(next, option);
+      return clone(next);
     },
     insertOrAssignVariables: async (values, options) => {
       check();
