@@ -1,6 +1,6 @@
 // 分发酒馆助手沙箱操作，业务映射留在包内，持久化只使用当前请求绑定的公共 SDK。
-import {bounded, fail, keys, object, text, integer, requestContext, documentBytes} from './protocol.js';
-import {characterDto, personaDto, personaInput, presetDto, resourceByName, worldbookDto, replaceWorldbook} from './resources.js';
+import {bounded, fail, own, keys, object, text, integer, requestContext, documentBytes} from './protocol.js';
+import {characterDto, characterInput, characterPortraitBytes, personaDto, personaInput, resolvePersonaAvatar, presetDto, resourceByName, worldbookDto, replaceWorldbook} from './resources.js';
 import {scriptOperation} from './scripts.js';
 
 export function createDispatcher(isLive) {
@@ -49,15 +49,40 @@ async function dispatch(context, envelope, method, args) {
     case 'character.create':
     case 'character.update': {
       keys(args, ['name', 'character']);
-      const character = keys(args.character, ['name', 'description', 'personality', 'scenario', 'first_messages']);
+      const character = keys(args.character, ['name', 'avatar', 'description', 'personality', 'scenario', 'first_messages']);
       // 公开创建端口只保存一条开场；无法保存的候选与字段直接拒绝。
       if (character.first_messages != null && (!Array.isArray(character.first_messages) || character.first_messages.length > 1)) fail('unsupported');
       if (method === 'character.update' && character.first_messages != null) fail('unsupported');
       for (const [key, value] of Object.entries(character)) {
+        if (key === 'avatar') continue;
         if (key === 'first_messages') value.forEach(item => text(item)); else text(value);
       }
       const name = text(args.name, 256, false);
       if (method === 'character.create' && character.name != null && character.name !== name) fail('unsupported');
+      if (own(character, 'avatar')) {
+        if (method === 'character.create') {
+          const portraitBytes = characterPortraitBytes(null, character);
+          const {avatar: _avatar, ...basic} = character;
+          const receipt = await document('characters.create', {name, character: basic});
+          if (receipt?.created === true && portraitBytes) {
+            const stored = await document('characters.documents.read', {idOrName: receipt.id});
+            if (!stored) fail('not_found');
+            await document('characters.documents.replace', {characterId: stored.characterId,
+              contentBytes: documentBytes(stored.content), expectedBytes: documentBytes(stored.content), portraitBytes});
+          }
+          return receipt;
+        }
+        const stored = await document('characters.documents.read', {idOrName: name});
+        if (!stored) fail('not_found');
+        const summary = await document('characters.get', {idOrName: stored.characterId});
+        const details = {avatarPath: summary?.avatarPath ?? null};
+        const portraitBytes = characterPortraitBytes(stored.content, character, details);
+        const next = characterInput(stored.content, character, details);
+        const saved = await document('characters.documents.replace', {characterId: stored.characterId,
+          contentBytes: documentBytes(next), expectedBytes: documentBytes(stored.content),
+          ...(portraitBytes ? {portraitBytes} : {})});
+        return {created: false, id: saved?.id ?? stored.characterId};
+      }
       return document(method === 'character.create' ? 'characters.create' : 'characters.update',
         method === 'character.create' ? {name, character} : {idOrName: name, character});
     }
@@ -78,7 +103,10 @@ async function dispatch(context, envelope, method, args) {
     case 'persona.create':
     case 'persona.update': {
       keys(args, ['name', 'persona', 'expectedRevision']);
-      const name = text(args.name, 96, false), persona = personaInput(name, object(args.persona));
+      const name = text(args.name, 96, false);
+      const existing = method === 'persona.update' ? await document('personas.get', {idOrName: name, scope: 'global'}) : null;
+      const resolved = await resolvePersonaAvatar(context, object(args.persona), existing);
+      const persona = personaInput(name, resolved, existing);
       const parameters = {persona, expectedRevision: integer(args.expectedRevision)};
       if (method === 'persona.update') parameters.idOrName = name;
       await document(method === 'persona.create' ? 'personas.create' : 'personas.update', parameters);

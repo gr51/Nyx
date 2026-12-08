@@ -60,11 +60,57 @@ export function characterDto(document, details = {}) {
   if (Array.isArray(result.extensions.regex_scripts)) result.extensions.regex_scripts = result.extensions.regex_scripts.map(regexFromSource);
   return result;
 }
-export function characterInput(document, dto) {
-  keys(dto, ['name', 'avatar', 'version', 'creator', 'creator_notes', 'description', 'personality', 'scenario',
+export function avatarBytes(value) {
+  const maxBytes = 16 * 1024 * 1024;
+  if (value instanceof Uint8Array) {
+    if (!value.length || value.length > maxBytes) fail('invalid');
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (!value.length || value.length > maxBytes || value.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) fail('invalid');
+    return new Uint8Array(value);
+  }
+  if (typeof value === 'string') {
+    if (!/^data:/i.test(value)) return null;
+    const match = /^data:image\/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(value);
+    if (!match) fail('invalid');
+    const cleaned = match[1].replace(/\s+/g, '');
+    if (!cleaned || cleaned.length > Math.ceil(maxBytes / 3) * 4 + 4) fail('limit');
+    let binary;
+    try { binary = globalThis.atob(cleaned); } catch (_) { fail('invalid'); }
+    if (!binary.length || binary.length > maxBytes) fail('limit');
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  }
+  fail('invalid');
+}
+export function characterPortraitBytes(document, dto, details = {}) {
+  if (!own(dto, 'avatar')) return null;
+  const raw = document ? characterFields(document) : {};
+  const existingPath = details.avatarPath ?? raw.avatarPath ?? null;
+  if (dto.avatar === raw.avatar || (existingPath != null && dto.avatar === existingPath)) return null;
+  if (dto.avatar == null) {
+    if (raw.avatar == null && existingPath == null) return null;
+    fail('unavailable');
+  }
+  const bytes = avatarBytes(dto.avatar);
+  if (!bytes) fail('unavailable');
+  return bytes;
+}
+export function characterInput(document, dto, details = {}) {
+  keys(dto, ['name', 'avatar', 'avatar_path', 'version', 'creator', 'creator_notes', 'description', 'personality', 'scenario',
     'first_messages', 'worldbook', 'extensions']);
   const result = copy(document), raw = characterFields(result);
-  if (own(dto, 'avatar') && dto.avatar !== raw.avatar) fail('unavailable');
+  const existingPath = details.avatarPath ?? raw.avatarPath ?? null;
+  if (own(dto, 'avatar_path') && dto.avatar_path !== existingPath) fail('unavailable');
+  if (own(dto, 'avatar') && dto.avatar !== raw.avatar && (existingPath == null || dto.avatar !== existingPath)) {
+    if (dto.avatar == null) {
+      if (raw.avatar != null || existingPath != null) fail('unavailable');
+    } else if (!avatarBytes(dto.avatar)) {
+      fail('unavailable');
+    }
+  }
   const names = {version: 'character_version', creator: 'creator', creator_notes: 'creator_notes',
     name: 'name', description: 'description', personality: 'personality', scenario: 'scenario'};
   for (const [field, target] of Object.entries(names)) if (own(dto, field)) {
@@ -97,8 +143,31 @@ export function personaDto(raw) {
     connections: Array.isArray(raw.connections) ? copy(raw.connections) : [],
     position, depth: raw.depth, role, is_default: raw.isDefault === true};
 }
-export function personaInput(name, raw) {
-  keys(raw, ['id', 'name', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default']);
+export async function resolvePersonaAvatar(context, raw, existing = null) {
+  if (!own(raw, 'avatar')) return raw;
+  const value = raw.avatar;
+  const next = {...raw};
+  delete next.avatar;
+  if (value === null) {
+    if (own(raw, 'avatar_id') && raw.avatar_id !== null) fail('invalid');
+    next.avatar_id = null;
+    return next;
+  }
+  if (typeof value === 'string' && !/^data:/i.test(value)) {
+    if (existing && (value === existing.avatarId || value === existing.avatarPath)) return next;
+    fail('unavailable');
+  }
+  const bytes = avatarBytes(value);
+  if (!bytes) fail('invalid');
+  const avatarId = await context.call('personas.importAvatar', {bytes});
+  if (typeof avatarId !== 'string' || !avatarId) fail('invalid_response');
+  if (own(raw, 'avatar_id') && raw.avatar_id != null && raw.avatar_id !== avatarId) fail('invalid');
+  next.avatar_id = avatarId;
+  return next;
+}
+export function personaInput(name, raw, existing = null) {
+  keys(raw, ['id', 'name', 'avatar', 'avatar_id', 'avatar_path', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default']);
+  if (own(raw, 'avatar_path') && raw.avatar_path !== (existing?.avatarPath ?? null)) fail('unavailable');
   const result = {name: text(raw.name ?? name, 96, false)};
   if (own(raw, 'description')) result.description = text(raw.description);
   if (own(raw, 'avatar_id')) result.avatarId = raw.avatar_id == null ? null : text(raw.avatar_id, 256, false);

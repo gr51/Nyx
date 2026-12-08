@@ -87,17 +87,37 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     return write(method, {name, entries: clone(entries), ...(current ? {expected: current.expected} :
       {expectedCatalogRevision: state.catalog.session.catalogRevision})}, value => value.created);
   };
+  const normalizeAvatar = dto => {
+    if (!own(dto, 'avatar')) return dto;
+    const value = dto.avatar;
+    const isTyped = value instanceof Uint8Array;
+    if (!isTyped && !Array.isArray(value)) return dto;
+    if (!value.length || value.length > 16 * 1024 * 1024) fail('invalid');
+    const bytes = isTyped ? value : new Uint8Array(value.map(byte => {
+      if (!Number.isInteger(byte) || byte < 0 || byte > 255) fail('invalid');
+      return byte;
+    }));
+    let mime = 'image/png';
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mime = 'image/jpeg';
+    else if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) mime = 'image/webp';
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return {...dto, avatar: `data:${mime};base64,${btoa(binary)}`};
+  };
   const characterWrite = (method, name, dto = {}, option = {}) => {
     options(option); nameOf(name); record(dto);
     const current = character(name, false);
     if (method === 'character.create' && (name === 'current' || current)) return Promise.resolve(false);
-    return write(method, {name: current?.id ?? name, character: clone(dto), ...(current ? {expected: current.expected} : {})}, value => value.created);
+    return write(method, {name: current?.id ?? name, character: clone(normalizeAvatar(dto)), ...(current ? {expected: current.expected} : {})}, value => value.created);
   };
   const personaWrite = (method, name, dto = {}, option = {}) => {
     options(option); nameOf(name); record(dto);
     const current = persona(name, false), state = resources();
     if (method === 'persona.create' && (name === 'current' || current)) return Promise.resolve(false);
-    return write(method, {name: current?.id ?? name, persona: clone(dto), expectedRevision: state.personaRevision}, value => value.created);
+    return write(method, {name: current?.id ?? name, persona: clone(normalizeAvatar(dto)), expectedRevision: state.personaRevision}, value => value.created);
   };
   const currentChat = chat => { if (chat !== 'current') fail('unavailable'); };
   const normalIds = ['main', 'nsfw', 'jailbreak', 'enhanceDefinitions'];
@@ -244,7 +264,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     async updateCharacterWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
       const current = clone(character(name)), next = record(await updater(clone(current.dto)));
-      await write('character.update', {name: current.id, character: clone(next), expected: current.expected});
+      await write('character.update', {name: current.id, character: clone(normalizeAvatar(next)), expected: current.expected});
       return api.getCharacter(current.id);
     },
     deleteCharacter(name, option = {}) {
@@ -265,7 +285,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     async updatePersonaWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
       const current = clone(persona(name)), revision = resources().personaRevision, next = record(await updater(clone(current)));
-      await write('persona.update', {name: current.id, persona: clone(next), expectedRevision: revision});
+      await write('persona.update', {name: current.id, persona: clone(normalizeAvatar(next)), expectedRevision: revision});
       return api.getPersona(current.id);
     },
     deletePersona(name) {
@@ -479,9 +499,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     }
   };
   const missingContracts = Object.freeze({
-    'character.avatar': {reason: 'requires_managed_asset_write'},
     'character.worldbook': {reason: 'requires_cross_owner_atomic_commit', use: 'rebindCharWorldbooks'},
-    'persona.fields': {reason: 'requires_managed_asset_write', fields: ['avatar']},
   });
   return {api, missingContracts,
     async flush() { await tail; if (fault) throw fault; localCheck(); },

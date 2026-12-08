@@ -512,9 +512,12 @@ function installHelper(installScope) {
   };
   const resourceContent = (kind, value, update = false) => {
     const content = jsonRecord(value), character = kind === 'character';
-    const allowed = character ? ['name', 'description', 'personality', 'scenario', 'first_messages']
-      : ['name', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default'];
+    const allowed = character ? ['name', 'avatar', 'description', 'personality', 'scenario', 'first_messages']
+      : ['name', 'avatar', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default'];
     if (Object.keys(content).some(key => !allowed.includes(key))) fail('unsupported');
+    if (hasOwn(content, 'avatar') && content.avatar !== null) {
+      if (typeof content.avatar !== 'string' || content.avatar.length > 65536) fail('invalid');
+    }
     if (hasOwn(content, 'name')) {
       resourceName(content.name);
       if (!character && content.name.length > 96) fail('invalid');

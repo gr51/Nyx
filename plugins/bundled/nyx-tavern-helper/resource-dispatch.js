@@ -2,7 +2,7 @@
 import {fail, own, object, keys, text, integer, documentBytes} from './protocol.js';
 import {helperEntry} from './script-documents.js';
 import {prepareScriptVariables} from './scoped-variables.js';
-import {characterDto, characterInput, characterFields, personaDto, personaInput, presetDto, presetInput,
+import {characterDto, characterInput, characterPortraitBytes, characterFields, personaDto, personaInput, resolvePersonaAvatar, presetDto, presetInput,
   worldbookDto, worldbookInput, regexDto, regexFromSource, regexToSource, regexInput,
   resourceByName, resourceExpected, assertExpected, boundedResourceDocument} from './resources.js';
 
@@ -171,6 +171,12 @@ async function characterWrite(context, args, mode) {
   let stored = await characterDocument(context, name, false);
   if (stored && mode === 'create') return {created: false};
   if (!stored && mode === 'update') fail('not_found');
+  let existingAvatarPath = null;
+  if (stored) {
+    const summary = await context.document('characters.get', {idOrName: stored.characterId});
+    existingAvatarPath = summary?.avatarPath ?? null;
+  }
+  const portraitBytes = characterPortraitBytes(stored?.content ?? null, dto, {avatarPath: existingAvatarPath});
   if (own(dto, 'worldbook')) {
     const bindings = await context.document('resources.bindings');
     const rows = await context.call('resources.list', {kind: 'worldbook', scope: 'global'});
@@ -192,16 +198,18 @@ async function characterWrite(context, args, mode) {
     const settings = helperEntry(next);
     if (settings) await prepareScriptVariables(stored.characterId, helperEntry(stored.content)?.trees ?? [], settings.trees);
     await context.document('characters.documents.replace', {characterId: stored.characterId,
-      contentBytes: documentBytes(next), expectedBytes: documentBytes(stored.content)});
+      contentBytes: documentBytes(next), expectedBytes: documentBytes(stored.content),
+      ...(portraitBytes ? {portraitBytes} : {})});
     return {created: true, id: stored.characterId};
   }
   const expected = object(args.expected);
   if (expected.characterId !== stored.characterId || !same(expected.content, stored.content)) fail('conflict');
-  const next = characterInput(stored.content, dto);
+  const next = characterInput(stored.content, dto, {avatarPath: existingAvatarPath});
   const settings = helperEntry(next);
   if (settings) await prepareScriptVariables(stored.characterId, helperEntry(stored.content)?.trees ?? [], settings.trees);
   await context.document('characters.documents.replace', {characterId: stored.characterId,
-    contentBytes: documentBytes(next), expectedBytes: documentBytes(expected.content)});
+    contentBytes: documentBytes(next), expectedBytes: documentBytes(expected.content),
+    ...(portraitBytes ? {portraitBytes} : {})});
   return {created: false, id: stored.characterId};
 }
 async function personaWrite(context, args, mode) {
@@ -219,10 +227,12 @@ async function personaWrite(context, args, mode) {
   const existing = matches[0];
   if (existing && mode === 'create') return {created: false};
   if (!existing && mode === 'update') fail('not_found');
-  const persona = personaInput(existing?.name ?? name, object(args.persona ?? {}));
-  if (existing && args.persona?.id != null && args.persona.id !== existing.id) fail('invalid');
-  if (!existing && args.persona?.id != null) fail('invalid');
-  if (existing && args.persona?.is_default === false && existing.isDefault === true) fail('unavailable');
+  const rawPersona = object(args.persona ?? {});
+  if (existing && rawPersona.id != null && rawPersona.id !== existing.id) fail('invalid');
+  if (!existing && rawPersona.id != null) fail('invalid');
+  if (existing && rawPersona.is_default === false && existing.isDefault === true) fail('unavailable');
+  const resolved = await resolvePersonaAvatar(context, rawPersona, existing ?? null);
+  const persona = personaInput(existing?.name ?? name, resolved, existing ?? null);
   await context.document(existing ? 'personas.update' : 'personas.create',
     {persona, ...(existing ? {idOrName: existing.id} : {}), expectedRevision: catalog.revision});
   return {created: !existing};
