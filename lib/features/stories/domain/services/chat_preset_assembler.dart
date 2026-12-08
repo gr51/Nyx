@@ -8,7 +8,6 @@ import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_order_projection.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
@@ -88,33 +87,38 @@ PreparedPresetRequest preparePresetRequest({
   List<String>? examplesOverride,
   bool includeExampleHeading = true,
 }) {
-  final context = withHistoryMacros(
-    macros ?? characterMacros(character),
-    history,
-  );
+  final context = macros == null ? null : withHistoryMacros(macros, history);
   final outlets = lore.outletValues;
   // 每个装配变体持有独立覆盖层；候选布局不重复求值或写入持久化存储。
   final promptVariables = PromptMacroVariableResolver(variables);
-  String expand(String text) => expandMacros(
-    text,
-    context,
-    outlets: outlets,
-    templateVariables: templateVariables,
-    variables: promptVariables,
-  ).trim();
+  String expand(String text) => context == null
+      ? text
+      : expandMacros(
+          text,
+          context,
+          outlets: outlets,
+          templateVariables: templateVariables,
+          variables: promptVariables,
+        ).trim();
   final prompts = presetRequestPrompts(
     preset,
     ownerId: character.id,
   ).where((prompt) => prompt.enabled).toList();
 
-  String instruction(PresetPrompt prompt, String cardText) => cardInstruction(
-    prompt.cardOverride ? cardText : '',
-    prompt.content,
-    context,
-    outlets: outlets,
-    templateVariables: templateVariables,
-    variables: promptVariables,
-  );
+  String instruction(PresetPrompt prompt, String cardText) {
+    final selectedCardText = prompt.cardOverride ? cardText : '';
+    if (context == null) {
+      return selectedCardText.trim().isEmpty ? prompt.content : selectedCardText;
+    }
+    return cardInstruction(
+      selectedCardText,
+      prompt.content,
+      context,
+      outlets: outlets,
+      templateVariables: templateVariables,
+      variables: promptVariables,
+    );
+  }
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
     null => expand(prompt.content),
