@@ -355,6 +355,45 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _encodeJsonDocument(
           _host.scripts.replace(_string(a, 'scriptId'), _list(a, 'trees')),
         );
+      case 'worldbook.settings':
+      case 'worldbook.settings.get':
+      case 'resource.worldbook.settings':
+      case 'resource.worldbook.settings.get':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        final selection = await _host.resources.selection();
+        _check();
+        if (!selection.containsKey('worldbookSettings')) {
+          throw _failure('unsupported');
+        }
+        return {
+          'sessionRevision': _resourceRevision(selection, 'sessionRevision'),
+          'settings': _map(selection['worldbookSettings']),
+        };
+      case 'worldbook.settings.set':
+      case 'resource.worldbook.settings.set':
+        if (a.length != 2 ||
+            !a.containsKey('settings') ||
+            !a.containsKey('expectedSessionRevision')) {
+          throw _failure('invalid_arguments');
+        }
+        final settings = _map(a['settings']);
+        const fields = {'scanDepth', 'characterBudget', 'includeNames'};
+        if (settings.keys.any((key) => !fields.contains(key)) ||
+            settings.containsKey('includeNames') &&
+                settings['includeNames'] is! bool ||
+            settings.containsKey('scanDepth') &&
+                settings['scanDepth'] is! int ||
+            settings.containsKey('characterBudget') &&
+                settings['characterBudget'] is! int) {
+          throw _failure('invalid_arguments');
+        }
+        final revision = _resourceRevision(a, 'expectedSessionRevision');
+        await _host.resources.setSelection(
+          {'worldbookSettings': settings},
+          expectedSessionRevision: revision,
+        );
+        _check();
+        return null;
       case 'worldbook.names':
       case 'resource.worldbook.names':
         if (a.isNotEmpty) throw _failure('invalid_arguments');

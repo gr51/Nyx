@@ -64,6 +64,7 @@ import 'package:nyx/features/tables/presentation/services/table_plugin_service.d
 
 import 'package:nyx/features/stories/data/services/chat_export_document.dart';
 import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
+import 'package:nyx/features/stories/data/services/chat_worldbook_settings_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_import_draft.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
@@ -467,8 +468,7 @@ final class ChatNativePluginHost
   bool get displayFormattingAvailable => isCurrent && regexMatcher != null;
 
   @override
-  bool get displayRefreshAvailable =>
-      isCurrent && (display?.canProject ?? false);
+  bool get displayRefreshAvailable => isCurrent;
 
   @override
   Future<String> formatDisplayedText(
@@ -491,7 +491,45 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> refreshDisplayedMessage(
     NyxPluginAccess access,
     int messageIndex,
-  ) => refreshPluginDisplayedMessage(access, messageIndex);
+  ) async {
+    _check(access);
+    final session = model.currentSession!;
+    final token = model.captureSettings();
+    final messages = session.messageStream.messages;
+    if (messageIndex < 0 ||
+        messageIndex >= 4096 ||
+        messageIndex >= messages.length) {
+      throw RangeError('messageIndex');
+    }
+    if (token == null) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    final messageId = messages[messageIndex].id;
+    void check() {
+      _check(access);
+      if (!model.isSettingsCurrent(token) ||
+          !identical(model.currentSession, session) ||
+          messageIndex >= session.messageStream.messages.length ||
+          session.messageStream.messages[messageIndex].id != messageId) {
+        throw const PluginStateException(PluginStateIssue.stale);
+      }
+    }
+
+    if (display?.canProject ?? false) {
+      try {
+        final result = await refreshPluginDisplayedMessage(access, messageIndex);
+        check();
+        return result;
+      } on UnsupportedError {
+        check();
+      }
+    }
+    check();
+    model.invalidateNativePluginInputs();
+    final result = await readDisplayedMessage(access, messageIndex);
+    check();
+    return {...result, 'refreshed': true};
+  }
 
   /// 应用注入的脚本格式 owner；通用宿主不解析任何第三方脚本树结构。
   final NyxPluginScriptPorts? scriptPorts;
@@ -3099,10 +3137,16 @@ final class ChatNativePluginHost
     _require(access, 'resources.read');
     final selection = await _resourceService.readResourceSelection(access);
     final regex = await readRegexRules(access);
-    if (selection['sessionRevision'] != regex['revision']) {
+    final worldbook = readWorldbookSettings(access);
+    if (selection['sessionRevision'] != regex['revision'] ||
+        selection['sessionRevision'] != worldbook['sessionRevision']) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
-    return {...selection, 'regexRules': regex['rules']};
+    return {
+      ...selection,
+      'regexRules': regex['rules'],
+      'worldbookSettings': worldbook['settings'],
+    };
   }
 
   @override
@@ -3111,6 +3155,17 @@ final class ChatNativePluginHost
     Map<String, Object?> overrides, {
     required int expectedSessionRevision,
   }) {
+    if (overrides.containsKey('worldbookSettings')) {
+      final settings = overrides['worldbookSettings'];
+      if (overrides.length != 1 || settings is! Map<String, Object?>) {
+        throw ArgumentError('会话世界书设置参数无效');
+      }
+      return setWorldbookSettings(
+        access,
+        settings,
+        expectedSessionRevision: expectedSessionRevision,
+      );
+    }
     if (overrides.containsKey('regexRules')) {
       final rules = overrides['regexRules'];
       if (overrides.length != 1 ||
@@ -3129,6 +3184,56 @@ final class ChatNativePluginHost
       overrides,
       expectedSessionRevision: expectedSessionRevision,
     );
+  }
+
+  Map<String, Object?> readWorldbookSettings(NyxPluginAccess access) {
+    _require(access, 'resources.read');
+    final session = model.currentSession!;
+    return {
+      'sessionRevision': session.revision,
+      'settings': ChatWorldbookSettingsMapper.encode(session.worldbookSettings),
+    };
+  }
+
+  Future<void> setWorldbookSettings(
+    NyxPluginAccess access,
+    Map<String, Object?> settings, {
+    required int expectedSessionRevision,
+  }) async {
+    _require(access, 'resources.write');
+    if (expectedSessionRevision < 0 ||
+        expectedSessionRevision >= ResourceCatalogLimits.revision) {
+      throw ArgumentError('会话世界书设置修订无效');
+    }
+    final value = ChatWorldbookSettingsMapper.read(settings);
+    final session = model.currentSession!;
+    if (session.revision != expectedSessionRevision) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
+    final token = model.captureSettings();
+    if (token == null || token.sessionId != sessionId) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    try {
+      await model.commitCardWorldbookSettings(
+        token,
+        value,
+        expectedRevision: expectedSessionRevision,
+        isCurrent: () {
+          _check(access);
+          return identical(model.currentSession, session) &&
+              model.isSettingsCurrent(token);
+        },
+      );
+    } on StateError {
+      _check(access);
+      if (session.revision != expectedSessionRevision) {
+        throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+      }
+      rethrow;
+    }
+    _check(access);
+    _publishResourceChange();
   }
 
   @override

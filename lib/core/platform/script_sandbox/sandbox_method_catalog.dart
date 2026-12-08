@@ -117,9 +117,16 @@ abstract final class SandboxMethodCatalog {
       androidOperation: true,
     ),
     SandboxMethodDefinition(
+      'resource.worldbook.settings.get',
+      operation: 'worldbook.settings.get',
+      androidOperation: true,
+      surfaceOperation: true,
+    ),
+    SandboxMethodDefinition(
       'resource.worldbook.settings.set',
       operation: 'worldbook.settings.set',
       androidOperation: true,
+      surfaceOperation: true,
     ),
     SandboxMethodDefinition(
       'resource.worldbook.character',
@@ -196,6 +203,7 @@ abstract final class SandboxMethodCatalog {
     SandboxMethodDefinition('version.frontend.update', androidOperation: true),
     SandboxMethodDefinition('version.helper.update', androidOperation: true),
     SandboxMethodDefinition('message.displayed', androidOperation: true),
+    SandboxMethodDefinition('display.refresh', androidOperation: true),
     SandboxMethodDefinition('model.list', androidOperation: true),
     SandboxMethodDefinition('macro.register', androidOperation: true),
     SandboxMethodDefinition('macro.unregister', androidOperation: true),
