@@ -366,6 +366,28 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (_registeredRoute(context, '/model-settings') != null) ...[
+                  const SizedBox(height: 20),
+                  const _SettingsSectionHeader(title: '模型'),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      key: const Key('settings-model'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      leading: Icon(
+                        Icons.hub_outlined,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      title: const Text('模型配置'),
+                      subtitle: const Text('连接、路由与上下文预算'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _registeredRoute(context, '/model-settings'),
+                    ),
+                  ),
+                ],
                 if (onOpenBackup != null ||
                     openTrash != null ||
                     onOpenStorage != null ||
