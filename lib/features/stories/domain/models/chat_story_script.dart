@@ -124,11 +124,14 @@ final class ChatStoryScript {
     return index == null ? null : beats[index];
   }
 
-  /// 当前幕之后的下一未完成幕，用于给模型提供自然衔接预告。
+  /// 当前幕之后的下一未完成幕（先向后查找，再回绕到前面未完成幕），与推进逻辑一致。
   StoryBeat? get nextBeat {
     final index = currentBeatIndex;
     if (index == null) return null;
     for (var i = index + 1; i < beats.length; i++) {
+      if (!beats[i].done) return beats[i];
+    }
+    for (var i = 0; i < index; i++) {
       if (!beats[i].done) return beats[i];
     }
     return null;

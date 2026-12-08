@@ -192,28 +192,35 @@ class _ChatStoryScriptPageState extends State<ChatStoryScriptPage> {
                 ),
               ),
               const SizedBox(height: 20),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '剧情分幕 (${beats.length}/${ChatStoryScript.maxBeats})',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                  Text(
+                    '剧情分幕 (${beats.length}/${ChatStoryScript.maxBeats})',
+                    style: theme.textTheme.titleMedium,
                   ),
-                  if (currentIndex != null)
-                    TextButton.icon(
-                      key: const Key('story-script-advance'),
-                      onPressed: _model.saving
-                          ? null
-                          : _model.advanceCurrentBeat,
-                      icon: const Icon(Icons.skip_next_rounded, size: 18),
-                      label: const Text('推进下一幕'),
-                    ),
-                  TextButton.icon(
-                    key: const Key('story-script-add-beat'),
-                    onPressed: _model.canAddBeat ? () => _editBeat() : null,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('新增分幕'),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (currentIndex != null)
+                        TextButton.icon(
+                          key: const Key('story-script-advance'),
+                          onPressed: _model.saving
+                              ? null
+                              : _model.advanceCurrentBeat,
+                          icon: const Icon(Icons.skip_next_rounded, size: 18),
+                          label: const Text('推进下一幕'),
+                        ),
+                      TextButton.icon(
+                        key: const Key('story-script-add-beat'),
+                        onPressed: _model.canAddBeat ? () => _editBeat() : null,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('新增分幕'),
+                      ),
+                    ],
                   ),
                 ],
               ),

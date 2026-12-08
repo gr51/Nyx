@@ -174,7 +174,7 @@ final class ChatStoryScriptViewModel extends ChangeNotifier {
     final depth = int.tryParse(depthText.trim());
     final resolvedCurrentId =
         currentBeatId != null &&
-            _beats.any((beat) => beat.id == currentBeatId)
+            _beats.any((beat) => beat.id == currentBeatId && !beat.done)
         ? currentBeatId
         : null;
     final script = ChatStoryScript(

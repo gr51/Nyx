@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
+import 'package:nyx/domain/services/prompt_macro_variable_resolver.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -940,13 +941,24 @@ final class ChatSession {
 
   List<DepthNote> _withStoryScriptNote(
     List<DepthNote> extraNotes, {
+    required List<ChatMessage> history,
+    required ActivatedLore lore,
     MacroContext? macroContext,
+    Map<String, Object?>? templateVariables,
     MacroVariableResolver? variables,
   }) {
     if (!storyScript.isActive) return extraNotes;
-    final context = macroContext ?? macros;
+    final context = withHistoryMacros(macroContext ?? macros, history);
+    final outlets = lore.outletValues;
+    final promptVariables = PromptMacroVariableResolver(variables);
     final text = storyScript.buildPromptText(
-      expand: (raw) => expandMacros(raw, context, variables: variables),
+      expand: (raw) => expandMacros(
+        raw,
+        context,
+        outlets: outlets,
+        templateVariables: templateVariables,
+        variables: promptVariables,
+      ),
     );
     if (text == null || text.isEmpty) return extraNotes;
     return [
@@ -984,7 +996,10 @@ final class ChatSession {
     memoryNote: memoryNote,
     extraNotes: _withStoryScriptNote(
       extraNotes,
+      history: history,
+      lore: lore,
       macroContext: macroContext,
+      templateVariables: templateVariables,
       variables: variables,
     ),
     extraSystemText: _withGroupSystemText(extraSystemText),
@@ -1021,7 +1036,10 @@ final class ChatSession {
     memoryNote: memoryNote,
     extraNotes: _withStoryScriptNote(
       extraNotes,
+      history: history,
+      lore: lore,
       macroContext: macroContext,
+      templateVariables: templateVariables,
       variables: variables,
     ),
     extraSystemText: _withGroupSystemText(extraSystemText),
