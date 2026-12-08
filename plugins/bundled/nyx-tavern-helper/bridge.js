@@ -2614,9 +2614,21 @@ function installHelper(installScope) {
     } = shared;
     const audioModes = ['off', 'one', 'all', 'repeat_one', 'repeat_all', 'shuffle', 'play_one_and_stop'];
     const audioMode = mode => ({repeat_one: 'one', repeat_all: 'all', play_one_and_stop: 'off'})[mode] ?? mode;
-    const defaultAudioSettings = {enabled: true, mode: 'repeat_all', muted: false, volume: 100};
+    const defaultAudioSettings = {enabled: true, mode: 'repeat_all', muted: false, volume: 100, fadeDuration: 200, currentTime: 0};
     const audioFileLimit = 8 * 1024 * 1024;
-    let audioQueue = Promise.resolve(), audioElement = null, selectedAudio = null, audioRevision = 0, audioRequest = 0, audioIntent = null;
+    const audioItemKey = item => {
+      let first = 2166136261, second = 0x9e3779b9;
+      for (let index = 0; index < item.url.length; index++) {
+        const code = item.url.charCodeAt(index);
+        first = Math.imul(first ^ code, 16777619);
+        second = Math.imul(second ^ code ^ index, 2246822519);
+      }
+      return `${(first >>> 0).toString(16).padStart(8, '0')}${(second >>> 0).toString(16).padStart(8, '0')}`;
+    };
+    const audioChannels = Object.fromEntries(['bgm', 'ambient'].map(type => [type,
+      {type, selection: null, revision: 0, request: 0, resume: null, retiring: new Set()}]));
+    let audioQueue = Promise.resolve(), audioDisposed = false;
+    const audioHidden = () => document.hidden === true;
     const audioArguments = (args, minimum, maximum = minimum) => {
       check();
       if (args.length < minimum || args.length > maximum || !['bgm', 'ambient'].includes(args[0])) fail('invalid');
@@ -2658,58 +2670,195 @@ function installHelper(installScope) {
       if (value.length > 256) fail('limit', 'At most 256 audio items are supported.');
       return jsonRecord({items: value}).items.map(audioItem);
     };
-    const audioSettings = (value, partial = false) => {
-      const settings = exactOptions(jsonRecord(value), ['enabled', 'mode', 'muted', 'volume']);
-      if (!partial && Object.keys(defaultAudioSettings).some(key => !hasOwn(settings, key)) ||
+    const audioSettings = (value, partial = false, persisted = false) => {
+      const allowed = persisted ? ['enabled', 'mode', 'muted', 'volume', 'fadeDuration', 'currentTime', 'currentIndex', 'currentTitle', 'currentKey']
+        : ['enabled', 'mode', 'muted', 'volume', 'fadeDuration'];
+      const settings = exactOptions(jsonRecord(value), allowed);
+      if (!partial && ['enabled', 'mode', 'muted', 'volume'].some(key => !hasOwn(settings, key)) ||
           hasOwn(settings, 'enabled') && typeof settings.enabled !== 'boolean' ||
           hasOwn(settings, 'muted') && typeof settings.muted !== 'boolean' ||
           hasOwn(settings, 'mode') && !audioModes.includes(settings.mode) ||
           hasOwn(settings, 'volume') && (typeof settings.volume !== 'number' ||
-            !Number.isFinite(settings.volume) || settings.volume < 0 || settings.volume > 100)) fail('invalid');
-      return settings;
+            !Number.isFinite(settings.volume) || settings.volume < 0 || settings.volume > 100) ||
+          hasOwn(settings, 'fadeDuration') && (typeof settings.fadeDuration !== 'number' ||
+            !Number.isFinite(settings.fadeDuration) || settings.fadeDuration < 0 || settings.fadeDuration > 2000) ||
+          hasOwn(settings, 'currentTime') && (typeof settings.currentTime !== 'number' ||
+            !Number.isFinite(settings.currentTime) || settings.currentTime < 0 || settings.currentTime > Number.MAX_SAFE_INTEGER) ||
+          hasOwn(settings, 'currentIndex') && (!Number.isSafeInteger(settings.currentIndex) || settings.currentIndex < 0 || settings.currentIndex >= 256)) fail('invalid');
+      if (hasOwn(settings, 'currentTitle')) textValue(settings.currentTitle, 512, true);
+      if (hasOwn(settings, 'currentKey') && (typeof settings.currentKey !== 'string' || !/^[\da-f]{16}$/.test(settings.currentKey))) fail('invalid');
+      return partial ? settings : {...defaultAudioSettings, ...settings};
     };
-    const withAudioStorage = action => {
-      const operation = audioQueue.then(() => { check(); return action(); });
+    const withAudioStorage = (action, final = false) => {
+      const operation = audioQueue.then(() => { if (!final) check(); return action(); });
       audioQueue = operation.catch(() => {});
       return operation;
     };
-    const readAudioStore = async key => {
-      check();
+    const readAudioStore = async (key, final = false) => {
+      if (!final) check();
       if (!audioStorage || typeof audioStorage.get !== 'function') fail('unsupported');
       const raw = await audioStorage.get(key);
-      check();
+      if (!final) check();
       if (raw == null) return {};
       if (typeof raw !== 'string') return null;
       try {
         const data = exactOptions(jsonRecord(JSON.parse(raw)), ['bgm', 'ambient']);
-        for (const type of Object.keys(data)) data[type] = key === 'audio.list' ? audioList(data[type]) : audioSettings(data[type]);
+        for (const type of Object.keys(data)) data[type] = key === 'audio.list' ? audioList(data[type]) : audioSettings(data[type], false, true);
         return data;
       } catch (_) { return null; }
     };
-    const writeAudioStore = async (key, data) => {
-      check();
+    const writeAudioStore = async (key, data, final = false) => {
+      if (!final) check();
       if (!audioStorage || typeof audioStorage.set !== 'function') fail('unsupported');
       await audioStorage.set(key, JSON.stringify(data));
-      check();
+      if (!final) check();
     };
-    const releaseAudio = () => {
-      const element = audioElement;
-      audioElement = null;
-      selectedAudio?.cancel?.();
+    const captureAudioPosition = selection => {
+      if (!selection) return null;
+      const element = selection.element;
+      const currentTime = element?.ended ? 0 : selection.restoreTime ?? element?.currentTime ?? selection.position;
+      if (!Number.isFinite(currentTime) || currentTime < 0 || currentTime > Number.MAX_SAFE_INTEGER) return null;
+      selection.position = currentTime;
+      selection.settings.currentTime = currentTime;
+      selection.settings.currentIndex = selection.index;
+      selection.settings.currentTitle = selection.item.title;
+      selection.settings.currentKey = selection.key;
+      return {type: selection.type, currentTime, currentIndex: selection.index, currentTitle: selection.item.title, currentKey: selection.key};
+    };
+    const persistAudioPositions = (positions, final = false) => {
+      const snapshots = positions.filter(Boolean);
+      if (!snapshots.length) return Promise.resolve(false);
+      return withAudioStorage(async () => {
+        const data = await readAudioStore('audio.settings', final);
+        if (!data) return false;
+        for (const {type, currentTime, currentIndex, currentTitle, currentKey} of snapshots) {
+          data[type] = {...defaultAudioSettings, ...data[type], currentTime, currentIndex, currentTitle, currentKey};
+        }
+        await writeAudioStore('audio.settings', data, final);
+        return true;
+      }, final);
+    };
+    const saveAudioPosition = selection => persistAudioPositions([captureAudioPosition(selection)]).catch(() => {});
+    const cancelAudioWork = selection => {
+      if (!selection) return;
+      selection.cancel?.();
+      selection.cancel = null;
+      selection.fade?.cancel();
+    };
+    const fadeAudio = (selection, target, outgoing = false) => {
+      selection.fade?.cancel();
+      const element = selection.element, duration = audioHidden() ? 0 : selection.settings.fadeDuration;
+      if (!element || audioDisposed || isClosed()) return Promise.resolve(false);
+      if (!duration || element.paused || element.ended || element.volume === target) {
+        element.volume = target;
+        return Promise.resolve(true);
+      }
+      return new Promise(resolve => {
+        const initial = element.volume, started = Date.now();
+        let timer = null;
+        const finish = completed => {
+          if (timer !== null) clearTimeout(timer);
+          if (selection.fade === fade) selection.fade = null;
+          resolve(completed);
+        };
+        const fade = {target, outgoing, cancel: () => finish(false)};
+        selection.fade = fade;
+        const step = () => {
+          if (audioDisposed || isClosed() || selection.element !== element || selection.fade !== fade) return finish(false);
+          const progress = Math.max(0, Math.min(1, (Date.now() - started) / duration));
+          element.volume = Math.max(0, Math.min(1, initial + (fade.target - initial) * progress));
+          if (progress >= 1) finish(true);
+          else timer = setTimeout(step, Math.min(16, duration));
+        };
+        step();
+      });
+    };
+    const releaseAudio = (selection, remember = true, preserveSelection = false) => {
+      if (!selection) return;
+      if (remember && !audioDisposed && !isClosed()) saveAudioPosition(selection);
+      cancelAudioWork(selection);
+      const element = selection.element;
+      selection.element = null;
+      selection.intent = false;
+      const channel = audioChannels[selection.type];
+      channel.retiring.delete(selection);
+      if (!preserveSelection && channel.selection === selection) channel.selection = null;
       if (!element) return;
       element.onended = null;
       element.onerror = null;
+      element.onpause = null;
+      element.ontimeupdate = null;
+      element.onloadedmetadata = null;
       element.pause();
       element.removeAttribute('src');
       element.load();
     };
-    const applyAudioSettings = settings => {
+    const retireAudio = (channel, selection) => {
+      if (!selection) return;
+      for (const previous of channel.retiring) releaseAudio(previous, false);
+      cancelAudioWork(selection);
+      selection.intent = false;
+      if (channel.selection === selection) channel.selection = null;
+      if (channel.resume === selection) channel.resume = null;
+      if (!selection.element) return;
+      selection.element.onended = null;
+      selection.element.onerror = null;
+      selection.element.onpause = null;
+      selection.element.ontimeupdate = null;
+      selection.element.onloadedmetadata = null;
+      saveAudioPosition(selection);
+      channel.retiring.add(selection);
+      fadeAudio(selection, 0, true).then(completed => {
+        if (completed) releaseAudio(selection, false);
+      }).catch(() => releaseAudio(selection, false));
+    };
+    const applyAudioSettings = selection => {
       check();
-      if (!audioElement) return;
-      audioElement.volume = settings.volume / 100;
-      audioElement.muted = settings.muted;
-      audioElement.loop = audioMode(settings.mode) === 'one';
-      if (!settings.enabled) audioElement.pause();
+      const {element, settings} = selection;
+      if (!element) return;
+      if (!selection.fade) element.volume = settings.volume / 100;
+      else if (!selection.fade.outgoing) selection.fade.target = settings.volume / 100;
+      element.muted = settings.muted;
+      element.loop = audioMode(settings.mode) === 'one';
+    };
+    const restoreAudioPosition = (channel, selection, currentTime) => {
+      const element = selection.element;
+      if (!element) return;
+      selection.restoreTime = currentTime;
+      const restore = () => {
+        if (audioDisposed || isClosed() || channel.selection !== selection || selection.element !== element) return;
+        const target = Number.isFinite(element.duration) && element.duration > 0 && currentTime >= element.duration ? 0 : currentTime;
+        try {
+          element.currentTime = target;
+          selection.position = target;
+          if (element.readyState > 0) {
+            selection.restoreTime = null;
+            element.onloadedmetadata = null;
+          }
+        } catch (_) {}
+      };
+      element.onloadedmetadata = restore;
+      restore();
+    };
+    const pauseAudioChannel = (channel, resume = false) => {
+      const selection = channel.selection;
+      channel.request++;
+      channel.revision++;
+      channel.resume = resume ? selection : null;
+      if (!selection) return false;
+      selection.intent = resume;
+      cancelAudioWork(selection);
+      const element = selection.element, revision = channel.revision;
+      if (!element) return false;
+      saveAudioPosition(selection);
+      const finish = () => {
+        if (audioDisposed || isClosed() || channel.selection !== selection || channel.revision !== revision) return;
+        element.pause();
+        saveAudioPosition(selection);
+      };
+      if (audioHidden() || element.paused || element.ended) finish();
+      else fadeAudio(selection, 0, true).then(completed => { if (completed) finish(); }).catch(finish);
+      return true;
     };
     const audioSelection = async type => {
       const lists = await readAudioStore('audio.list');
@@ -2737,21 +2886,22 @@ function installHelper(installScope) {
       return next >= 0 && next < count ? next : mode === 'off' ? -1 : (next + count) % count;
     };
     const advanceAudio = async (selection, failed = false, remaining = null) => {
-      if (isClosed() || selectedAudio !== selection || selection.revision !== audioRevision || selection.advancing) return false;
+      const channel = audioChannels[selection.type];
+      if (isClosed() || channel.selection !== selection || selection.revision !== channel.revision || selection.advancing) return false;
       check();
       selection.advancing = true;
-      const request = audioRequest, revision = audioRevision;
-      if (failed) releaseAudio();
+      const request = channel.request, revision = channel.revision;
+      if (failed) releaseAudio(selection, true, true);
       try {
         if (remaining === 0) return false;
         const state = await withAudioStorage(() => audioSelection(selection.type));
         check();
-        if (!state || selectedAudio !== selection || request !== audioRequest || revision !== audioRevision) return false;
+        if (!state || channel.selection !== selection || request !== channel.request || revision !== channel.revision) return false;
         const current = currentAudioIndex(state.list, selection);
         if (current < 0) return false;
         const index = nextAudioIndex(state, current, 1, !failed);
         if (index < 0) return false;
-        const result = await startAudio(selection.type, state, index, ++audioRevision,
+        const result = await startAudio(selection.type, state, index, ++channel.revision,
           remaining === null ? state.list.length : Math.min(remaining, state.list.length));
         check();
         return result;
@@ -2759,25 +2909,55 @@ function installHelper(installScope) {
     };
     const startAudio = async (type, state, index, revision, remaining = state.list.length) => {
       check();
-      if (revision !== audioRevision) return false;
+      const channel = audioChannels[type];
+      if (revision !== channel.revision) return false;
       if (typeof Audio !== 'function') fail('unsupported');
       while (remaining > 0 && index >= 0 && index < state.list.length) {
         check();
-        if (revision !== audioRevision) return false;
+        if (revision !== channel.revision) return false;
         const item = state.list[index];
-        if (selectedAudio?.type !== type || selectedAudio.item.url !== item.url || selectedAudio.index !== index) releaseAudio();
-        selectedAudio?.cancel?.();
-        const selection = {type, item, index, settings: state.settings, state, revision, advancing: false, cancel: null};
-        selectedAudio = selection;
-        if (!state.settings.enabled) { applyAudioSettings(state.settings); return false; }
+        const previous = channel.selection;
+        const sameTrack = previous?.item.url === item.url && previous.item.title === item.title;
+        const wasPlaying = sameTrack && previous.element && !previous.element.paused && !previous.element.ended;
+        const previousPosition = sameTrack ? captureAudioPosition(previous)?.currentTime : null;
+        if (previous && !sameTrack) retireAudio(channel, previous);
+        else if (previous) {
+          cancelAudioWork(previous);
+          if (previous.element) {
+            previous.element.onended = null;
+            previous.element.onerror = null;
+            previous.element.onpause = null;
+            previous.element.ontimeupdate = null;
+          }
+        }
+        const itemKey = audioItemKey(item);
+        const restoredPosition = state.settings.currentIndex === index && state.settings.currentTitle === item.title && state.settings.currentKey === itemKey
+          ? state.settings.currentTime : 0;
+        const selection = {
+          type, item, index, settings: state.settings, state, revision, advancing: false, cancel: null,
+          element: sameTrack ? previous.element : null,
+          position: previousPosition ?? restoredPosition,
+          restoreTime: previousPosition ?? restoredPosition, key: audioItemKey(item),
+          intent: true, playPending: false, fade: null, lastPersistAt: 0,
+        };
+        channel.selection = selection;
+        channel.resume = null;
+        if (!state.settings.enabled) { selection.intent = false; return false; }
+        if (audioHidden()) { channel.resume = selection; selection.intent = true; return false; }
         remaining--;
         let element = null, starting = true, failed = false, played = false;
-        const active = () => !isClosed() && revision === audioRevision && selectedAudio === selection && audioElement === element;
+        const active = () => !audioDisposed && !isClosed() && revision === channel.revision && channel.selection === selection && selection.element === element;
         try {
-          if (!audioElement) audioElement = new Audio(item.url);
-          element = audioElement;
+          element = selection.element ?? new Audio(item.url);
+          selection.element = element;
           element.onended = () => {
-            if (active() && !failed) advanceAudio(selection).catch(() => {});
+            if (!active() || failed) return;
+            selection.position = 0;
+            selection.settings.currentTime = 0;
+            selection.settings.currentIndex = selection.index;
+            selection.settings.currentTitle = selection.item.title;
+            persistAudioPositions([{type, currentTime: 0, currentIndex: selection.index, currentTitle: item.title, currentKey: selection.key}]).catch(() => {});
+            advanceAudio(selection).catch(() => {});
           };
           element.onerror = () => {
             if (!active() || failed || selection.advancing) return;
@@ -2785,21 +2965,56 @@ function installHelper(installScope) {
             if (starting) selection.cancel?.();
             else advanceAudio(selection, true, remaining).catch(() => {});
           };
-          applyAudioSettings(state.settings);
+          element.onpause = () => {
+            if (!active() || audioHidden() || !selection.intent) return;
+            channel.resume = null;
+            saveAudioPosition(selection);
+          };
+          element.ontimeupdate = () => {
+            if (!active() || element.paused || Date.now() - selection.lastPersistAt < 3000) return;
+            selection.lastPersistAt = Date.now();
+            saveAudioPosition(selection);
+          };
+          applyAudioSettings(selection);
+          if (!wasPlaying) element.volume = 0;
+          restoreAudioPosition(channel, selection, selection.restoreTime);
           if (element.ended) element.currentTime = 0;
+          if (!element.paused && !element.ended) {
+            starting = false;
+            selection.cancel = null;
+            const fade = fadeAudio(selection, state.settings.volume / 100);
+            await fade;
+            return active() && !failed;
+          }
           played = await new Promise(resolve => {
-            selection.cancel = () => resolve(false);
-            try { Promise.resolve(element.play()).then(() => resolve(true), () => resolve(false)); }
-            catch (_) { resolve(false); }
+            selection.playPending = true;
+            let settled = false;
+            const finish = result => {
+              if (settled) return;
+              settled = true;
+              selection.playPending = false;
+              selection.cancel = null;
+              resolve(result);
+            };
+            selection.cancel = () => finish(false);
+            try { Promise.resolve(element.play()).then(() => finish(true), () => finish(false)); }
+            catch (_) { finish(false); }
           });
           check();
         } catch (_) { check(); }
         check();
         starting = false;
+        selection.playPending = false;
         selection.cancel = null;
         if (!active() || selection.advancing) return false;
-        if (played && !failed && !element.paused && !element.ended && !element.error) return true;
-        releaseAudio();
+        if (played && !failed && !element.paused && !element.ended && !element.error) {
+          const fade = fadeAudio(selection, state.settings.volume / 100);
+          await fade;
+          return active() && !failed && !element.paused && !element.ended && !element.error;
+        }
+        selection.intent = false;
+        releaseAudio(selection);
+        if (channel.selection === selection) channel.selection = null;
         index = nextAudioIndex(state, index, 1);
       }
       return false;
@@ -2807,15 +3022,33 @@ function installHelper(installScope) {
     const moveAudio = async (type, direction) => {
       check();
       if (typeof Audio !== 'function') fail('unsupported');
-      const request = ++audioRequest;
-      audioIntent = type;
+      const channel = audioChannels[type];
+      const request = ++channel.request;
       const state = await withAudioStorage(() => audioSelection(type));
       check();
-      if (!state || request !== audioRequest) return false;
-      const current = currentAudioIndex(state.list, selectedAudio?.type === type ? selectedAudio : null);
+      if (!state || request !== channel.request) return false;
+      const current = currentAudioIndex(state.list, channel.selection);
       const index = nextAudioIndex(state, current, direction);
-      return index < 0 ? false : startAudio(type, state, index, ++audioRevision);
+      return index < 0 ? false : startAudio(type, state, index, ++channel.revision);
     };
+    const handleAudioVisibilityChange = () => {
+      if (audioDisposed || isClosed()) return;
+      if (audioHidden()) {
+        for (const channel of Object.values(audioChannels)) {
+          const selection = channel.selection;
+          if (!selection?.intent || !(selection.playPending || selection.element && !selection.element.paused && !selection.element.ended)) continue;
+          pauseAudioChannel(channel, true);
+        }
+        return;
+      }
+      for (const channel of Object.values(audioChannels)) {
+        const selection = channel.resume;
+        if (!selection || channel.selection !== selection || !selection.settings.enabled) continue;
+        channel.resume = null;
+        startAudio(channel.type, selection.state, selection.index, ++channel.revision).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleAudioVisibilityChange);
     const changeAudioList = (type, values, replace) => withAudioStorage(async () => {
       const data = await readAudioStore('audio.list');
       check();
@@ -2832,8 +3065,9 @@ function installHelper(installScope) {
       await writeAudioStore('audio.list', {...data, [type]: next});
       check();
       if (replace) {
-        if (audioIntent === type) audioRequest++;
-        if (selectedAudio?.type === type) { audioRevision++; releaseAudio(); selectedAudio = null; }
+        const channel = audioChannels[type];
+        channel.request++;
+        if (channel.selection) { channel.revision++; releaseAudio(channel.selection); }
       }
       return true;
     });
@@ -2844,12 +3078,15 @@ function installHelper(installScope) {
       const settings = {...defaultAudioSettings, ...data[type], ...patch};
       await writeAudioStore('audio.settings', {...data, [type]: settings});
       check();
-      if (!settings.enabled && audioIntent === type) audioRequest++;
-      if (selectedAudio?.type === type) {
-        if (!settings.enabled) { audioRevision++; selectedAudio.cancel?.(); }
-        selectedAudio.settings = settings;
-        selectedAudio.state.settings = settings;
-        applyAudioSettings(settings);
+      const channel = audioChannels[type];
+      if (channel.selection) {
+        const selection = channel.selection;
+        selection.settings = settings;
+        selection.state.settings = settings;
+        if (!settings.enabled) {
+          channel.resume = null;
+          pauseAudioChannel(channel);
+        } else if (selection.element) applyAudioSettings(selection);
       }
       return true;
     });
@@ -2884,8 +3121,9 @@ function installHelper(installScope) {
       },
       getCurrentAudio: (...args) => {
         const type = audioArguments(args, 1);
-        if (selectedAudio?.type !== type || typeof selectedAudio.item.url !== 'string') return null;
-        const element = audioElement, {item, settings} = selectedAudio;
+        const selection = audioChannels[type].selection;
+        if (!selection || typeof selection.item.url !== 'string') return null;
+        const element = selection.element, {item, settings} = selection;
         return {name: item.title, url: item.url, src: item.url, title: item.title,
           playing: !!element && !element.paused && !element.ended && !element.error,
           volume: settings.volume, muted: settings.muted, mode: audioMode(settings.mode),
@@ -2895,14 +3133,14 @@ function installHelper(installScope) {
       playAudio: async (...args) => {
         const type = audioArguments(args, 2), choice = audioSelector(args[1]);
         if (typeof Audio !== 'function') fail('unsupported');
-        const request = ++audioRequest;
-        audioIntent = type;
+        const channel = audioChannels[type];
+        const request = ++channel.request;
         const state = await withAudioStorage(async () => {
           const data = await readAudioStore('audio.list');
           check();
           const settings = await readAudioStore('audio.settings');
           check();
-          if (!data || !settings || request !== audioRequest) return null;
+          if (!data || !settings || request !== channel.request) return null;
           const list = data[type] ?? [];
           let index = typeof choice === 'number' ? choice : typeof choice === 'string'
             ? list.findIndex(entry => entry.title === choice)
@@ -2917,17 +3155,11 @@ function installHelper(installScope) {
           return list[index] ? {list, index, settings: settings[type] ?? {...defaultAudioSettings}} : null;
         });
         check();
-        return state && request === audioRequest ? startAudio(type, state, state.index, ++audioRevision) : false;
+        return state && request === channel.request ? startAudio(type, state, state.index, ++channel.revision) : false;
       },
       pauseAudio: (...args) => {
         const type = audioArguments(args, 1);
-        if (audioIntent === type) audioRequest++;
-        if (selectedAudio?.type !== type) return false;
-        audioRevision++;
-        selectedAudio.cancel?.();
-        if (!audioElement) return false;
-        audioElement.pause();
-        return true;
+        return pauseAudioChannel(audioChannels[type]);
       },
       audioEnable: (...args) => {
         const type = audioArguments(args, 1, 2), enabled = args.length === 1 ? true : args[1];
@@ -2943,29 +3175,41 @@ function installHelper(installScope) {
         const type = audioArguments(args, 2), index = args[1];
         if (!Number.isSafeInteger(index) || index < 0) fail('invalid');
         if (index >= 256) fail('not_found', 'The requested audio index was not found.');
-        const request = ++audioRequest;
-        audioIntent = type;
+        const channel = audioChannels[type];
+        const request = ++channel.request;
         const state = await withAudioStorage(() => audioSelection(type));
         check();
-        if (!state || !state.list[index] || request !== audioRequest) return false;
-        const revision = ++audioRevision;
-        const playing = selectedAudio?.type === type && !!audioElement && !audioElement.paused && !audioElement.ended;
+        if (!state || !state.list[index] || request !== channel.request) return false;
+        const revision = ++channel.revision;
+        const previous = channel.selection;
+        const playing = !!previous?.element && !previous.element.paused && !previous.element.ended;
         const item = state.list[index];
-        releaseAudio();
-        selectedAudio = {type, item, index, settings: state.settings, state, revision};
-        return playing ? startAudio(type, state, index, revision) : true;
+        if (playing) return startAudio(type, state, index, revision);
+        const previousPosition = previous ? captureAudioPosition(previous)?.currentTime : null;
+        if (previous) releaseAudio(previous);
+        const itemKey = audioItemKey(item);
+        const restoredPosition = previous?.item.url === item.url ? previousPosition
+          : state.settings.currentIndex === index && state.settings.currentTitle === item.title && state.settings.currentKey === itemKey
+            ? state.settings.currentTime : 0;
+        channel.selection = {
+          type, item, index, settings: state.settings, state, revision, advancing: false, cancel: null,
+          element: null, position: restoredPosition, restoreTime: restoredPosition, key: itemKey,
+          intent: playing, playPending: false, fade: null, lastPersistAt: 0,
+        };
+        channel.resume = null;
+        return true;
       },
       audioPlay: async (...args) => {
         const type = audioArguments(args, 1);
-        if (selectedAudio?.type !== type) return false;
+        const channel = audioChannels[type];
+        if (!channel.selection) return false;
         if (typeof Audio !== 'function') fail('unsupported');
-        const selection = selectedAudio, request = ++audioRequest;
-        audioIntent = type;
+        const selection = channel.selection, request = ++channel.request;
         const state = await withAudioStorage(() => audioSelection(type));
         check();
-        if (!state || request !== audioRequest || selectedAudio !== selection) return false;
+        if (!state || request !== channel.request || channel.selection !== selection) return false;
         const index = currentAudioIndex(state.list, selection);
-        return index < 0 ? false : startAudio(type, state, index, ++audioRevision);
+        return index < 0 ? false : startAudio(type, state, index, ++channel.revision);
       },
       audioNext: (...args) => {
         const type = audioArguments(args, 1);
@@ -3003,10 +3247,25 @@ function installHelper(installScope) {
     return {
       api: audioApi,
       dispose: () => {
-        audioRequest++;
-        audioRevision++;
-        releaseAudio();
-        selectedAudio = null;
+        if (audioDisposed) return;
+        audioDisposed = true;
+        document.removeEventListener('visibilitychange', handleAudioVisibilityChange);
+        const positions = [];
+        for (const channel of Object.values(audioChannels)) {
+          channel.request++;
+          channel.revision++;
+          const selection = channel.selection;
+          const position = captureAudioPosition(selection);
+          if (position) positions.push(position);
+          channel.selection = null;
+          channel.resume = null;
+          for (const retiring of channel.retiring) {
+            releaseAudio(retiring, false);
+          }
+          channel.retiring.clear();
+          releaseAudio(selection, false);
+        }
+        persistAudioPositions(positions, true).catch(() => {});
       },
     };
   }
