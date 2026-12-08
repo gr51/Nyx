@@ -1159,6 +1159,16 @@ function installHelper(installScope) {
       } else if (name === 'delvar') {
         await api.deleteVariable(argument, {type: 'chat'});
         pipe = '';
+      } else if (name === 'addvar' || name === 'addglobalvar') {
+        const index = argument.indexOf('=');
+        if (index <= 0) fail('invalid');
+        const key = argument.slice(0, index).trim();
+        const type = name === 'addglobalvar' ? 'global' : 'chat';
+        const current = await api.getVariables({type});
+        const next = String(Number(current[key] ?? 0) + Number(argument.slice(index + 1)));
+        if (!Number.isFinite(Number(next))) fail('invalid');
+        await api.replaceVariables({...current, [key]: next}, {type});
+        pipe = next;
       } else if (name === 'stop') {
         await api.stopAllGeneration().catch(() => {});
         pipe = '';

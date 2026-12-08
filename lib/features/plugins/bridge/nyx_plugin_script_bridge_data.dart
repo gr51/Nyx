@@ -377,14 +377,36 @@ extension _ScriptData on NyxPluginScriptBridge {
           throw _failure('invalid_arguments');
         }
         final settings = _map(a['settings']);
-        const fields = {'scanDepth', 'characterBudget', 'includeNames'};
+        const fields = {
+          'scanDepth',
+          'characterBudget',
+          'includeNames',
+          'contextPercentage',
+          'budgetCap',
+          'maxRecursionSteps',
+          'insertionStrategy',
+          'useGroupScoring',
+          'overflowAlert',
+        };
         if (settings.keys.any((key) => !fields.contains(key)) ||
             settings.containsKey('includeNames') &&
                 settings['includeNames'] is! bool ||
+            settings.containsKey('useGroupScoring') &&
+                settings['useGroupScoring'] is! bool ||
+            settings.containsKey('overflowAlert') &&
+                settings['overflowAlert'] is! bool ||
             settings.containsKey('scanDepth') &&
                 settings['scanDepth'] is! int ||
             settings.containsKey('characterBudget') &&
-                settings['characterBudget'] is! int) {
+                settings['characterBudget'] is! int ||
+            settings.containsKey('contextPercentage') &&
+                settings['contextPercentage'] is! int ||
+            settings.containsKey('budgetCap') &&
+                settings['budgetCap'] is! int ||
+            settings.containsKey('maxRecursionSteps') &&
+                settings['maxRecursionSteps'] is! int ||
+            settings.containsKey('insertionStrategy') &&
+                settings['insertionStrategy'] is! String) {
           throw _failure('invalid_arguments');
         }
         final revision = _resourceRevision(a, 'expectedSessionRevision');

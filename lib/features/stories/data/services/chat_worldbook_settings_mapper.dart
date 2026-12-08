@@ -2,22 +2,46 @@
 import '../../domain/models/chat_worldbook_settings.dart';
 
 abstract final class ChatWorldbookSettingsMapper {
+  static const allowedFields = {
+    'scanDepth',
+    'characterBudget',
+    'includeNames',
+    'contextPercentage',
+    'budgetCap',
+    'maxRecursionSteps',
+    'insertionStrategy',
+    'useGroupScoring',
+    'overflowAlert',
+  };
+
   static Map<String, Object?> encode(ChatWorldbookSettings value) => {
     if (value.scanDepth != null) 'scanDepth': value.scanDepth,
     if (value.characterBudget != null) 'characterBudget': value.characterBudget,
     if (value.includeNames != null) 'includeNames': value.includeNames,
+    if (value.contextPercentage != null)
+      'contextPercentage': value.contextPercentage,
+    if (value.budgetCap != null) 'budgetCap': value.budgetCap,
+    if (value.maxRecursionSteps != null)
+      'maxRecursionSteps': value.maxRecursionSteps,
+    if (value.insertionStrategy != null)
+      'insertionStrategy': value.insertionStrategy,
+    if (value.useGroupScoring != null) 'useGroupScoring': value.useGroupScoring,
+    if (value.overflowAlert != null) 'overflowAlert': value.overflowAlert,
   };
 
   static ChatWorldbookSettings read(Object? value) {
     if (value is! Map<String, Object?> ||
-        value.keys.any(
-          (key) => !const {
-            'scanDepth',
-            'characterBudget',
-            'includeNames',
-          }.contains(key),
-        ) ||
-        (value.containsKey('includeNames') && value['includeNames'] is! bool)) {
+        value.keys.any((key) => !allowedFields.contains(key)) ||
+        (value.containsKey('includeNames') && value['includeNames'] is! bool) ||
+        (value.containsKey('useGroupScoring') &&
+            value['useGroupScoring'] is! bool) ||
+        (value.containsKey('overflowAlert') &&
+            value['overflowAlert'] is! bool) ||
+        (value.containsKey('insertionStrategy') &&
+            (value['insertionStrategy'] is! String ||
+                !ChatWorldbookSettings.validInsertionStrategies.contains(
+                  value['insertionStrategy'],
+                )))) {
       throw const FormatException('Invalid worldbook settings');
     }
     int? number(String key, int max) {
@@ -36,6 +60,15 @@ abstract final class ChatWorldbookSettingsMapper {
         ChatWorldbookSettings.maxCharacterBudget,
       ),
       includeNames: value['includeNames'] as bool?,
+      contextPercentage: number('contextPercentage', 100),
+      budgetCap: number('budgetCap', ChatWorldbookSettings.maxCharacterBudget),
+      maxRecursionSteps: number(
+        'maxRecursionSteps',
+        ChatWorldbookSettings.maxRecursionLimit,
+      ),
+      insertionStrategy: value['insertionStrategy'] as String?,
+      useGroupScoring: value['useGroupScoring'] as bool?,
+      overflowAlert: value['overflowAlert'] as bool?,
     );
   }
 }
