@@ -362,6 +362,7 @@ export function worldbookDto(document) {
       'sticky', 'cooldown', 'delay', 'vectorized']) delete extra[field];
     Object.assign(extra, {caseSensitive: entry.caseSensitive, matchWholeWords: entry.matchWholeWords,
       group: entry.group, groupOverride: entry.groupOverride, groupWeight: entry.groupWeight,
+      useProbability: compatibility.useProbability !== false,
       ignoreBudget: entry.ignoreBudget, useGroupScoring: compatibility.useGroupScoring,
       automationId: compatibility.automationId, outletName: compatibility.outletName});
     return {uid: uids[index], name: entry.name, enabled: entry.enabled,
