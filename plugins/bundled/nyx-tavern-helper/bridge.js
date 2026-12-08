@@ -8,6 +8,7 @@ function installHelper(installScope) {
   const chatSdk = window.Nyx?.chat;
   const variablesSdk = window.Nyx?.variables;
   const regexSdk = window.Nyx?.regex;
+  const macrosSdk = window.Nyx?.macros;
   const presetSdk = window.Nyx?.preset;
   const resourcesSdk = window.Nyx?.resources;
   const audioStorage = window.Nyx?.storage;
@@ -46,6 +47,7 @@ function installHelper(installScope) {
   const variableSchemas = new Map();
   const buttonListeners = new Set();
   const eventListeners = new Map();
+  const localMacros = new Map();
   let lastButtonEvent = null;
   const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
   const exactOptions = (options, allowed) => {
@@ -57,6 +59,11 @@ function installHelper(installScope) {
   };
   const textValue = (value, maximum, allowEmpty = false) => {
     if (typeof value !== 'string' || !allowEmpty && !value || value.length > maximum || value.includes('\0')) fail('invalid');
+    return value;
+  };
+  const macroName = value => {
+    textValue(value, 64);
+    if (/[^A-Za-z0-9_]/.test(value)) fail('invalid');
     return value;
   };
   const resourceName = value => {
@@ -84,9 +91,33 @@ function installHelper(installScope) {
     check();
     if (args.length !== 1) fail('invalid');
     const text = textValue(args[0], 65536, true);
-    const result = await request('macro.expand', {text});
-    if (typeof result !== 'string') fail('invalid');
-    return result;
+    const parts = [];
+    let cursor = 0, outputLength = text.length;
+    const replacementText = (value, original) => {
+      textValue(value, 65536, true);
+      const length = outputLength - original.length + value.length;
+      if (length > 65536) fail('invalid');
+      outputLength = length;
+      return value;
+    };
+    for (const match of text.matchAll(/\{\{\s*([A-Za-z0-9_]{1,64})\s*(?:::([^{}]*))?\}\}/g)) {
+      const callback = localMacros.get(match[1]);
+      if (!callback) continue;
+      if (match.index > cursor) parts.push({text: text.slice(cursor, match.index), local: false});
+      let value = match[0];
+      try { value = replacementText(await callback(match[2] ?? ''), match[0]); }
+      catch (_) { check(); }
+      check();
+      parts.push({text: value, local: true});
+      cursor = match.index + match[0].length;
+    }
+    if (cursor < text.length || !parts.length) parts.push({text: text.slice(cursor), local: false});
+    for (const part of parts) {
+      if (part.local) continue;
+      try { part.text = replacementText(await request('macro.expand', {text: part.text}), part.text); }
+      catch (_) { check(); }
+    }
+    return parts.map(part => part.text).join('');
   };
   const requirePresetSdk = (...methods) => {
     check();
@@ -1851,11 +1882,6 @@ function installHelper(installScope) {
       for (const id of args[0]) await window.Nyx.prompt.uninject(id);
       return true;
     },
-    substituteMacros: async (...args) => {
-      check();
-      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
-      return request('macro.expand', {text: args[0]});
-    },
     eventOn: (...args) => {
       check();
       if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'function') fail('invalid');
@@ -1896,14 +1922,29 @@ function installHelper(installScope) {
     },
     registerMacroLike: async (...args) => {
       check();
-      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string') fail('invalid');
-      await window.Nyx.macros.register(args[0], args[1]);
+      if (args.length !== 2) fail('invalid');
+      const name = macroName(args[0]), callback = args[1];
+      if (typeof callback === 'function') {
+        if (!localMacros.has(name) && localMacros.size >= 64) fail('invalid');
+        localMacros.set(name, callback);
+      } else {
+        textValue(callback, 128);
+        if (/[^A-Za-z0-9_.:-]/.test(callback)) fail('invalid');
+        if (typeof macrosSdk?.register !== 'function') fail('unsupported');
+        await macrosSdk.register(name, callback);
+        check();
+        localMacros.delete(name);
+      }
       return true;
     },
     unregisterMacroLike: async (...args) => {
       check();
-      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
-      await window.Nyx.macros.unregister(args[0]);
+      if (args.length !== 1) fail('invalid');
+      const name = macroName(args[0]);
+      if (localMacros.delete(name)) return true;
+      if (typeof macrosSdk?.unregister !== 'function') fail('unsupported');
+      await macrosSdk.unregister(name);
+      check();
       return true;
     },
     registerVariableSchema: (...args) => {
@@ -2304,6 +2345,7 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   const close = () => {
     if (closed) return;
     closed = true;
+    localMacros.clear();
     audioRevision++;
     releaseAudio();
     selectedAudio = null;
