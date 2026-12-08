@@ -304,6 +304,10 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     return {type, legacy, items: clone(current.extensions?.regex_scripts ?? []).map(sourceRegex),
       expected: clone(current.expected), option: {type, name: option.name ?? 'in_use'}};
   };
+  api.isCharacterTavernRegexesEnabled = () => {
+    localCheck();
+    return resources().selection?.characterRegexEnabled === true;
+  };
   api.getTavernRegexes = (option = {type: 'global'}) => {
     const target = regexTarget(option);
     let result = clone(target.items);
@@ -478,7 +482,6 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     'character.avatar': {reason: 'requires_managed_asset_write'},
     'character.worldbook': {reason: 'requires_cross_owner_atomic_commit', use: 'rebindCharWorldbooks'},
     'persona.fields': {reason: 'requires_managed_asset_write', fields: ['avatar']},
-    isCharacterTavernRegexesEnabled: {reason: 'no_public_character_regex_enable_setting'},
   });
   return {api, missingContracts,
     async flush() { await tail; if (fault) throw fault; localCheck(); },

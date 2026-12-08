@@ -4,6 +4,7 @@ import 'package:nyx/features/chat_resources/data/services/resource_catalog_mappe
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 import 'package:nyx/features/plugins/data/services/nyx_plugin_resource_mapper.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
@@ -597,6 +598,9 @@ final class ChatPluginResourceService
       session.promptCharacter.id,
       legacyPrimaryId: selection.characterWorldbookId,
     );
+    final hasCharacterRegex = selection.regexRuleIds.any(
+      (id) => characterRegexRuleIndex(session.promptCharacter.id, id) != null,
+    );
     return {
       'sessionId': session.id,
       'sessionRevision': session.revision,
@@ -610,6 +614,7 @@ final class ChatPluginResourceService
       'defaultWorldbookIds': List<String>.of(catalog.defaultWorldbookIds),
       'worldbookIds': List<String>.of(selection.worldbookIds),
       'regexRuleIds': List<String>.of(selection.regexRuleIds),
+      'characterRegexEnabled': hasCharacterRegex,
       'quickPhraseIds': List<String>.of(selection.quickPhraseIds),
     };
   }
