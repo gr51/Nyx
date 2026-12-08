@@ -92,7 +92,7 @@ export async function activate({sdk: nyx, root}) {
     };
     await step('card');
     const applySettings = async () => {
-      const enabled = await nyx.settings.get('semanticsTakeover') === true;
+      const enabled = (await nyx.settings.get('semanticsTakeover')) !== false;
       if (closed || cardRegistration && enabled === semanticsTakeover) return;
       const previous = semanticsTakeover, previousCard = attachedCardId;
       let nextPrompt = null, nextCard;

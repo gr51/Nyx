@@ -58,7 +58,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           if (ownedKeys.size) return fragments;
           const [settings, turn] = await Promise.all([sdk.settings.read(), sdk.chat.turn()]);
           check();
-          if (settings.semanticsTakeover !== true || !turn || !cardId()) return fragments;
+          if (settings.semanticsTakeover === false || !turn || !cardId()) return fragments;
           const [messages, selection] = await Promise.all([sdk.chat.readMessages(1024), sdk.resources.selection()]);
           check();
           if (selection.characterId !== cardId()) return fragments;
@@ -77,7 +77,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
               .map(entry => ({...entry, bookId: id})));
           }
           const history = scanHistory(messages, turn);
-          // sdk.settings 键：semanticsTakeover 默认 false；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
+          // sdk.settings 键：semanticsTakeover 默认开启，显式 false 关闭；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
           // worldbookRecursive=true、worldbookMaxRecursionDepth=8。设置页写入沿用 sdk.settings.set。
           const blocks = activateWorldbook(entries, history.messages, history.userText, {
             scanDepth: settings.worldbookScanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
