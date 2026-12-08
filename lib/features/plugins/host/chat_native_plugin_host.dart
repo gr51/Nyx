@@ -1450,14 +1450,41 @@ final class ChatNativePluginHost
         .toList();
     if (items.length > 1) throw StateError('角色名称冲突');
     if (items.isEmpty) return false;
+    final targetId = items.single.id;
+    final sessionIds = deleteChats
+        ? [
+            for (final session in model.sessions)
+              if (session.character.id == targetId ||
+                  session.promptCharacter.id == targetId)
+                session.id,
+          ]
+        : const <String>[];
+    if (deleteChats) {
+      for (final targetSessionId in sessionIds) {
+        if (targetSessionId == sessionId) {
+          throw StateError('无法在当前会话执行期间删除当前会话');
+        }
+        if (!model.canDeleteSession(targetSessionId)) {
+          throw StateError('角色关联会话当前不可删除');
+        }
+      }
+    }
     await repository.deleteImportedGuarded(
-      items.single.id,
+      targetId,
       isCurrent: () {
         _check(access);
         return isCurrent;
       },
     );
     _check(access);
+    if (deleteChats) {
+      for (final targetSessionId in sessionIds) {
+        final deleted = await model.deleteSession(targetSessionId);
+        if (!deleted) {
+          throw StateError('删除角色关联会话失败');
+        }
+      }
+    }
     return true;
   }
 

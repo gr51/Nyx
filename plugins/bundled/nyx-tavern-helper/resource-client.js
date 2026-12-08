@@ -471,7 +471,6 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     isCharacterTavernRegexesEnabled: {reason: 'no_public_character_regex_enable_setting'},
     getCharAvatarPath: {reason: 'no_public_managed_asset_uri'},
     getPersonaAvatarPath: {reason: 'no_public_managed_asset_uri'},
-    'character.delete_chats': {reason: 'characters.delete_does_not_implement_chat_deletion'},
   });
   return {api, missingContracts,
     async flush() { await tail; if (fault) throw fault; localCheck(); },

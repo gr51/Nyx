@@ -373,9 +373,8 @@ async function resourceOtherOperation(context, envelope, method, args) {
     case 'character.delete': {
       keys(args, ['name', 'deleteChats']);
       if (args.deleteChats != null && typeof args.deleteChats !== 'boolean') fail('invalid');
-      if (args.deleteChats === true) fail('unavailable');
       const stored = await characterDocument(context, args.name, false);
-      value = stored ? await context.call('characters.delete', {idOrName: stored.characterId, deleteChats: false}) : false; break;
+      value = stored ? await context.call('characters.delete', {idOrName: stored.characterId, deleteChats: args.deleteChats === true}) : false; break;
     }
     default: return resourcePersonaOperation(context, method, args);
   }

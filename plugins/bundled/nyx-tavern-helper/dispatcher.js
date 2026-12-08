@@ -62,8 +62,7 @@ async function dispatch(context, envelope, method, args) {
     case 'character.delete':
       keys(args, ['name', 'deleteChats']);
       if (args.deleteChats != null && typeof args.deleteChats !== 'boolean') fail('invalid');
-      if (args.deleteChats === true) fail('unsupported');
-      return call('characters.delete', {idOrName: text(args.name, 256, false), deleteChats: false});
+      return call('characters.delete', {idOrName: text(args.name, 256, false), deleteChats: args.deleteChats === true});
     case 'persona.get': {
       keys(args, ['name']);
       return personaDto(await document(args.name == null || args.name === 'current' ? 'personas.current' : 'personas.get',
