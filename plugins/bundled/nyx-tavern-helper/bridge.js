@@ -1880,13 +1880,34 @@ function installHelper(installScope) {
     getLorebookSettings: async () => {
       check();
       const result = await request('worldbook.settings.get');
-      return result && typeof result === 'object' ? clone(result.settings ?? {}) : {};
+      const raw = result && typeof result === 'object' ? (result.settings ?? {}) : {};
+      const mapping = {
+        scanDepth: 'scan_depth', includeNames: 'include_names', characterBudget: 'nyx_character_budget',
+        contextPercentage: 'context_percentage', budgetCap: 'budget_cap',
+        maxRecursionSteps: 'max_recursion_steps', insertionStrategy: 'insertion_strategy',
+        useGroupScoring: 'use_group_scoring', overflowAlert: 'overflow_alert',
+      };
+      const mapped = {};
+      for (const [key, value] of Object.entries(raw)) {
+        mapped[mapping[key] ?? key] = clone(value);
+      }
+      return mapped;
     },
     setLorebookSettings: async (...args) => {
       check();
       if (args.length !== 1) fail('invalid');
-      const settings = record(args[0]);
+      const input = record(args[0]);
+      const mapping = {
+        scan_depth: 'scanDepth', include_names: 'includeNames', nyx_character_budget: 'characterBudget',
+        context_percentage: 'contextPercentage', budget_cap: 'budgetCap',
+        max_recursion_steps: 'maxRecursionSteps', insertion_strategy: 'insertionStrategy',
+        use_group_scoring: 'useGroupScoring', overflow_alert: 'overflowAlert',
+      };
       const current = await request('worldbook.settings.get');
+      const settings = {...(current?.settings ?? {})};
+      for (const [key, value] of Object.entries(input)) {
+        settings[mapping[key] ?? key] = value;
+      }
       await request('worldbook.settings.set', {
         settings,
         expectedSessionRevision: current?.sessionRevision ?? 0,

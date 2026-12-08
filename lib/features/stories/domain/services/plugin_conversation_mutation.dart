@@ -289,7 +289,17 @@ abstract final class PluginConversationMutation {
       case 'settings.worldbook':
         keys(change, const {'type', 'values'});
         final values = object(change['values']);
-        keys(values, const {'scanDepth', 'characterBudget', 'includeNames'});
+        keys(values, const {
+          'scanDepth',
+          'characterBudget',
+          'includeNames',
+          'contextPercentage',
+          'budgetCap',
+          'maxRecursionSteps',
+          'insertionStrategy',
+          'useGroupScoring',
+          'overflowAlert',
+        });
         final settings = ChatWorldbookSettings(
           scanDepth: values['scanDepth'] == null
               ? null
@@ -300,6 +310,24 @@ abstract final class PluginConversationMutation {
           includeNames: values['includeNames'] == null
               ? null
               : boolean(values['includeNames']),
+          contextPercentage: values['contextPercentage'] == null
+              ? null
+              : integer(values['contextPercentage']),
+          budgetCap: values['budgetCap'] == null
+              ? null
+              : integer(values['budgetCap']),
+          maxRecursionSteps: values['maxRecursionSteps'] == null
+              ? null
+              : integer(values['maxRecursionSteps']),
+          insertionStrategy: values['insertionStrategy'] == null
+              ? null
+              : string(values, 'insertionStrategy'),
+          useGroupScoring: values['useGroupScoring'] == null
+              ? null
+              : boolean(values['useGroupScoring']),
+          overflowAlert: values['overflowAlert'] == null
+              ? null
+              : boolean(values['overflowAlert']),
         );
         return PluginConversationPlan(
           stream: before,

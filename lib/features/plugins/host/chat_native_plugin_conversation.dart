@@ -135,6 +135,17 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
               'characterBudget': settings.characterBudget,
             if (settings.includeNames != null)
               'includeNames': settings.includeNames,
+            if (settings.contextPercentage != null)
+              'contextPercentage': settings.contextPercentage,
+            if (settings.budgetCap != null) 'budgetCap': settings.budgetCap,
+            if (settings.maxRecursionSteps != null)
+              'maxRecursionSteps': settings.maxRecursionSteps,
+            if (settings.insertionStrategy != null)
+              'insertionStrategy': settings.insertionStrategy,
+            if (settings.useGroupScoring != null)
+              'useGroupScoring': settings.useGroupScoring,
+            if (settings.overflowAlert != null)
+              'overflowAlert': settings.overflowAlert,
           },
           'effective': {
             'scanDepth': effective.scanDepth,
@@ -145,6 +156,19 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
             'recursive': effective.recursive,
             'caseSensitive': effective.caseSensitive,
             'matchWholeWords': effective.matchWholeWords,
+            'contextPercentage':
+                settings.contextPercentage ??
+                ChatWorldbookSettings.defaultContextPercentage,
+            'budgetCap':
+                settings.budgetCap ?? ChatWorldbookSettings.defaultBudgetCap,
+            'maxRecursionSteps':
+                settings.maxRecursionSteps ??
+                ChatWorldbookSettings.defaultMaxRecursionSteps,
+            'insertionStrategy':
+                settings.insertionStrategy ??
+                ChatWorldbookSettings.defaultInsertionStrategy,
+            'useGroupScoring': settings.useGroupScoring ?? false,
+            'overflowAlert': settings.overflowAlert ?? false,
           },
         },
       },

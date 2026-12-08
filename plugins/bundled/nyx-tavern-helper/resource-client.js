@@ -430,7 +430,9 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     const effective = record(settings.effective);
     const mapping = {scanDepth: 'scan_depth', includeNames: 'include_names', characterBudget: 'nyx_character_budget',
       minimumActivations: 'min_activations', minimumDepthMax: 'max_depth', recursive: 'recursive',
-      caseSensitive: 'case_sensitive', matchWholeWords: 'match_whole_words'};
+      caseSensitive: 'case_sensitive', matchWholeWords: 'match_whole_words',
+      contextPercentage: 'context_percentage', budgetCap: 'budget_cap', maxRecursionSteps: 'max_recursion_steps',
+      insertionStrategy: 'insertion_strategy', useGroupScoring: 'use_group_scoring', overflowAlert: 'overflow_alert'};
     const result = {selected_global_lorebooks: clone(resources().bindings.global)};
     for (const [source, target] of Object.entries(mapping)) if (own(effective, source)) result[target] = effective[source];
     return {settings, result};
@@ -438,13 +440,21 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   api.getLorebookSettings = () => clone(lorebookSettings().result);
   api.setLorebookSettings = patch => {
     record(patch); const {settings, result} = lorebookSettings(), values = {...settings.overrides};
-    const mapping = {scan_depth: 'scanDepth', include_names: 'includeNames', nyx_character_budget: 'characterBudget'};
+    const mapping = {scan_depth: 'scanDepth', include_names: 'includeNames', nyx_character_budget: 'characterBudget',
+      context_percentage: 'contextPercentage', budget_cap: 'budgetCap', max_recursion_steps: 'maxRecursionSteps',
+      insertion_strategy: 'insertionStrategy', use_group_scoring: 'useGroupScoring', overflow_alert: 'overflowAlert'};
     const changed = [];
     for (const [key, value] of Object.entries(patch)) {
       if (key === 'selected_global_lorebooks') { array(value, 128).forEach(nameOf); changed.push(key); }
       else if (own(mapping, key)) {
-        if (key === 'include_names' ? typeof value !== 'boolean' : !Number.isInteger(value) || value < 0 || value >
-          (key === 'scan_depth' ? 1000 : 1000000)) fail('invalid');
+        if (['include_names', 'use_group_scoring', 'overflow_alert'].includes(key)) {
+          if (typeof value !== 'boolean') fail('invalid');
+        } else if (key === 'insertion_strategy') {
+          if (!['evenly', 'character_lore_first', 'global_lore_first'].includes(value)) fail('invalid');
+        } else {
+          const max = key === 'scan_depth' ? 1000 : key === 'context_percentage' ? 100 : key === 'max_recursion_steps' ? 100 : 1000000;
+          if (!Number.isInteger(value) || value < 0 || value > max) fail('invalid');
+        }
         values[mapping[key]] = value; changed.push(key);
       } else if (!own(result, key) || JSON.stringify(result[key]) !== JSON.stringify(value)) fail('unavailable');
     }
@@ -468,8 +478,6 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     'character.avatar': {reason: 'requires_managed_asset_write'},
     'character.worldbook': {reason: 'requires_cross_owner_atomic_commit', use: 'rebindCharWorldbooks'},
     'persona.fields': {reason: 'absent_from_public_model', fields: ['avatar', 'title', 'lorebook', 'connections']},
-    'lorebook.settings': {reason: 'absent_from_native_settings', fields: ['context_percentage', 'budget_cap',
-      'max_recursion_steps', 'insertion_strategy', 'use_group_scoring', 'overflow_alert']},
     isCharacterTavernRegexesEnabled: {reason: 'no_public_character_regex_enable_setting'},
   });
   return {api, missingContracts,

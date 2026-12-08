@@ -66,7 +66,7 @@ import 'package:nyx/features/stories/data/services/chat_export_document.dart';
 import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
 import 'package:nyx/features/stories/data/services/chat_worldbook_settings_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
-import 'package:nyx/features/stories/domain/models/chat_import_draft.dart';
+import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
