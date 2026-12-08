@@ -79,4 +79,11 @@ abstract interface class PluginSessionStateRepository {
     String value, {
     required bool Function() isCurrent,
   });
+
+  /// 删除一个键；不存在视为已删除。
+  Future<void> delete(
+    PluginStateScope scope,
+    String key, {
+    required bool Function() isCurrent,
+  });
 }

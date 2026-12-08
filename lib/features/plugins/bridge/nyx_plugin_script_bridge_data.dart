@@ -415,6 +415,9 @@ extension _ScriptData on NyxPluginScriptBridge {
       case 'storage.set':
         await _host.storage.set(_string(a, 'key'), _string(a, 'value'));
         return null;
+      case 'storage.delete':
+        await _host.storage.delete(_string(a, 'key'));
+        return null;
       case 'settings.fields':
         return [for (final f in _host.settings.fields) f.toJson()];
       case 'settings.get':

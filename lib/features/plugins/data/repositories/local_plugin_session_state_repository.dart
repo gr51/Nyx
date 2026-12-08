@@ -211,6 +211,15 @@ final class LocalPluginSessionStateRepository
   }
 
   @override
+  Future<void> delete(
+    PluginStateScope scope,
+    String key, {
+    required bool Function() isCurrent,
+  }) async {
+    await _write(scope, const {}, deletes: {key}, isCurrent: isCurrent);
+  }
+
+  @override
   Future<PluginStateSnapshot> compareAndSet(
     PluginStateScope scope,
     String key,
@@ -244,6 +253,7 @@ final class LocalPluginSessionStateRepository
     PluginStateGeneration? expectedGeneration,
     required bool Function() isCurrent,
     bool onlyMissing = false,
+    Set<String> deletes = const {},
   }) async {
     final entries = Map<String, String>.of(updates);
     for (final entry in entries.entries) {
@@ -265,6 +275,9 @@ final class LocalPluginSessionStateRepository
               PluginSessionStateCodec.decode(before, scope),
             );
       var changed = false;
+      for (final key in deletes) {
+        if (values.remove(key) != null) changed = true;
+      }
       for (final entry in entries.entries) {
         if (onlyMissing && values.containsKey(entry.key)) continue;
         if (values[entry.key] == entry.value) continue;

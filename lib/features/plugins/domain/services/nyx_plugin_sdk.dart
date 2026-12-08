@@ -2327,6 +2327,15 @@ final class NyxPluginStorage {
     ),
   );
 
+  Future<void> delete(String key) => _host._write(
+    'storage.local',
+    () => _repository.delete(
+      _host._access.scope,
+      _storageKey(key),
+      isCurrent: () => _host._access.isCurrent,
+    ),
+  );
+
   static String _storageKey(String key) {
     if (!RegExp(r'^[A-Za-z0-9_.-]{1,121}$').hasMatch(key)) {
       throw ArgumentError.value(key, 'key');

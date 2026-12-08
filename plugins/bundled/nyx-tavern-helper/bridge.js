@@ -51,6 +51,11 @@ function installHelper(installScope) {
     'display.message', 'models.list', 'macro.expand', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear',
     'file.read', 'file.write', 'file.delete', 'packages.list',
   ]);
+  const fileKey = name => {
+    if (typeof name !== 'string' || !name || name.length > 104) fail('invalid');
+    return 'tavern-file.' + Array.from(new TextEncoder().encode(name))
+      .map(byte => byte.toString(16).padStart(2, '0')).join('');
+  };
   const api = {
     ...author.api,
     getTavernHelperVersion: () => { check(); return '1.0.0'; },
@@ -158,6 +163,22 @@ function installHelper(installScope) {
         try { return Promise.resolve(callback(...args)).catch(error => console.error('[TavernHelper script]', error)); }
         catch (error) { console.error('[TavernHelper script]', error); }
       };
+    },
+    getTavernFile: async name => {
+      check();
+      const value = await window.Nyx.storage.get(fileKey(name));
+      return value ?? null;
+    },
+    uploadTavernFile: async (name, content) => {
+      check();
+      if (typeof content !== 'string') fail('invalid');
+      await window.Nyx.storage.set(fileKey(name), content);
+      return name;
+    },
+    deleteTavernFile: async name => {
+      check();
+      await window.Nyx.storage.delete(fileKey(name));
+      return true;
     },
   };
   // 同步旧 API 依赖宿主尚未公开的完整镜像，不能用 Promise 或空集合替代原返回契约。

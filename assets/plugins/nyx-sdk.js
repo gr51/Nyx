@@ -545,6 +545,7 @@ export function createNyxSdk(transport, legacyGeneration) {
       get(key) { return call('storage.get', {key}); },
       read() { return call('storage.read'); },
       set(key, value) { return call('storage.set', {key, value}); },
+      delete(key) { return call('storage.delete', {key}); },
     },
     settings: {
       fields() { return call('settings.fields'); },
