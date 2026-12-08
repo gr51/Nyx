@@ -79,9 +79,7 @@ Never _unsupportedCard() =>
     throw const CharacterImportException(CharacterImportIssue.unsupported);
 
 String? _declaredRuntime(Map<String, Object?> root, CharacterCardFormat format) {
-  if (format != CharacterCardFormat.nyxCard || !root.containsKey('runtime')) {
-    return null;
-  }
+  if (!root.containsKey('runtime')) return null;
   final runtime = root['runtime'];
   if (runtime is! Map || runtime['protocol'] is! String) _invalidCard();
   final protocol = runtime['protocol'] as String;
