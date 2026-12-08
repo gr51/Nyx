@@ -59,6 +59,10 @@ export function createSlashApi({api, fail}) {
           if (pipe) messages.push({role: 'assistant', message: pipe});
           continue;
         }
+        if (name === 'echo' || name === 'pass') {
+          pipe = argument;
+          continue;
+        }
         if (name === 'send') {
           messages.push({role: 'user', message: argument});
           pipe = '';
