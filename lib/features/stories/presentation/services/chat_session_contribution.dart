@@ -1,5 +1,6 @@
 // 定义应用注入的会话功能装配边界，让聊天页仅协调注册、授权和展示生命周期。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 
@@ -36,6 +37,9 @@ abstract class ChatSessionContribution extends ChangeNotifier {
   List<ChatNativePluginRegistration> get registrations => const [];
 
   Future<RulePack?> readRules(ChatSession session) async => null;
+
+  Future<NyxCardPreferences?> readPreferences(ChatSession session) async =>
+      null;
 
   Future<bool> authorizeRules(ChatSession session, RulePack pack) async =>
       false;

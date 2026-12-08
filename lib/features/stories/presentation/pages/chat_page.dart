@@ -516,6 +516,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         tokenizerProvider: widget.tokenizerProvider,
         nativeCardRules: (session) async =>
             await _sessionContribution?.readRules(session),
+        nativeCardPreferences: (session) async =>
+            await _sessionContribution?.readPreferences(session),
         authorizeNativeCardRules: (session, pack) async =>
             await _sessionContribution?.authorizeRules(session, pack) ?? false,
         globalVariables: widget.globalVariableRepository,

@@ -22,7 +22,7 @@ final class NyxCardNativePrimitive extends StatelessWidget {
   }
 }
 
-/// 渲染值、进度条、徽章与安全文本模板四种叶原语。
+/// 渲染值、进度条、徽章、安全文本模板与分隔线五种叶原语。
 final class NyxCardNativeLeafPrimitive extends StatelessWidget {
   const NyxCardNativeLeafPrimitive({
     super.key,
@@ -33,9 +33,69 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
   final String label;
   final Map<String, Object?> metadata;
 
+  static ({Color container, Color foreground, Color accent})? _toneColors(
+    ColorScheme scheme,
+    Object? rawTone,
+  ) => switch (rawTone) {
+    'positive' => (
+      container: scheme.primaryContainer,
+      foreground: scheme.onPrimaryContainer,
+      accent: scheme.primary,
+    ),
+    'warning' => (
+      container: scheme.tertiaryContainer,
+      foreground: scheme.onTertiaryContainer,
+      accent: scheme.tertiary,
+    ),
+    'danger' => (
+      container: scheme.errorContainer,
+      foreground: scheme.onErrorContainer,
+      accent: scheme.error,
+    ),
+    'accent' => (
+      container: scheme.secondaryContainer,
+      foreground: scheme.onSecondaryContainer,
+      accent: scheme.secondary,
+    ),
+    'neutral' => (
+      container: scheme.surfaceContainerHighest,
+      foreground: scheme.onSurfaceVariant,
+      accent: scheme.outline,
+    ),
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final kind = metadata['kind'];
+    if (kind == 'divider') {
+      final title = label.trim();
+      if (title.isEmpty) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Divider(height: 1),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            const Expanded(child: Divider(height: 1)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                title,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const Expanded(child: Divider(height: 1)),
+          ],
+        ),
+      );
+    }
     final rawValue = metadata['value'];
     final display = metadata['displayText'];
     final value = display is String ? display : switch (rawValue) {
@@ -45,10 +105,13 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
       _ => '—',
     };
     final rawProgress = metadata['progress'];
-    final kind = metadata['kind'];
     final progress = kind == 'bar' && rawProgress is num && rawProgress.isFinite
         ? rawProgress.clamp(0.0, 1.0).toDouble()
         : null;
+    final tone = _toneColors(theme.colorScheme, metadata['tone']);
+    final valueStyle = tone == null
+        ? theme.textTheme.bodyMedium
+        : theme.textTheme.bodyMedium?.copyWith(color: tone.accent);
     final text = kind == 'text'
         ? Column(
             mainAxisSize: MainAxisSize.min,
@@ -56,14 +119,17 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
             children: [
               Text(label, style: theme.textTheme.labelMedium),
               const SizedBox(height: 2),
-              Text(value, style: theme.textTheme.bodyMedium),
+              Text(value, style: valueStyle),
             ],
           )
         : Text.rich(
             TextSpan(
               children: [
                 TextSpan(text: '$label：'),
-                TextSpan(text: value, style: theme.textTheme.bodyMedium),
+                TextSpan(
+                  text: value,
+                  style: kind == 'badge' ? theme.textTheme.bodyMedium : valueStyle,
+                ),
               ],
             ),
             style: theme.textTheme.labelMedium,
@@ -82,13 +148,17 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
             if (kind == 'badge')
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
+                  color: tone?.container ?? theme.colorScheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   child: DefaultTextStyle.merge(
-                    style: TextStyle(color: theme.colorScheme.onSecondaryContainer),
+                    style: TextStyle(
+                      color:
+                          tone?.foreground ??
+                          theme.colorScheme.onSecondaryContainer,
+                    ),
                     child: text,
                   ),
                 ),
@@ -97,7 +167,10 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
               text,
             if (progress != null) ...[
               const SizedBox(height: 4),
-              LinearProgressIndicator(value: progress),
+              LinearProgressIndicator(
+                value: progress,
+                color: tone?.accent,
+              ),
             ],
           ],
         ),
@@ -106,7 +179,7 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
   }
 }
 
-/// 渲染最多 24 个白名单叶项的单层分组。
+/// 渲染最多 24 个白名单叶项的单层分组，支持 column/wrap/grid 布局。
 final class NyxCardNativeGroupPrimitive extends StatelessWidget {
   const NyxCardNativeGroupPrimitive({
     super.key,
@@ -124,22 +197,49 @@ final class NyxCardNativeGroupPrimitive extends StatelessWidget {
     if (raw is List<Object?>) {
       for (final child in raw.take(24)) {
         if (child is! Map<String, Object?> ||
-            !const {'value', 'bar', 'badge', 'text'}.contains(child['kind'])) {
+            !const {
+              'value',
+              'bar',
+              'badge',
+              'text',
+              'divider',
+            }.contains(child['kind'])) {
           continue;
         }
         final title = child['label'];
-        if (title is! String || title.trim().isEmpty) continue;
+        if (title is! String ||
+            (child['kind'] != 'divider' && title.trim().isEmpty)) {
+          continue;
+        }
         children.add(NyxCardNativeLeafPrimitive(label: title, metadata: child));
       }
     }
     if (children.isEmpty) return const SizedBox.shrink();
-    final Widget content = metadata['layout'] == 'wrap'
-        ? Wrap(spacing: 4, runSpacing: 4, children: children)
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+    final layout = metadata['layout'];
+    final rawColumns = metadata['columns'];
+    final columns = rawColumns is int ? rawColumns.clamp(2, 4) : 2;
+    final Widget content = switch (layout) {
+      'wrap' => Wrap(spacing: 4, runSpacing: 4, children: children),
+      'grid' => LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 320.0;
+          final cellWidth = (width / columns).clamp(80.0, width);
+          return Wrap(
+            children: [
+              for (final child in children)
+                SizedBox(width: cellWidth, child: child),
+            ],
           );
+        },
+      ),
+      _ => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    };
     final heading = Text(label, style: Theme.of(context).textTheme.titleSmall);
     if (metadata['collapsible'] == true) {
       return ExpansionTile(

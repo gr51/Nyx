@@ -40,6 +40,7 @@ final class PluginPromptInjectionLedger {
         depth: injection.depth,
         order: injection.order,
         ephemeral: injection.ephemeral,
+        sourcePluginId: access.pluginId,
       ),
       bytes: bytes,
     );

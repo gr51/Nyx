@@ -13,6 +13,8 @@ Map<String, Object?> encodeNyxCardNativeBlueprint(
     'statusHud': blueprint.statusHud.map((item) => item.toJson()).toList(growable: false),
   if (blueprint.rulePack != null)
     'rulePack': RulePackCodec.toJson(blueprint.rulePack!),
+  if (blueprint.preferences != null && !blueprint.preferences!.isEmpty)
+    'preferences': blueprint.preferences!.toJson(),
   if (blueprint.script != null)
     'script': NyxCardScriptCodec.encode(blueprint.script!),
 };
@@ -56,15 +58,32 @@ NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
       rulePackDiagnostic = const NyxCardRulePackDiagnostic();
     }
   }
+  final rawPreferences = native['preferences'];
+  NyxCardPreferences? preferences;
+  NyxCardPreferencesDiagnostic? preferencesDiagnostic;
+  if (rawPreferences != null) {
+    try {
+      preferences = _decodePreferences(rawPreferences);
+    } on FormatException {
+      preferencesDiagnostic = const NyxCardPreferencesDiagnostic();
+    }
+  }
   return NyxCardNativeBlueprint(
     hud,
     rulePack: rulePack,
     rulePackDiagnostic: rulePackDiagnostic,
+    preferences: preferences,
+    preferencesDiagnostic: preferencesDiagnostic,
     script: native.containsKey('script')
         ? NyxCardScriptCodec.decode(native['script'])
         : null,
     statusHudDiagnostics: diagnostics.items,
-    nativeExtras: _unknownFields(native, const {'statusHud', 'rulePack', 'script'}),
+    nativeExtras: _unknownFields(native, const {
+      'statusHud',
+      'rulePack',
+      'preferences',
+      'script',
+    }),
   );
 }
 
@@ -176,7 +195,6 @@ List<NyxCardStatusHudItem> _decodeHudItems(
     final candidateKeys = Set<String>.of(seen);
     try {
       final key = node['key'];
-      final label = node['label'];
       final kind = node.containsKey('kind')
           ? NyxCardStatusHudItemKind.tryParse(node['kind'])
           : NyxCardStatusHudItemKind.value;
@@ -212,7 +230,10 @@ List<NyxCardStatusHudItem> _decodeHudItems(
         );
         continue;
       }
-      if (label is! String) {
+      final rawLabel = node.containsKey('label')
+          ? node['label']
+          : (kind == NyxCardStatusHudItemKind.divider ? '' : null);
+      if (rawLabel is! String) {
         diagnostics.add(
           NyxCardStatusHudDiagnosticCode.invalidItem,
           '$nodePath.label',
@@ -224,12 +245,22 @@ List<NyxCardStatusHudItem> _decodeHudItems(
       final max = _optionalNumber(node, 'max');
       final condition = _optionalText(node, 'visibleWhen');
       final template = _optionalText(node, 'template');
+      final tone = node.containsKey('tone')
+          ? (NyxCardStatusHudTone.tryParse(node['tone']) ??
+              (throw const FormatException('NyxCard 状态色调无效')))
+          : null;
+      final toneRules = _decodeToneRules(node);
       final layout = switch (node['layout']) {
         null when !node.containsKey('layout') => NyxCardStatusHudLayout.column,
         'column' => NyxCardStatusHudLayout.column,
         'wrap' => NyxCardStatusHudLayout.wrap,
+        'grid' => NyxCardStatusHudLayout.grid,
         _ => throw const FormatException('NyxCard 状态分组布局无效'),
       };
+      final rawColumns = node['columns'];
+      if (node.containsKey('columns') && rawColumns is! int) {
+        throw const FormatException('NyxCard 状态网格列数无效');
+      }
       final children = node['children'];
       if ((node.containsKey('children') ||
               kind == NyxCardStatusHudItemKind.group) &&
@@ -242,19 +273,23 @@ List<NyxCardStatusHudItem> _decodeHudItems(
       }
       final item = NyxCardStatusHudItem(
         key: key,
-        label: label,
+        label: rawLabel,
         kind: kind,
         min: min,
         max: max,
         visibleWhen: condition,
         template: template,
         format: _decodeFormat(node),
+        tone: tone,
+        toneRules: toneRules,
         layout: layout,
+        columns: rawColumns as int?,
         collapsible: _optionalBool(node, 'collapsible', false),
         initiallyExpanded: _optionalBool(node, 'initiallyExpanded', true),
         rawExtras: _unknownFields(node, const {
           'key', 'label', 'kind', 'min', 'max', 'visibleWhen', 'template',
-          'format', 'layout', 'collapsible', 'initiallyExpanded', 'children',
+          'format', 'tone', 'toneRules', 'layout', 'columns', 'collapsible',
+          'initiallyExpanded', 'children',
         }),
         children: kind == NyxCardStatusHudItemKind.group
             ? _decodeHudItems(
@@ -279,6 +314,64 @@ List<NyxCardStatusHudItem> _decodeHudItems(
     }
   }
   return items;
+}
+
+NyxCardPreferences _decodePreferences(Object raw) {
+  if (raw is! Map<String, Object?>) {
+    throw const FormatException('NyxCard 执行偏好必须是对象');
+  }
+  int? optionalInt(String key) {
+    if (!raw.containsKey(key)) return null;
+    final value = raw[key];
+    if (value is! int) throw const FormatException('NyxCard 执行偏好整数无效');
+    return value;
+  }
+
+  final precedence = raw.containsKey('promptPrecedence')
+      ? (NyxCardPromptPrecedence.tryParse(raw['promptPrecedence']) ??
+          (throw const FormatException('NyxCard 提示词优先级无效')))
+      : NyxCardPromptPrecedence.pluginsFirst;
+  return NyxCardPreferences(
+    temperature: _optionalNumber(raw, 'temperature'),
+    topP: _optionalNumber(raw, 'topP'),
+    maxTokens: optionalInt('maxTokens'),
+    frequencyPenalty: _optionalNumber(raw, 'frequencyPenalty'),
+    presencePenalty: _optionalNumber(raw, 'presencePenalty'),
+    promptBudgetTokens: optionalInt('promptBudgetTokens'),
+    promptPrecedence: precedence,
+    preferredModelTag: _optionalText(raw, 'preferredModelTag'),
+    rawExtras: _unknownFields(raw, const {
+      'temperature',
+      'topP',
+      'maxTokens',
+      'frequencyPenalty',
+      'presencePenalty',
+      'promptBudgetTokens',
+      'promptPrecedence',
+      'preferredModelTag',
+    }),
+  );
+}
+
+List<NyxCardStatusHudToneRule> _decodeToneRules(Map<String, Object?> node) {
+  if (!node.containsKey('toneRules')) return const [];
+  final raw = node['toneRules'];
+  if (raw is! List<Object?> || raw.length > 8) {
+    throw const FormatException('NyxCard 状态色调规则无效');
+  }
+  final rules = <NyxCardStatusHudToneRule>[];
+  for (final item in raw) {
+    if (item is! Map<String, Object?>) {
+      throw const FormatException('NyxCard 状态色调规则无效');
+    }
+    final when = item['when'];
+    final tone = NyxCardStatusHudTone.tryParse(item['tone']);
+    if (when is! String || tone == null) {
+      throw const FormatException('NyxCard 状态色调规则无效');
+    }
+    rules.add(NyxCardStatusHudToneRule(when: when, tone: tone));
+  }
+  return rules;
 }
 
 NyxCardStatusHudFormat? _decodeFormat(Map<String, Object?> node) {

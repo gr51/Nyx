@@ -53,6 +53,7 @@ final class ChatRuleEvaluation {
     required VariableSnapshot snapshot,
     required String text,
     int swipeIndex = 0,
+    int? totalPromptBudget,
   }) {
     final state = _selectedState(session.messageStream);
     final sources =
@@ -78,6 +79,7 @@ final class ChatRuleEvaluation {
         variables: context,
         messageText: text,
         swipeIndex: swipeIndex,
+        totalPromptBudget: totalPromptBudget,
         emittedOnceIds: once,
       ),
     );

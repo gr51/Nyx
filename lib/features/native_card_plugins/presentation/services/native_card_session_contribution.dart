@@ -106,6 +106,15 @@ final class NativeCardSessionContribution extends ChatSessionContribution {
   }
 
   @override
+  Future<NyxCardPreferences?> readPreferences(ChatSession session) async {
+    synchronize();
+    if (!identical(_session, session) || !_isCurrent(_load)) return null;
+    final load = _load;
+    final blueprint = await _blueprint;
+    return _isCurrent(load) ? blueprint?.preferences : null;
+  }
+
+  @override
   Future<bool> authorizeRules(ChatSession session, RulePack pack) =>
       _rules.authorize(session, pack);
 

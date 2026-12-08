@@ -3,6 +3,7 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 
 import '../../domain/models/chat_generation_request.dart';
@@ -145,6 +146,7 @@ final class ChatGenerationAttempt {
   /// The rules this turn runs under, for its reply.
   List<RegexRule> rules = const [];
   ChatRuleEvaluation? nativeRules;
+  NyxCardPreferences? cardPreferences;
   List<ChatRoutingCursor>? previousCursors;
   List<ChatRoutingCursor>? allocatedCursors;
   WorldbookTimingCheckpoint? previousWorldbookTiming;

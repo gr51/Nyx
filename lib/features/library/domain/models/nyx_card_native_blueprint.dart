@@ -1,11 +1,156 @@
-// 定义 NyxCard 原生 HUD、规则及脚本蓝图，提供有界只读状态投影。
+// 定义 NyxCard 原生 HUD、规则、执行偏好及脚本蓝图，提供有界只读状态投影。
 import 'dart:convert';
 
+import '../../../../domain/models/sampling_parameters.dart';
 import '../../../../domain/services/template_evaluator.dart';
 import '../../../rules/domain/models/rule_definition.dart';
 import 'nyx_card_script_blueprint.dart';
 
 export 'nyx_card_script_blueprint.dart' show NyxCardScriptBlueprint;
+
+/// HUD 语义色调，映射到宿主 Material ColorScheme，避免任意样式注入。
+enum NyxCardStatusHudTone {
+  neutral('neutral'),
+  positive('positive'),
+  warning('warning'),
+  danger('danger'),
+  accent('accent');
+
+  const NyxCardStatusHudTone(this.id);
+  final String id;
+
+  static NyxCardStatusHudTone? tryParse(Object? raw) => switch (raw) {
+    'neutral' => neutral,
+    'positive' => positive,
+    'warning' => warning,
+    'danger' => danger,
+    'accent' => accent,
+    _ => null,
+  };
+}
+
+/// 按声明顺序求值的条件色调；首个命中条件的规则决定显示色调。
+final class NyxCardStatusHudToneRule {
+  NyxCardStatusHudToneRule({
+    required this.when,
+    required this.tone,
+  }) {
+    if (when.trim().isEmpty ||
+        when.length > 256 ||
+        when.contains(_controls) ||
+        when.contains('<%') ||
+        when.contains('%>') ||
+        !_validCondition(when)) {
+      throw const FormatException('NyxCard 状态色调条件无效');
+    }
+  }
+
+  final String when;
+  final NyxCardStatusHudTone tone;
+
+  Map<String, Object?> toJson() => {'when': when, 'tone': tone.id};
+}
+
+/// 提示词注入与规则层相对已安装插件的优先顺序。
+enum NyxCardPromptPrecedence {
+  pluginsFirst('pluginsFirst'),
+  cardFirst('cardFirst');
+
+  const NyxCardPromptPrecedence(this.id);
+  final String id;
+
+  static NyxCardPromptPrecedence? tryParse(Object? raw) => switch (raw) {
+    'pluginsFirst' => pluginsFirst,
+    'cardFirst' => cardFirst,
+    _ => null,
+  };
+}
+
+/// 卡级执行偏好：作为低优先级默认值，绝不覆盖用户在当前会话中显式设置的采样或规则。
+final class NyxCardPreferences {
+  NyxCardPreferences({
+    this.temperature,
+    this.topP,
+    this.maxTokens,
+    this.frequencyPenalty,
+    this.presencePenalty,
+    this.promptBudgetTokens,
+    this.promptPrecedence = NyxCardPromptPrecedence.pluginsFirst,
+    this.preferredModelTag,
+    Map<String, Object?> rawExtras = const {},
+  }) : rawExtras = Map.unmodifiable(rawExtras) {
+    if ((temperature != null &&
+            (!temperature!.isFinite || temperature! < 0 || temperature! > 2)) ||
+        (topP != null && (!topP!.isFinite || topP! < 0 || topP! > 1)) ||
+        (maxTokens != null && (maxTokens! < 1 || maxTokens! > 131072)) ||
+        (frequencyPenalty != null &&
+            (!frequencyPenalty!.isFinite ||
+                frequencyPenalty! < -2 ||
+                frequencyPenalty! > 2)) ||
+        (presencePenalty != null &&
+            (!presencePenalty!.isFinite ||
+                presencePenalty! < -2 ||
+                presencePenalty! > 2)) ||
+        (promptBudgetTokens != null &&
+            (promptBudgetTokens! < 128 || promptBudgetTokens! > 65536)) ||
+        (preferredModelTag != null &&
+            (preferredModelTag!.trim().isEmpty ||
+                preferredModelTag!.length > 64 ||
+                preferredModelTag!.contains(_controls)))) {
+      throw const FormatException('NyxCard 执行偏好无效');
+    }
+  }
+
+  final double? temperature;
+  final double? topP;
+  final int? maxTokens;
+  final double? frequencyPenalty;
+  final double? presencePenalty;
+  final int? promptBudgetTokens;
+  final NyxCardPromptPrecedence promptPrecedence;
+  final String? preferredModelTag;
+  final Map<String, Object?> rawExtras;
+
+  bool get isEmpty =>
+      temperature == null &&
+      topP == null &&
+      maxTokens == null &&
+      frequencyPenalty == null &&
+      presencePenalty == null &&
+      promptBudgetTokens == null &&
+      promptPrecedence == NyxCardPromptPrecedence.pluginsFirst &&
+      preferredModelTag == null &&
+      rawExtras.isEmpty;
+
+  /// 将卡级采样偏好叠在预设/全局基线之上，由调用方再叠会话显式采样覆盖。
+  SamplingParameters applySamplingDefaults(SamplingParameters base) =>
+      SamplingParameters(
+        temperature: temperature ?? base.temperature,
+        topP: topP ?? base.topP,
+        frequencyPenalty: frequencyPenalty ?? base.frequencyPenalty,
+        presencePenalty: presencePenalty ?? base.presencePenalty,
+        maxTokens: maxTokens ?? base.maxTokens,
+        omitMaxTokens: maxTokens == null && base.omitMaxTokens,
+        topK: base.topK,
+        minP: base.minP,
+        repetitionPenalty: base.repetitionPenalty,
+        stop: base.stop,
+        seed: base.seed,
+      );
+
+  Map<String, Object?> toJson() => {
+    ...rawExtras,
+    if (temperature != null) 'temperature': temperature,
+    if (topP != null) 'topP': topP,
+    if (maxTokens != null) 'maxTokens': maxTokens,
+    if (frequencyPenalty != null) 'frequencyPenalty': frequencyPenalty,
+    if (presencePenalty != null) 'presencePenalty': presencePenalty,
+    if (promptBudgetTokens != null) 'promptBudgetTokens': promptBudgetTokens,
+    if (promptPrecedence != NyxCardPromptPrecedence.pluginsFirst)
+      'promptPrecedence': promptPrecedence.id,
+    if (preferredModelTag != null) 'preferredModelTag': preferredModelTag,
+  };
+}
 
 /// 数值格式仅控制显示；不改变变量原值或进度计算。
 final class NyxCardStatusHudFormat {
@@ -56,17 +201,24 @@ final class NyxCardStatusHudItem {
     this.visibleWhen,
     this.template,
     this.format,
+    this.tone,
+    Iterable<NyxCardStatusHudToneRule> toneRules = const [],
     Iterable<NyxCardStatusHudItem> children = const [],
     this.layout = NyxCardStatusHudLayout.column,
+    this.columns,
     this.collapsible = false,
     this.initiallyExpanded = true,
     Map<String, Object?> rawExtras = const {},
-  }) : children = List.unmodifiable(children),
+  }) : toneRules = List.unmodifiable(toneRules),
+       children = List.unmodifiable(children),
        rawExtras = Map.unmodifiable(rawExtras) {
     final lower = min;
     final upper = max;
+    final labelInvalid = kind == NyxCardStatusHudItemKind.divider
+        ? label.length > 80 || label.contains(_controls)
+        : label.trim().isEmpty || label.length > 80 || label.contains(_controls);
     if (!isValidKey(key) ||
-        label.trim().isEmpty || label.length > 80 || label.contains(_controls) ||
+        labelInvalid ||
         (kind == NyxCardStatusHudItemKind.bar
             ? lower == null || upper == null || !lower.isFinite ||
                 !upper.isFinite || lower >= upper || !(upper - lower).isFinite
@@ -90,19 +242,33 @@ final class NyxCardStatusHudItem {
     } else if (text != null) {
       throw const FormatException('NyxCard 非文本状态项不能声明模板');
     }
+    if (this.toneRules.length > 8) {
+      throw const FormatException('NyxCard 状态色调规则过多');
+    }
+    if ((kind == NyxCardStatusHudItemKind.group ||
+            kind == NyxCardStatusHudItemKind.divider) &&
+        (tone != null || this.toneRules.isNotEmpty)) {
+      throw const FormatException('NyxCard 分组或分隔项不能声明色调');
+    }
     if (kind == NyxCardStatusHudItemKind.group) {
       if (this.children.isEmpty ||
           this.children.length > NyxCardNativeBlueprint.maxStatusHudItems ||
           this.children.any((child) => child.kind == NyxCardStatusHudItemKind.group) ||
-          format != null) {
+          format != null ||
+          (columns != null &&
+              (layout != NyxCardStatusHudLayout.grid ||
+                  columns! < 2 ||
+                  columns! > 4))) {
         throw const FormatException('NyxCard 状态分组无效');
       }
     } else if (this.children.isNotEmpty || collapsible || !initiallyExpanded ||
-        layout != NyxCardStatusHudLayout.column) {
+        layout != NyxCardStatusHudLayout.column || columns != null) {
       throw const FormatException('NyxCard 状态叶项不能声明分组布局');
     }
-    if (kind == NyxCardStatusHudItemKind.text && format != null) {
-      throw const FormatException('NyxCard 文本状态项不能声明数值格式');
+    if ((kind == NyxCardStatusHudItemKind.text ||
+            kind == NyxCardStatusHudItemKind.divider) &&
+        format != null) {
+      throw const FormatException('NyxCard 文本或分隔状态项不能声明数值格式');
     }
   }
 
@@ -123,8 +289,11 @@ final class NyxCardStatusHudItem {
   /// 复用既有 <% if (...) { %> / <%- getvar('key') %> 安全模板子集。
   final String? template;
   final NyxCardStatusHudFormat? format;
+  final NyxCardStatusHudTone? tone;
+  final List<NyxCardStatusHudToneRule> toneRules;
   final List<NyxCardStatusHudItem> children;
   final NyxCardStatusHudLayout layout;
+  final int? columns;
   final bool collapsible;
   final bool initiallyExpanded;
   final Map<String, Object?> rawExtras;
@@ -139,9 +308,13 @@ final class NyxCardStatusHudItem {
     if (visibleWhen != null) 'visibleWhen': visibleWhen,
     if (template != null) 'template': template,
     if (format != null) 'format': format!.toJson(),
+    if (tone != null) 'tone': tone!.id,
+    if (toneRules.isNotEmpty)
+      'toneRules': toneRules.map((rule) => rule.toJson()).toList(growable: false),
     if (kind == NyxCardStatusHudItemKind.group) ...{
       'children': children.map((child) => child.toJson()).toList(growable: false),
       'layout': layout.name,
+      if (columns != null) 'columns': columns,
       'collapsible': collapsible,
       'initiallyExpanded': initiallyExpanded,
     },
@@ -149,7 +322,12 @@ final class NyxCardStatusHudItem {
 }
 
 enum NyxCardStatusHudItemKind {
-  value('value'), bar('bar'), badge('badge'), text('text'), group('group');
+  value('value'),
+  bar('bar'),
+  badge('badge'),
+  text('text'),
+  divider('divider'),
+  group('group');
 
   const NyxCardStatusHudItemKind(this.id);
   final String id;
@@ -159,12 +337,13 @@ enum NyxCardStatusHudItemKind {
     'bar' => bar,
     'badge' => badge,
     'text' => text,
+    'divider' => divider,
     'group' => group,
     _ => null,
   };
 }
 
-enum NyxCardStatusHudLayout { column, wrap }
+enum NyxCardStatusHudLayout { column, wrap, grid }
 
 enum NyxCardDiagnosticSeverity { error, warning, info }
 
@@ -186,6 +365,19 @@ final class NyxCardRulePackDiagnostic implements NyxCardNativeDiagnostic {
 
   @override
   String get message => '规则包格式无效或超出 NyxCard 支持范围，未启用卡片规则';
+}
+
+final class NyxCardPreferencesDiagnostic implements NyxCardNativeDiagnostic {
+  const NyxCardPreferencesDiagnostic();
+
+  @override
+  NyxCardDiagnosticSeverity get severity => NyxCardDiagnosticSeverity.warning;
+
+  @override
+  String get path => 'card.native.preferences';
+
+  @override
+  String get message => '执行偏好格式无效，已忽略卡片偏好并回退默认配置';
 }
 
 final class NyxCardStatusHudDiagnostic implements NyxCardNativeDiagnostic {
@@ -225,13 +417,15 @@ enum NyxCardStatusHudDiagnosticCode {
   nodeLimitReached,
 }
 
-/// 原生卡的只读视图、规则包和脚本描述分别携带；读取蓝图不执行脚本。
+/// 原生卡的只读视图、规则包、执行偏好和脚本描述分别携带；读取蓝图不执行脚本。
 final class NyxCardNativeBlueprint {
   NyxCardNativeBlueprint(
     Iterable<NyxCardStatusHudItem> statusHud, {
     RulePack? rulePack,
     this.script,
+    this.preferences,
     this.rulePackDiagnostic,
+    this.preferencesDiagnostic,
     Map<String, Object?> nativeExtras = const {},
     Iterable<NyxCardStatusHudDiagnostic> statusHudDiagnostics = const [],
   }) : statusHud = List.unmodifiable(statusHud),
@@ -242,6 +436,9 @@ final class NyxCardNativeBlueprint {
        nativeExtras = Map.unmodifiable(nativeExtras) {
     if (rulePack != null && rulePackDiagnostic != null) {
       throw ArgumentError('规则包有效时不能同时声明规则诊断');
+    }
+    if (preferences != null && preferencesDiagnostic != null) {
+      throw ArgumentError('执行偏好有效时不能同时声明偏好诊断');
     }
     final all = [
       for (final item in this.statusHud) ...[item, ...item.children],
@@ -266,15 +463,22 @@ final class NyxCardNativeBlueprint {
   final List<NyxCardStatusHudDiagnostic> statusHudDiagnostics;
   final RulePack? rulePack;
   final NyxCardScriptBlueprint? script;
+  final NyxCardPreferences? preferences;
   final NyxCardRulePackDiagnostic? rulePackDiagnostic;
+  final NyxCardPreferencesDiagnostic? preferencesDiagnostic;
   final Map<String, Object?> nativeExtras;
 
   Iterable<NyxCardNativeDiagnostic> get diagnostics sync* {
     if (rulePackDiagnostic case final diagnostic?) yield diagnostic;
+    if (preferencesDiagnostic case final diagnostic?) yield diagnostic;
     yield* statusHudDiagnostics;
   }
 
-  bool get isEmpty => statusHud.isEmpty && rulePack == null && script == null;
+  bool get isEmpty =>
+      statusHud.isEmpty &&
+      rulePack == null &&
+      script == null &&
+      (preferences == null || preferences!.isEmpty);
 
   /// 保留旧叶项投影语义；条件与模板使用独立的未钳制标量快照。
   Map<String, Object?> stateFrom(Map<String, Object?> variables) => {
@@ -365,8 +569,16 @@ final class NyxCardNativeBlueprint {
         'label': item.label,
         'children': children,
         'layout': item.layout.name,
+        if (item.columns != null) 'columns': item.columns,
         'collapsible': item.collapsible,
         'initiallyExpanded': item.initiallyExpanded,
+      };
+    }
+    if (item.kind == NyxCardStatusHudItemKind.divider) {
+      return {
+        'key': item.key,
+        'kind': 'divider',
+        'label': item.label,
       };
     }
     final value = _safeValue(variables[item.key], item);
@@ -376,6 +588,14 @@ final class NyxCardNativeBlueprint {
         ? null : _takeRunes(rendered, maxStatusHudRenderedRunes);
     final lower = item.min;
     final upper = item.max;
+    NyxCardStatusHudTone? resolvedTone = item.tone;
+    for (final rule in item.toneRules) {
+      if (_templates.evaluate(_conditionSource(rule.when), variables) ==
+          'visible') {
+        resolvedTone = rule.tone;
+        break;
+      }
+    }
     return {
       'key': item.key,
       'kind': item.kind.id,
@@ -384,6 +604,7 @@ final class NyxCardNativeBlueprint {
       'displayText': text == null
           ? item.format?.display(value) ?? _displayScalar(value)
           : safeRendered == text && text.contains('<%') ? '—' : safeRendered,
+      if (resolvedTone != null) 'tone': resolvedTone.id,
       if (item.kind == NyxCardStatusHudItemKind.bar &&
           value is num && lower != null && upper != null)
         'progress': ((value - lower) / (upper - lower)).clamp(0.0, 1.0),

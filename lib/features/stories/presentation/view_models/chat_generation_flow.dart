@@ -281,8 +281,12 @@ final class _ChatGenerationFlow {
         attempt.plan = allocation.plan;
         attempt.turnId = model._catalog.nextId('draft');
         attempt.rules = compiled.rules;
+        final impersonationBase = model._modelSelection.resolveSampling(
+          compiled.preset?.sampling,
+        );
         attempt.sampling = session.samplingOverrides.apply(
-          model._modelSelection.resolveSampling(compiled.preset?.sampling),
+          attempt.cardPreferences?.applySamplingDefaults(impersonationBase) ??
+              impersonationBase,
         );
         attempt.messages = await assemble(compiled, primaryTokenizer);
         model._promptInputs._checkNativePromptSnapshot(attempt);
@@ -337,9 +341,12 @@ final class _ChatGenerationFlow {
       attempt.previousTurn = previous;
       attempt.previousRestoredTurnId = session.restoredTurnId;
       attempt.rules = compiled.rules;
-      final baseSampling = model._modelSelection.resolveSampling(
+      final presetSampling = model._modelSelection.resolveSampling(
         compiled.preset?.sampling,
       );
+      final baseSampling =
+          attempt.cardPreferences?.applySamplingDefaults(presetSampling) ??
+          presetSampling;
       // Legacy retries lack a snapshot: retain pinned preset/default behavior, never new overrides.
       final sampling =
           ((attempt.isRetry || attempt.isContinuation)

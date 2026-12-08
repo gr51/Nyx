@@ -46,6 +46,7 @@ import '../../domain/services/chat_turn_planner.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_launch_request.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
@@ -191,6 +192,7 @@ final class ChatViewModel extends ChangeNotifier
     this._tables,
     this._rules,
     this._nativeCardRules,
+    this._nativeCardPreferences,
     this._authorizeNativeCardRules,
     GlobalVariableRepository? globalVariables,
     this._nativePluginPrompts,
@@ -339,6 +341,8 @@ final class ChatViewModel extends ChangeNotifier
   final TableRepository? _tables;
   final RuleRepository? _rules;
   final Future<RulePack?> Function(ChatSession)? _nativeCardRules;
+  final Future<NyxCardPreferences?> Function(ChatSession)?
+      _nativeCardPreferences;
   final Future<bool> Function(ChatSession, RulePack)? _authorizeNativeCardRules;
   final Set<ChatTableExtractionSource> _tableExtractionSources = {};
   StreamSubscription<TableChangeEvent>? _tableChanges;

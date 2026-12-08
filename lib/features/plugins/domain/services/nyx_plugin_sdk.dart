@@ -473,6 +473,7 @@ final class NyxPromptInjection {
     this.depth = 0,
     this.order = 0,
     this.ephemeral = true,
+    this.sourcePluginId,
   }) {
     if (!RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(key) ||
         content.length > 65536 ||
@@ -491,6 +492,7 @@ final class NyxPromptInjection {
   final int depth;
   final int order;
   final bool ephemeral;
+  final String? sourcePluginId;
 }
 
 enum NyxPromptPosition { beforePrompt, afterPrompt, inChat, examplesTop, examplesBottom }

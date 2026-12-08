@@ -258,6 +258,16 @@ final class _ChatPromptInputLoader {
         },
       );
     }
+    NyxCardPreferences? cardPreferences;
+    final nativeCardPreferences = model._nativeCardPreferences;
+    if (isCurrent() && nativeCardPreferences != null) {
+      try {
+        cardPreferences = await nativeCardPreferences(session);
+      } catch (_) {
+        // 卡片偏好解析失败时回退默认设置，不阻断对话。
+      }
+    }
+    attempt.cardPreferences = cardPreferences;
     ChatRuleEvaluation? ruleEvaluation;
     final ruleRepository = model._rules;
     final nativeCardRules = model._nativeCardRules;
@@ -306,6 +316,7 @@ final class _ChatPromptInputLoader {
               snapshot: snapshot,
               text: attempt.text,
               swipeIndex: targetTurn?.selectedReply ?? 0,
+              totalPromptBudget: cardPreferences?.promptBudgetTokens,
               isAuthorized: stored != null
                   ? null
                   : cardRuleAuthorizationCurrent,
@@ -326,6 +337,10 @@ final class _ChatPromptInputLoader {
     if (ruleEvaluation != null && ruleEvaluation.before.notices.isNotEmpty) {
       model._publishNativeRuleNotices(session, ruleEvaluation.before.notices);
     }
+    final precedence =
+        cardPreferences?.promptPrecedence ??
+        NyxCardPromptPrecedence.pluginsFirst;
+    final orderedInjections = _orderInjections(nativeInjections, precedence);
     return (
       variables: ChatPromptVariables(
         snapshot:
@@ -336,16 +351,17 @@ final class _ChatPromptInputLoader {
       ),
       memoryNote: note,
       recall: await recall,
-      injections: nativeInjections,
+      injections: orderedInjections,
       extraSystemText: _systemPromptContributions(
         tables,
         ruleEvaluation,
         nativePrompts,
+        precedence: precedence,
       ),
       extraNotes: [
         ...tables.depthNotes,
         ...?ruleEvaluation?.depthNotes,
-        for (final injection in nativeInjections)
+        for (final injection in orderedInjections)
           if (injection.position == NyxPromptPosition.inChat)
             (
               depth: injection.depth,
@@ -357,19 +373,47 @@ final class _ChatPromptInputLoader {
     );
   }
 
+  List<NyxPromptInjection> _orderInjections(
+    List<NyxPromptInjection> injections,
+    NyxCardPromptPrecedence precedence,
+  ) {
+    if (injections.length <= 1 ||
+        precedence == NyxCardPromptPrecedence.pluginsFirst) {
+      return injections;
+    }
+    final card = <NyxPromptInjection>[];
+    final others = <NyxPromptInjection>[];
+    for (final item in injections) {
+      if (item.sourcePluginId?.startsWith('nyx-card-script-') == true) {
+        card.add(item);
+      } else {
+        others.add(item);
+      }
+    }
+    return [...card, ...others];
+  }
+
   String? _systemPromptContributions(
     TablePromptContribution tables,
     ChatRuleEvaluation? rules,
-    List<String> nativePrompts,
-  ) {
+    List<String> nativePrompts, {
+    NyxCardPromptPrecedence precedence = NyxCardPromptPrecedence.pluginsFirst,
+  }) {
     final before = rules?.systemText(RulePromptPosition.beforeSystem);
     final after = rules?.systemText(RulePromptPosition.afterSystem);
-    final contributions = [
-      if (before != null && before.trim().isNotEmpty) before,
-      if (tables.systemText.trim().isNotEmpty) tables.systemText,
-      if (after != null && after.trim().isNotEmpty) after,
-      ...nativePrompts.where((text) => text.trim().isNotEmpty),
-    ];
+    final contributions = precedence == NyxCardPromptPrecedence.cardFirst
+        ? [
+            if (before != null && before.trim().isNotEmpty) before,
+            if (after != null && after.trim().isNotEmpty) after,
+            if (tables.systemText.trim().isNotEmpty) tables.systemText,
+            ...nativePrompts.where((text) => text.trim().isNotEmpty),
+          ]
+        : [
+            if (before != null && before.trim().isNotEmpty) before,
+            if (tables.systemText.trim().isNotEmpty) tables.systemText,
+            if (after != null && after.trim().isNotEmpty) after,
+            ...nativePrompts.where((text) => text.trim().isNotEmpty),
+          ];
     return contributions.isEmpty ? null : contributions.join('\n');
   }
 
@@ -697,9 +741,12 @@ final class _ChatPromptInputLoader {
       tokenizer: contentTokenizer,
     );
     if (!isPromptPreviewCurrent(request)) return null;
-    final baseSampling = model._modelSelection.resolveSampling(
+    final presetSampling = model._modelSelection.resolveSampling(
       compiled.preset?.sampling,
     );
+    final baseSampling =
+        attempt.cardPreferences?.applySamplingDefaults(presetSampling) ??
+        presetSampling;
     final previewSampling =
         request.previous?.sampling ??
         (request.previous == null
