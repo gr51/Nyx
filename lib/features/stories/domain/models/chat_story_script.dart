@@ -1,5 +1,4 @@
 // 定义当前会话的剧情大纲与分幕节拍剧本模型及提示词装配。
-import 'package:flutter/foundation.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 final class StoryBeat {
@@ -211,10 +210,18 @@ final class ChatStoryScript {
       other is ChatStoryScript &&
       enabled == other.enabled &&
       outline == other.outline &&
-      listEquals(beats, other.beats) &&
+      _beatsEqual(beats, other.beats) &&
       currentBeatId == other.currentBeatId &&
       depth == other.depth &&
       role == other.role;
+
+  static bool _beatsEqual(List<StoryBeat> left, List<StoryBeat> right) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      if (left[i] != right[i]) return false;
+    }
+    return true;
+  }
 
   @override
   int get hashCode => Object.hash(
