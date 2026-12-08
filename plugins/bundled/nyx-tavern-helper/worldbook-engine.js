@@ -11,6 +11,7 @@ const roleRank = {assistant: 0, user: 1, system: 2};
 const lookup = (values, key) => Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
 const number = (value, fallback, maximum) => Number.isFinite(value)
   ? Math.max(0, Math.min(maximum, Math.trunc(value))) : fallback;
+const inheritedFlag = (value, fallback) => typeof value === 'boolean' ? value : fallback === true;
 const keywords = value => Array.isArray(value)
   ? value.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : [];
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -19,18 +20,20 @@ const regexKey = key => {
   if (!match) return null;
   try { return new RegExp(match[1], match[2].replace(/[gy]/g, '')); } catch (_) { return null; }
 };
-const wholeKey = (key, flags) => {
-  try { return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escapeRegExp(key)}(?=$|[^\\p{L}\\p{N}_])`, `${flags}u`); }
+const wholeKey = key => {
+  try { return new RegExp(`(?:^|\\W)${escapeRegExp(key)}(?=$|\\W)`); }
   catch (_) { return null; }
 };
 const keyHit = (entry, key, source) => {
   const regex = regexKey(key);
   if (regex) return regex.test(source.raw);
-  if (entry.wholeWords) {
-    const whole = wholeKey(key, entry.caseSensitive ? '' : 'i');
-    return whole ? whole.test(source.raw) : source.raw.includes(key);
+  const needle = entry.caseSensitive ? key : key.toLowerCase();
+  const haystack = entry.caseSensitive ? source.raw : source.lower;
+  if (entry.wholeWords && !/\s/.test(key)) {
+    const whole = wholeKey(needle);
+    if (whole) return whole.test(haystack);
   }
-  return entry.caseSensitive ? source.raw.includes(key) : source.lower.includes(key.toLowerCase());
+  return haystack.includes(needle);
 };
 
 function hash(value) {
@@ -42,7 +45,7 @@ function hash(value) {
   return (result ^ result >>> 16) >>> 0;
 }
 
-function normalize(entry, index, scanDepth) {
+function normalize(entry, index, settings) {
   if (!entry || entry.enabled === false || entry.disable === true) return null;
   const strategy = entry.strategy ?? {}, placement = typeof entry.position === 'object' && entry.position
     ? entry.position : {type: entry.position ?? 'before_character_definition'};
@@ -51,8 +54,9 @@ function normalize(entry, index, scanDepth) {
   if (!position || typeof text !== 'string' || !text.trim() || text.length > 65536 || strategy.type === 'vectorized') return null;
   const secondary = strategy.keys_secondary ?? {};
   const logic = secondary.logic ?? entry.logic ?? entry.selectiveLogic ?? 'and_any';
-  const recursion = entry.recursion ?? {};
+  const recursion = entry.recursion ?? {}, extra = entry.extra ?? {};
   const delay = recursion.delay_until ?? (entry.delayUntilRecursion ? entry.delayUntilRecursion : null);
+  const group = entry.group ?? extra.group;
   const role = placement.role ?? entry.role ?? 'system';
   return {index, bookId: entry.bookId ?? '', entryId: entry.uid ?? entry.id ?? index, text, position,
     depth: position === 'inChat' ? number(placement.depth ?? entry.depth, 4, 999) : 0,
@@ -62,18 +66,20 @@ function normalize(entry, index, scanDepth) {
     keys: keywords(strategy.keys ?? entry.keys ?? entry.key),
     secondary: entry.selective === false ? [] : keywords(secondary.keys ?? entry.secondaryKeys ?? entry.keysecondary),
     logic: lookup(logics, logic) ?? String(logic).toLowerCase(),
-    scanDepth: number(strategy.scan_depth ?? entry.scanDepth, scanDepth, 1000),
-    probability: entry.useProbability === false ? 100 : number(entry.probability, 100, 100),
-    caseSensitive: entry.caseSensitive === true,
-    wholeWords: entry.matchWholeWords === true,
+    scanDepth: number(strategy.scan_depth ?? entry.scanDepth, null, 1000),
+    probability: (entry.useProbability ?? extra.useProbability) === false ? 100 : number(entry.probability, 100, 100),
+    caseSensitive: inheritedFlag(entry.caseSensitive ?? extra.caseSensitive, settings.caseSensitive ?? settings.case_sensitive),
+    wholeWords: inheritedFlag(entry.matchWholeWords ?? extra.matchWholeWords, settings.matchWholeWords ?? settings.match_whole_words),
     sticky: number(entry.effect?.sticky ?? entry.sticky, 0, 10000),
     cooldown: number(entry.effect?.cooldown ?? entry.cooldown, 0, 10000),
-    group: typeof entry.group === 'string' ? entry.group : '',
-    groupWeight: number(entry.groupWeight, 100, 10000),
-    groupOverride: entry.groupOverride === true,
+    delay: number(entry.effect?.delay ?? entry.delay, 0, 10000),
+    groups: typeof group === 'string' ? [...new Set(group.split(',').map(name => name.trim()).filter(Boolean))] : [],
+    groupWeight: number(entry.groupWeight ?? extra.groupWeight, 100, 10000),
+    groupOverride: (entry.groupOverride ?? extra.groupOverride) === true,
+    groupScoring: inheritedFlag(entry.useGroupScoring ?? extra.useGroupScoring, settings.useGroupScoring ?? settings.use_group_scoring),
     preventIncoming: recursion.prevent_incoming ?? entry.excludeRecursion ?? false,
     preventOutgoing: recursion.prevent_outgoing ?? entry.preventRecursion ?? false,
-    delay: delay == null || delay === false ? 0 : Math.max(1, number(delay === true ? 1 : delay, 1, 10000))};
+    recursionDelay: delay == null || delay === false ? 0 : Math.max(1, number(delay === true ? 1 : delay, 1, 10000))};
 }
 
 function matches(entry, source) {
@@ -84,6 +90,54 @@ function matches(entry, source) {
   return {and_any: any, and_all: all, not_any: !any, not_all: !all}[entry.logic] === true;
 }
 
+function selectGroups(entries, accepted, sticky, sourceFor, seed, pass) {
+  const groups = new Map(), dropped = new Set();
+  const taken = new Set(accepted.flatMap(entry => entry.groups));
+  const scores = new Map();
+  const score = entry => {
+    if (!scores.has(entry)) {
+      const source = sourceFor(entry);
+      const primary = entry.keys.filter(key => keyHit(entry, key, source)).length;
+      const secondary = entry.secondary.filter(key => keyHit(entry, key, source)).length;
+      scores.set(entry, entry.keys.length ? primary + (entry.logic === 'and_any' ||
+        entry.logic === 'and_all' && secondary === entry.secondary.length ? secondary : 0) : 0);
+    }
+    return scores.get(entry);
+  };
+  for (const entry of entries) for (const name of entry.groups) {
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(entry);
+  }
+  for (const [name, group] of groups) {
+    let members = group.filter(entry => !dropped.has(entry));
+    if (taken.has(name)) { for (const entry of members) dropped.add(entry); continue; }
+    if (members.some(sticky)) {
+      for (const entry of members) if (!sticky(entry)) dropped.add(entry);
+      continue;
+    }
+    if (members.length < 2) continue;
+    if (members.some(entry => entry.groupScoring)) {
+      const best = Math.max(...members.map(score));
+      for (const entry of members) if (entry.groupScoring && score(entry) < best) dropped.add(entry);
+      members = members.filter(entry => !dropped.has(entry));
+    }
+    if (members.length < 2) continue;
+    let winner = members.filter(entry => entry.groupOverride)
+      .sort((left, right) => right.order - left.order || left.index - right.index)[0];
+    if (!winner) {
+      const total = members.reduce((sum, entry) => sum + entry.groupWeight, 0);
+      let roll = hash(JSON.stringify([seed, 'group', name, pass])) / 4294967296 * total;
+      for (const entry of members) {
+        roll -= entry.groupWeight;
+        if (roll < 0) { winner = entry; break; }
+      }
+      winner ??= members[0];
+    }
+    for (const entry of members) if (entry !== winner) dropped.add(entry);
+  }
+  return entries.filter(entry => !dropped.has(entry));
+}
+
 export function activateWorldbook(entries = [], messages = [], userText = '', settings = {}) {
   if (!Array.isArray(entries) || !entries.length) return [];
   settings = settings ?? {};
@@ -91,42 +145,60 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
   const budget = number(settings.budget, 32768, 1000000);
   const maxBlocks = number(settings.maxBlocks, 128, 128);
   const maxDepth = settings.recursive === false ? 0 : number(settings.maxRecursionDepth, 8, 32);
+  const minimumActivations = number(settings.minimumActivations ?? settings.minActivations ?? settings.min_activations, 0, 128);
+  const minimumDepthMax = number(settings.minimumDepthMax ?? settings.minActivationsDepthMax ?? settings.max_depth, 0, 1000);
   const history = (Array.isArray(messages) ? messages : []).filter(message => message && message.hidden !== true)
     .map(message => typeof message === 'string' ? message : message.text ?? message.content ?? message.mes ?? '')
     .filter(message => typeof message === 'string');
   if (typeof userText === 'string') history.push(userText);
-  const candidates = entries.map((entry, index) => normalize(entry, index, scanDepth)).filter(Boolean)
+  const candidates = entries.map((entry, index) => normalize(entry, index, settings)).filter(Boolean)
     .sort((left, right) => Number(right.constant) - Number(left.constant) || right.order - left.order || left.index - right.index);
   const attempted = new Set(), accepted = [], recursion = [];
   const sources = new Map();
   const seed = settings.seed ?? JSON.stringify(history);
   const effects = settings.state instanceof Map ? settings.state : new Map();
-  const turn = number(settings.turn, 0, 1000000000);
-  let used = 0;
-  for (let level = 0; level <= maxDepth && accepted.length < maxBlocks; level++) {
-    const additions = [];
+  const messageCount = (Array.isArray(messages) ? messages.length : 0) + (typeof userText === 'string' && userText.length ? 1 : 0);
+  const turn = number(settings.turn, messageCount, 1000000000);
+  const sticky = entry => {
+    const effect = effects.get(`${entry.bookId}:${entry.entryId}`);
+    return effect?.stickyUntil > 0 && turn <= effect.stickyUntil;
+  };
+  const delayLevels = [...new Set(candidates.map(entry => entry.recursionDelay).filter(Boolean))].sort((left, right) => left - right);
+  const maximumScanDepth = Math.min(history.length, minimumDepthMax || 1000);
+  let used = 0, depth = scanDepth, recursionPasses = 0, delayIndex = 0, pass = 0, recursing = false;
+  while (accepted.length < maxBlocks) {
+    const additions = [], matching = [];
+    pass++;
     sources.clear();
-    for (const entry of candidates) {
-      if (attempted.has(entry.index) || entry.delay > level || level > 0 && entry.preventIncoming) continue;
-      const effectKey = `${entry.bookId}:${entry.entryId}`, effect = effects.get(effectKey);
-      const stickyActive = effect ? turn <= effect.stickyUntil : false;
-      if (!stickyActive) {
-        if (effect && turn <= effect.cooldownUntil) continue;
-        if (!entry.constant) {
-          if (!sources.has(entry.scanDepth)) {
-            const raw = entry.scanDepth === 0 ? '' : [...history.slice(-entry.scanDepth), ...recursion].join('\n');
-            sources.set(entry.scanDepth, {raw, lower: raw.toLowerCase()});
-          }
-          if (!matches(entry, sources.get(entry.scanDepth))) continue;
-        }
+    const sourceFor = entry => {
+      const currentDepth = entry.scanDepth ?? depth;
+      if (!sources.has(currentDepth)) {
+        const raw = currentDepth === 0 ? '' : [...history.slice(-currentDepth), ...(recursing ? recursion : [])].join('\n');
+        sources.set(currentDepth, {raw, lower: raw.toLowerCase()});
       }
+      return sources.get(currentDepth);
+    };
+    for (const entry of candidates) {
+      if (attempted.has(entry.index) || turn < entry.delay) continue;
+      const effectKey = `${entry.bookId}:${entry.entryId}`, effect = effects.get(effectKey);
+      const stickyActive = sticky(entry);
+      if (!stickyActive) {
+        if (effect?.cooldownUntil > 0 && turn <= effect.cooldownUntil) continue;
+        if (recursing ? entry.preventIncoming || entry.recursionDelay > (delayLevels[delayIndex] ?? 0) : entry.recursionDelay > 0) continue;
+        if (!entry.constant && !matches(entry, sourceFor(entry))) continue;
+      }
+      matching.push(entry);
+    }
+    matching.sort((left, right) => Number(sticky(right)) - Number(sticky(left)));
+    for (const entry of selectGroups(matching, accepted, sticky, sourceFor, seed, pass)) {
       attempted.add(entry.index);
-      if (hash(JSON.stringify([seed, entry.bookId, entry.entryId, entry.index])) / 4294967296 * 100 >= entry.probability) continue;
+      const stickyActive = sticky(entry);
+      if (!stickyActive && hash(JSON.stringify([seed, entry.bookId, entry.entryId, entry.index])) / 4294967296 * 100 >= entry.probability) continue;
       const cost = entry.text.length + (accepted.length ? 1 : 0);
       if (used + cost > budget) continue;
       used += cost;
       accepted.push(entry);
-      if (entry.sticky || entry.cooldown) effects.set(effectKey, {
+      if (!stickyActive && (entry.sticky || entry.cooldown)) effects.set(`${entry.bookId}:${entry.entryId}`, {
         stickyUntil: entry.sticky ? turn + entry.sticky : 0,
         cooldownUntil: entry.cooldown ? turn + entry.cooldown : 0,
       });
@@ -134,19 +206,25 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
       if (accepted.length === maxBlocks) break;
     }
     recursion.push(...additions);
-    if (!additions.length && !candidates.some(entry => !attempted.has(entry.index) && !entry.preventIncoming && entry.delay > level)) break;
+    if (recursionPasses < maxDepth && (additions.length || !recursing && recursion.length)) {
+      recursionPasses++;
+      recursing = true;
+      continue;
+    }
+    if (accepted.length < minimumActivations && depth < maximumScanDepth) {
+      depth++;
+      recursing = false;
+      continue;
+    }
+    if (recursionPasses < maxDepth && recursion.length && delayIndex + 1 < delayLevels.length) {
+      delayIndex++;
+      recursionPasses++;
+      recursing = true;
+      continue;
+    }
+    break;
   }
-  const groups = new Map();
-  for (const entry of accepted) if (entry.group) {
-    if (!groups.has(entry.group)) groups.set(entry.group, []);
-    groups.get(entry.group).push(entry);
-  }
-  const dropped = new Set();
-  for (const list of groups.values()) if (list.some(entry => entry.groupOverride)) {
-    const best = list.reduce((left, right) => right.groupWeight > left.groupWeight ? right : left);
-    for (const entry of list) if (entry !== best) dropped.add(entry);
-  }
-  return accepted.filter(entry => !dropped.has(entry)).sort((left, right) => rank[left.position] - rank[right.position] || right.depth - left.depth ||
+  return accepted.sort((left, right) => rank[left.position] - rank[right.position] || right.depth - left.depth ||
     left.order - right.order || (left.position === 'inChat' ? roleRank[left.role] - roleRank[right.role] : 0) || left.index - right.index)
     .map(({bookId, entryId, text, position, depth, order, role}) => ({bookId, entryId, text, position, depth, order, role}));
 }

@@ -77,12 +77,19 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
               .map(entry => ({...entry, bookId: id})));
           }
           const history = scanHistory(messages, turn);
+          const scanSettings = selection.worldbookSettings?.effective ?? selection.worldbookSettings ?? {};
+          const pendingEffects = new Map(effects);
           // sdk.settings 键：semanticsTakeover 默认开启，显式 false 关闭；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
-          // worldbookRecursive=true、worldbookMaxRecursionDepth=8。设置页写入沿用 sdk.settings.set。
+          // worldbookRecursive=true、worldbookMaxRecursionDepth=8、worldbookMinActivations=0、worldbookMinActivationsDepthMax=0。
           const blocks = activateWorldbook(entries, history.messages, history.userText, {
-            scanDepth: settings.worldbookScanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
-            recursive: settings.worldbookRecursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
-            state: effects, turn: turn.messageCount, seed: Math.random(),
+            scanDepth: settings.worldbookScanDepth ?? scanSettings.scanDepth, budget: Math.min(settings.worldbookBudget ?? 32768, 65536),
+            recursive: settings.worldbookRecursive ?? scanSettings.recursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
+            caseSensitive: settings.worldbookCaseSensitive ?? settings.case_sensitive ?? scanSettings.caseSensitive,
+            matchWholeWords: settings.worldbookMatchWholeWords ?? settings.match_whole_words ?? scanSettings.matchWholeWords,
+            useGroupScoring: settings.worldbookUseGroupScoring ?? scanSettings.useGroupScoring,
+            minimumActivations: settings.worldbookMinActivations ?? settings.min_activations ?? scanSettings.minimumActivations,
+            minimumDepthMax: settings.worldbookMinActivationsDepthMax ?? settings.max_depth ?? scanSettings.minimumDepthMax,
+            state: pendingEffects, turn: turn.messageCount, seed: Math.random(),
           });
           const latest = await sdk.resources.selection();
           check();
@@ -110,6 +117,10 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           }
           if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
           check();
+          for (const block of kept) {
+            const effectKey = `${block.bookId}:${block.entryId}`;
+            if (pendingEffects.has(effectKey)) effects.set(effectKey, pendingEffects.get(effectKey));
+          }
         } catch (_) {
           for (const key of inserted) {
             try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
