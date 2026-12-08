@@ -1,8 +1,12 @@
 // 组装应用导航、全局外观和首次引导，并将应用依赖交给各页面。
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_documents.dart';
@@ -11,6 +15,10 @@ import 'package:nyx/features/appearance/data/repositories/local_background_image
 import 'package:nyx/features/appearance/data/repositories/local_custom_style_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/models/model_provider.dart';
+import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/appearance/domain/repositories/custom_style_repository.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
@@ -241,6 +249,7 @@ class _NyxAppState extends State<NyxApp> {
       generation: widget.chatGenerationRepository,
       tokenizerProvider: widget.tokenizerProvider,
     );
+    unawaited(_seedDebugModelConfiguration());
     final usageLifecycle = _dependencies.usageStatsLifecycle;
     _usageStatsLifecycle = usageLifecycle == null
         ? null
@@ -411,6 +420,73 @@ class _NyxAppState extends State<NyxApp> {
     await _navigatorKey.currentState?.pushNamed<void>(NyxRoutes.modelSettings);
     if (mounted) await _onboarding.refreshModel();
   });
+
+  /// 仅调试构建：文档目录存在 debug-model.json 时直接写入模型配置，
+  /// 避免模拟器表单输入不可用导致无法验证生成链路。
+  Future<void> _seedDebugModelConfiguration() async {
+    if (!kDebugMode) return;
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final file = File('${directory.path}/debug-model.json');
+      if (!await file.exists()) return;
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! Map<String, Object?>) return;
+      final baseUrl = raw['baseUrl'];
+      final apiKey = raw['apiKey'];
+      final modelId = raw['modelId'];
+      if (baseUrl is! String ||
+          apiKey is! String ||
+          modelId is! String ||
+          baseUrl.isEmpty ||
+          apiKey.isEmpty ||
+          modelId.isEmpty) {
+        return;
+      }
+      final repository = widget.modelConnectionRepository;
+      final current = await repository.loadConfiguration();
+      final existing = current.providers
+          .where((item) => item.modelIds.contains(modelId))
+          .firstOrNull;
+      final provider = existing ??
+          ModelProvider(
+            id: 'provider-debug',
+            name: 'debug',
+            baseUrl: baseUrl,
+            apiKey: apiKey,
+            modelIds: [modelId],
+          );
+      await repository.commitConfiguration(
+        ModelConfiguration(
+          revision: current.revision,
+          providers: [
+            for (final item in current.providers)
+              if (item.id != provider.id) item,
+            provider,
+          ],
+          groups: current.groups,
+          currentTarget: DirectModelTarget(
+            ModelReference(providerId: provider.id, modelId: modelId),
+          ),
+          contextTokens: current.contextTokens,
+        ),
+        expectedRevision: current.revision,
+      );
+      try {
+        final directory = await getApplicationDocumentsDirectory();
+        await File('${directory.path}/debug-model-result.json').writeAsString(
+          'ok',
+          flush: true,
+        );
+      } on Object {}
+      if (mounted) {
+        _onModelConfigurationChanged(
+          await repository.loadConfiguration(),
+        );
+      }
+    } on Object {
+      // 调试辅助失败不影响启动。
+    }
+  }
 
   void _onModelConfigurationChanged(ModelConfiguration configuration) {
     if (!mounted || _onboarding.phase != OnboardingPhase.welcome) return;

@@ -1,7 +1,9 @@
 // 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
+import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -485,6 +487,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (kDebugMode) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_maybeDebugNewSession()),
+      );
+    }
     if (widget.resourceRepository case final resources?) {
       _presetChanges = resources.changes.listen((_) => _loadPresetNames());
       _loadPresetNames();
@@ -2197,5 +2204,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       onPopInvokedWithResult: _handleChatBack,
       child: AbsorbPointer(absorbing: _drawerNavigating, child: page),
     );
+  }
+}
+
+extension on _ChatPageState {
+  /// 仅调试构建：文档目录存在 debug-new-session 时自动重建会话，
+  /// 让授权按当前安装摘要重新签发，便于端到端验证。
+  Future<void> _maybeDebugNewSession() async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final marker = File('${directory.path}/debug-new-session');
+      if (!await marker.exists()) return;
+      for (var attempt = 0; attempt < 40; attempt++) {
+        final model = _model;
+        final character = model?.character;
+        if (model != null && character != null && model.catalogReady) {
+          await model.newSession(character);
+          await marker.delete();
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    } on Object {}
   }
 }

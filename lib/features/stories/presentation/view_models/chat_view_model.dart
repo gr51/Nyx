@@ -758,6 +758,8 @@ final class ChatViewModel extends ChangeNotifier
       !_acceptanceSaves.containsKey(id) &&
       !_pluginGrantSaves.containsKey(id);
 
+  bool get catalogReady => _catalog.ready;
+
   bool get isCurrentSessionDeleting {
     final id = sessionId;
     return id != null && _persistence.isDeleting(id);
