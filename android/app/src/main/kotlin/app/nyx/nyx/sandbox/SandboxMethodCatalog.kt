@@ -4,6 +4,8 @@ package app.nyx.nyx.sandbox
 
 internal object SandboxMethodCatalog {
     val methods: Set<String> = setOf(
+        "buttons.list",
+        "buttons.press",
         "character.catalog",
         "character.create",
         "character.createOrReplace",
@@ -26,6 +28,7 @@ internal object SandboxMethodCatalog {
         "chat.rotate",
         "chat.set",
         "commands.execute",
+        "display.refresh",
         "event.ack",
         "event.emit",
         "event.emitAndWait",
@@ -47,6 +50,9 @@ internal object SandboxMethodCatalog {
         "generation.start",
         "macro.like.register",
         "macro.like.unregister",
+        "macro.list",
+        "macro.register",
+        "macro.unregister",
         "message.displayed",
         "model.list",
         "persona.catalog",
@@ -83,6 +89,7 @@ internal object SandboxMethodCatalog {
         "resource.worldbook.names",
         "resource.worldbook.replace",
         "resource.worldbook.settings",
+        "resource.worldbook.settings.get",
         "resource.worldbook.settings.set",
         "sandbox.message",
         "script.buttons.set",
@@ -117,6 +124,8 @@ internal object SandboxMethodCatalog {
         "worldbook.character.replace",
         "worldbook.characterNames",
         "worldbook.chatName",
+        "worldbook.create",
+        "worldbook.delete",
         "worldbook.document",
         "worldbook.entries",
         "worldbook.get",
@@ -126,6 +135,8 @@ internal object SandboxMethodCatalog {
         "worldbook.names",
         "worldbook.replace",
         "worldbook.settings",
+        "worldbook.settings.get",
         "worldbook.settings.set",
+        "worldbook.upsert",
     )
 }
