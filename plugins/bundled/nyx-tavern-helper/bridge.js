@@ -1159,6 +1159,29 @@ function installHelper(installScope) {
       } else if (name === 'delvar') {
         await api.deleteVariable(argument, {type: 'chat'});
         pipe = '';
+      } else if (name === 'stop') {
+        await api.stopAllGeneration().catch(() => {});
+        pipe = '';
+      } else if (name === 'trigger') {
+        api.eventEmit('trigger', argument);
+        pipe = '';
+      } else if (name === 'mulvar' || name === 'divvar') {
+        const index = argument.indexOf('=');
+        if (index <= 0) fail('invalid');
+        const key = argument.slice(0, index).trim();
+        const value = Number(argument.slice(index + 1));
+        if (!Number.isFinite(value) || (name === 'divvar' && value === 0)) fail('invalid');
+        const current = await api.getVariables({type: 'chat'});
+        const next = String(Number(current[key] ?? 0) * (name === 'mulvar' ? value : 1 / value));
+        await api.replaceVariables({...current, [key]: next}, {type: 'chat'});
+        pipe = next;
+      } else if (name === 'sendas') {
+        const index = argument.indexOf('=');
+        const speaker = index > 0 ? argument.slice(0, index).trim() : '';
+        const text = index > 0 ? argument.slice(index + 1).trim() : argument;
+        if (!speaker) fail('invalid');
+        await api.createChatMessages([{role: 'assistant', name: speaker, message: text}]);
+        pipe = '';
       } else if (name === 'continue' || name === 'impersonate') {
         const text = await api.generate('');
         if (typeof text === 'string') {
