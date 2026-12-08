@@ -1516,7 +1516,7 @@ function installHelper(installScope) {
     isCharacterTavernRegexesEnabled: (...args) => {
       check();
       if (args.length) fail('invalid');
-      return false;
+      fail('unsupported');
     },
     replaceTavernRegexes: async (...args) => {
       check();
@@ -2340,7 +2340,7 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   };
   api.getNyxBridgeState = () => { check(); return Object.freeze({lifecycle: 'ready', capabilities}); };
   const capabilities = Object.freeze(Object.fromEntries(Object.keys(api).map(name =>
-    [name, api[name] === unsupported || name === 'registerVariableSchema' ||
+    [name, api[name] === unsupported || name === 'isCharacterTavernRegexesEnabled' ||
       name === 'getAllVariables' && typeof variablesSdk?.readScope !== 'function' ? 'unsupported' : 'partial'])));
   const capabilityDetails = Object.freeze(Object.fromEntries(Object.entries(capabilities).map(([name, status]) =>
     [name, Object.freeze({available: status !== 'unsupported', status})])));
