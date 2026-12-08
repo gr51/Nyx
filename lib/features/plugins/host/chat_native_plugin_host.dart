@@ -40,7 +40,7 @@ import 'package:nyx/features/plugins/data/services/plugin_package_manager.dart';
 import 'package:nyx/features/plugins/data/services/plugin_package_downloader.dart';
 import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
 import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart'
-    show NyxPluginMacroRegistrationPorts;
+    show NyxPluginButtonPorts, NyxPluginMacroRegistrationPorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -156,6 +156,7 @@ final class ChatNativePluginHost
         NyxPluginResourceBindingPorts,
         NyxPluginUserFilePorts,
         NyxPluginPackagePorts,
+        NyxPluginButtonPorts,
         NyxPluginMacroRegistrationPorts {
   ChatNativePluginHost({
     required this.model,
@@ -214,7 +215,13 @@ final class ChatNativePluginHost
         final registration = _registrationFor(release.manifest.id);
         if (registration == null) throw StateError('插件入口已撤销');
         NyxPluginMacroRegistrationPorts.bind(host, this);
-        unawaited(host.revoked.then((_) => _revokeMacros(host)));
+        NyxPluginButtonPorts.bind(host, this);
+        unawaited(
+          host.revoked.then((_) {
+            _revokeMacros(host);
+            _revokeButtons(host);
+          }),
+        );
         return registration.start(release, host);
       },
     );
@@ -517,6 +524,17 @@ final class ChatNativePluginHost
   final _scriptRegistrations = <String, ChatNativePluginRegistration>{};
   final _scriptBindings = <String, ChatNativePluginScriptBinding>{};
   final _scriptContexts = <String, NyxPluginHostContext>{};
+  final _scriptButtons = <String, List<Map<String, Object?>>>{};
+  final _buttonBindings =
+      <
+        String,
+        ({
+          NyxPluginHostContext owner,
+          bool Function() isDocumentCurrent,
+          Future<void> Function(String name) onPress,
+        })
+      >{};
+  final _scriptButtonChanges = StreamController<void>.broadcast();
   final _registeredMacros = <String, String>{};
   final _macroBindings =
       <
@@ -703,9 +721,121 @@ final class ChatNativePluginHost
     if (owner != null && !identical(_scriptBindings[id]?.owner, owner)) return;
     if (_scriptRegistrations.remove(id) == null) return;
     _scriptBindings.remove(id);
-    _scriptContexts.remove(id);
+    final context = _scriptContexts.remove(id);
+    if (context != null) _revokeButtons(context);
     registry.revoke(id);
     _pruneMacros();
+  }
+
+  Stream<void> get scriptButtonChanges => _scriptButtonChanges.stream;
+
+  Map<String, List<Map<String, Object?>>> get scriptButtons {
+    if (!isCurrent) return const {};
+    _pruneButtons();
+    return Map.unmodifiable({
+      for (final entry in _scriptButtons.entries)
+        if (identical(
+          registry.contextFor(entry.key),
+          _buttonBindings[entry.key]?.owner,
+        ))
+          entry.key: entry.value,
+    });
+  }
+
+  @override
+  void setButtons(
+    NyxPluginHostContext plugin,
+    List<Map<String, Object?>> buttons, {
+    required bool Function() isDocumentCurrent,
+    required Future<void> Function(String name) onPress,
+  }) {
+    _checkButtonContext(plugin);
+    if (!isDocumentCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    if (buttons.length > 64) throw ArgumentError('脚本按钮最多 64 个');
+    final names = <String>{};
+    final copy = <Map<String, Object?>>[];
+    for (final button in buttons) {
+      final name = button['name'];
+      if (button.length != 2 || name is! String || button['visible'] is! bool) {
+        throw ArgumentError('脚本按钮需要 name 和 visible');
+      }
+      _validateButtonName(name);
+      if (!names.add(name)) throw ArgumentError('脚本按钮名称重复');
+      copy.add(Map.unmodifiable({'name': name, 'visible': button['visible']}));
+    }
+    _scriptButtons[plugin.pluginId] = List.unmodifiable(copy);
+    _buttonBindings[plugin.pluginId] = (
+      owner: plugin,
+      isDocumentCurrent: isDocumentCurrent,
+      onPress: onPress,
+    );
+    _scriptButtonChanges.add(null);
+  }
+
+  @override
+  List<Map<String, Object?>> listButtons(NyxPluginHostContext plugin) {
+    _checkButtonContext(plugin);
+    _pruneButtons();
+    return identical(_buttonBindings[plugin.pluginId]?.owner, plugin)
+        ? _scriptButtons[plugin.pluginId] ?? const []
+        : const [];
+  }
+
+  @override
+  Future<void> pressButton(NyxPluginHostContext plugin, String name) async {
+    _checkButtonContext(plugin);
+    _validateButtonName(name);
+    _pruneButtons();
+    final binding = _buttonBindings[plugin.pluginId];
+    if (!identical(registry.contextFor(plugin.pluginId), plugin) ||
+        binding == null ||
+        !identical(binding.owner, plugin) ||
+        !_scriptButtons[plugin.pluginId]!.any(
+          (button) => button['name'] == name && button['visible'] == true,
+        )) {
+      throw StateError('脚本按钮不可用');
+    }
+    await binding.onPress(name);
+    _checkButtonContext(plugin);
+    if (!binding.isDocumentCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+  }
+
+  void _checkButtonContext(NyxPluginHostContext plugin) {
+    if (!isCurrent ||
+        !plugin.isCurrent ||
+        plugin.sessionId != sessionId ||
+        !identical(
+          _registrationFor(plugin.pluginId)?.release,
+          plugin.release,
+        ) ||
+        (_scriptBindings[plugin.pluginId]?.isDocumentCurrent() == false)) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+  }
+
+  static void _validateButtonName(String name) {
+    if (name.trim().isEmpty || name.length > 256) {
+      throw ArgumentError.value(name, 'name');
+    }
+  }
+
+  void _pruneButtons() {
+    for (final binding in _buttonBindings.values.toList()) {
+      if (!binding.owner.isCurrent || !binding.isDocumentCurrent()) {
+        _revokeButtons(binding.owner);
+      }
+    }
+  }
+
+  void _revokeButtons(NyxPluginHostContext plugin) {
+    if (!identical(_buttonBindings[plugin.pluginId]?.owner, plugin)) return;
+    _buttonBindings.remove(plugin.pluginId);
+    _scriptButtons.remove(plugin.pluginId);
+    if (!_scriptButtonChanges.isClosed) _scriptButtonChanges.add(null);
   }
 
   @override
@@ -3934,6 +4064,9 @@ final class ChatNativePluginHost
     _scriptRegistrations.clear();
     _scriptBindings.clear();
     _scriptContexts.clear();
+    _scriptButtons.clear();
+    _buttonBindings.clear();
+    unawaited(_scriptButtonChanges.close());
     _cardRuntimeAttachment = null;
     if (_cardPluginConfigs case final binding?) {
       NativeCardPluginConfigs.instance.unbind(sessionId, binding);

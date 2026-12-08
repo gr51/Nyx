@@ -1,6 +1,27 @@
 // 将通用脚本的数据、变量、生成和表格调用映射到现有会话 SDK。
 part of 'nyx_plugin_script_bridge.dart';
 
+abstract interface class NyxPluginButtonPorts {
+  static final _bindings = Expando<NyxPluginButtonPorts>();
+
+  static void bind(NyxPluginHostContext host, NyxPluginButtonPorts ports) =>
+      _bindings[host] = ports;
+
+  static NyxPluginButtonPorts? forHost(NyxPluginHostContext host) =>
+      _bindings[host];
+
+  void setButtons(
+    NyxPluginHostContext plugin,
+    List<Map<String, Object?>> buttons, {
+    required bool Function() isDocumentCurrent,
+    required Future<void> Function(String name) onPress,
+  });
+
+  List<Map<String, Object?>> listButtons(NyxPluginHostContext plugin);
+
+  Future<void> pressButton(NyxPluginHostContext plugin, String name);
+}
+
 abstract interface class NyxPluginMacroRegistrationPorts {
   static final _bindings = Expando<NyxPluginMacroRegistrationPorts>();
 
@@ -31,6 +52,30 @@ abstract interface class NyxPluginMacroRegistrationPorts {
 extension _ScriptData on NyxPluginScriptBridge {
   Future<Object?> _data(String operation, Map<String, Object?> a) async {
     switch (operation) {
+      case 'script.buttons.set':
+      case 'buttons.set':
+        if (a.length != 1 || !a.containsKey('buttons')) {
+          throw _failure('invalid_arguments');
+        }
+        final buttons = _list(a, 'buttons');
+        if (buttons.length > 64) throw _failure('invalid_arguments');
+        _buttonPorts.setButtons(
+          _host,
+          [for (final button in buttons) _map(button)],
+          isDocumentCurrent: () => _current,
+          onPress: (name) => _send({'type': 'button', 'name': name}),
+        );
+        return null;
+      case 'buttons.list':
+        if (a.isNotEmpty) throw _failure('invalid_arguments');
+        return _buttonPorts.listButtons(_host);
+      case 'buttons.press':
+        if (a.length != 1 || !a.containsKey('name')) {
+          throw _failure('invalid_arguments');
+        }
+        await _buttonPorts.pressButton(_host, _string(a, 'name'));
+        _check();
+        return null;
       case 'macro.register':
         final name = _string(a, 'name');
         final registrationId = _macroRegistrationPorts.registerMacro(
@@ -432,6 +477,9 @@ extension _ScriptData on NyxPluginScriptBridge {
   NyxPluginMacroRegistrationPorts get _macroRegistrationPorts =>
       NyxPluginMacroRegistrationPorts.forHost(_host) ??
       (throw _failure('unsupported'));
+
+  NyxPluginButtonPorts get _buttonPorts =>
+      NyxPluginButtonPorts.forHost(_host) ?? (throw _failure('unsupported'));
 
   Future<Object> _encodeJsonDocument(Future<Object?> value) async {
     final document = await value;

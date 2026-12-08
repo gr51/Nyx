@@ -341,7 +341,12 @@ abstract final class SandboxMethodCatalog {
       androidOperation: true,
       surfaceOperation: true,
     ),
-    SandboxMethodDefinition('script.buttons.set'),
+    SandboxMethodDefinition(
+      'script.buttons.set',
+      aliases: [SandboxMethodAlias('buttons.set', passthrough: true)],
+    ),
+    SandboxMethodDefinition('buttons.list'),
+    SandboxMethodDefinition('buttons.press'),
   ];
 
   /// 桥内同步镜像或上下文方法，不作为异步业务宿主的授权方法。

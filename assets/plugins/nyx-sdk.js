@@ -512,6 +512,39 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
       publish(topic, payload = {}) { return call('events.publish', {topic, payload}); },
     },
+    buttons: {
+      set(buttons, ...extra) {
+        if (extra.length || !Array.isArray(buttons) || buttons.length > 64) throw makeError('invalid_arguments');
+        const names = new Set();
+        const copy = Array.from(buttons, button => {
+          if (!button || typeof button !== 'object' || Array.isArray(button) || Object.keys(button).length !== 2 ||
+              !Object.prototype.hasOwnProperty.call(button, 'name') || !Object.prototype.hasOwnProperty.call(button, 'visible') ||
+              typeof button.name !== 'string' || !button.name.trim() || button.name.length > 256 ||
+              typeof button.visible !== 'boolean' || names.has(button.name)) throw makeError('invalid_arguments');
+          names.add(button.name);
+          return {name: button.name, visible: button.visible};
+        });
+        return call('buttons.set', {buttons: copy});
+      },
+      list(...args) {
+        if (args.length) throw makeError('invalid_arguments');
+        return call('buttons.list');
+      },
+      press(name, ...extra) {
+        if (extra.length || typeof name !== 'string' || !name.trim() || name.length > 256) throw makeError('invalid_arguments');
+        return call('buttons.press', {name});
+      },
+      onPress(callback, ...extra) {
+        check();
+        if (extra.length || typeof callback !== 'function') throw makeError('invalid_arguments');
+        const listener = event => {
+          if (closed || closing || event.type !== 'button' || typeof event.name !== 'string') return;
+          Promise.resolve(callback(event.name)).catch(() => {});
+        };
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
     conversation: {
       snapshot() { return mapTask(call('conversation.snapshot'), readDocument); },
       commit(change, options = {}) {

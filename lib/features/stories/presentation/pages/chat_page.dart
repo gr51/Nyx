@@ -1326,6 +1326,92 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await _afterDrawer(() => _model?.openSession(id));
   }
 
+  Widget _withNativeScriptButtons(Widget panels) {
+    final host = _nativePluginHost;
+    return StreamBuilder<void>(
+      stream: host?.scriptButtonChanges,
+      builder: (_, _) {
+        final buttons = <Widget>[];
+        if (_ready && host != null && host.isCurrent) {
+          for (final entry in host.scriptButtons.entries) {
+            final plugin = host.registry.contextFor(entry.key);
+            if (plugin == null) continue;
+            for (final button in entry.value) {
+              if (button['visible'] != true) continue;
+              final name = button['name']! as String;
+              buttons.add(
+                OutlinedButton(
+                  key: ValueKey(('plugin-script-button', entry.key, name)),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(44, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                  onPressed: () async {
+                    if (!mounted ||
+                        !identical(_nativePluginHost, host) ||
+                        !host.isCurrent ||
+                        !_ready ||
+                        _model?.isCurrentSessionDeleting == true ||
+                        !identical(
+                          host.registry.contextFor(entry.key),
+                          plugin,
+                        )) {
+                      return;
+                    }
+                    try {
+                      await host.pressButton(plugin, name);
+                    } on Object {
+                      if (mounted &&
+                          identical(_nativePluginHost, host) &&
+                          host.isCurrent &&
+                          identical(
+                            host.registry.contextFor(entry.key),
+                            plugin,
+                          )) {
+                        showNyxNotice(context, '按钮操作未完成，请重试', isError: true);
+                      }
+                    }
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (buttons.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: SingleChildScrollView(
+                  key: const ValueKey('plugin-script-buttons'),
+                  scrollDirection: Axis.horizontal,
+                  child: Row(spacing: 8, children: buttons),
+                ),
+              ),
+            KeyedSubtree(
+              key: const ValueKey('chat-plugin-composer-panels'),
+              child: panels,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   void _clearNativeRuntimeChanges() {
     unawaited(_nativeRuntimeChanges?.cancel());
     _nativeRuntimeChanges = null;
@@ -2060,15 +2146,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         onCancel: _clearBatchSelection,
                       )
                     : null,
-                pluginPanel: ChatPageComposerPanels(
-                  model: model,
-                  ready: _ready,
-                  canChangeModel: permissions?.canChangeModel ?? true,
-                  pluginExecutionController: _pluginExecutionController,
-                  nativeCardScript: contributionComposer,
-                  cardSessionPort: _cardSessionPort,
-                  onOpenGroupSettings: () => unawaited(_openGroupSettings()),
-                  onOpenPluginSettings: _openSessionPlugins,
+                pluginPanel: _withNativeScriptButtons(
+                  ChatPageComposerPanels(
+                    model: model,
+                    ready: _ready,
+                    canChangeModel: permissions?.canChangeModel ?? true,
+                    pluginExecutionController: _pluginExecutionController,
+                    nativeCardScript: contributionComposer,
+                    cardSessionPort: _cardSessionPort,
+                    onOpenGroupSettings: () => unawaited(_openGroupSettings()),
+                    onOpenPluginSettings: _openSessionPlugins,
+                  ),
                 ),
               ),
             ),
