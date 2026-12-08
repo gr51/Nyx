@@ -1093,6 +1093,45 @@ function installHelper(installScope) {
     if (selectedAudio?.type === type) { selectedAudio.settings = settings; applyAudioSettings(settings); }
     return true;
   });
+  const runSlash = async raw => {
+    let pipe = '';
+    for (const line of raw.split('\n')) {
+      const command = line.trim();
+      if (!command) continue;
+      if (!command.startsWith('/')) fail('invalid');
+      const space = command.indexOf(' ');
+      const name = (space < 0 ? command.slice(1) : command.slice(1, space)).toLowerCase();
+      const argument = (space < 0 ? '' : command.slice(space + 1)).replaceAll('{{pipe}}', pipe).trim();
+      if (name === 'setvar' || name === 'setglobalvar' || name === 'setchatvar') {
+        const index = argument.indexOf('=');
+        if (index <= 0) fail('invalid');
+        const key = argument.slice(0, index).trim();
+        const type = name === 'setglobalvar' ? 'global' : 'chat';
+        const current = await api.getVariables({type});
+        await api.replaceVariables({...current, [key]: argument.slice(index + 1)}, {type});
+        pipe = argument.slice(index + 1);
+      } else if (name === 'getvar' || name === 'getglobalvar' || name === 'listvar') {
+        const type = name === 'getglobalvar' ? 'global' : 'chat';
+        const values = await api.getVariables({type});
+        pipe = name === 'listvar' ? Object.keys(values).join(' ') : (values[argument] == null ? '' : String(values[argument]));
+      } else if (name === 'flushvar') {
+        await api.replaceVariables({}, {type: 'chat'});
+        pipe = '';
+      } else if (name === 'delvar') {
+        await api.deleteVariable(argument, {type: 'chat'});
+        pipe = '';
+      } else if (name === 'echo' || name === 'pass') {
+        pipe = argument;
+      } else if (name === 'send' || name === 'message' || name === 'sys' || name === 'comment') {
+        await api.createChatMessages([{role: name === 'send' ? 'user' : name === 'message' ? 'assistant' : 'system',
+          message: argument, is_hidden: name === 'comment'}]);
+        pipe = '';
+      } else {
+        fail('unsupported');
+      }
+    }
+    return pipe;
+  };
   const api = {
     ...author.api,
     getTavernHelperVersion: () => { check(); return '1.0.0'; },
@@ -1724,6 +1763,16 @@ function installHelper(installScope) {
         if (current != null) values = {...values, ...jsonRecord(current)};
       }
       return values;
+    },
+    triggerSlash: async (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
+      return runSlash(args[0]);
+    },
+    triggerSlashWithResult: async (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
+      return {pipe: await runSlash(args[0])};
     },
     getLorebookSettings: async () => {
       check();
