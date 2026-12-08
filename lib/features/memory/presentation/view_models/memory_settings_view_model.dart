@@ -48,6 +48,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
   bool _retrying = false;
   bool _hasSessionOverride = false;
   String? _loadError;
+  String? _characterLoadError;
   _MemoryWrite? get _pendingWrite =>
       _writeOwners.values.where((write) => write.failed).firstOrNull;
   MemorySettings _settings = const MemorySettings();
@@ -84,8 +85,10 @@ final class MemorySettingsViewModel extends ChangeNotifier
       error == null;
   bool get canEditInjection => _canEdit && showsInjectionSettings;
   bool get canEditEntries => _canEdit && isSession;
-  bool get canEditCharacterEntries => _canEdit && supportsCharacterMemory;
+  bool get canEditCharacterEntries =>
+      _canEdit && supportsCharacterMemory && _characterLoadError == null;
   String? get error => _pendingWrite?.failure ?? _loadError;
+  String? get characterLoadError => _characterLoadError;
   bool get hasPendingRetry => _pendingWrite != null;
   bool get hasUnresolvedSave => hasPendingRetry || _summarySaveFailed;
   bool get hasWritesInFlight =>
@@ -117,6 +120,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
     }
     _loading = true;
     _loadError = null;
+    _characterLoadError = null;
     _notify();
     try {
       await _writes;
@@ -143,13 +147,20 @@ final class MemorySettingsViewModel extends ChangeNotifier
         }
       }
       if (supportsCharacterMemory) {
-        _characterEntries = List.unmodifiable(
-          await (repository as CharacterMemoryRepository).loadCharacterEntries(
-            characterId!,
-          ),
-        );
+        try {
+          _characterEntries = List.unmodifiable(
+            await (repository as CharacterMemoryRepository)
+                .loadCharacterEntries(characterId!),
+          );
+          _characterLoadError = null;
+        } catch (_) {
+          // 角色跨会话记忆读取失败时仅隔离该分区，不阻塞会话条目、注入设置与摘要。
+          _characterEntries = const [];
+          _characterLoadError = '读取角色跨会话记忆失败。';
+        }
       } else {
         _characterEntries = const [];
+        _characterLoadError = null;
       }
       _hasData = true;
     } catch (_) {
@@ -157,6 +168,38 @@ final class MemorySettingsViewModel extends ChangeNotifier
       _loadError = isSession ? '读取会话记忆失败。' : '读取记忆设置失败。';
     } finally {
       _loading = false;
+      _notify();
+    }
+  }
+
+  /// 独立重试读取角色跨会话记忆，不影响会话条目与注入设置。
+  Future<void> reloadCharacterEntries() async {
+    final charId = characterId;
+    final repository = _repository;
+    if (_disposed ||
+        _retired ||
+        _loading ||
+        !supportsCharacterMemory ||
+        charId == null ||
+        repository is! CharacterMemoryRepository ||
+        _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
+      return;
+    }
+    try {
+      await _writes;
+      if (_disposed ||
+          _retired ||
+          _writeOwners.containsKey(_MemoryWriteScope.characterEntries)) {
+        return;
+      }
+      _characterEntries = List.unmodifiable(
+        await repository.loadCharacterEntries(charId),
+      );
+      _characterLoadError = null;
+    } catch (_) {
+      _characterEntries = const [];
+      _characterLoadError = '读取角色跨会话记忆失败。';
+    } finally {
       _notify();
     }
   }

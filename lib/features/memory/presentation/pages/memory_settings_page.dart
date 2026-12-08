@@ -826,7 +826,17 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           ),
         ),
         const SizedBox(height: 8),
-        if (entries.isEmpty)
+        if (model.characterLoadError case final loadError?)
+          NyxNoticeBanner(
+            message: loadError,
+            actions: [
+              TextButton(
+                onPressed: model.reloadCharacterEntries,
+                child: const Text('重新读取'),
+              ),
+            ],
+          )
+        else if (entries.isEmpty)
           const Card(
             child: NyxEmptyNote(
               '还没有角色跨会话记忆',
