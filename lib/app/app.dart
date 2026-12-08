@@ -250,6 +250,11 @@ class _NyxAppState extends State<NyxApp> {
       tokenizerProvider: widget.tokenizerProvider,
     );
     unawaited(_seedDebugModelConfiguration());
+    if (kDebugMode) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_debugAutoImport()),
+      );
+    }
     final usageLifecycle = _dependencies.usageStatsLifecycle;
     _usageStatsLifecycle = usageLifecycle == null
         ? null
@@ -569,6 +574,18 @@ class _NyxAppState extends State<NyxApp> {
     } else {
       _navigatorKey.currentState?.pushNamed<void>(route);
     }
+  }
+
+  Future<void> _debugAutoImport() async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final marker = File('${directory.path}/debug-auto-import');
+      if (!await marker.exists()) return;
+      await marker.delete();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
+      await _showCharacterImport();
+    } on Object {}
   }
 
   Future<SavedCharacter?> _showCharacterImport() async {
