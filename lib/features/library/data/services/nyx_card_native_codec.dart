@@ -140,16 +140,20 @@ RulePack _decodeRulePack(Object raw) {
   for (final rule in pack.rules) {
     if (rule.conditions.length > 32 ||
         rule.actions.length > 32 ||
-        rule.actions.any(
-          (action) =>
-              !action.writesVariable &&
-              action.type != RuleActionType.emitPromptContribution &&
-              action.type != RuleActionType.emitNotice,
-        ) ||
-        (rule.trigger != RuleTriggerEvent.beforeSend &&
-            rule.actions.any(
-              (action) => action.type == RuleActionType.emitPromptContribution,
-            ))) {
+        rule.actions.any((action) => switch (action.type) {
+          RuleActionType.setVariable ||
+          RuleActionType.incrementVariable ||
+          RuleActionType.clampVariable ||
+          RuleActionType.emitNotice => false,
+          RuleActionType.emitPromptContribution ||
+          RuleActionType.blockSend =>
+            rule.trigger != RuleTriggerEvent.beforeSend,
+          RuleActionType.rewriteOutput =>
+            rule.trigger != RuleTriggerEvent.afterReply,
+          RuleActionType.insertMessage =>
+            rule.trigger == RuleTriggerEvent.beforeSend,
+          RuleActionType.requestGeneration => true,
+        })) {
       throw const FormatException('原生角色卡规则使用了尚未支持的事件或动作');
     }
   }

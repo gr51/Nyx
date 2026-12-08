@@ -292,6 +292,21 @@ class ChatPageSessionDrawer extends StatelessWidget {
                       () => confirmReadableExport(context),
                     )
                   : null,
+              onExportCardState: model != null && session != null
+                  ? () {
+                      final exported = model.exportCardStateJson();
+                      if (exported != null) {
+                        showCardStateExportDialog(context, exported);
+                      }
+                    }
+                  : null,
+              onImportCardState:
+                  model != null && session != null && model.canEditMessages
+                  ? () => showCardStateImportDialog(
+                      context,
+                      model.importCardStateJson,
+                    )
+                  : null,
               error: transfer.error,
             ),
       onClose: onClose,

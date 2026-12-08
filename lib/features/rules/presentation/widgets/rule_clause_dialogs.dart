@@ -160,6 +160,17 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
               ? _schema()
               : null,
         ),
+        RuleActionType.blockSend => RuleAction.blockSend(
+          reason: content.trim().isEmpty ? '已被规则阻止发送' : content.trim(),
+        ),
+        RuleActionType.rewriteOutput => RuleAction.rewriteOutput(
+          find: target.isEmpty ? null : target,
+          replacement: content,
+        ),
+        RuleActionType.insertMessage => RuleAction.insertMessage(
+          role: target.isEmpty ? 'system' : target,
+          content: content,
+        ),
       };
       RulePack(
         id: 'validate',
@@ -208,10 +219,18 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
             RuleActionType.values,
             (value) => setState(() => _type = value),
           ),
-          if (variableAction || _type == RuleActionType.emitPromptContribution)
+          if (variableAction ||
+              _type == RuleActionType.emitPromptContribution ||
+              _type == RuleActionType.rewriteOutput ||
+              _type == RuleActionType.insertMessage)
             _fields.field(
               'target',
-              variableAction ? '变量键' : '片段标识',
+              switch (_type) {
+                RuleActionType.emitPromptContribution => '片段标识',
+                RuleActionType.rewriteOutput => '待替换文本（留空则整段替换）',
+                RuleActionType.insertMessage => '角色（system/assistant/user）',
+                _ => '变量键',
+              },
               initial: action?.target ?? '',
             ),
           if (_type != RuleActionType.clampVariable)
@@ -220,6 +239,8 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
               switch (_type) {
                 RuleActionType.setVariable => '值（支持 JSON）',
                 RuleActionType.incrementVariable => '增量',
+                RuleActionType.blockSend => '拦截提示',
+                RuleActionType.rewriteOutput => '替换内容',
                 _ => '内容',
               },
               initial: action?.type == RuleActionType.setVariable

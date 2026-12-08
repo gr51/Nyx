@@ -32,6 +32,9 @@ enum RuleActionType {
   emitPromptContribution,
   emitNotice,
   requestGeneration,
+  blockSend,
+  rewriteOutput,
+  insertMessage,
 }
 
 /// 规则触发的生成请求模式。
@@ -112,6 +115,17 @@ final class RuleAction {
          generationOutput: output,
          generationSchema: jsonSchema,
        );
+
+  const RuleAction.blockSend({required String reason})
+    : this(type: RuleActionType.blockSend, value: reason);
+
+  const RuleAction.rewriteOutput({String? find, required String replacement})
+    : this(type: RuleActionType.rewriteOutput, target: find, value: replacement);
+
+  const RuleAction.insertMessage({
+    String role = 'system',
+    required String content,
+  }) : this(type: RuleActionType.insertMessage, target: role, value: content);
 
   final RuleActionType type;
   final String? target;
@@ -275,6 +289,17 @@ final class RulePack {
           RuleActionType.emitNotice => _hasText(action.value),
           RuleActionType.requestGeneration =>
             _hasText(action.value) && action.hasValidGenerationOutput,
+          RuleActionType.blockSend =>
+            action.value == null || action.value is String,
+          RuleActionType.rewriteOutput =>
+            action.value is String &&
+                (action.value as String).length <= 65536 &&
+                (action.target == null || action.target!.isNotEmpty),
+          RuleActionType.insertMessage =>
+            _hasText(action.value) &&
+                (action.value as String).length <= 16384 &&
+                const {'system', 'assistant', 'user'}
+                    .contains(action.target ?? 'system'),
         };
         if (!valid) throw FormatException('规则动作参数无效：${rule.name}');
         freezeRuleValue(action.generationSchema);

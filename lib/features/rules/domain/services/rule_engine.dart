@@ -64,6 +64,32 @@ final class RuleGenerationRequest {
   final Map<String, Object?>? jsonSchema;
 }
 
+/// 规则触发的输出文本改写（字面量替换或整段替换，线性时间无正则回溯）。
+final class RuleOutputRewrite {
+  const RuleOutputRewrite({
+    required this.ruleId,
+    this.find,
+    required this.replacement,
+  });
+
+  final String ruleId;
+  final String? find;
+  final String replacement;
+}
+
+/// 规则触发的追加消息（仅允许 system/assistant/user 角色，受单次求值条数上限约束）。
+final class RuleInsertedMessage {
+  const RuleInsertedMessage({
+    required this.ruleId,
+    required this.role,
+    required this.content,
+  });
+
+  final String ruleId;
+  final String role;
+  final String content;
+}
+
 /// 规则引擎单次执行的确定性结果。
 final class RuleExecutionResult {
   const RuleExecutionResult({
@@ -77,6 +103,9 @@ final class RuleExecutionResult {
     this.eventKey,
     this.duplicateEvent = false,
     this.processedEventKeys = const {},
+    this.blockedSendReason,
+    this.outputRewrites = const [],
+    this.insertedMessages = const [],
   });
 
   final Map<String, Object?> variables;
@@ -89,11 +118,37 @@ final class RuleExecutionResult {
   final String? eventKey;
   final bool duplicateEvent;
   final Set<String> processedEventKeys;
+  final String? blockedSendReason;
+  final List<RuleOutputRewrite> outputRewrites;
+  final List<RuleInsertedMessage> insertedMessages;
 }
 
 /// 确定性原生规则求值器。
 final class RuleEngine {
   const RuleEngine();
+
+  static const int maxInsertedMessagesPerEvaluation = 4;
+  static const int maxRewrittenOutputLength = 65536;
+
+  /// 按声明顺序应用确定性输出改写（字面量替换或整段替换），结果按上限截断。
+  static String applyOutputRewrites(
+    String original,
+    List<RuleOutputRewrite> rewrites,
+  ) {
+    var text = original;
+    for (final rewrite in rewrites) {
+      final find = rewrite.find;
+      if (find == null || find.isEmpty) {
+        text = rewrite.replacement;
+      } else {
+        text = text.replaceAll(find, rewrite.replacement);
+      }
+      if (text.length > maxRewrittenOutputLength) {
+        text = text.substring(0, maxRewrittenOutputLength);
+      }
+    }
+    return text;
+  }
 
   /// 按规则包版本顺序执行声明式变量迁移（重命名、补默认值、移除旧键）并按当前模式钳制。
   ({Map<String, Object?> variables, int version}) migrateVariables(
@@ -167,6 +222,9 @@ final class RuleEngine {
     final rawContributions = <RulePromptContribution>[];
     final notices = <String>[];
     final generationRequests = <RuleGenerationRequest>[];
+    final outputRewrites = <RuleOutputRewrite>[];
+    final insertedMessages = <RuleInsertedMessage>[];
+    String? blockedSendReason;
     final matchedRuleIds = <String>[];
     final diagnostics = <RuleDiagnostic>[];
     final seenOnceIds = Set<String>.from(context.emittedOnceIds);
@@ -195,6 +253,9 @@ final class RuleEngine {
       final candidateContributions = <RulePromptContribution>[];
       final candidateNotices = <String>[];
       final candidateGenerationRequests = <RuleGenerationRequest>[];
+      final candidateRewrites = <RuleOutputRewrite>[];
+      final candidateInserts = <RuleInsertedMessage>[];
+      String? candidateBlockReason;
       var variableActionsValid = true;
 
       // Stage every variable write before evaluating actions that create side
@@ -258,6 +319,42 @@ final class RuleEngine {
                   ),
                 );
               }
+            case RuleActionType.blockSend:
+              if (event != RuleTriggerEvent.beforeSend) break;
+              final reason = action.value;
+              candidateBlockReason ??=
+                  reason is String && reason.trim().isNotEmpty
+                  ? reason.trim()
+                  : '已被规则阻止发送';
+            case RuleActionType.rewriteOutput:
+              if (event != RuleTriggerEvent.afterReply) break;
+              final replacement = action.value;
+              if (replacement is String &&
+                  replacement.length <= maxRewrittenOutputLength) {
+                candidateRewrites.add(
+                  RuleOutputRewrite(
+                    ruleId: rule.id,
+                    find: action.target,
+                    replacement: replacement,
+                  ),
+                );
+              }
+            case RuleActionType.insertMessage:
+              if (event == RuleTriggerEvent.beforeSend) break;
+              final content = action.value;
+              final role = action.target ?? 'system';
+              if (content is String &&
+                  content.trim().isNotEmpty &&
+                  content.length <= 16384 &&
+                  const {'system', 'assistant', 'user'}.contains(role)) {
+                candidateInserts.add(
+                  RuleInsertedMessage(
+                    ruleId: rule.id,
+                    role: role,
+                    content: content,
+                  ),
+                );
+              }
           }
         }
       }
@@ -268,6 +365,15 @@ final class RuleEngine {
         rawContributions.addAll(candidateContributions);
         notices.addAll(candidateNotices);
         generationRequests.addAll(candidateGenerationRequests);
+        outputRewrites.addAll(candidateRewrites);
+        if (blockedSendReason == null && candidateBlockReason != null) {
+          blockedSendReason = candidateBlockReason;
+        }
+        final remainingInserts =
+            maxInsertedMessagesPerEvaluation - insertedMessages.length;
+        if (remainingInserts > 0 && candidateInserts.isNotEmpty) {
+          insertedMessages.addAll(candidateInserts.take(remainingInserts));
+        }
       }
     }
 
@@ -291,6 +397,9 @@ final class RuleEngine {
       diagnostics: List.unmodifiable(diagnostics),
       eventKey: eventKey,
       processedEventKeys: Set.unmodifiable(processed),
+      blockedSendReason: blockedSendReason,
+      outputRewrites: List.unmodifiable(outputRewrites),
+      insertedMessages: List.unmodifiable(insertedMessages),
     );
   }
 

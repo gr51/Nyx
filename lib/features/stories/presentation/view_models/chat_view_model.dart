@@ -39,6 +39,7 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart'
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 
+import '../../data/services/nyx_card_state_transfer.dart';
 import '../../domain/services/chat_resource_compiler.dart';
 import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/services/chat_turn_planner.dart';
@@ -2905,6 +2906,38 @@ final class ChatViewModel extends ChangeNotifier
       ),
     );
     return true;
+  }
+
+  /// 导出当前会话的独立版本化 NyxCard 状态（变量表 + 规则分支状态）JSON。
+  String? exportCardStateJson() {
+    final session = currentSession;
+    if (_disposed || session == null) return null;
+    return NyxCardStateTransferCodec.exportJson(session);
+  }
+
+  /// 严格校验并按会话 CAS 导入独立的 NyxCard 状态 JSON。
+  Future<bool> importCardStateJson(String jsonText) async {
+    final session = currentSession;
+    if (_disposed ||
+        session == null ||
+        !canEditMessages ||
+        captureSettings() == null) {
+      return false;
+    }
+    final expectedRevision = session.revision;
+    final updatedStream = NyxCardStateTransferCodec.applyImportJson(
+      session,
+      jsonText,
+    );
+    return saveSessionVariables(
+      session,
+      stream: updatedStream,
+      expectedRevision: expectedRevision,
+      isCurrent: () =>
+          !_disposed &&
+          identical(currentSession, session) &&
+          session.revision == expectedRevision,
+    );
   }
 
   Future<void> refreshActiveVariables() async {

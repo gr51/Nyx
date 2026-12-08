@@ -157,6 +157,18 @@ final class _ChatGenerationFlow {
         isCurrent: () => model._current(attempt),
       );
       if (!model._current(attempt)) return;
+      final blockedReason = attempt.nativeRules?.before.blockedSendReason;
+      if (blockedReason != null) {
+        model._publishNativeRuleNotices(session, [
+          ...?attempt.nativeRules?.before.notices,
+          blockedReason,
+        ]);
+        attempt.restoreDraft();
+        attempt.rollbackAllocation();
+        model._attempt = null;
+        model._notify();
+        return;
+      }
       final compile = await model._promptInputs._prepareResourceCompiler(
         session,
         attempt,

@@ -173,7 +173,16 @@ final class ChatRuleEvaluation {
     final variablesChanged = !_same(overrides, nextVariables);
     final onceChanged = nextOnce.length != once.length;
     final versionChanged = storedVersion < frozenPack.version;
-    if (!variablesChanged && !onceChanged && !versionChanged) {
+    final appendedRecords = _buildInsertedRecords(
+      session,
+      result.insertedMessages,
+      prefix: 'rule:${event.name}:${session.revision}',
+      existingIds: {for (final item in stream.messages) item.id},
+    );
+    if (!variablesChanged &&
+        !onceChanged &&
+        !versionChanged &&
+        appendedRecords.isEmpty) {
       return (
         stateChanged: false,
         notices: result.notices,
@@ -221,6 +230,7 @@ final class ChatRuleEvaluation {
           messages: [
             for (final item in stream.messages)
               if (item.id == updated.id) updated else item,
+            ...appendedRecords,
           ],
           chatMetadata: {
             ...stream.chatMetadata,
@@ -246,6 +256,7 @@ final class ChatRuleEvaluation {
       };
       session.replaceMessageStream(
         stream.copyWith(
+          messages: [...stream.messages, ...appendedRecords],
           chatMetadata: {
             ...stream.chatMetadata,
             metadataKey: oldState['branchVersion'] == 1
@@ -275,6 +286,118 @@ final class ChatRuleEvaluation {
       ...sources,
       ..._applicableOverrides(_selectedState(session.messageStream), sources),
     });
+  }
+
+  /// 导出当前选中候选路径上的规则状态快照（packVersion、规则覆盖变量、onceIds）。
+  static ({
+    int packVersion,
+    Map<String, Object?> variables,
+    List<String> onceIds,
+  })
+  exportRuleState(ChatSession session) {
+    final state = _selectedState(session.messageStream);
+    final sources = session.projectedChatVariables();
+    final overrides = _applicableOverrides(state, sources);
+    final once = _readOnce(state).toList()..sort();
+    return (
+      packVersion: _readPackVersion(state),
+      variables: Map.unmodifiable(overrides),
+      onceIds: List.unmodifiable(once),
+    );
+  }
+
+  /// 构造包含导入会话变量与规则分支状态的新消息流，不直接修改 live session。
+  static ChatMessageStream applyImportedState(
+    ChatMessageStream stream, {
+    required Map<String, Object?> chatVariables,
+    required Map<String, Object?> ruleVariables,
+    required List<String> onceIds,
+    required int packVersion,
+  }) {
+    final normalizedChatVars = VariableValues(chatVariables).entries;
+    final normalizedRuleVars = VariableValues(ruleVariables).entries;
+    final sortedOnce = onceIds.toSet().toList()..sort();
+    if (sortedOnce.length > 4096) {
+      throw const FormatException('规则去重状态超出预算');
+    }
+    final nextSources = <String, Object?>{
+      for (final key in normalizedRuleVars.keys)
+        if (normalizedChatVars.containsKey(key)) key: normalizedChatVars[key],
+    };
+    final oldState = _asMap(stream.chatMetadata[metadataKey]);
+    final anchor = _latestActiveAssistantAnchor(stream);
+    if (anchor != null) {
+      final message = anchor.record;
+      final candidateIndex = message.swipeId;
+      final branch = <String, Object?>{
+        'path': anchor.path,
+        'packVersion': packVersion,
+        'variables': normalizedRuleVars,
+        'sources': nextSources,
+        'onceIds': sortedOnce,
+      };
+      final updated = ChatMessageRecord(
+        id: message.id,
+        role: message.role,
+        name: message.name,
+        hidden: message.hidden,
+        mes: message.mes,
+        createdAt: message.createdAt,
+        swipes: message.swipes,
+        candidateIds: message.candidateIds,
+        swipeId: message.swipeId,
+        variables: message.variables,
+        extra: message.extra,
+        swipeInfo: [
+          for (final (index, info) in message.swipeInfo.indexed)
+            if (index == candidateIndex)
+              {...info, metadataKey: branch}
+            else
+              info,
+        ],
+      );
+      return stream.copyWith(
+        messages: [
+          for (final item in stream.messages)
+            if (item.id == updated.id) updated else item,
+        ],
+        chatMetadata: {
+          ...stream.chatMetadata,
+          'variables': normalizedChatVars,
+          metadataKey: {
+            ...oldState,
+            'packVersion': packVersion,
+            'variables': normalizedRuleVars,
+            'onceIds': sortedOnce,
+            'branchVersion': 1,
+            'legacy': oldState['branchVersion'] == 1
+                ? _asMap(oldState['legacy'])
+                : oldState,
+          },
+        },
+      );
+    }
+    final rootState = <String, Object?>{
+      'packVersion': packVersion,
+      'variables': normalizedRuleVars,
+      'sources': nextSources,
+      'onceIds': sortedOnce,
+    };
+    return stream.copyWith(
+      chatMetadata: {
+        ...stream.chatMetadata,
+        'variables': normalizedChatVars,
+        metadataKey: oldState['branchVersion'] == 1
+            ? {
+                ...oldState,
+                'packVersion': packVersion,
+                'variables': normalizedRuleVars,
+                'onceIds': sortedOnce,
+                'legacy': rootState,
+              }
+            : {...oldState, ...rootState},
+      },
+    );
   }
 
   VariableSnapshot promptSnapshot(
@@ -392,8 +515,44 @@ final class ChatRuleEvaluation {
     final once = {...acceptedOnce, ...result.newlyEmittedOnceIds}.toList()
       ..sort();
     if (once.length > 4096) throw const FormatException('规则去重状态超出预算');
+    final rewrittenText = result.outputRewrites.isEmpty
+        ? message.mes
+        : RuleEngine.applyOutputRewrites(message.mes, result.outputRewrites);
+    final rewrittenSwipes = rewrittenText == message.mes
+        ? message.swipes
+        : [
+            for (final (index, swipe) in message.swipes.indexed)
+              if (index == candidateIndex) rewrittenText else swipe,
+          ];
+    final effectiveMessage = rewrittenText == message.mes
+        ? message
+        : ChatMessageRecord(
+            id: message.id,
+            role: message.role,
+            name: message.name,
+            hidden: message.hidden,
+            mes: rewrittenText,
+            createdAt: message.createdAt,
+            swipes: rewrittenSwipes,
+            candidateIds: message.candidateIds,
+            swipeId: message.swipeId,
+            variables: message.variables,
+            extra: message.extra,
+            swipeInfo: message.swipeInfo,
+          );
+    final effectiveStream = rewrittenText == message.mes
+        ? stream
+        : stream.copyWith(
+            messages: [
+              for (final item in stream.messages)
+                if (item.id == effectiveMessage.id) effectiveMessage else item,
+            ],
+          );
+    final effectivePath = rewrittenText == message.mes
+        ? path
+        : _pathsThrough(session, effectiveStream, turnIndex).canonical;
     final branch = <String, Object?>{
-      'path': path,
+      'path': effectivePath,
       'packVersion': pack.version,
       'variables': variables,
       'sources': {
@@ -403,21 +562,27 @@ final class ChatRuleEvaluation {
       'onceIds': once,
     };
     final updated = ChatMessageRecord(
-      id: message.id,
-      role: message.role,
-      name: message.name,
-      hidden: message.hidden,
-      mes: message.mes,
-      createdAt: message.createdAt,
-      swipes: message.swipes,
-      candidateIds: message.candidateIds,
-      swipeId: message.swipeId,
-      variables: message.variables,
-      extra: message.extra,
+      id: effectiveMessage.id,
+      role: effectiveMessage.role,
+      name: effectiveMessage.name,
+      hidden: effectiveMessage.hidden,
+      mes: effectiveMessage.mes,
+      createdAt: effectiveMessage.createdAt,
+      swipes: effectiveMessage.swipes,
+      candidateIds: effectiveMessage.candidateIds,
+      swipeId: effectiveMessage.swipeId,
+      variables: effectiveMessage.variables,
+      extra: effectiveMessage.extra,
       swipeInfo: [
-        for (final (index, info) in message.swipeInfo.indexed)
+        for (final (index, info) in effectiveMessage.swipeInfo.indexed)
           if (index == candidateIndex) {...info, metadataKey: branch} else info,
       ],
+    );
+    final appendedRecords = _buildInsertedRecords(
+      session,
+      result.insertedMessages,
+      prefix: 'rule:${turn.id}:$candidateIndex',
+      existingIds: {for (final item in effectiveStream.messages) item.id},
     );
     final oldState = _asMap(stream.chatMetadata[metadataKey]);
     // 最终发布门与持久会话授权同刻复核，过期授权不写入规则状态。
@@ -425,13 +590,14 @@ final class ChatRuleEvaluation {
       return const [];
     }
     session.replaceMessageStream(
-      stream.copyWith(
+      effectiveStream.copyWith(
         messages: [
-          for (final item in stream.messages)
+          for (final item in effectiveStream.messages)
             if (item.id == updated.id) updated else item,
+          ...appendedRecords,
         ],
         chatMetadata: {
-          ...stream.chatMetadata,
+          ...effectiveStream.chatMetadata,
           // 保留旧调用者读取的字段；新求值以候选记录为准。
           metadataKey: {
             ...oldState,
@@ -447,6 +613,48 @@ final class ChatRuleEvaluation {
       ),
     );
     return List<String>.unmodifiable([...before.notices, ...result.notices]);
+  }
+
+  static List<ChatMessageRecord> _buildInsertedRecords(
+    ChatSession session,
+    List<RuleInsertedMessage> inserted, {
+    required String prefix,
+    required Set<String> existingIds,
+  }) {
+    if (inserted.isEmpty) return const [];
+    final now = DateTime.now().toUtc();
+    final records = <ChatMessageRecord>[];
+    for (final (index, item) in inserted.indexed) {
+      final id = '$prefix:$index';
+      if (existingIds.contains(id)) continue;
+      final role = switch (item.role) {
+        'user' => ChatMessageRole.user,
+        'assistant' => ChatMessageRole.assistant,
+        _ => ChatMessageRole.system,
+      };
+      final name = switch (role) {
+        ChatMessageRole.assistant => session.character.name,
+        ChatMessageRole.user => session.persona?.name ?? 'User',
+        ChatMessageRole.system => 'System',
+      };
+      records.add(
+        ChatMessageRecord(
+          id: id,
+          role: role,
+          name: name,
+          hidden: false,
+          mes: item.content,
+          createdAt: now,
+          swipes: [item.content],
+          candidateIds: ['candidate-$id-0'],
+          swipeId: 0,
+          variables: const [{}],
+          extra: {'source': 'nyx_rule', 'ruleId': item.ruleId},
+          swipeInfo: const [{}],
+        ),
+      );
+    }
+    return records;
   }
 
   static int _readPackVersion(Map<String, Object?> state) {
