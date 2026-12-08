@@ -7,6 +7,7 @@ function installHelper(installScope) {
   if (!transport || typeof transport.request !== 'function') fail('unsupported');
   const chatSdk = window.Nyx?.chat;
   const regexSdk = window.Nyx?.regex;
+  const presetSdk = window.Nyx?.preset;
   const author = installScope();
   let closed = false, pending = 0;
   const check = () => { if (closed) fail('closed'); };
@@ -55,6 +56,97 @@ function installHelper(installScope) {
     textValue(value, 256);
     if (!value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
     return value;
+  };
+  const requirePresetSdk = (...methods) => {
+    check();
+    if (!presetSdk || methods.some(method => typeof presetSdk[method] !== 'function')) fail('unsupported');
+  };
+  const presetContent = (value, name) => {
+    record(value);
+    const active = new Set();
+    let nodes = 0;
+    const validate = (item, depth) => {
+      if (++nodes > 8000 || depth > 24) fail('invalid');
+      if (item === null || typeof item === 'string' || typeof item === 'boolean') return;
+      if (typeof item === 'number') {
+        if (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item)) fail('invalid');
+        return;
+      }
+      if (!item || typeof item !== 'object' || active.has(item)) fail('invalid');
+      const array = Array.isArray(item), keys = Reflect.ownKeys(item);
+      if (array) {
+        if (keys.length !== item.length + 1 || keys.some(key => typeof key !== 'string' ||
+            key !== 'length' && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= item.length))) fail('invalid');
+      } else exactOptions(item, Object.keys(item));
+      active.add(item);
+      for (const key of keys) {
+        if (array && key === 'length') continue;
+        const descriptor = Object.getOwnPropertyDescriptor(item, key);
+        if (!descriptor.enumerable || !hasOwn(descriptor, 'value') ||
+            ['__proto__', 'prototype', 'constructor'].includes(key)) fail('invalid');
+        validate(descriptor.value, depth + 1);
+      }
+      active.delete(item);
+    };
+    validate(value, 0);
+    if (hasOwn(value, 'name')) {
+      resourceName(value.name);
+      if (name !== undefined && name !== 'in_use' && value.name !== name) fail('invalid');
+    }
+    if (hasOwn(value, 'revision') && (!Number.isSafeInteger(value.revision) || value.revision < 0)) fail('invalid');
+    return clone(value);
+  };
+  const presetCatalog = async (...methods) => {
+    requirePresetSdk('catalog', ...methods);
+    const catalog = await presetSdk.catalog();
+    check();
+    if (catalog == null) return null;
+    record(catalog);
+    if (catalog.revision == null || catalog.items == null) return null;
+    if (!Number.isSafeInteger(catalog.revision) || catalog.revision < 0 || !Array.isArray(catalog.items)) fail('invalid');
+    const snapshot = presetContent(catalog);
+    for (const item of snapshot.items) {
+      record(item);
+      if (item.name == null || item.id == null || item.revision == null) return null;
+      resourceName(item.name);
+      textValue(item.id, 256);
+      if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('invalid');
+    }
+    return snapshot;
+  };
+  const presetRequest = async (method, name) => {
+    try { return (await request(method, {name: resourceName(name)})) ?? null; }
+    catch (error) {
+      if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
+      throw error;
+    }
+  };
+  const readPreset = async (name = 'in_use') => {
+    const value = await presetRequest('preset.get', name);
+    return value == null ? null : presetContent(value);
+  };
+  const presetTarget = async (catalog, name) => {
+    if (!catalog) return null;
+    if (name === 'in_use') {
+      const current = await readPreset(name);
+      if (current?.name == null) return null;
+      name = resourceName(current.name);
+    }
+    const matches = catalog.items.filter(item => item.name === name);
+    if (matches.length > 1) fail('conflict');
+    return matches[0] ?? null;
+  };
+  const writePreset = async (method, name, preset, revision) => {
+    requirePresetSdk(method);
+    if (hasOwn(preset, 'name') && preset.name !== name) fail('invalid');
+    const result = method === 'update' ? await presetSdk.update(name, preset, revision) : await presetSdk.create(name, preset);
+    check();
+    return result == null ? null : record(result);
+  };
+  const selectPreset = async args => {
+    check();
+    if (args.length !== 1) fail('invalid');
+    return presetRequest('preset.session', args[0]);
   };
   const resourceData = async (method, name = 'current') => {
     try {
@@ -327,10 +419,90 @@ function installHelper(installScope) {
       const catalog = await request('persona.catalog');
       return request('persona.delete', {name, expectedRevision: catalog.revision});
     },
-    getPreset: (name = 'in_use') => request('preset.get', {name}),
-    getLoadedPresetName: async () => (await request('preset.get')).name,
-    getPresetNames: () => request('preset.names'),
-    loadPreset: name => request('preset.session', {name}),
+    getPreset: readPreset,
+    getLoadedPresetName: async () => (await readPreset())?.name ?? null,
+    getPresetCatalog: async () => (await presetCatalog())?.items ?? [],
+    getPresetNames: async () => {
+      const names = await request('preset.names');
+      if (names == null) return [];
+      if (!Array.isArray(names)) fail('invalid');
+      return Array.from(names, resourceName);
+    },
+    createPreset: async (name, preset) => {
+      check();
+      resourceName(name);
+      const content = presetContent(preset, name);
+      const catalog = await presetCatalog('create');
+      if (!catalog) return null;
+      if (name === 'in_use' || await presetTarget(catalog, name)) return false;
+      return await writePreset('create', name, content) == null ? null : true;
+    },
+    createOrReplacePreset: async (name, preset) => {
+      check();
+      resourceName(name);
+      const content = presetContent(preset, name), catalog = await presetCatalog();
+      if (!catalog) return null;
+      const current = await presetTarget(catalog, name);
+      if (name === 'in_use' && !current) return null;
+      const result = await writePreset(current ? 'update' : 'create', current?.name ?? name, content, catalog.revision);
+      return result == null ? null : !current;
+    },
+    replacePreset: async (name, preset) => {
+      check();
+      resourceName(name);
+      const content = presetContent(preset, name), catalog = await presetCatalog('update');
+      const current = await presetTarget(catalog, name);
+      if (!current) return null;
+      if (await writePreset('update', current.name, content, catalog.revision) == null) return null;
+    },
+    updatePresetWith: async (name, updater) => {
+      check();
+      resourceName(name);
+      if (typeof updater !== 'function') fail('invalid');
+      const catalog = await presetCatalog('update'), current = await presetTarget(catalog, name);
+      if (!current) return null;
+      const previous = await readPreset(current.name);
+      if (!previous) return null;
+      const next = await updater(previous);
+      check();
+      const content = presetContent(next, current.name);
+      return await writePreset('update', current.name, content, catalog.revision) == null ? null : clone(content);
+    },
+    deletePreset: async name => {
+      check();
+      resourceName(name);
+      if (name === 'in_use') fail('invalid');
+      const catalog = await presetCatalog('delete'), current = await presetTarget(catalog, name);
+      if (!catalog) return null;
+      if (!current) return false;
+      const result = await presetSdk.delete(current.name);
+      check();
+      if (result == null) return null;
+      if (typeof result !== 'boolean') fail('invalid');
+      return result;
+    },
+    renamePreset: async (name, nextName) => {
+      check();
+      resourceName(name);
+      resourceName(nextName);
+      if (name === 'in_use' || nextName === 'in_use') fail('invalid');
+      const catalog = await presetCatalog('update'), current = await presetTarget(catalog, name);
+      if (!catalog) return null;
+      if (!current) return false;
+      if (name === nextName) return true;
+      if (await presetTarget(catalog, nextName)) return false;
+      const previous = await readPreset(name);
+      if (!previous) return null;
+      const content = presetContent({...previous, name: nextName});
+      const result = await presetSdk.update(name, content, catalog.revision);
+      check();
+      if (result == null) return null;
+      record(result);
+      return true;
+    },
+    setDefaultPreset: (...args) => selectPreset(args),
+    setPreset: (...args) => selectPreset(args),
+    loadPreset: (...args) => selectPreset(args),
     getWorldbook: async name => (await request('worldbook.get', {name})).entries,
     replaceWorldbook: async (name, entries) => {
       const current = await request('worldbook.get', {name});
