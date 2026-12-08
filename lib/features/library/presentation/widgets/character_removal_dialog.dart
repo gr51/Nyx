@@ -1,4 +1,4 @@
-// 确认只从角色库移除，保留聊天历史并提供失败重试。
+// 确认移除角色及其关联会话和插件状态，并提供角色移除失败重试。
 import 'package:material_ui/material_ui.dart';
 import '../view_models/library_view_model.dart';
 
@@ -14,7 +14,7 @@ class CharacterRemovalDialog extends StatelessWidget {
       child: AlertDialog(
         title: Text('移除「$name」？'), scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('仅从角色库移除，已有会话及聊天记录会保留。'),
+          const Text('将移除角色，并删除该角色的会话、聊天记录及插件会话状态。'),
           if (viewModel.removalFailed)
             Padding(
               padding: const EdgeInsets.only(top: 12),

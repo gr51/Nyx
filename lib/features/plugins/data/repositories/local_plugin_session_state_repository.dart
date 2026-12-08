@@ -219,6 +219,73 @@ final class LocalPluginSessionStateRepository
     await _write(scope, const {}, deletes: {key}, isCurrent: isCurrent);
   }
 
+  Future<void> deleteForSessions(Set<String> sessionIds) async {
+    if (sessionIds.isEmpty) return;
+    final targets = Set<String>.of(sessionIds);
+    final pendingOperations = _pendingOperations.toList();
+    final settled = Completer<void>();
+    _pendingOperations.add(settled.future);
+    try {
+      await Future.wait(pendingOperations);
+      final root = await _root(create: false);
+      if (await FileSystemEntity.type(root.path, followLinks: false) ==
+          FileSystemEntityType.notFound) {
+        return;
+      }
+      final scopes = <PluginStateScope>[];
+      Object? firstError;
+      StackTrace? firstStackTrace;
+      await for (final entry in root.list(followLinks: false)) {
+        if (entry is! File) continue;
+        final name = entry.uri.pathSegments.last;
+        if (!name.endsWith('.json')) continue;
+        try {
+          final bytes = await _bytes(root, name);
+          if (bytes == null) continue;
+          final document = jsonDecode(utf8.decode(bytes));
+          if (document is! Map || !targets.contains(document['sessionId'])) {
+            continue;
+          }
+          final scope = PluginStateScope(
+            sessionId: document['sessionId'] as String,
+            pluginId: document['pluginId'] as String,
+            digest: document['digest'] as String,
+          );
+          if (_name(scope) != name) {
+            throw const PluginStateException(PluginStateIssue.corrupt);
+          }
+          scopes.add(scope);
+        } catch (error, stackTrace) {
+          firstError ??= error;
+          firstStackTrace ??= stackTrace;
+        }
+      }
+      await Future.wait<void>([
+        for (final scope in scopes)
+          _run(scope, false, (root, name, path) async {
+            if (root == null) return;
+            final bytes = await _bytes(root, name);
+            if (bytes != null) {
+              PluginSessionStateCodec.decode(bytes, scope);
+              await _directoryAsync(root);
+              await File.fromUri(root.uri.resolve(name)).delete();
+            }
+            _advanceGeneration(path, null);
+          }),
+      ]);
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStackTrace!);
+      }
+    } on PluginStateException {
+      rethrow;
+    } catch (_) {
+      _unavailable();
+    } finally {
+      _pendingOperations.remove(settled.future);
+      settled.complete();
+    }
+  }
+
   @override
   Future<PluginStateSnapshot> compareAndSet(
     PluginStateScope scope,

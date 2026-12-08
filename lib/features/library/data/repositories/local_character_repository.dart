@@ -1,5 +1,7 @@
 // 以同一角色锁保存卡片、托管素材和变量，协调编辑、导入、删除与读出。
+import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -10,6 +12,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
+import '../../../plugins/data/repositories/local_plugin_session_state_repository.dart';
+import '../../../stories/data/repositories/local_chat_session_repository.dart';
+import '../../../stories/domain/models/chat_session.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
 import '../../../stories/domain/services/variable_document_owner.dart';
 import '../../../stories/domain/models/variable_snapshot.dart';
@@ -1377,7 +1382,48 @@ final class LocalCharacterRepository
   }
 
   @override
-  Future<void> deleteImported(String id) => _deleteImported(id);
+  Future<void> deleteImported(String id) async {
+    await _deleteImported(id);
+    unawaited(_deleteCharacterSessions(id));
+  }
+
+  Future<void> _deleteCharacterSessions(String characterId) async {
+    try {
+      final sessions = LocalChatSessionRepository(
+        documentsDirectory: _documentsDirectory,
+        trashRepository: trashRepository,
+      );
+      final loaded = await sessions.loadAll();
+      final matching = loaded.sessions
+          .where((snapshot) => snapshot.character.id == characterId)
+          .map(ChatSession.fromSnapshot)
+          .toList();
+      final pluginStates = LocalPluginSessionStateRepository(
+        directoryProvider: _documentsDirectory,
+      );
+      await Future.wait<void>([
+        for (final session in matching)
+          sessions.delete(
+            session.snapshot(),
+            savedRevision: session.savedRevision,
+          ),
+        pluginStates.deleteForSessions({
+          for (final session in matching) session.id,
+        }),
+      ]);
+      if (loaded.hasUnreadableRecords) {
+        throw const ChatSessionFailure(ChatSessionFailureKind.load);
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        '角色关联会话及插件状态清理失败',
+        name: 'Nyx.library',
+        level: 1000,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   Future<void> _deleteImported(String id, {bool Function()? isCurrent}) =>
       _exclusive(id, (directory) async {
