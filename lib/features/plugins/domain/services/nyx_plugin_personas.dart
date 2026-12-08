@@ -52,6 +52,8 @@ abstract interface class NyxPluginPersonaPorts {
     NyxPluginAccess access,
     String? idOrName,
   );
+
+  Future<String> importPersonaAvatar(NyxPluginAccess access, Uint8List bytes);
 }
 
 /// 普通插件使用的人设访问门面；session 选择与 global 目录写入分开暴露。
@@ -132,6 +134,12 @@ final class NyxPluginPersonas {
   /// null 让当前会话回退到全局默认人设；其余值只写当前会话的引用。
   Future<Map<String, Object?>?> setSession([String? idOrName]) =>
       _write(() => _owner.setSessionPersona(_access, idOrName));
+
+  /// 导入静态 PNG/JPEG/WebP 字节到托管人设头像仓并返回不可变引用 ID。
+  Future<String> importAvatar(List<int> bytes) {
+    final snapshot = Uint8List.fromList(bytes);
+    return _write(() => _owner.importPersonaAvatar(_access, snapshot));
+  }
 
   Future<T> _write<T>(Future<T> Function() operation) {
     _access._check();

@@ -738,6 +738,9 @@ export function createNyxSdk(transport, legacyGeneration) {
       setSession(idOrName) {
         return mapTask(call('personas.setSession', {idOrName}), readDocument);
       },
+      importAvatar(bytes) {
+        return call('personas.importAvatar', typeof bytes === 'string' ? {base64: bytes} : {bytes});
+      },
     },
     host: {
       info() { return call('host.info'); },
@@ -751,11 +754,15 @@ export function createNyxSdk(transport, legacyGeneration) {
           return mapTask(call('characters.documents.presentation'), readDocument);
         },
         replace(characterId, content, options = {}) {
-          return mapTask(call('characters.documents.replace', {
+          const args = {
             characterId,
             contentBytes: documentBytes(content),
             expectedBytes: documentBytes(options.expected),
-          }), readDocument);
+          };
+          if (options.portraitBytes != null) args.portraitBytes = options.portraitBytes;
+          if (options.portraitBase64 != null) args.portraitBase64 = options.portraitBase64;
+          if (options.expectedSessionRevision != null) args.expectedSessionRevision = options.expectedSessionRevision;
+          return mapTask(call('characters.documents.replace', args), readDocument);
         },
       },
       list() { return mapTask(call('characters.list'), readDocument); },

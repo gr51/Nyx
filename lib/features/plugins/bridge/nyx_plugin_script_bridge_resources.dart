@@ -172,11 +172,18 @@ extension _ScriptResources on NyxPluginScriptBridge {
       case 'characters.documents.replace':
         final content = _decodeResourceContent(args, key: 'contentBytes');
         final expected = _decodeResourceContent(args, key: 'expectedBytes');
+        final portrait = _decodeImageBytes(
+          args,
+          bytesKey: 'portraitBytes',
+          base64Key: 'portraitBase64',
+          required: false,
+        );
         return _encodeResourceDocument(
           await _host.characters.documents.replace(
             _string(args, 'characterId'),
             content,
             expected: expected,
+            portrait: portrait,
             expectedSessionRevision: args.containsKey('expectedSessionRevision')
                 ? _resourceRevision(args, 'expectedSessionRevision') : null,
           ),
@@ -250,4 +257,51 @@ Map<String, Object?> _decodeResourceContent(
     throw _failure('invalid_arguments');
   }
   return _map(ResourceCatalogMapper.decodeJson(value.cast<int>()));
+}
+
+Uint8List? _decodeImageBytes(
+  Map<String, Object?> args, {
+  required String bytesKey,
+  required String base64Key,
+  required bool required,
+}) {
+  final hasBytes = args.containsKey(bytesKey) && args[bytesKey] != null;
+  final hasBase64 = args.containsKey(base64Key) && args[base64Key] != null;
+  if (hasBytes && hasBase64) throw _failure('invalid_arguments');
+  if (hasBytes) {
+    final bytes = _scriptBytes(args[bytesKey]);
+    if (bytes.isEmpty || bytes.length > _ScriptByteTransfers.maxFileBytes) {
+      throw _failure('invalid_arguments');
+    }
+    return Uint8List.fromList(bytes);
+  }
+  if (hasBase64) {
+    final raw = _string(args, base64Key).trim();
+    const maxEncodedLength =
+        ((_ScriptByteTransfers.maxFileBytes + 2) ~/ 3) * 4 + 64;
+    if (raw.isEmpty || raw.length > maxEncodedLength) {
+      throw _failure('invalid_arguments');
+    }
+    var payload = raw;
+    if (raw.startsWith('data:')) {
+      final match = RegExp(
+        r'^data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$',
+        caseSensitive: false,
+      ).firstMatch(raw);
+      if (match == null) throw _failure('invalid_arguments');
+      payload = match.group(1)!;
+    }
+    final Uint8List decoded;
+    try {
+      decoded = base64Decode(payload.replaceAll(RegExp(r'\s+'), ''));
+    } on FormatException {
+      throw _failure('invalid_arguments');
+    }
+    if (decoded.isEmpty || decoded.length > _ScriptByteTransfers.maxFileBytes) {
+      throw _failure('invalid_arguments');
+    }
+    return decoded;
+  }
+  if (required) throw _failure('invalid_arguments');
+  return null;
 }

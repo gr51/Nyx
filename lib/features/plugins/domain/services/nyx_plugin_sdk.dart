@@ -1,6 +1,7 @@
 // 定义 Nyx 原生插件的会话宿主端口、权限租约与槽位运行时注册表。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
@@ -995,6 +996,7 @@ final class NyxPluginHostContext {
       'personas.setDefault': personaOwner,
       'personas.setSession': personaOwner,
       'personas.session': personaOwner,
+      'personas.importAvatar': personaOwner,
       'models.list': _ports is NyxPluginModelPorts,
       'display.message': _ports is NyxPluginDisplayPorts,
       'display.format':

@@ -4,10 +4,13 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'package:nyx/core/platform/bounded_raster_image.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/data/services/nyx_character_import.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_avatar_repository.dart';
 import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
 import 'package:nyx/features/tables/domain/models/table_batch.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
@@ -718,6 +721,24 @@ PlatformException _sanitize(Object error) {
       ResourceCatalogIssue.corrupt => 'invalid_state',
       ResourceCatalogIssue.load ||
       ResourceCatalogIssue.save => 'operation_failed',
+    });
+  }
+  if (error is InvalidRasterImage) return _failure('invalid_arguments');
+  if (error is RasterImageTooLarge) return _failure('response_too_large');
+  if (error is PersonaAvatarException) {
+    return _failure(switch (error.issue) {
+      PersonaAvatarIssue.invalidImage => 'invalid_arguments',
+      PersonaAvatarIssue.tooLarge => 'response_too_large',
+      PersonaAvatarIssue.unavailable => 'unsupported',
+      PersonaAvatarIssue.storage => 'operation_failed',
+    });
+  }
+  if (error is CharacterSaveException) {
+    return _failure(switch (error.issue) {
+      CharacterSaveIssue.invalidDraft => 'invalid_arguments',
+      CharacterSaveIssue.readOnly => 'unsupported',
+      CharacterSaveIssue.conflict => 'resource_conflict',
+      CharacterSaveIssue.unavailable => 'operation_failed',
     });
   }
   if (error is PluginInteractionCancelled) return _failure('cancelled');

@@ -613,6 +613,16 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _encodeJsonDocument(
           _host.personas.setSession(_nullableString(a, 'idOrName')),
         );
+      case 'personas.importAvatar':
+        final bytes = _decodeImageBytes(
+          a,
+          bytesKey: 'bytes',
+          base64Key: 'base64',
+          required: true,
+        )!;
+        final avatarId = await _host.personas.importAvatar(bytes);
+        _check();
+        return avatarId;
       default:
         return _otherData(operation, a);
     }

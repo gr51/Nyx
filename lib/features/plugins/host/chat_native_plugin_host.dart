@@ -6,11 +6,13 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/bounded_raster_image.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/personas/data/services/persona_avatar_store.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/models/persona_limits.dart';
@@ -183,7 +185,9 @@ final class ChatNativePluginHost
     BuiltinNativePluginCatalog? builtinCatalog,
     PluginNetworkTransport? networkTransport,
     this.interactionService,
+    PersonaAvatarStore? personaAvatars,
   }) : plugins = List.unmodifiable(plugins),
+       _personaAvatars = personaAvatars ?? const PersonaAvatarStore(),
        _userFiles = userFiles ?? LocalPluginFileRepository.instance,
        _states = states,
        _packageDownload = packageDownload ?? downloadPluginPackage,
@@ -284,6 +288,7 @@ final class ChatNativePluginHost
   @override
   bool get scriptOwnerAvailable => scriptPorts != null && isCurrent;
 
+  final PersonaAvatarStore _personaAvatars;
   final PluginSessionStateRepository _states;
   final DownloadPluginPackage _packageDownload;
   late final PluginPackageManager _packageManager = PluginPackageManager(
@@ -1672,6 +1677,7 @@ final class ChatNativePluginHost
     String characterId,
     Map<String, Object?> content, {
     required Map<String, Object?> expected,
+    Uint8List? portrait,
   }) async {
     _check(access);
     final repository = characters;
@@ -1680,11 +1686,16 @@ final class ChatNativePluginHost
     }
     final id = await _characterDocumentId(access, characterId);
     _check(access);
+    final normalizedPortrait = portrait == null
+        ? null
+        : await BoundedRasterImage.normalize(portrait);
+    _check(access);
     final saved = await (repository as CharacterDocumentRepository)
         .replaceCardDocument(
           id,
           Uint8List.fromList(utf8.encode(jsonEncode(content))),
           expected: Uint8List.fromList(utf8.encode(jsonEncode(expected))),
+          portrait: normalizedPortrait,
           isCurrent: () {
             _check(access);
             return isCurrent;
@@ -3652,6 +3663,18 @@ final class ChatNativePluginHost
       scope: 'session',
       inherited: persona == null,
     );
+  }
+
+  @override
+  Future<String> importPersonaAvatar(
+    NyxPluginAccess access,
+    Uint8List bytes,
+  ) async {
+    _check(access);
+    if (bytes.isEmpty) throw ArgumentError('头像字节不能为空');
+    final avatarId = await _personaAvatars.importImage(bytes);
+    _check(access);
+    return avatarId;
   }
 
   @override

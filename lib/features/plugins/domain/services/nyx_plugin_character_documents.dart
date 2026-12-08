@@ -31,6 +31,7 @@ abstract interface class NyxPluginCharacterDocumentPorts {
     String characterId,
     Map<String, Object?> content, {
     required Map<String, Object?> expected,
+    Uint8List? portrait,
   });
 }
 
@@ -82,6 +83,7 @@ final class NyxPluginCharacterDocuments {
     String characterId,
     Map<String, Object?> content, {
     required Map<String, Object?> expected,
+    List<int>? portrait,
     int? expectedSessionRevision,
   }) {
     _access._check();
@@ -89,12 +91,14 @@ final class NyxPluginCharacterDocuments {
     // 在进入异步宿主前冻结完整 CAS 输入，不能让排队期间的可变对象改变待写稿。
     final next = _resourceMap(content);
     final before = _resourceMap(expected);
+    final portraitSnapshot = portrait == null ? null : Uint8List.fromList(portrait);
     Future<Map<String, Object?>> write() => _access._call(
       () => _owner.replaceCharacterDocument(
         _access,
         characterId,
         next,
         expected: before,
+        portrait: portraitSnapshot,
       ),
     );
     if (expectedSessionRevision == null) return write();
