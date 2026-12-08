@@ -620,6 +620,7 @@ function installHelper(installScope) {
   };
   const audioModes = ['repeat_one', 'repeat_all', 'shuffle', 'play_one_and_stop'];
   const defaultAudioSettings = {enabled: true, mode: 'repeat_all', muted: false, volume: 100};
+  const audioFileLimit = 8 * 1024 * 1024;
   let audioQueue = Promise.resolve(), audioElement = null, selectedAudio = null, audioRevision = 0, audioIntent = null;
   const audioArguments = (args, minimum, maximum = minimum) => {
     check();
@@ -627,7 +628,8 @@ function installHelper(installScope) {
     return args[0];
   };
   const audioUrl = value => {
-    textValue(value, 1024 * 1024);
+    textValue(value, typeof value === 'string' && /^data:audio\//i.test(value)
+      ? Math.ceil(audioFileLimit / 3) * 4 + 256 : 1024 * 1024);
     if (value !== value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
     if (typeof URL !== 'function') fail('unsupported');
     let parsed;
@@ -1558,9 +1560,25 @@ function installHelper(installScope) {
       if (!state || !state.list.some(entry => entry.url === item.url)) return false;
       return startAudio(type, item, state.settings, revision);
     },
-    audioImport: (...args) => {
-      const type = audioArguments(args, 2), url = audioUrl(args[1]);
-      return changeAudioList(type, [audioItem({url})], false);
+    audioImport: async (...args) => {
+      const type = audioArguments(args, 2), value = args[1];
+      if (typeof value !== 'string' || /^[a-z][a-z\d+.-]*:/i.test(value) && !/^[a-z]:[\\/]/i.test(value)) {
+        const url = audioUrl(textValue(value, 1024 * 1024));
+        return changeAudioList(type, [audioItem({url})], false);
+      }
+      try {
+        const file = await request('file.read', {path: value}), bytes = file?.bytes;
+        if (!Array.isArray(bytes) && !(bytes instanceof Uint8Array) || !bytes.length || bytes.length > audioFileLimit ||
+            bytes.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) return false;
+        const chunks = [];
+        for (let offset = 0; offset < bytes.length; offset += 32768) {
+          chunks.push(String.fromCharCode(...bytes.slice(offset, offset + 32768)));
+        }
+        const mimeType = typeof file.mimeType === 'string' && /^audio\/[a-z\d.+-]+$/i.test(file.mimeType)
+          ? file.mimeType : 'audio/mpeg';
+        const url = `data:${mimeType};base64,${btoa(chunks.join(''))}`;
+        return await changeAudioList(type, [audioItem({url})], false);
+      } catch (_) { return false; }
     },
     getTavernFile: async name => {
       check();
