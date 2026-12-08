@@ -355,6 +355,61 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _encodeJsonDocument(
           _host.scripts.replace(_string(a, 'scriptId'), _list(a, 'trees')),
         );
+      case 'worldbook.create':
+      case 'worldbook.upsert':
+        const fields = {'name', 'entries', 'expectedCatalogRevision'};
+        if (a.keys.any((key) => !fields.contains(key))) {
+          throw _failure('invalid_arguments');
+        }
+        final name = _resourceName(a);
+        final catalogRevision = _resourceRevision(a, 'expectedCatalogRevision');
+        final content = <String, Object?>{
+          'name': name,
+          'entries': [for (final entry in _list(a, 'entries')) _map(entry)],
+        };
+        final current = await _worldbookForWrite(name, catalogRevision);
+        if (operation == 'worldbook.create' && current != null) {
+          throw _failure('resource_conflict');
+        }
+        final NyxPluginResourceDocument document;
+        if (current == null) {
+          document = await _host.resources.create(
+            NyxResourceKind.worldbook,
+            content,
+            scope: NyxResourceScope.global,
+            expectedCatalogRevision: catalogRevision,
+          );
+        } else {
+          document = await _host.resources.update(
+            NyxResourceKind.worldbook,
+            _string(current, 'id'),
+            content,
+            scope: NyxResourceScope.global,
+            expectedRevision: _resourceRevision(current, 'revision'),
+            expectedCatalogRevision: catalogRevision,
+          );
+        }
+        _check();
+        return _encodeResourceDocument(document.toJson());
+      case 'worldbook.delete':
+        if (a.keys.any(
+          (key) => key != 'name' && key != 'expectedCatalogRevision',
+        )) {
+          throw _failure('invalid_arguments');
+        }
+        final name = _resourceName(a);
+        final catalogRevision = _resourceRevision(a, 'expectedCatalogRevision');
+        final current = await _worldbookForWrite(name, catalogRevision);
+        if (current == null) return false;
+        await _host.resources.delete(
+          NyxResourceKind.worldbook,
+          _string(current, 'id'),
+          scope: NyxResourceScope.global,
+          expectedRevision: _resourceRevision(current, 'revision'),
+          expectedCatalogRevision: catalogRevision,
+        );
+        _check();
+        return true;
       case 'preset.catalog':
         if (a.isNotEmpty) throw _failure('invalid_arguments');
         return _encodeResourceDocument(await _presetCatalog());
@@ -365,7 +420,7 @@ extension _ScriptData on NyxPluginScriptBridge {
             a.containsKey('preset') == a.containsKey('presetBytes')) {
           throw _failure('invalid_arguments');
         }
-        final name = _presetName(a);
+        final name = _resourceName(a);
         final revision = _resourceRevision(a, 'expectedRevision');
         final Map<String, Object?> content;
         try {
@@ -411,7 +466,7 @@ extension _ScriptData on NyxPluginScriptBridge {
         if (a.keys.any((key) => key != 'name' && key != 'expectedRevision')) {
           throw _failure('invalid_arguments');
         }
-        final name = _presetName(a);
+        final name = _resourceName(a);
         final revision = _resourceRevision(a, 'expectedRevision');
         final current = await _presetForWrite(name, revision);
         if (current == null) return false;
@@ -485,6 +540,23 @@ extension _ScriptData on NyxPluginScriptBridge {
     final document = await value;
     _check();
     return _bytes.encode(utf8.encode(jsonEncode(document)));
+  }
+
+  Future<Map<String, Object?>?> _worldbookForWrite(
+    String name,
+    int expectedCatalogRevision,
+  ) async {
+    final catalog = await _host.resources.catalog(scope: NyxResourceScope.global);
+    _check();
+    if (_resourceRevision(catalog, 'catalogRevision') != expectedCatalogRevision) {
+      throw _failure('resource_conflict');
+    }
+    final matches = _list(catalog, 'resources')
+        .map(_map)
+        .where((item) => item['kind'] == 'worldbook' && item['name'] == name)
+        .toList();
+    if (matches.length > 1) throw _failure('resource_conflict');
+    return matches.firstOrNull;
   }
 
   Future<Map<String, Object?>> _presetCatalog() async {
@@ -757,7 +829,7 @@ NyxVariableScope _scope(Map<String, Object?> a) =>
 NyxPersonaScope _personaScope(Map<String, Object?> a) =>
     NyxPersonaScope.values.byName(_nullableString(a, 'scope') ?? 'global');
 
-String _presetName(Map<String, Object?> args) {
+String _resourceName(Map<String, Object?> args) {
   final name = _string(args, 'name');
   if (name.trim().isEmpty || name.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
     throw _failure('invalid_arguments');

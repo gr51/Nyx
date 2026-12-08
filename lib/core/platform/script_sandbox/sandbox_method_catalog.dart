@@ -103,6 +103,9 @@ abstract final class SandboxMethodCatalog {
       operation: 'worldbook.replace',
       androidOperation: true,
     ),
+    SandboxMethodDefinition('worldbook.create', androidOperation: true),
+    SandboxMethodDefinition('worldbook.upsert', androidOperation: true),
+    SandboxMethodDefinition('worldbook.delete', androidOperation: true),
     SandboxMethodDefinition(
       'resource.worldbook.entries',
       operation: 'worldbook.entries',

@@ -2959,33 +2959,38 @@ final class ChatNativePluginHost
     checkCurrent: _check,
   );
 
-  Future<void> _checkGlobalPresetName(
+  Future<void> _checkGlobalResourceName(
     NyxPluginAccess access,
+    NyxResourceKind kind,
     Map<String, Object?> content,
     int expectedCatalogRevision, {
     String? id,
   }) async {
     _check(access);
+    final label = kind == NyxResourceKind.preset ? '预设' : '世界书';
     if (expectedCatalogRevision < 0 ||
         expectedCatalogRevision > ResourceCatalogLimits.revision) {
-      throw ArgumentError('预设目录修订无效');
+      throw ArgumentError('$label目录修订无效');
     }
     final repository = model.resources;
     if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
     final catalog = await repository.load();
     _check(access);
+    final resources = kind == NyxResourceKind.preset
+        ? catalog.presets
+        : catalog.worldbooks;
     final current = id == null
         ? null
-        : catalog.presets.where((preset) => preset.id == id).firstOrNull;
+        : resources.where((resource) => resource.id == id).firstOrNull;
     if (catalog.revision != expectedCatalogRevision ||
         (id != null && current == null)) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
     final name = content.containsKey('name') ? content['name'] : current?.name;
     if (name is! String || !ResourceCatalogLimits.validStoredLabel(name)) {
-      throw ArgumentError('预设名称无效');
+      throw ArgumentError('$label名称无效');
     }
-    if (catalog.presets.any((preset) => preset.id != id && preset.name == name)) {
+    if (resources.any((resource) => resource.id != id && resource.name == name)) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
   }
@@ -3019,8 +3024,14 @@ final class ChatNativePluginHost
     NyxResourceScope scope, {
     required int expectedCatalogRevision,
   }) async {
-    if (kind == NyxResourceKind.preset && scope == NyxResourceScope.global) {
-      await _checkGlobalPresetName(access, content, expectedCatalogRevision);
+    if (scope == NyxResourceScope.global &&
+        (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
+      await _checkGlobalResourceName(
+        access,
+        kind,
+        content,
+        expectedCatalogRevision,
+      );
     }
     return _resourceService.createResourceDocument(
       access,
@@ -3042,9 +3053,11 @@ final class ChatNativePluginHost
     required int expectedCatalogRevision,
     void Function(int committedSessionRevision)? onCommitted,
   }) async {
-    if (kind == NyxResourceKind.preset && scope == NyxResourceScope.global) {
-      await _checkGlobalPresetName(
+    if (scope == NyxResourceScope.global &&
+        (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
+      await _checkGlobalResourceName(
         access,
+        kind,
         content,
         expectedCatalogRevision,
         id: id,
