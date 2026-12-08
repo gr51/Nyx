@@ -468,14 +468,17 @@ final class ChatNativePluginHost
     required NyxPluginImportKind kind,
     required NyxResourceScope scope,
     String? mimeType,
-  }) => importPluginRaw(
-    access,
-    name,
-    bytes,
-    kind: kind,
-    scope: scope,
-    mimeType: mimeType,
-  );
+  }) {
+    _require(access, 'imports.write');
+    return importPluginRaw(
+      access,
+      name,
+      bytes,
+      kind: kind,
+      scope: scope,
+      mimeType: mimeType,
+    );
+  }
 
   @override
   bool get displayFormattingAvailable => isCurrent && regexMatcher != null;
@@ -491,14 +494,17 @@ final class ChatNativePluginHost
     required String destination,
     num? depth,
     String? characterName,
-  }) => formatPluginDisplayedText(
-    access,
-    text,
-    source: source,
-    destination: destination,
-    depth: depth,
-    characterName: characterName,
-  );
+  }) {
+    _require(access, 'chat.read');
+    return formatPluginDisplayedText(
+      access,
+      text,
+      source: source,
+      destination: destination,
+      depth: depth,
+      characterName: characterName,
+    );
+  }
 
   @override
   Future<Map<String, Object?>> refreshDisplayedMessage(
@@ -549,17 +555,22 @@ final class ChatNativePluginHost
   final LocalPluginSharedDocumentRepository sharedDocuments;
 
   @override
-  Future<List<Map<String, Object?>>> listSharedDocuments(NyxPluginAccess access, String namespace) =>
-      listPluginSharedDocuments(access, namespace);
+  Future<List<Map<String, Object?>>> listSharedDocuments(NyxPluginAccess access, String namespace) {
+    _require(access, 'resources.read');
+    return listPluginSharedDocuments(access, namespace);
+  }
 
   @override
   Future<Map<String, Object?>> replaceSharedDocument(NyxPluginAccess access, {
     required String namespace, required String id, required int expectedRevision,
     required String operationId, required String requestDigest, required Map<String, Object?> values,
     int? expectedSessionRevision,
-  }) => replacePluginSharedDocument(access, namespace: namespace, id: id,
-      expectedRevision: expectedRevision, operationId: operationId, requestDigest: requestDigest,
-      values: values, expectedSessionRevision: expectedSessionRevision);
+  }) {
+    _require(access, 'resources.write');
+    return replacePluginSharedDocument(access, namespace: namespace, id: id,
+        expectedRevision: expectedRevision, operationId: operationId, requestDigest: requestDigest,
+        values: values, expectedSessionRevision: expectedSessionRevision);
+  }
 
   /// 可选的隔离变量 owner；不把缺失的 preset/script/extension 作用域伪装成 chat。
   late final NyxPluginConversationScopePorts? conversationScopes;
@@ -901,12 +912,6 @@ final class ChatNativePluginHost
     required bool Function() isRegistrationCurrent,
   }) {
     _checkMacroContext(plugin);
-    final capabilities =
-        _scriptBindings[plugin.pluginId]?.explicitPermissions ??
-        plugin.release.grantedPermissions;
-    if (!capabilities.contains('prompt.write')) {
-      throw const NyxPluginRpcException('permission_denied');
-    }
     _validateMacroName(name);
     if (callbackId.isEmpty || callbackId.length > 128) {
       throw ArgumentError.value(callbackId, 'callbackId');
@@ -1097,31 +1102,10 @@ final class ChatNativePluginHost
     return lease;
   }
 
-  static const _permissionCapabilities = <String, String>{
-    'imports.write': 'resources.write',
-    'packages.install': 'resources.write',
-    'packages.update': 'resources.write',
-    'packages.remove': 'resources.write',
-    'records.read': 'storage.local',
-    'records.write': 'storage.local',
-    'tables.read': 'tables.read',
-    'tables.write': 'tables.write',
-    'files.read': 'files.read',
-    'files.write': 'files.read',
-    'files.delete': 'files.read',
-  };
-
-  void _require(NyxPluginAccess access, String permission) {
+  /// 插件按“完全信任”运行：只校验会话租约与挂载一致性。
+  /// 能力清单用于展示与审计，不做强制拦截。
+  void _require(NyxPluginAccess access, String _) {
     _check(access);
-    final permissions = _scriptBindings[access.pluginId]?.explicitPermissions;
-    if (permissions == null) return;
-    final capability = _permissionCapabilities[permission] ?? permission;
-    if (PluginCapability.values.any(
-          (value) => value.id == capability,
-        ) &&
-        !permissions.contains(capability)) {
-      throw StateError('当前会话未授权插件能力：$capability');
-    }
   }
 
   TablePluginContext _tableContext(NyxPluginAccess access) =>
@@ -1426,14 +1410,20 @@ final class ChatNativePluginHost
     NyxPluginAccess access,
     String name,
     Map<String, Object?> character,
-  ) => _characterMutation(access, 'create', name, character);
+  ) {
+    _require(access, 'resources.write');
+    return _characterMutation(access, 'create', name, character);
+  }
 
   @override
   Future<Map<String, Object?>> updateCharacter(
     NyxPluginAccess access,
     String idOrName,
     Map<String, Object?> character,
-  ) => _characterMutation(access, 'update', idOrName, character);
+  ) {
+    _require(access, 'resources.write');
+    return _characterMutation(access, 'update', idOrName, character);
+  }
 
   Future<Map<String, Object?>> _characterMutation(
     NyxPluginAccess access,
@@ -1660,6 +1650,7 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> readCharacterPresentation(
     NyxPluginAccess access,
   ) async {
+    _require(access, 'chat.read');
     _conversationRequire(access, 'variables.read');
     final repository = characters;
     if (repository is! CharacterNativeBlueprintRepository) {
@@ -1854,8 +1845,10 @@ final class ChatNativePluginHost
   }
 
   @override
-  Future<Map<String, Object?>> readConversation(NyxPluginAccess access) =>
-      readPluginConversation(access);
+  Future<Map<String, Object?>> readConversation(NyxPluginAccess access) {
+    _require(access, 'chat.read');
+    return readPluginConversation(access);
+  }
 
   @override
   Future<Map<String, Object?>> commitConversation(
@@ -1863,18 +1856,24 @@ final class ChatNativePluginHost
     required int expectedRevision,
     required String operationId,
     required Map<String, Object?> change,
-  }) => commitPluginConversation(
-    access,
-    expectedRevision: expectedRevision,
-    operationId: operationId,
-    change: change,
-  );
+  }) {
+    _require(access, 'chat.write');
+    return commitPluginConversation(
+      access,
+      expectedRevision: expectedRevision,
+      operationId: operationId,
+      change: change,
+    );
+  }
 
   @override
   Future<Map<String, Object?>> readConversationHistory(
     NyxPluginAccess access,
     String id,
-  ) => readPluginConversationHistory(access, id);
+  ) {
+    _require(access, 'chat.read');
+    return readPluginConversationHistory(access, id);
+  }
 
   @override
   Future<List<NyxPluginMessage>> readMessages(
@@ -1985,25 +1984,35 @@ final class ChatNativePluginHost
   }
 
   @override
-  Future<TableDocument?> tableSnapshot(NyxPluginAccess access, String table) =>
-      _tableService.snapshot(_tableContext(access), table);
+  Future<TableDocument?> tableSnapshot(NyxPluginAccess access, String table) {
+    _require(access, 'tables.read');
+    return _tableService.snapshot(_tableContext(access), table);
+  }
 
   @override
   Future<List<Map<String, Object?>>> readTable(
     NyxPluginAccess access,
     String table,
-  ) => _tableService.read(_tableContext(access), table);
+  ) {
+    _require(access, 'tables.read');
+    return _tableService.read(_tableContext(access), table);
+  }
 
   @override
   Future<void> replaceTable(
     NyxPluginAccess access,
     String table,
     List<Map<String, Object?>> rows,
-  ) => _tableService.replace(_tableContext(access), table, rows);
+  ) {
+    _require(access, 'tables.write');
+    return _tableService.replace(_tableContext(access), table, rows);
+  }
 
   @override
-  Future<void> openTables(NyxPluginAccess access) =>
-      _tableService.open(_tableContext(access));
+  Future<void> openTables(NyxPluginAccess access) {
+    _require(access, 'tables.read');
+    return _tableService.open(_tableContext(access));
+  }
 
   @override
   Future<TableDocument?> reviewTableDraft(
@@ -2047,6 +2056,7 @@ final class ChatNativePluginHost
 
   @override
   Future<String?> generate(NyxPluginAccess access, String prompt) async {
+    _require(access, 'chat.generate');
     final lease = _openGeneration(access);
     try {
       final authorization = await _authorizeGeneration(
@@ -3125,14 +3135,20 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> readResourceCatalog(
     NyxPluginAccess access,
     NyxResourceScope scope,
-  ) => _resourceService.readResourceCatalog(access, scope);
+  ) {
+    _require(access, 'resources.read');
+    return _resourceService.readResourceCatalog(access, scope);
+  }
 
   @override
   Future<List<Map<String, Object?>>> listResourceDocuments(
     NyxPluginAccess access,
     NyxResourceKind kind,
     NyxResourceScope scope,
-  ) => _resourceService.listResourceDocuments(access, kind, scope);
+  ) {
+    _require(access, 'resources.read');
+    return _resourceService.listResourceDocuments(access, kind, scope);
+  }
 
   @override
   Future<NyxPluginResourceDocument?> readResourceDocument(
@@ -3140,7 +3156,10 @@ final class ChatNativePluginHost
     NyxResourceKind kind,
     String id,
     NyxResourceScope scope,
-  ) => _resourceService.readResourceDocument(access, kind, id, scope);
+  ) {
+    _require(access, 'resources.read');
+    return _resourceService.readResourceDocument(access, kind, id, scope);
+  }
 
   @override
   Future<NyxPluginResourceDocument> createResourceDocument(
@@ -3150,6 +3169,7 @@ final class ChatNativePluginHost
     NyxResourceScope scope, {
     required int expectedCatalogRevision,
   }) async {
+    _require(access, 'resources.write');
     if (scope == NyxResourceScope.global &&
         (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
       await _checkGlobalResourceName(
@@ -3179,6 +3199,7 @@ final class ChatNativePluginHost
     required int expectedCatalogRevision,
     void Function(int committedSessionRevision)? onCommitted,
   }) async {
+    _require(access, 'resources.write');
     if (scope == NyxResourceScope.global &&
         (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
       await _checkGlobalResourceName(
@@ -3209,14 +3230,17 @@ final class ChatNativePluginHost
     NyxResourceScope scope, {
     required int expectedRevision,
     required int expectedCatalogRevision,
-  }) => _resourceService.deleteResourceDocument(
-    access,
-    kind,
-    id,
-    scope,
-    expectedRevision: expectedRevision,
-    expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) {
+    _require(access, 'resources.write');
+    return _resourceService.deleteResourceDocument(
+      access,
+      kind,
+      id,
+      scope,
+      expectedRevision: expectedRevision,
+      expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
   Future<Map<String, Object?>> readResourceSelection(
@@ -3329,26 +3353,34 @@ final class ChatNativePluginHost
     NyxPluginAccess access,
     String? id, {
     required int expectedCatalogRevision,
-  }) => _resourceService.setDefaultPreset(
-    access,
-    id,
-    expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) {
+    _require(access, 'resources.write');
+    return _resourceService.setDefaultPreset(
+      access,
+      id,
+      expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
-  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) =>
-      _resourceService.readResourceBindings(access);
+  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) {
+    _require(access, 'resources.read');
+    return _resourceService.readResourceBindings(access);
+  }
 
   @override
   Future<int> setGlobalResourceBindings(
     NyxPluginAccess access,
     List<String> ids, {
     required int expectedCatalogRevision,
-  }) => _resourceService.setGlobalResourceBindings(
-    access,
-    ids,
-    expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) {
+    _require(access, 'resources.write');
+    return _resourceService.setGlobalResourceBindings(
+      access,
+      ids,
+      expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
   Future<int> setCharacterResourceBindings(
@@ -3357,13 +3389,16 @@ final class ChatNativePluginHost
     String? primaryId,
     List<String> additionalIds, {
     required int expectedCatalogRevision,
-  }) => _resourceService.setCharacterResourceBindings(
-    access,
-    characterId,
-    primaryId,
-    additionalIds,
-    expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) {
+    _require(access, 'resources.write');
+    return _resourceService.setCharacterResourceBindings(
+      access,
+      characterId,
+      primaryId,
+      additionalIds,
+      expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
   Future<Map<String, Object?>> replaceResourceCollection(
@@ -3372,14 +3407,20 @@ final class ChatNativePluginHost
     List<Map<String, Object?>> items,
     NyxResourceScope scope, {
     required int expectedCatalogRevision,
-  }) => _resourceService.replaceResourceCollection(
-    access, kind, items, scope, expectedCatalogRevision: expectedCatalogRevision,
-  );
+  }) {
+    _require(access, 'resources.write');
+    return _resourceService.replaceResourceCollection(
+      access, kind, items, scope, expectedCatalogRevision: expectedCatalogRevision,
+    );
+  }
 
   @override
   Future<NyxPluginResourceDocument?> readCurrentPreset(
     NyxPluginAccess access,
-  ) => _resourceService.readCurrentPreset(access);
+  ) {
+    _require(access, 'resources.read');
+    return _resourceService.readCurrentPreset(access);
+  }
   @override
   Future<Map<String, Object?>?> readCurrentPersona(
     NyxPluginAccess access,
@@ -3400,6 +3441,7 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> readPersonaCatalog(
     NyxPluginAccess access,
   ) async {
+    _require(access, 'resources.read');
     final library = await _readPersonaLibrary(access);
     return {
       'revision': library.revision,
@@ -3420,6 +3462,7 @@ final class ChatNativePluginHost
     NyxPluginAccess access,
     NyxPersonaScope scope,
   ) async {
+    _require(access, 'resources.read');
     final library = await _readPersonaLibrary(access);
     return List.unmodifiable([
       for (final persona in library.personas)
@@ -3437,6 +3480,7 @@ final class ChatNativePluginHost
     String idOrName, {
     required NyxPersonaScope scope,
   }) async {
+    _require(access, 'resources.read');
     final library = await _readPersonaLibrary(access);
     final persona = _resolvePersona(library, idOrName);
     return _personaDto(
@@ -3588,7 +3632,7 @@ final class ChatNativePluginHost
     Map<String, Object?> raw, {
     int? expectedRevision,
   }) async {
-    _check(access);
+    _require(access, 'resources.write');
     final library = await _readPersonaLibrary(access);
     if (library.personas.length >= PersonaLimits.personas) {
       throw StateError('人设数量已达上限');
@@ -3620,7 +3664,7 @@ final class ChatNativePluginHost
     Map<String, Object?> raw, {
     int? expectedRevision,
   }) async {
-    _check(access);
+    _require(access, 'resources.write');
     final library = await _readPersonaLibrary(access);
     final existing = _resolvePersona(library, idOrName);
     final persona = _personaFromDto(raw, fallback: existing);
@@ -3649,7 +3693,7 @@ final class ChatNativePluginHost
     String idOrName, {
     int? expectedRevision,
   }) async {
-    _check(access);
+    _require(access, 'resources.write');
     final library = await _readPersonaLibrary(access);
     final persona = _resolvePersona(library, idOrName);
     await _savePersonaLibrary(
