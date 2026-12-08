@@ -159,6 +159,43 @@ function installHelper(installScope) {
     const value = await presetRequest('preset.get', name);
     return value == null ? null : presetContent(value);
   };
+  const presetPromptKind = async args => {
+    check();
+    let name = 'in_use', id;
+    if (args.length === 1) {
+      const prompt = jsonRecord(args[0]);
+      if (!hasOwn(prompt, 'id')) fail('invalid');
+      id = textValue(prompt.id, 65536);
+    } else if (args.length === 2) {
+      name = resourceName(args[0]);
+      id = textValue(args[1], 65536);
+    } else fail('invalid');
+    let preset;
+    try { preset = await readPreset(name); }
+    catch (error) {
+      if (error?.code === 'unavailable') return null;
+      throw error;
+    }
+    if (preset == null) return null;
+    let field = null;
+    for (const key of ['prompts', 'fields']) {
+      if (!hasOwn(preset, key)) continue;
+      const fields = preset[key];
+      const matches = Array.isArray(fields)
+        ? fields.map(record).filter(prompt => prompt.id === id || prompt.identifier === id)
+        : hasOwn(record(fields), id) ? [record(fields[id])] : [];
+      if (matches.length > 1 || field !== null && matches.length) fail('conflict');
+      if (matches.length) field = matches[0];
+    }
+    if (field == null) return null;
+    const extra = hasOwn(field, 'extra') ? record(field.extra) : {};
+    for (const source of [field, extra]) {
+      if (hasOwn(source, 'marker') && typeof source.marker !== 'boolean') fail('invalid');
+    }
+    if (hasOwn(field, 'role') && !['system', 'user', 'assistant'].includes(field.role)) fail('invalid');
+    const marker = hasOwn(field, 'marker') ? field.marker : extra.marker;
+    return marker === true ? 'placeholder' : field.role === 'system' ? 'system' : 'normal';
+  };
   const presetTarget = async (catalog, name) => {
     if (!catalog) return null;
     if (name === 'in_use') {
@@ -861,12 +898,17 @@ function installHelper(installScope) {
     getPreset: readPreset,
     getLoadedPresetName: async () => (await readPreset())?.name ?? null,
     getPresetCatalog: async () => (await presetCatalog())?.items ?? [],
-    getPresetNames: async () => {
+    getPresetNames: async (...args) => {
+      check();
+      if (args.length) fail('invalid');
       const names = await request('preset.names');
-      if (names == null) return [];
+      if (names == null) return null;
       if (!Array.isArray(names)) fail('invalid');
       return Array.from(names, resourceName);
     },
+    isPresetNormalPrompt: async (...args) => await presetPromptKind(args) === 'normal',
+    isPresetPlaceholderPrompt: async (...args) => await presetPromptKind(args) === 'placeholder',
+    isPresetSystemPrompt: async (...args) => await presetPromptKind(args) === 'system',
     createPreset: async (name, preset) => {
       check();
       resourceName(name);
@@ -1544,8 +1586,8 @@ formatAsDisplayedMessage formatAsTavernRegexedString refreshOneMessage registerM
 substituteMacros generate generateRaw stopGenerationById stopAllGeneration injectPrompts uninjectPrompts triggerSlash
 triggerSlashWithResult getAudioList getAudioSettings getCurrentAudio playAudio pauseAudio replaceAudioList appendAudioList
 setAudioSettings audioEnable audioMode audioSelect audioPlay audioImport getScriptButtons replaceScriptButtons appendScriptButtons
-updateScriptButtonsWith getButtonEvent eventOnButton getAllEnabledScriptButtons isPresetNormalPrompt isPresetPlaceholderPrompt
-isPresetSystemPrompt getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
+updateScriptButtonsWith getButtonEvent eventOnButton getAllEnabledScriptButtons
+getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   for (const name of missing) if (!(name in api)) api[name] = unsupported;
   api.getNyxCapabilities = () => { check(); return capabilities; };
   api.getNyxCapabilityDetails = (...args) => {
