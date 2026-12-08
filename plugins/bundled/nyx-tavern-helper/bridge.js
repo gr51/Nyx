@@ -1725,6 +1725,11 @@ function installHelper(installScope) {
       }
       return values;
     },
+    getProxyPresetNames: async () => {
+      check();
+      const names = await request('preset.names');
+      return Array.isArray(names) ? names.filter(name => typeof name === 'string') : [];
+    },
     generate: (...args) => {
       check();
       if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string') fail('invalid');
