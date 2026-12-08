@@ -1302,6 +1302,18 @@ function installHelper(installScope) {
       }
       return values;
     },
+    registerMacroLike: async (...args) => {
+      check();
+      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string') fail('invalid');
+      await window.Nyx.macros.register(args[0], args[1]);
+      return true;
+    },
+    unregisterMacroLike: async (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
+      await window.Nyx.macros.unregister(args[0]);
+      return true;
+    },
     registerVariableSchema: (...args) => {
       check();
       if (args.length !== 2) fail('invalid');
