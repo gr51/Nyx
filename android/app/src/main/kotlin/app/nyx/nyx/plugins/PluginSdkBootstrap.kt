@@ -14,7 +14,8 @@ internal fun pluginSdkBootstrap() = """
           reject(new Error('request_busy')); return;
         }
         const id = ++sequence;
-        pending.set(id, {resolve, reject, failure: 'sdk_unavailable'});
+        pending.set(id, {resolve, reject, failure: 'sdk_unavailable', operation,
+          target: operation === 'tasks.start' && args && typeof args.operation === 'string' ? args.operation : operation});
         try { send('sdk', 'sdk.invoke', {id, operation, arguments: args}); }
         catch (error) { pending.delete(id); reject(error); }
       });

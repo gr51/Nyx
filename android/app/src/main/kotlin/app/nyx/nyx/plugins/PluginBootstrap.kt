@@ -99,6 +99,9 @@ internal fun pluginBootstrap(config: JSONObject) = """
     }
     const task = pending.get(msg.id); if (!task) return;
     pending.delete(msg.id);
+    if (msg.ok !== true) {
+      try { console.error('[nyx-plugin] sdk denied', task.operation, task.target, msg.error); } catch (_) {}
+    }
     if (task.failure) {
       if (msg.ok === true) task.resolve(msg.value);
       else task.reject(new Error(failureCode(msg.error, task.failure)));
@@ -251,6 +254,11 @@ internal fun pluginBootstrap(config: JSONObject) = """
     if (closed) return;
     await module.activate(Object.freeze(ctx));
     if (!closed) send('ready','runtime.lifecycle');
-  })().catch(() => { if (!closed) send('failed','runtime.lifecycle'); });
+  })().catch(error => {
+    try {
+      console.error('[nyx-plugin] load failed', error && error.message, error && error.stack);
+    } catch (_) {}
+    if (!closed) send('failed','runtime.lifecycle');
+  });
 })();
 """.trimIndent()
