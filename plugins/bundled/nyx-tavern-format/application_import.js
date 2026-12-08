@@ -35,7 +35,15 @@ export function importResources(fileName, bytes) {
 }
 
 export async function activate({sdk}) {
-  await sdk.extensions.registerImporter({
+  // 会话脚本宿主可能不授予应用导入能力；拒绝时跳过该导入器，不让整个包加载失败。
+  const register = async value => {
+    try {
+      await sdk.extensions.registerImporter(value);
+    } catch (error) {
+      console.warn('[nyx-tavern-format] importer unavailable', value.id, error && error.message);
+    }
+  };
+  await register({
     id: 'st-chat-jsonl', label: '酒馆聊天记录', priority: 0,
     callback: ({fileName, bytes}) => {
       if (typeof fileName !== 'string' || !/\.jsonl$/i.test(fileName)) return null;
@@ -47,7 +55,7 @@ export async function activate({sdk}) {
       }
     },
   });
-  await sdk.extensions.registerImporter({
+  await register({
     id: 'st-character', label: '酒馆角色卡', priority: 0,
     callback: async ({bytes}) => {
       try {
@@ -57,7 +65,7 @@ export async function activate({sdk}) {
       }
     },
   });
-  await sdk.extensions.registerImporter({
+  await register({
     id: 'st-resources', label: '酒馆预设、世界书、正则与快捷短语', priority: 0,
     callback: ({fileName, bytes}) => {
       try {
