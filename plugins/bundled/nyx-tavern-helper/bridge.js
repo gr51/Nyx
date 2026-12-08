@@ -45,6 +45,7 @@ function installHelper(installScope) {
   let temporaryMessageSequence = 0;
   const variableSchemas = new Map();
   const buttonListeners = new Set();
+  const eventListeners = new Map();
   let lastButtonEvent = null;
   const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
   const exactOptions = (options, allowed) => {
@@ -1848,6 +1849,44 @@ function installHelper(installScope) {
       check();
       if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
       return request('macro.expand', {text: args[0]});
+    },
+    eventOn: (...args) => {
+      check();
+      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'function') fail('invalid');
+      const set = eventListeners.get(args[0]) ?? new Set();
+      set.add(args[1]);
+      eventListeners.set(args[0], set);
+      return () => set.delete(args[1]);
+    },
+    eventOnce: (...args) => {
+      check();
+      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'function') fail('invalid');
+      const off = api.eventOn(args[0], (...values) => { off(); return args[1](...values); });
+      return off;
+    },
+    eventEmit: (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string') fail('invalid');
+      const set = eventListeners.get(args[0]);
+      if (!set) return 0;
+      for (const listener of [...set]) {
+        try {
+          listener(args[1]);
+        } catch (error) {
+          console.warn('[nyx-tavern-helper] event listener failed', args[0], error);
+        }
+      }
+      return set.size;
+    },
+    eventRemoveListener: (...args) => {
+      check();
+      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'function') fail('invalid');
+      return eventListeners.get(args[0])?.delete(args[1]) ?? false;
+    },
+    eventRemoveAllListeners: (...args) => {
+      check();
+      if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
+      return eventListeners.delete(args[0]);
     },
     registerMacroLike: async (...args) => {
       check();
