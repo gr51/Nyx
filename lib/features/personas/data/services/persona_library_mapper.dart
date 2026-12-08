@@ -11,7 +11,7 @@ import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_repository.dart';
 
 abstract final class PersonaLibraryMapper {
-  static const version = 1;
+  static const version = 2;
   static const maxBytes = 4 * 1024 * 1024;
 
   static const _rootKeys = {
@@ -42,9 +42,15 @@ abstract final class PersonaLibraryMapper {
   /// that must not be stored.
   static Uint8List encode(PersonaLibrary library) {
     validate(library);
+    final hasExtended = library.personas.any(
+      (persona) =>
+          persona.title.isNotEmpty ||
+          persona.lorebook != null ||
+          persona.connections.isNotEmpty,
+    );
     final bytes = utf8.encode(
       jsonEncode(<String, Object?>{
-        'version': version,
+        'version': hasExtended ? version : 1,
         'revision': library.revision,
         'defaultPersonaId': library.defaultPersonaId,
         'personas': [

@@ -49,8 +49,8 @@ abstract final class ChatSessionMapper {
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
   // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议；v19: 独立助手回合。
-  // v20: 消息候选稳定身份；v21: 会话级插件生成策略。
-  static const currentVersion = 21;
+  // v20: 消息候选稳定身份；v21: 会话级插件生成策略；v22: 会话世界书扩展设置。
+  static const currentVersion = 22;
   // 已接受的角色内容原样随会话持久化，不再套用导入前的产品容量配额。
   static const int? maxFileBytes = null;
   static const maxTurns = 1024;
