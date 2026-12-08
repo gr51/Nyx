@@ -36,6 +36,20 @@ function keyPart(value) {
   return `${encoded.slice(0, 39)}_${(hash >>> 0).toString(16)}`;
 }
 
+async function expandPromptMacros(sdk, text, context) {
+  if (typeof sdk.macros?.expand !== 'function') return text;
+  let marker = '\u0000tavern-macro:';
+  while (text.includes(marker)) marker += ':';
+  const names = [];
+  const source = text.replace(/\{\{\s*(user|char)\s*\}\}/gi, (macro, name) => {
+    const value = context[name.toLowerCase() === 'user' ? 'userName' : 'characterName'];
+    names.push(typeof value === 'string' ? value : macro);
+    return `${marker}${names.length - 1}\u0000`;
+  });
+  const expanded = await sdk.macros.expand(source);
+  return expanded.replace(new RegExp(`${marker}(\\d+)\u0000`, 'g'), (macro, index) => names[index] ?? macro);
+}
+
 function scanHistory(messages, turn) {
   const visible = messages.filter(message => !message.hidden && typeof message.text === 'string' && message.text.length);
   if (turn.generationMode === 'continue') return {messages: visible, userText: null};
@@ -95,9 +109,22 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           ]);
           check();
           if (settings.semanticsTakeover === false || !turn || !cardId()) return result;
-          const [messages, selection] = await Promise.all([sdk.chat.readMessages(1024), sdk.resources.selection()]);
+          const [messages, selection, snapshot] = await Promise.all([
+            sdk.chat.readMessages(1024), sdk.resources.selection(),
+            typeof sdk.macros?.expand === 'function' && typeof sdk.conversation?.snapshot === 'function'
+              ? sdk.conversation.snapshot() : null,
+          ]);
           check();
           if (selection.characterId !== cardId()) return result;
+          const context = snapshot?.context ?? {};
+          let expandedFragments = fragments;
+          if (typeof sdk.macros?.expand === 'function') {
+            expandedFragments = [];
+            for (const fragment of fragments) {
+              expandedFragments.push(await expandPromptMacros(sdk, fragment, context));
+              check();
+            }
+          }
           if (effectsCard !== selection.characterId) { effectsCard = selection.characterId; effects.clear(); }
           const sessionIds = selection.worldbookIds ?? [];
           const ids = [...new Set([
@@ -163,6 +190,8 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           }]));
           const measured = [];
           for (const block of blocks) {
+            block.text = await expandPromptMacros(sdk, block.text, context);
+            check();
             let tokens;
             try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
             check();
@@ -214,6 +243,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             const effectKey = `${block.bookId}:${block.entryId}`;
             if (pendingEffects.has(effectKey)) effects.set(effectKey, pendingEffects.get(effectKey));
           }
+          result.fragments = expandedFragments;
         } catch (_) {
           for (const key of inserted) {
             try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
