@@ -86,7 +86,7 @@ export async function activate({sdk: nyx, root}) {
           staticFallback: true,
           bridgeScriptBytes: new TextEncoder().encode(source),
           externalResourcesEnabled: true,
-          backgroundScripts: backgroundScripts(document?.content),
+          backgroundScripts: backgroundScripts(document),
         };
       },
     };
