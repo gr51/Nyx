@@ -44,12 +44,19 @@ MAIN_API_CHANGED WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_D
     const index = rows.indexOf(entry); if (index >= 0) rows.splice(index, 1);
     if (!rows.length) scope.events.delete(type);
   };
-  const eventRemoveListener = (type, listener) => {
-    validEvent(type);
+  const eventRemoveListener = (...args) => {
+    const [type, listener] = args;
+    validEvent(type); if (args.length !== 2 || typeof listener !== 'function') fail('invalid');
     for (const entry of [...scope.events.get(type) ?? []]) if (entry.owner === owner && entry.listener === listener) remove(type, entry);
   };
-  function add(type, listener, once = false, order) {
-    validEvent(type); if (typeof listener !== 'function') fail('invalid');
+  const eventRemoveAllListeners = (...args) => {
+    const [type] = args;
+    validEvent(type); if (args.length !== 1) fail('invalid');
+    for (const entry of [...scope.events.get(type) ?? []]) if (entry.owner === owner) remove(type, entry);
+  };
+  function add(args, once = false, order) {
+    const [type, listener] = args;
+    validEvent(type); if (args.length !== 2 || typeof listener !== 'function') fail('invalid');
     const rows = scope.events.get(type) ?? [];
     const found = rows.find(entry => entry.owner === owner && entry.listener === listener);
     if (found && !order) return {stop: () => eventRemoveListener(type, listener)};
@@ -60,11 +67,14 @@ MAIN_API_CHANGED WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_D
     scope.events.set(type, rows);
     return {stop: () => eventRemoveListener(type, listener)};
   }
+  const reportError = error => {
+    try { console.error('[TavernHelper event]', error); } catch (_) {}
+  };
   const invoke = (type, entry, args) => {
     if (!entry.live() || !scope.events.get(type)?.includes(entry)) return Promise.resolve();
     if (entry.once) remove(type, entry);
-    try { return Promise.resolve(entry.listener(...args)).catch(error => console.error('[TavernHelper event]', error)); }
-    catch (error) { console.error('[TavernHelper event]', error); return Promise.resolve(); }
+    try { return Promise.resolve(entry.listener(...args)).catch(reportError); }
+    catch (error) { reportError(error); return Promise.resolve(); }
   };
   const emit = async (type, args, wait) => {
     validEvent(type);
@@ -88,16 +98,15 @@ MAIN_API_CHANGED WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_D
   };
   const api = {
     tavern_events, iframe_events,
-    eventOn: add, eventOnce: (type, listener) => add(type, listener, true),
-    eventMakeFirst: (type, listener) => add(type, listener, false, 'first'),
-    eventMakeLast: (type, listener) => add(type, listener, false, 'last'),
-    eventRemoveListener,
-    eventEmit(type, ...args) { return emit(type, args, true); },
-    eventEmitAndWait(type, ...args) { void emit(type, args, false).catch(error => console.error('[TavernHelper event]', error)); },
-    eventClearEvent(type) {
-      validEvent(type);
-      for (const entry of [...scope.events.get(type) ?? []]) if (entry.owner === owner) remove(type, entry);
+    eventOn: (...args) => add(args), eventOnce: (...args) => add(args, true),
+    eventMakeFirst: (...args) => add(args, false, 'first'),
+    eventMakeLast: (...args) => add(args, false, 'last'),
+    eventRemoveListener, eventRemoveAllListeners,
+    eventEmit(type, ...args) { validEvent(type); return emit(type, args, true); },
+    eventEmitAndWait(type, ...args) {
+      validEvent(type); void emit(type, args, false).catch(reportError);
     },
+    eventClearEvent: eventRemoveAllListeners,
     eventClearListener(listener) {
       check();
       for (const [type, rows] of scope.events) for (const entry of [...rows]) {
