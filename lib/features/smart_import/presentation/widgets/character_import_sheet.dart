@@ -1,6 +1,9 @@
 // 组装角色卡导入弹层，连接文件选择、草稿预览与确认保存流程。
 import 'dart:typed_data';
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
@@ -38,6 +41,14 @@ class _CharacterImportSheetState extends State<CharacterImportSheet> {
     repository: widget.repository,
     afterSave: widget.afterSave,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    if (kDebugMode) {
+      unawaited(Future<void>.microtask(_model.chooseCard));
+    }
+  }
 
   @override
   void dispose() {

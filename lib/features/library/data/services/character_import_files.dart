@@ -24,8 +24,9 @@ final class CharacterImportFiles {
 
   Future<CharacterImportDraft?> pickCard() async {
     final LocalFile? file;
+    final debugFile = await _debugPendingImport();
     try {
-      file = (await _debugPendingImport() ?? await _pickFile(
+      file = (debugFile ?? await _pickFile(
         extensions: const ['png', 'json', 'charx', 'nyxcard', 'zip'],
         maxBytes: null,
       ));
@@ -40,7 +41,9 @@ final class CharacterImportFiles {
     }
     final CharacterImportDraft draft;
     try {
-      draft = await compute(decodeNyxCharacterImport, file.bytes);
+      draft = debugFile != null
+          ? await compute(decodeDebugCharacterImport, file.bytes)
+          : await compute(decodeNyxCharacterImport, file.bytes);
     } on CharacterImportException catch (error) {
       if (error.issue != CharacterImportIssue.unsupported) rethrow;
       final resolved = await NyxImporterRegistry.instance.resolveWithLease(
