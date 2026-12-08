@@ -192,6 +192,7 @@ final class _ChatPromptInputLoader {
                 .where((item) => item.key.startsWith('tavern-worldbook:'))
                 .length,
             'promptFragments': nativePrompts.length,
+          'samples': nativePrompts,
             'activePlugins': model._debugActivePlugins?.call() ?? const [],
           }),
         );
