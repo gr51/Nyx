@@ -42,6 +42,7 @@ function installHelper(installScope) {
     return id;
   };
   let temporaryMessageSequence = 0;
+  const variableSchemas = new Map();
   const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
   const exactOptions = (options, allowed) => {
     record(options);
@@ -1054,9 +1055,19 @@ function installHelper(installScope) {
     registerVariableSchema: (...args) => {
       check();
       if (args.length !== 2) fail('invalid');
-      resourceName(args[0]);
-      jsonRecord(args[1]);
-      fail('unsupported');
+      const key = resourceName(args[0]);
+      const schema = jsonRecord(args[1]);
+      variableSchemas.set(key, schema);
+      return true;
+    },
+    unregisterVariableSchema: (...args) => {
+      check();
+      if (args.length !== 1) fail('invalid');
+      return variableSchemas.delete(resourceName(args[0]));
+    },
+    getVariableSchemas: () => {
+      check();
+      return Object.fromEntries(variableSchemas);
     },
     replaceVariables: async (values, options) => {
       check();
