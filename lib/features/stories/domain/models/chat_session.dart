@@ -2,7 +2,6 @@
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
-import 'package:nyx/domain/services/prompt_macro_variable_resolver.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -939,39 +938,6 @@ final class ChatSession {
   /// 按规范历史投影计数，不使用隐藏/删除槽位的物理下标。
   int worldbookMessageCountFor(ChatTurn pending) => historyFor(pending).length;
 
-  List<DepthNote> _withStoryScriptNote(
-    List<DepthNote> extraNotes, {
-    required List<ChatMessage> history,
-    required ActivatedLore lore,
-    MacroContext? macroContext,
-    Map<String, Object?>? templateVariables,
-    MacroVariableResolver? variables,
-  }) {
-    if (!storyScript.isActive) return extraNotes;
-    final context = withHistoryMacros(macroContext ?? macros, history);
-    final outlets = lore.outletValues;
-    final promptVariables = PromptMacroVariableResolver(variables);
-    final text = storyScript.buildPromptText(
-      expand: (raw) => expandMacros(
-        raw,
-        context,
-        outlets: outlets,
-        templateVariables: templateVariables,
-        variables: promptVariables,
-      ),
-    );
-    if (text == null || text.isEmpty) return extraNotes;
-    return [
-      ...extraNotes,
-      (
-        depth: storyScript.depth,
-        order: defaultNoteOrder + 2,
-        role: storyScript.role,
-        text: text,
-      ),
-    ];
-  }
-
   /// The whole request around [history], laid out by [preset] or, without
   /// one, by the standard preset. [lore] is activated worldbook text.
   List<ChatMessage> requestFor(
@@ -991,17 +957,11 @@ final class ChatSession {
     macros: macroContext ?? macros,
     persona: persona,
     sessionNote: sessionNote,
+    storyScript: storyScript,
     characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
-    extraNotes: _withStoryScriptNote(
-      extraNotes,
-      history: history,
-      lore: lore,
-      macroContext: macroContext,
-      templateVariables: templateVariables,
-      variables: variables,
-    ),
+    extraNotes: extraNotes,
     extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,
@@ -1031,17 +991,11 @@ final class ChatSession {
     macros: macroContext ?? macros,
     persona: persona,
     sessionNote: sessionNote,
+    storyScript: storyScript,
     characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
-    extraNotes: _withStoryScriptNote(
-      extraNotes,
-      history: history,
-      lore: lore,
-      macroContext: macroContext,
-      templateVariables: templateVariables,
-      variables: variables,
-    ),
+    extraNotes: extraNotes,
     extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,

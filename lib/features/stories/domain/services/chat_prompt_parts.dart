@@ -14,6 +14,7 @@ import '../models/chat_message.dart';
 import '../models/chat_image_attachment.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_session_note.dart';
+import '../models/chat_story_script.dart';
 import '../models/chat_turn.dart';
 import 'reply_variable_projection.dart';
 
@@ -180,12 +181,16 @@ List<DepthNote> contextNotes({
   required CharacterCard character,
   required Persona? persona,
   ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatStoryScript storyScript = const ChatStoryScript.empty(),
   required ActivatedLore lore,
   required String Function(String text) expand,
   DepthNote? memoryNote,
   List<DepthNote> extraNotes = const [],
 }) {
   final cardNote = character.depthPrompt;
+  final storyScriptText = storyScript.isActive
+      ? storyScript.buildPromptText(expand: expand)
+      : null;
   return [
     if (cardNote != null)
       (
@@ -205,6 +210,13 @@ List<DepthNote> contextNotes({
           expand(sessionNote.text),
           ...lore.afterAuthorNote,
         ].where((text) => text.trim().isNotEmpty).join('\n'),
+      ),
+    if (storyScriptText != null && storyScriptText.isNotEmpty)
+      (
+        depth: storyScript.depth,
+        order: defaultNoteOrder + 2,
+        role: storyScript.role,
+        text: storyScriptText,
       ),
     if (persona != null && persona.placement == PersonaPlacement.atDepth)
       (

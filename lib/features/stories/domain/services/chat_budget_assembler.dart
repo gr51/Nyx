@@ -11,6 +11,7 @@ import '../models/chat_character_overrides.dart';
 import '../models/chat_message.dart';
 import '../models/chat_request_budget.dart';
 import '../models/chat_session_note.dart';
+import '../models/chat_story_script.dart';
 import 'chat_preset_assembler.dart';
 import 'chat_image_token_estimator.dart';
 import 'chat_prompt_parts.dart';
@@ -33,6 +34,7 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   MacroContext? macros,
   Persona? persona,
   ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatStoryScript storyScript = const ChatStoryScript.empty(),
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
@@ -73,6 +75,7 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
         macros: macros,
         persona: persona,
         sessionNote: sessionNote,
+        storyScript: storyScript,
         characterOverrides: characterOverrides,
         lore: lore,
         memoryNote: memoryNote,

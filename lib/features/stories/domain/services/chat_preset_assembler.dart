@@ -14,6 +14,7 @@ import '../models/chat_message.dart';
 import '../models/chat_image_attachment.dart';
 import '../models/chat_character_overrides.dart';
 import '../models/chat_session_note.dart';
+import '../models/chat_story_script.dart';
 import 'chat_prompt_parts.dart';
 
 /// Builds the request [preset] describes around [history], which always ends
@@ -35,6 +36,7 @@ List<ChatMessage> assemblePresetRequest({
   MacroContext? macros,
   Persona? persona,
   ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatStoryScript storyScript = const ChatStoryScript.empty(),
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
@@ -53,6 +55,7 @@ List<ChatMessage> assemblePresetRequest({
     macros: macros,
     persona: persona,
     sessionNote: sessionNote,
+    storyScript: storyScript,
     characterOverrides: characterOverrides,
     lore: lore,
     memoryNote: memoryNote,
@@ -77,6 +80,7 @@ PreparedPresetRequest preparePresetRequest({
   MacroContext? macros,
   Persona? persona,
   ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatStoryScript storyScript = const ChatStoryScript.empty(),
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
@@ -206,6 +210,7 @@ PreparedPresetRequest preparePresetRequest({
       character: character,
       persona: persona,
       sessionNote: sessionNote,
+      storyScript: storyScript,
       lore: lore,
       expand: expand,
       memoryNote: memoryNote,
