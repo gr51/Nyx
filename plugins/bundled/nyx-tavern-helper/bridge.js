@@ -164,6 +164,48 @@ function installHelper(installScope) {
         catch (error) { console.error('[TavernHelper script]', error); }
       };
     },
+    getWorldbookNames: () => { check(); return request('worldbook.names'); },
+    getChatWorldbookName: async () => {
+      check();
+      return (await request('worldbook.bindings')).chat ?? null;
+    },
+    getCharWorldbookNames: async name => {
+      check();
+      const bindings = await request('worldbook.bindings');
+      const target = name || 'current';
+      const characters = bindings.characters || {};
+      return characters[target] ?? (target === 'current' ? bindings.character ?? null : null);
+    },
+    getLorebooks: async name => (await request('worldbook.get', {name})).entries,
+    getLorebookEntries: (name, filter) => request('worldbook.get', {name}).then(result => filter
+      ? result.entries.filter(entry => Object.entries(filter).every(([key, value]) => entry[key] === value))
+      : result.entries),
+    setLorebookEntries: async (name, entries) => {
+      check();
+      const current = await request('worldbook.get', {name});
+      await request('worldbook.replace', {name, entries, expected: current.expected});
+      return true;
+    },
+    createLorebookEntry: async (name, entry) => {
+      check();
+      const current = await request('worldbook.get', {name});
+      const uid = Math.max(0, ...current.entries.map(item => Number(item.uid) || 0)) + 1;
+      const next = [...current.entries, {...entry, uid}];
+      await request('worldbook.replace', {name, entries: next, expected: current.expected});
+      return uid;
+    },
+    deleteLorebookEntry: async (name, uid) => {
+      check();
+      const current = await request('worldbook.get', {name});
+      const next = current.entries.filter(entry => Number(entry.uid) !== Number(uid));
+      await request('worldbook.replace', {name, entries: next, expected: current.expected});
+      return true;
+    },
+    setChatLorebook: async name => {
+      check();
+      await request('worldbook.bindChat', {name});
+      return true;
+    },
     isInstalledExtension: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
