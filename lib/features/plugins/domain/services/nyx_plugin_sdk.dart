@@ -12,6 +12,7 @@ import '../models/nyx_generation_options.dart';
 export '../models/nyx_generation_options.dart';
 import '../models/nyx_plugin_turn_context.dart';
 export '../models/nyx_plugin_turn_context.dart';
+import '../models/plugin_manifest.dart';
 import '../models/plugin_package.dart';
 import '../models/plugin_version.dart';
 import '../repositories/plugin_session_state_repository.dart';
@@ -2346,7 +2347,10 @@ final class NyxPluginStorage {
 
 /// 声明式设置仅能访问该清单中的键；未保存时使用字段默认值。
 final class NyxPluginSettings {
-  NyxPluginSettings._(this._host, this._repository) {
+  NyxPluginSettings._(this._host, this._repository)
+    : fields = PluginManifest.settingsFields(
+        _host.release.manifest.contributions.toJson(),
+      ) {
     unawaited(_host.revoked.then((_) => _changes.close()));
   }
 
@@ -2354,8 +2358,7 @@ final class NyxPluginSettings {
   final PluginSessionStateRepository _repository;
   final _changes = StreamController<String>.broadcast();
   Stream<String> get changes => _changes.stream;
-  List<PluginSettingField> get fields =>
-      _host.release.manifest.contributions.settingsSchema;
+  final List<PluginSettingField> fields;
 
   Future<Map<String, Object?>> read() => _host._access._call(() async {
     final stored = await _repository.read(_host._access.scope);

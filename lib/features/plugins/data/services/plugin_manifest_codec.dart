@@ -218,6 +218,7 @@ abstract final class PluginManifestCodec {
         raw.keys.any(
           (key) => !const {
             'slots',
+            'settings',
             'settingsSchema',
             'permissions',
             'dependencies',

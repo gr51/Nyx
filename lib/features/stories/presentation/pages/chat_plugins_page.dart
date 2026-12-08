@@ -1,12 +1,12 @@
 // 为当前会话按精确包摘要启用或停用已安装插件，不安装、不卸载、不改共享插件。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
-import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
-import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/public/nyx_plugin_public.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_settings_view.dart';
 
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/services/chat_plugin_authorization.dart';
@@ -360,11 +360,18 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              if (widget.registry case final registry?)
+              if (widget.registry case final registry?) ...[
+                _ChatPluginDeclaredSettings(
+                  key: ValueKey((registry, 'declared-settings')),
+                  registry: registry,
+                  grants: widget.grants,
+                  enabled: enabled,
+                ),
                 ChatPluginSettingsSection(
                   key: ObjectKey(registry),
                   registry: registry,
                 ),
+              ],
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: ChatPluginGenerationSettings(
@@ -564,4 +571,137 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
           : null,
     );
   }
+}
+
+class _ChatPluginDeclaredSettings extends StatelessWidget {
+  const _ChatPluginDeclaredSettings({
+    super.key,
+    required this.registry,
+    required this.grants,
+    required this.enabled,
+  });
+
+  final NyxPluginRuntimeRegistry registry;
+  final List<ChatPluginGrant> grants;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<int>(
+    stream: registry.changes,
+    initialData: registry.revision,
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final grant in grants)
+          if (registry.contextFor(grant.id) case final host?)
+            if (host.isCurrent &&
+                host.release.digest == grant.digest &&
+                host.settings.fields.isNotEmpty)
+              Padding(
+                key: ObjectKey(host.settings),
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _ChatPluginSettingsCard(
+                  key: ObjectKey(host.settings),
+                  title: host.release.manifest.name,
+                  settings: host.settings,
+                  enabled: enabled,
+                ),
+              ),
+      ],
+    ),
+  );
+}
+
+class _ChatPluginSettingsCard extends StatefulWidget {
+  const _ChatPluginSettingsCard({
+    super.key,
+    required this.title,
+    required this.settings,
+    required this.enabled,
+  });
+
+  final String title;
+  final NyxPluginSettings settings;
+  final bool enabled;
+
+  @override
+  State<_ChatPluginSettingsCard> createState() =>
+      _ChatPluginSettingsCardState();
+}
+
+class _ChatPluginSettingsCardState extends State<_ChatPluginSettingsCard> {
+  late Future<Map<String, Object?>> _values;
+  StreamSubscription<String>? _subscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _values = widget.settings.read();
+    _subscription = widget.settings.changes.listen((_) => _reload());
+  }
+
+  void _reload() {
+    if (mounted) setState(() => _values = widget.settings.read());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _save(String key, Object? value) {
+    if (!mounted || !widget.enabled) {
+      throw StateError('当前无法更改插件设置');
+    }
+    return widget.settings.set(key, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              widget.title,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FutureBuilder<Map<String, Object?>>(
+            future: _values,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return NyxNoticeBanner(
+                  message: '未能读取插件设置',
+                  actions: [
+                    TextButton(onPressed: _reload, child: const Text('重试')),
+                  ],
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return ExcludeFocus(
+                excluding: !widget.enabled,
+                child: AbsorbPointer(
+                  absorbing: !widget.enabled,
+                  child: PluginSettingsView(
+                    fields: widget.settings.fields,
+                    values: snapshot.requireData,
+                    onChanged: _save,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
 }
