@@ -1,9 +1,53 @@
 // 将通用脚本的数据、变量、生成和表格调用映射到现有会话 SDK。
 part of 'nyx_plugin_script_bridge.dart';
 
+abstract interface class NyxPluginMacroRegistrationPorts {
+  static final _bindings = Expando<NyxPluginMacroRegistrationPorts>();
+
+  static void bind(
+    NyxPluginHostContext host,
+    NyxPluginMacroRegistrationPorts ports,
+  ) => _bindings[host] = ports;
+
+  static NyxPluginMacroRegistrationPorts? forHost(NyxPluginHostContext host) =>
+      _bindings[host];
+
+  int registerMacro(
+    NyxPluginHostContext plugin,
+    String name,
+    String callbackId, {
+    required bool Function() isRegistrationCurrent,
+  });
+
+  bool unregisterMacro(
+    NyxPluginHostContext plugin,
+    String name, {
+    int? registrationId,
+  });
+
+  Map<String, String> listMacros(NyxPluginHostContext plugin);
+}
+
 extension _ScriptData on NyxPluginScriptBridge {
   Future<Object?> _data(String operation, Map<String, Object?> a) async {
     switch (operation) {
+      case 'macro.register':
+        final name = _string(a, 'name');
+        final registrationId = _macroRegistrationPorts.registerMacro(
+          _host,
+          name,
+          _scriptIdentifier(a, 'callbackId'),
+          isRegistrationCurrent: () => _current,
+        );
+        return {'id': name, 'registrationId': registrationId};
+      case 'macro.unregister':
+        return _macroRegistrationPorts.unregisterMacro(
+          _host,
+          _string(a, 'name'),
+          registrationId: _integer(a, 'registrationId'),
+        );
+      case 'macro.list':
+        return _macroRegistrationPorts.listMacros(_host);
       case 'variables.read':
         return _host.variables.read(_string(a, 'key'));
       case 'variables.write':
@@ -384,6 +428,10 @@ extension _ScriptData on NyxPluginScriptBridge {
         return _otherData(operation, a);
     }
   }
+
+  NyxPluginMacroRegistrationPorts get _macroRegistrationPorts =>
+      NyxPluginMacroRegistrationPorts.forHost(_host) ??
+      (throw _failure('unsupported'));
 
   Future<Object> _encodeJsonDocument(Future<Object?> value) async {
     final document = await value;

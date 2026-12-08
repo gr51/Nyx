@@ -398,6 +398,7 @@ export function createNyxSdk(transport, legacyGeneration) {
     return call(operation, copy).then(result => {
       const kind = operation === 'commands.register' ? 'command' : operation === 'ui.register' ? 'ui'
         : operation === 'tools.register' ? 'tool'
+        : operation === 'macro.register' ? 'macroRegistration'
         : operation === 'plugins.registerService' ? 'service' : operation === 'macros.register' ? 'macro'
         : operation.slice('extensions.register'.length).replace(/^./, letter => letter.toLowerCase());
       const key = `${kind}/${result.id}`;
@@ -411,8 +412,9 @@ export function createNyxSdk(transport, legacyGeneration) {
       }
       return {...result, dispose: () => unregister(operation === 'commands.register' ? 'commands.unregister'
         : operation === 'ui.register' ? 'ui.unregister' : operation === 'tools.register' ? 'tools.unregister' : operation === 'plugins.registerService'
-          ? 'plugins.unregisterService' : operation === 'macros.register' ? 'macros.unregister' : 'extensions.unregister', key,
-        kind === 'command' ? {name: result.id} : {kind, id: result.id}, identity)};
+          ? 'plugins.unregisterService' : operation === 'macros.register' ? 'macros.unregister'
+          : operation === 'macro.register' ? 'macro.unregister' : 'extensions.unregister', key,
+        kind === 'command' || kind === 'macroRegistration' ? {name: result.id} : {kind, id: result.id}, identity)};
     }, error => { if (ownedCallback) callbacks.delete(ownedCallback); throw error; });
   };
 
@@ -843,13 +845,23 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
     },
     macros: {
-      register(value) {
+      register(value, callbackId) {
+        if (typeof value === 'string') {
+          if (typeof callbackId !== 'string' || !callbackId.length) throw makeError('invalid_arguments');
+          return register('macro.register', {name: value, callbackId});
+        }
         if (!value || typeof value.expand !== 'function') throw makeError('invalid_arguments');
         const {expand, ...descriptor} = value;
         return register('macros.register', {...descriptor, callback: (args, guard, signal) =>
           expand(args.argument, Object.freeze({...args.context, checkCurrent: guard, signal}))});
       },
-      unregister(name) { return unregister('macros.unregister', `macro/${name}`, {id: name}); },
+      unregister(name) {
+        const key = `macroRegistration/${name}`;
+        return registrations.has(key) || !registrations.has(`macro/${name}`)
+          ? unregister('macro.unregister', key, {name})
+          : unregister('macros.unregister', `macro/${name}`, {id: name});
+      },
+      list() { return call('macro.list'); },
       expand(text) { return call('macros.expand', {text}); },
     },
     records: {
@@ -945,8 +957,9 @@ export function createNyxSdk(transport, legacyGeneration) {
         : kind === 'tool' ? 'tools.unregister'
         : kind === 'service' ? 'plugins.unregisterService'
         : kind === 'macro' ? 'macros.unregister'
+        : kind === 'macroRegistration' ? 'macro.unregister'
         : 'extensions.unregister';
-      const args = kind === 'command' ? {name: id}
+      const args = kind === 'command' || kind === 'macroRegistration' ? {name: id}
         : kind === 'ui' || kind === 'tool' || kind === 'service' || kind === 'macro' ? {id}
         : {kind, id};
       return wire(operation, {...args, ...(identity.registrationId != null ? {registrationId: identity.registrationId} : {})}, true, undefined, true);

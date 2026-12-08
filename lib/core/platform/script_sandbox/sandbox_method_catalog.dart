@@ -193,6 +193,9 @@ abstract final class SandboxMethodCatalog {
     SandboxMethodDefinition('version.helper.update', androidOperation: true),
     SandboxMethodDefinition('message.displayed', androidOperation: true),
     SandboxMethodDefinition('model.list', androidOperation: true),
+    SandboxMethodDefinition('macro.register', androidOperation: true),
+    SandboxMethodDefinition('macro.unregister', androidOperation: true),
+    SandboxMethodDefinition('macro.list', androidOperation: true),
     SandboxMethodDefinition(
       'macro.like.register',
       androidOperation: true,

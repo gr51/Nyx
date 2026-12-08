@@ -39,6 +39,8 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_file_repository.
 import 'package:nyx/features/plugins/data/services/plugin_package_manager.dart';
 import 'package:nyx/features/plugins/data/services/plugin_package_downloader.dart';
 import 'package:nyx/features/plugins/data/services/http_plugin_network_transport.dart';
+import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart'
+    show NyxPluginMacroRegistrationPorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -153,7 +155,8 @@ final class ChatNativePluginHost
         NyxPluginModelCatalogPorts,
         NyxPluginResourceBindingPorts,
         NyxPluginUserFilePorts,
-        NyxPluginPackagePorts {
+        NyxPluginPackagePorts,
+        NyxPluginMacroRegistrationPorts {
   ChatNativePluginHost({
     required this.model,
     required this.sessionId,
@@ -210,6 +213,8 @@ final class ChatNativePluginHost
       startPlugin: (release, host) {
         final registration = _registrationFor(release.manifest.id);
         if (registration == null) throw StateError('插件入口已撤销');
+        NyxPluginMacroRegistrationPorts.bind(host, this);
+        unawaited(host.revoked.then((_) => _revokeMacros(host)));
         return registration.start(release, host);
       },
     );
@@ -512,6 +517,19 @@ final class ChatNativePluginHost
   final _scriptRegistrations = <String, ChatNativePluginRegistration>{};
   final _scriptBindings = <String, ChatNativePluginScriptBinding>{};
   final _scriptContexts = <String, NyxPluginHostContext>{};
+  final _registeredMacros = <String, String>{};
+  final _macroBindings =
+      <
+        String,
+        ({
+          NyxPluginHostContext owner,
+          String callbackId,
+          int registrationId,
+          bool Function() isCurrent,
+        })
+      >{};
+  static final _macroName = RegExp(r'^[A-Za-z0-9_]{1,64}$');
+  int _macroRegistrationSequence = 0;
   Future<void> _registrationTail = Future<void>.value();
   final _closeRoutes = <void Function()>{};
   final _sessionVariableWriter = const SessionVariableWriter();
@@ -687,6 +705,106 @@ final class ChatNativePluginHost
     _scriptBindings.remove(id);
     _scriptContexts.remove(id);
     registry.revoke(id);
+    _pruneMacros();
+  }
+
+  @override
+  int registerMacro(
+    NyxPluginHostContext plugin,
+    String name,
+    String callbackId, {
+    required bool Function() isRegistrationCurrent,
+  }) {
+    _checkMacroContext(plugin);
+    final capabilities =
+        _scriptBindings[plugin.pluginId]?.explicitPermissions ??
+        plugin.release.grantedPermissions;
+    if (!capabilities.contains('prompt.write')) {
+      throw const NyxPluginRpcException('permission_denied');
+    }
+    _validateMacroName(name);
+    if (callbackId.isEmpty || callbackId.length > 128) {
+      throw ArgumentError.value(callbackId, 'callbackId');
+    }
+    if (!isRegistrationCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+    _pruneMacros();
+    final owner = _registeredMacros[name];
+    if (owner != null && owner != plugin.pluginId) {
+      throw StateError('宏名称已被其他插件注册');
+    }
+    if (owner == null && _registeredMacros.length >= 64) {
+      throw ArgumentError('当前会话最多注册 64 个宏');
+    }
+    final registrationId = ++_macroRegistrationSequence;
+    _registeredMacros[name] = plugin.pluginId;
+    _macroBindings[name] = (
+      owner: plugin,
+      callbackId: callbackId,
+      registrationId: registrationId,
+      isCurrent: isRegistrationCurrent,
+    );
+    return registrationId;
+  }
+
+  @override
+  bool unregisterMacro(
+    NyxPluginHostContext plugin,
+    String name, {
+    int? registrationId,
+  }) {
+    _checkMacroContext(plugin);
+    _validateMacroName(name);
+    _pruneMacros();
+    final binding = _macroBindings[name];
+    if (binding == null ||
+        !identical(binding.owner, plugin) ||
+        (registrationId != null && binding.registrationId != registrationId)) {
+      return false;
+    }
+    _macroBindings.remove(name);
+    _registeredMacros.remove(name);
+    return true;
+  }
+
+  @override
+  Map<String, String> listMacros(NyxPluginHostContext plugin) {
+    _checkMacroContext(plugin);
+    _pruneMacros();
+    return Map.unmodifiable(_registeredMacros);
+  }
+
+  void _checkMacroContext(NyxPluginHostContext plugin) {
+    if (!isCurrent ||
+        !plugin.isCurrent ||
+        plugin.sessionId != sessionId ||
+        _registrationFor(plugin.pluginId)?.release.digest !=
+            plugin.release.digest) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+  }
+
+  static void _validateMacroName(String name) {
+    if (_macroName.stringMatch(name) != name) {
+      throw ArgumentError.value(name, 'name');
+    }
+  }
+
+  void _pruneMacros() {
+    for (final entry in _macroBindings.entries.toList()) {
+      if (entry.value.owner.isCurrent && entry.value.isCurrent()) continue;
+      _macroBindings.remove(entry.key);
+      _registeredMacros.remove(entry.key);
+    }
+  }
+
+  void _revokeMacros(NyxPluginHostContext plugin) {
+    for (final entry in _macroBindings.entries.toList()) {
+      if (!identical(entry.value.owner, plugin)) continue;
+      _macroBindings.remove(entry.key);
+      _registeredMacros.remove(entry.key);
+    }
   }
 
   /// 插件启动前绑定当前卡片的 `card.native.plugins`，[dispose] 时解绑。
@@ -3811,6 +3929,8 @@ final class ChatNativePluginHost
     _promptLeases.clear();
     if (hadInputs) model.invalidateNativePluginInputs();
     registry.dispose();
+    _registeredMacros.clear();
+    _macroBindings.clear();
     _scriptRegistrations.clear();
     _scriptBindings.clear();
     _scriptContexts.clear();
