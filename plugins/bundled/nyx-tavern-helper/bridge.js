@@ -864,25 +864,62 @@ function installHelper(installScope) {
     check();
     if (!chatSdk || methods.some(name => typeof chatSdk[name] !== 'function')) fail('unsupported');
   };
+  let chatSnapshotCache = null, chatSnapshotTimer = null;
+  const invalidateChatSnapshot = () => {
+    chatSnapshotCache = null;
+    if (chatSnapshotTimer !== null) clearTimeout(chatSnapshotTimer);
+    chatSnapshotTimer = null;
+  };
+  const freezeChatSnapshot = value => {
+    if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) freezeChatSnapshot(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
   const chatSnapshot = async (...methods) => {
     requireChatSdk('readMessages', ...methods);
-    const messages = await chatSdk.readMessages(1024);
-    check();
-    if (!Array.isArray(messages)) fail('invalid');
-    if (messages.length >= 1024) fail('unsupported');
-    const ids = new Set();
-    for (const message of messages) {
-      record(message);
-      if (typeof message.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(message.id) || ids.has(message.id) ||
-          !['system', 'assistant', 'user'].includes(message.role) || typeof message.text !== 'string' ||
-          message.text.length > 65536 || !Number.isSafeInteger(message.swipeIndex) || message.swipeIndex < 0 ||
-          message.swipeIndex > 63 || typeof message.hidden !== 'boolean' || !Array.isArray(message.swipes) ||
-          message.swipes.length > 64 || Array.from(message.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
-      const swipes = message.swipes.length ? message.swipes : [message.text];
-      if (message.swipeIndex >= swipes.length) fail('invalid');
-      ids.add(message.id);
+    if (!chatSnapshotCache) {
+      const snapshot = (async () => {
+        const messages = await chatSdk.readMessages(1024);
+        check();
+        if (!Array.isArray(messages)) fail('invalid');
+        if (messages.length >= 1024) fail('unsupported');
+        const ids = new Set();
+        for (const message of messages) {
+          record(message);
+          if (typeof message.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(message.id) || ids.has(message.id) ||
+              !['system', 'assistant', 'user'].includes(message.role) || typeof message.text !== 'string' ||
+              message.text.length > 65536 || !Number.isSafeInteger(message.swipeIndex) || message.swipeIndex < 0 ||
+              message.swipeIndex > 63 || typeof message.hidden !== 'boolean' || !Array.isArray(message.swipes) ||
+              message.swipes.length > 64 || Array.from(message.swipes).some(text => typeof text !== 'string' || text.length > 65536)) fail('invalid');
+          const swipes = message.swipes.length ? message.swipes : [message.text];
+          if (message.swipeIndex >= swipes.length) fail('invalid');
+          ids.add(message.id);
+        }
+        return freezeChatSnapshot(clone(messages));
+      })();
+      chatSnapshotCache = snapshot;
+      snapshot.then(() => {
+        if (chatSnapshotCache === snapshot) chatSnapshotTimer = setTimeout(invalidateChatSnapshot, 0);
+      }, () => {
+        if (chatSnapshotCache === snapshot) invalidateChatSnapshot();
+      });
     }
+    const snapshot = chatSnapshotCache;
+    const messages = await snapshot;
+    check();
+    if (chatSnapshotCache !== snapshot) return chatSnapshot(...methods);
     return messages;
+  };
+  const writeChatMessage = async (method, ...args) => {
+    invalidateChatSnapshot();
+    try {
+      await chatSdk[method](...args);
+      check();
+    } finally {
+      invalidateChatSnapshot();
+    }
   };
   const chatHistory = async (args, brief) => {
     check();
@@ -1730,6 +1767,10 @@ function installHelper(installScope) {
     },
     getChatHistoryBrief: (...args) => chatHistory(args, true),
     getChatHistoryDetail: (...args) => chatHistory(args, false),
+    invalidateChatSnapshot: () => {
+      check();
+      invalidateChatSnapshot();
+    },
     getChatMessages: async (...args) => {
       if (args.length < 1 || args.length > 2) fail('invalid');
       const options = exactOptions(args[1] === undefined ? {} : args[1], ['role', 'hide_state', 'include_swipes']);
@@ -1766,8 +1807,7 @@ function installHelper(installScope) {
         return {message: messages[index], next: setMessagePatch(patch, messages[index])};
       });
       for (const update of updates) {
-        await chatSdk.updateMessage(update.message.id, update.next);
-        check();
+        await writeChatMessage('updateMessage', update.message.id, update.next);
       }
     },
     setChatMessage: async (...args) => {
@@ -1810,8 +1850,7 @@ function installHelper(installScope) {
         };
       });
       for (let offset = inserts.length - 1; offset >= 0; offset--) {
-        await chatSdk.insertMessage(inserts[offset], beforeIndex);
-        check();
+        await writeChatMessage('insertMessage', inserts[offset], beforeIndex);
       }
     },
     deleteChatMessages: async (...args) => {
@@ -1826,8 +1865,7 @@ function installHelper(installScope) {
         return messages[index].id;
       });
       for (const id of ids) {
-        await chatSdk.deleteMessage(id);
-        check();
+        await writeChatMessage('deleteMessage', id);
       }
     },
     rotateChatMessages: async (...args) => {
@@ -1853,13 +1891,11 @@ function installHelper(installScope) {
       if (moved.some(message => message.toolCalls?.length || message.toolCallId != null ||
           message.toolName != null || message.providerParts?.length)) fail('unsupported');
       for (const message of selected) {
-        await chatSdk.deleteMessage(message.id);
-        check();
+        await writeChatMessage('deleteMessage', message.id);
       }
       for (let offset = 0; offset < moved.length; offset++) {
         const message = moved[offset];
-        await chatSdk.insertMessage(message, begin + offset);
-        check();
+        await writeChatMessage('insertMessage', message, begin + offset);
       }
     },
     getScriptButtons: async () => {
@@ -2556,6 +2592,7 @@ getTavernFile uploadTavernFile deleteTavernFile`.trim().split(/\s+/);
   const close = () => {
     if (closed) return;
     closed = true;
+    invalidateChatSnapshot();
     localMacros.clear();
     audioRequest++;
     audioRevision++;
