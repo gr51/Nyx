@@ -127,6 +127,7 @@ import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_message_stream_record_replacement.dart';
 import '../../domain/services/plugin_conversation_mutation.dart';
+import '../../domain/services/reply_variable_projection.dart';
 import 'chat_branch_controller.dart';
 import '../../domain/services/chat_request_byte_estimator.dart';
 import '../../domain/services/chat_session_read_source.dart';

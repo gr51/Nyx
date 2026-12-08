@@ -405,9 +405,14 @@ final class _ChatPromptInputLoader {
             depth: 0,
             order: 950,
             role: PromptRole.system,
-            text:
-                '【本轮重写意见】请保留当前剧情上下文，按以下要求重新生成本轮回复：\n'
-                '${attempt.guidance!}',
+            text: attempt.guidanceSourceReply != null
+                ? '【本轮重写意见】\n'
+                      '以下是上一版待改写的回复（仅供修改参考，请勿原样复述）：\n'
+                      '${attempt.guidanceSourceReply!}\n\n'
+                      '请保留当前剧情上下文，严格按以下修改要求重新生成本轮回复：\n'
+                      '${attempt.guidance!}'
+                : '【本轮重写意见】请保留当前剧情上下文，按以下要求重新生成本轮回复：\n'
+                      '${attempt.guidance!}',
           ),
         for (final injection in orderedInjections)
           if (injection.position == NyxPromptPosition.inChat)

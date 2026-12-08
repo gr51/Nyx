@@ -125,17 +125,29 @@ final class ChatMessageActions {
                     runSpacing: 6,
                     children: [
                       for (final preset in presets)
-                        ActionChip(
-                          label: Text(preset),
-                          onPressed: () {
+                        Builder(
+                          builder: (context) {
                             final current = controller.text.trim();
-                            controller.text = current.isEmpty
+                            final alreadyAdded = current.contains(preset);
+                            final candidate = current.isEmpty
                                 ? preset
                                 : '$current；$preset';
-                            controller.selection = TextSelection.collapsed(
-                              offset: controller.text.length,
+                            final fits =
+                                candidate.length <=
+                                ChatGenerationAttempt.maxGuidanceLength;
+                            return ActionChip(
+                              label: Text(preset),
+                              onPressed: alreadyAdded || !fits
+                                  ? null
+                                  : () {
+                                      controller.text = candidate;
+                                      controller.selection =
+                                          TextSelection.collapsed(
+                                            offset: controller.text.length,
+                                          );
+                                      setState(() {});
+                                    },
                             );
-                            setState(() {});
                           },
                         ),
                     ],

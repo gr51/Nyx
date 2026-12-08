@@ -29,6 +29,16 @@ final class _ChatGenerationFlow {
       images: images,
       existingUser: existingUser,
       guidance: guidance,
+      guidanceSourceReply:
+          mode == ChatGenerationMode.regenerate &&
+              target != null &&
+              guidance != null &&
+              guidance.trim().isNotEmpty
+          ? ReplyVariableProjection.stripDirectives(
+              target.assistantText,
+              sessionId: session.id,
+            )
+          : null,
       assistantOnly:
           assistantOnly ||
           (target != null &&

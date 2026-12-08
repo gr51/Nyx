@@ -32,7 +32,11 @@ final class ChatGenerationAttempt {
     this.assistantOnly = false,
     this.images = const [],
     String? guidance,
+    String? guidanceSourceReply,
   }) : guidance = _normalizeGuidance(guidance),
+       guidanceSourceReply = _normalizeGuidance(guidance) == null
+           ? null
+           : _normalizeGuidanceSource(guidanceSourceReply),
        draftRevision = session.draftRevision,
        mayClearDraft =
            !assistantOnly &&
@@ -46,12 +50,21 @@ final class ChatGenerationAttempt {
                      session.draft.trim() == text);
 
   static const maxGuidanceLength = 2000;
+  static const maxGuidanceSourceLength = 6000;
 
   static String? _normalizeGuidance(String? value) {
     final trimmed = value?.trim() ?? '';
     if (trimmed.isEmpty) return null;
     return trimmed.length > maxGuidanceLength
         ? trimmed.substring(0, maxGuidanceLength)
+        : trimmed;
+  }
+
+  static String? _normalizeGuidanceSource(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    return trimmed.length > maxGuidanceSourceLength
+        ? '${trimmed.substring(0, maxGuidanceSourceLength)}…'
         : trimmed;
   }
 
@@ -62,6 +75,9 @@ final class ChatGenerationAttempt {
 
   /// 仅限本轮重写的临时修改意见，不写入历史也不延续到下一轮。
   final String? guidance;
+
+  /// 待改写的原回复截断参考，仅在带意见重写时提供给模型。
+  final String? guidanceSourceReply;
   final ChatMessageRecord? existingUser;
   final List<ChatImageAttachment> images;
   final bool assistantOnly;
