@@ -1,12 +1,12 @@
-// 纯函数计算世界书激活、递归和字符预算，输出带书与条目身份的有序注入块。
+// 计算世界书激活、递归和字符预算，输出有序注入块、outlet 分组与跳过原因。
 const positions = {before_character_definition: 'beforePrompt', beforeCharacter: 'beforePrompt',
   before: 'beforePrompt', beforePrompt: 'beforePrompt', 0: 'beforePrompt', 2: 'beforePrompt',
   after_character_definition: 'afterPrompt', afterCharacter: 'afterPrompt',
   after: 'afterPrompt', afterPrompt: 'afterPrompt', 1: 'afterPrompt', 3: 'afterPrompt', 5: 'examplesTop', 6: 'examplesBottom',
-  at_depth: 'inChat', atDepth: 'inChat', inChat: 'inChat', 4: 'inChat'};
+  at_depth: 'inChat', atDepth: 'inChat', inChat: 'inChat', 4: 'inChat', outlet: 'outlet', 7: 'outlet'};
 const logics = {andAny: 'and_any', andAll: 'and_all', notAny: 'not_any', notAll: 'not_all',
   0: 'and_any', 1: 'not_all', 2: 'not_any', 3: 'and_all'};
-const rank = {beforePrompt: 0, inChat: 1, afterPrompt: 2};
+const rank = {beforePrompt: 0, inChat: 1, afterPrompt: 2, outlet: 3};
 const roleRank = {assistant: 0, user: 1, system: 2};
 const lookup = (values, key) => Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
 const number = (value, fallback, maximum) => Number.isFinite(value)
@@ -45,25 +45,33 @@ function hash(value) {
   return (result ^ result >>> 16) >>> 0;
 }
 
-function normalize(entry, index, settings) {
-  if (!entry || entry.enabled === false || entry.disable === true) return null;
+function normalize(entry, index, settings, skipped) {
+  const skip = reason => { skipped.set(index, reason); return null; };
+  if (!entry) return skip('invalid_entry');
+  if (entry.enabled === false || entry.disable === true) return skip('disabled');
   const strategy = entry.strategy ?? {}, placement = typeof entry.position === 'object' && entry.position
     ? entry.position : {type: entry.position ?? 'before_character_definition'};
+  const recursion = entry.recursion ?? {}, extra = entry.extra ?? {};
+  if (strategy.type === 'vectorized' || entry.vectorized === true || extra.vectorized === true) return skip('vectorized');
+  const constant = strategy.type === 'constant' || entry.constant === true;
+  const keys = keywords(strategy.keys ?? entry.keys ?? entry.key);
+  if (!constant && !keys.length) return skip('empty_keys');
   const position = lookup(positions, placement.type);
   const text = entry.content;
-  if (!position || typeof text !== 'string' || !text.trim() || text.length > 65536 || strategy.type === 'vectorized') return null;
+  if (!position) return skip('unsupported_position');
+  if (typeof text !== 'string' || !text.trim() || text.length > 65536) return skip('invalid_content');
+  const outletName = placement.outletName ?? entry.outletName ?? extra.outletName ?? '';
+  if (position === 'outlet' && (typeof outletName !== 'string' || !outletName.length)) return skip('missing_outlet_name');
   const secondary = strategy.keys_secondary ?? {};
   const logic = secondary.logic ?? entry.logic ?? entry.selectiveLogic ?? 'and_any';
-  const recursion = entry.recursion ?? {}, extra = entry.extra ?? {};
   const delay = recursion.delay_until ?? (entry.delayUntilRecursion ? entry.delayUntilRecursion : null);
   const group = entry.group ?? extra.group;
   const role = placement.role ?? entry.role ?? 'system';
-  return {index, bookId: entry.bookId ?? '', entryId: entry.uid ?? entry.id ?? index, text, position,
+  return {index, bookId: entry.bookId ?? '', entryId: entry.uid ?? entry.id ?? index, text, position, outletName,
     depth: position === 'inChat' ? number(placement.depth ?? entry.depth, 4, 999) : 0,
     order: number(placement.order ?? entry.order, 100, 99999),
     role: ['system', 'user', 'assistant'].includes(role) ? role : {0: 'system', 1: 'user', 2: 'assistant'}[role] ?? 'system',
-    constant: strategy.type === 'constant' || entry.constant === true,
-    keys: keywords(strategy.keys ?? entry.keys ?? entry.key),
+    constant, keys,
     secondary: entry.selective === false ? [] : keywords(secondary.keys ?? entry.secondaryKeys ?? entry.keysecondary),
     logic: lookup(logics, logic) ?? String(logic).toLowerCase(),
     scanDepth: number(strategy.scan_depth ?? entry.scanDepth, null, 1000),
@@ -139,7 +147,8 @@ function selectGroups(entries, accepted, sticky, sourceFor, seed, pass) {
 }
 
 export function activateWorldbook(entries = [], messages = [], userText = '', settings = {}) {
-  if (!Array.isArray(entries) || !entries.length) return [];
+  const result = Object.assign([], {outlets: Object.create(null), skipped: []});
+  if (!Array.isArray(entries) || !entries.length) return result;
   settings = settings ?? {};
   const scanDepth = number(settings.scanDepth, 2, 1000);
   const budget = number(settings.budget, 32768, 1000000);
@@ -151,7 +160,15 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
     .map(message => typeof message === 'string' ? message : message.text ?? message.content ?? message.mes ?? '')
     .filter(message => typeof message === 'string');
   if (typeof userText === 'string') history.push(userText);
-  const candidates = entries.map((entry, index) => normalize(entry, index, settings)).filter(Boolean)
+  const skipped = new Map(), identities = new Set();
+  const candidates = entries.map((entry, index) => normalize(entry, index, settings, skipped)).filter(entry => {
+    if (!entry) return false;
+    const identity = JSON.stringify([entry.bookId, entry.entryId]);
+    if (identities.has(identity)) { skipped.set(entry.index, 'duplicate'); return false; }
+    identities.add(identity);
+    skipped.set(entry.index, 'max_blocks');
+    return true;
+  })
     .sort((left, right) => Number(right.constant) - Number(left.constant) || right.order - left.order || left.index - right.index);
   const attempted = new Set(), accepted = [], recursion = [];
   const sources = new Map();
@@ -179,25 +196,35 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
       return sources.get(currentDepth);
     };
     for (const entry of candidates) {
-      if (attempted.has(entry.index) || turn < entry.delay) continue;
+      if (attempted.has(entry.index)) continue;
+      if (turn < entry.delay) { skipped.set(entry.index, 'delay'); continue; }
       const effectKey = `${entry.bookId}:${entry.entryId}`, effect = effects.get(effectKey);
       const stickyActive = sticky(entry);
       if (!stickyActive) {
-        if (effect?.cooldownUntil > 0 && turn <= effect.cooldownUntil) continue;
-        if (recursing ? entry.preventIncoming || entry.recursionDelay > (delayLevels[delayIndex] ?? 0) : entry.recursionDelay > 0) continue;
-        if (!entry.constant && !matches(entry, sourceFor(entry))) continue;
+        if (effect?.cooldownUntil > 0 && turn <= effect.cooldownUntil) { skipped.set(entry.index, 'cooldown'); continue; }
+        if (recursing ? entry.preventIncoming || entry.recursionDelay > (delayLevels[delayIndex] ?? 0) : entry.recursionDelay > 0) {
+          skipped.set(entry.index, 'recursion'); continue;
+        }
+        if (!entry.constant && !matches(entry, sourceFor(entry))) { skipped.set(entry.index, 'no_match'); continue; }
       }
+      skipped.set(entry.index, 'max_blocks');
       matching.push(entry);
     }
     matching.sort((left, right) => Number(sticky(right)) - Number(sticky(left)));
-    for (const entry of selectGroups(matching, accepted, sticky, sourceFor, seed, pass)) {
+    const selected = selectGroups(matching, accepted, sticky, sourceFor, seed, pass);
+    const selectedIndices = new Set(selected.map(entry => entry.index));
+    for (const entry of matching) if (!selectedIndices.has(entry.index)) skipped.set(entry.index, 'group');
+    for (const entry of selected) {
       attempted.add(entry.index);
       const stickyActive = sticky(entry);
-      if (!stickyActive && hash(JSON.stringify([seed, entry.bookId, entry.entryId, entry.index])) / 4294967296 * 100 >= entry.probability) continue;
+      if (!stickyActive && hash(JSON.stringify([seed, entry.bookId, entry.entryId, entry.index])) / 4294967296 * 100 >= entry.probability) {
+        skipped.set(entry.index, 'probability'); continue;
+      }
       const cost = entry.text.length + (accepted.length ? 1 : 0);
-      if (used + cost > budget) continue;
+      if (used + cost > budget) { skipped.set(entry.index, 'budget'); continue; }
       used += cost;
       accepted.push(entry);
+      skipped.delete(entry.index);
       if (!stickyActive && (entry.sticky || entry.cooldown)) effects.set(`${entry.bookId}:${entry.entryId}`, {
         stickyUntil: entry.sticky ? turn + entry.sticky : 0,
         cooldownUntil: entry.cooldown ? turn + entry.cooldown : 0,
@@ -224,7 +251,14 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
     }
     break;
   }
-  return accepted.sort((left, right) => rank[left.position] - rank[right.position] || right.depth - left.depth ||
-    left.order - right.order || (left.position === 'inChat' ? roleRank[left.role] - roleRank[right.role] : 0) || left.index - right.index)
-    .map(({bookId, entryId, text, position, depth, order, role}) => ({bookId, entryId, text, position, depth, order, role}));
+  const ordered = accepted.sort((left, right) => rank[left.position] - rank[right.position] || right.depth - left.depth ||
+    left.order - right.order || (left.position === 'inChat' ? roleRank[left.role] - roleRank[right.role] : 0) || left.index - right.index);
+  for (const {bookId, entryId, text, position, depth, order, role, outletName} of ordered) {
+    const block = {bookId, entryId, text, position, depth, order, role};
+    if (position === 'outlet') (result.outlets[outletName] ??= []).push(block);
+    else result.push(block);
+  }
+  result.skipped = [...skipped].sort(([left], [right]) => left - right)
+    .map(([index, reason]) => ({id: entries[index]?.uid ?? entries[index]?.id ?? index, reason}));
+  return result;
 }
