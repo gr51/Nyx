@@ -272,21 +272,26 @@ class ChatPageSessionDrawer extends StatelessWidget {
           : (bookmarks.bookmarks.isNotEmpty
                 ? '${bookmarks.bookmarks.length} 条'
                 : '暂无'),
-      transferActions: transfer == null
+      transferActions: transfer == null && (model == null || session == null)
           ? null
           : ChatTransferActions(
               asDrawerTile: true,
-              pluginExports: transfer.available ? pluginExports : const [],
-              onImport: transfer.available && hasTransferRepository
+              pluginExports: transfer != null && transfer.available
+                  ? pluginExports
+                  : const [],
+              onImport:
+                  transfer != null && transfer.available && hasTransferRepository
                   ? transfer.importChat
                   : null,
-              onExportText: transfer.available && hasTranscriptExporter
+              onExportText:
+                  transfer != null && transfer.available && hasTranscriptExporter
                   ? () => transfer.exportReadable(
                       ReadableTranscriptFormat.txt,
                       () => confirmReadableExport(context),
                     )
                   : null,
-              onExportMarkdown: transfer.available && hasTranscriptExporter
+              onExportMarkdown:
+                  transfer != null && transfer.available && hasTranscriptExporter
                   ? () => transfer.exportReadable(
                       ReadableTranscriptFormat.markdown,
                       () => confirmReadableExport(context),
@@ -307,7 +312,7 @@ class ChatPageSessionDrawer extends StatelessWidget {
                       model.importCardStateJson,
                     )
                   : null,
-              error: transfer.error,
+              error: transfer?.error,
             ),
       onClose: onClose,
     );

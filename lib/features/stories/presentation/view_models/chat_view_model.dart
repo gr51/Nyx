@@ -2876,6 +2876,7 @@ final class ChatViewModel extends ChangeNotifier
     required ChatMessageStream stream,
     required int expectedRevision,
     required bool Function() isCurrent,
+    bool evaluateVariableChangedRules = true,
   }) async {
     if (_disposed ||
         _writesFrozen ||
@@ -2895,16 +2896,18 @@ final class ChatViewModel extends ChangeNotifier
           identical(currentSession, session) &&
           isCurrent(),
     );
-    unawaited(
-      _evaluateNativeRuleEvent(
-        session,
-        RuleTriggerEvent.variableChanged,
-        eventPayload: {
-          'revision': session.revision,
-          'sessionId': session.id,
-        },
-      ),
-    );
+    if (evaluateVariableChangedRules) {
+      unawaited(
+        _evaluateNativeRuleEvent(
+          session,
+          RuleTriggerEvent.variableChanged,
+          eventPayload: {
+            'revision': session.revision,
+            'sessionId': session.id,
+          },
+        ),
+      );
+    }
     return true;
   }
 
@@ -2933,6 +2936,7 @@ final class ChatViewModel extends ChangeNotifier
       session,
       stream: updatedStream,
       expectedRevision: expectedRevision,
+      evaluateVariableChangedRules: false,
       isCurrent: () =>
           !_disposed &&
           identical(currentSession, session) &&
