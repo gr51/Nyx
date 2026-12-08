@@ -128,6 +128,7 @@ function installHelper(installScope) {
         typeof content === 'string' && typeof TextEncoder !== 'function') fail('unsupported');
     const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content);
     if (bytes.length > maximum) fail('limit', 'Import content exceeds the 16 MiB limit.');
+    check();
     const receipt = await window.Nyx.resources.importRaw(kind, fileName, bytes);
     check();
     return hostValue(() => record(receipt));
@@ -150,7 +151,11 @@ function installHelper(installScope) {
       if (!callback) continue;
       if (match.index > cursor) parts.push({text: text.slice(cursor, match.index), local: false});
       let value = match[0];
-      try { value = replacementText(await callback(match[2] ?? ''), match[0]); }
+      try {
+        const result = await callback(match[2] ?? '');
+        check();
+        value = replacementText(result, match[0]);
+      }
       catch (_) { check(); }
       check();
       parts.push({text: value, local: true});
@@ -159,7 +164,11 @@ function installHelper(installScope) {
     if (cursor < text.length || !parts.length) parts.push({text: text.slice(cursor), local: false});
     for (const part of parts) {
       if (part.local) continue;
-      try { part.text = replacementText(await request('macro.expand', {text: part.text}), part.text); }
+      try {
+        const result = await request('macro.expand', {text: part.text});
+        check();
+        part.text = replacementText(result, part.text);
+      }
       catch (_) { check(); }
     }
     return parts.map(part => part.text).join('');
@@ -226,14 +235,20 @@ function installHelper(installScope) {
     return snapshot;
   };
   const presetRequest = async (method, name) => {
-    try { return (await request(method, {name: resourceName(name)})) ?? null; }
+    try {
+      const result = await request(method, {name: resourceName(name)});
+      check();
+      return result ?? null;
+    }
     catch (error) {
+      check();
       if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
       throw error;
     }
   };
   const readPreset = async (name = 'in_use') => {
     const value = await presetRequest('preset.get', name);
+    check();
     return value == null ? null : hostValue(() => presetContent(value));
   };
   const presetPromptKind = async args => {
@@ -250,9 +265,11 @@ function installHelper(installScope) {
     let value;
     try { value = await presetRequest('preset.get', name); }
     catch (error) {
+      check();
       if (error?.code === 'unavailable') return null;
       throw error;
     }
+    check();
     const preset = value == null ? null : hostValue(() => presetContent(value));
     if (preset == null) return null;
     let field = null;
@@ -278,6 +295,7 @@ function installHelper(installScope) {
     if (!catalog) return null;
     if (name === 'in_use') {
       const current = await readPreset(name);
+      check();
       if (current?.name == null) return null;
       name = resourceName(current.name);
     }
@@ -288,6 +306,7 @@ function installHelper(installScope) {
   const writePreset = async (method, name, preset, revision) => {
     requirePresetSdk(method);
     if (hasOwn(preset, 'name') && preset.name !== name) fail('invalid');
+    check();
     const result = method === 'update' ? await presetSdk.update(name, preset, revision) : await presetSdk.create(name, preset);
     check();
     return result == null ? null : hostValue(() => record(result));
@@ -369,10 +388,12 @@ function installHelper(installScope) {
   };
   const worldbookCatalog = async () => {
     const result = await request('worldbook.names');
+    check();
     let names = hostValue(() => worldbookNames(result));
     let catalogRevision = Array.isArray(result) ? undefined : result.catalogRevision;
     if (catalogRevision == null) {
       const catalog = await resourceCatalogSnapshot();
+      check();
       catalogRevision = catalog.catalogRevision;
       names = catalog.resources.filter(item => item.kind === 'worldbook')
         .map(item => resourceName(item.name));
@@ -386,15 +407,19 @@ function installHelper(installScope) {
     return Array.from(entries, jsonRecord);
   };
   const readWorldbookForWrite = async name => {
+    check();
     resourceName(name);
     const catalog = await worldbookCatalog();
+    check();
     if (!catalog.names.includes(name)) fail('not_found');
     const current = await request('worldbook.get', {name});
+    check();
     return {catalog, entries: hostValue(() => worldbookEntries(record(current).entries))};
   };
-  const writeWorldbook = (method, name, entries, catalog) => request(method, {
-    name, entries, expectedCatalogRevision: catalog.catalogRevision,
-  });
+  const writeWorldbook = (method, name, entries, catalog) => {
+    check();
+    return request(method, {name, entries, expectedCatalogRevision: catalog.catalogRevision});
+  };
   const lorebookFields = ['uid', 'display_index', 'comment', 'enabled', 'type', 'position', 'depth', 'order',
     'probability', 'keys', 'logic', 'filters', 'scan_depth', 'case_sensitive', 'match_whole_words', 'use_group_scoring',
     'automation_id', 'exclude_recursion', 'prevent_recursion', 'delay_until_recursion', 'content', 'group',
@@ -497,8 +522,10 @@ function installHelper(installScope) {
     return next;
   };
   const readLorebook = async (name, write = false) => {
+    check();
     resourceName(name);
     const result = await request('worldbook.get', {name});
+    check();
     const current = hostValue(() => record(result));
     const entries = hostValue(() => worldbookEntries(current.entries)), ids = new Set();
     for (const entry of entries) {
@@ -530,17 +557,20 @@ function installHelper(installScope) {
     check();
     if (entries.length > 1000) fail('limit', 'At most 1000 lorebook entries are supported.');
     await request('worldbook.replace', {name, entries, expected: current.expected});
+    check();
     return entries.map(outputLorebookEntry);
   };
   const resourceData = async (method, name = 'current') => {
     try {
       const result = await request(method, {name});
+      check();
       if (result == null) return null;
       hostValue(() => record(result));
       if (!hasOwn(result, 'dto')) return result;
       const data = hostValue(() => record(result.dto));
       return {...data, id: data.id ?? result.expected?.characterId ?? null};
     } catch (error) {
+      check();
       if (error?.code === 'not_found' || error?.code === 'conflict') return null;
       throw error;
     }
@@ -549,6 +579,7 @@ function installHelper(installScope) {
     check();
     if (args.length) fail('invalid');
     const data = await resourceData(method);
+    check();
     for (const field of fields) if (data?.[field] != null) return hostValue(() => textValue(data[field], 65536));
     return null;
   };
@@ -556,6 +587,7 @@ function installHelper(installScope) {
     check();
     if (args.length > 1) fail('invalid');
     const data = await resourceData(method, resourceName(args[0] === undefined ? 'current' : args[0]));
+    check();
     for (const field of ['avatar_path', 'avatarPath']) {
       if (data?.[field] != null) return hostValue(() => textValue(data[field], 65536, true)) || null;
     }
@@ -613,6 +645,7 @@ function installHelper(installScope) {
       if (error?.code === 'not_found' || error?.code === 'resource_not_found') return null;
       throw error;
     }
+    check();
     if (result == null) return null;
     const catalog = kind === 'character' ? {items: result} : hostValue(() => record(result));
     if (catalog.items == null || kind === 'persona' && catalog.revision == null) return null;
@@ -631,6 +664,7 @@ function installHelper(installScope) {
   const resourceTarget = async (kind, catalog, name) => {
     if (name === 'current') {
       const current = await resourceData(`${kind}.get`);
+      check();
       name = current?.id ?? current?.avatar_id ?? current?.name;
       if (name == null) return null;
       hostValue(() => resourceName(name));
@@ -644,15 +678,21 @@ function installHelper(installScope) {
   const readCharacterWorldbooks = async (name = 'current') => {
     resourceName(name);
     const result = await request('worldbook.bindings');
+    check();
     const bindings = hostValue(() => record(result));
     const current = () => hostValue(() => characterWorldbooks({primary: bindings.primary, additional: bindings.additional}));
     if (name === 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional')) return current();
     const characters = await resourceCatalog('character');
+    check();
     if (!characters) fail('unavailable', 'The character catalog is unavailable.');
     const target = await resourceTarget('character', characters, name);
+    check();
     if (!target) fail('not_found');
-    if (name !== 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional') &&
-        (await resourceData('character.get'))?.id === target.id) return current();
+    if (name !== 'current' && hasOwn(bindings, 'primary') && hasOwn(bindings, 'additional')) {
+      const character = await resourceData('character.get');
+      check();
+      if (character?.id === target.id) return current();
+    }
     if (bindings.characters != null) {
       const all = hostValue(() => record(bindings.characters));
       return hostValue(() => characterWorldbooks(hasOwn(all, target.id) ? all[target.id] : {primary: null, additional: []}));
@@ -662,6 +702,7 @@ function installHelper(installScope) {
     check();
     const shared = hostValue(() => record(response));
     const catalog = await resourceCatalogSnapshot();
+    check();
     if (shared.catalogRevision !== catalog.catalogRevision) fail('conflict');
     const all = hostValue(() => record(shared.characterWorldbookBindings));
     const value = hasOwn(all, target.id) ? hostValue(() => record(all[target.id])) : {primaryId: null, additionalIds: []};
@@ -680,6 +721,7 @@ function installHelper(installScope) {
     if (partial) {
       requireResourcesSdk('bindings');
       selection = await resourceSelection();
+      check();
       characterId = hostValue(() => textValue(selection.characterId, 256));
       primaryId = selection.characterWorldbookId ?? null;
       additionalIds = selection.characterAdditionalWorldbookIds;
@@ -688,20 +730,26 @@ function installHelper(installScope) {
       shared = hostValue(() => record(response));
     } else {
       const characters = await resourceCatalog('character');
+      check();
       if (!characters) fail('unavailable', 'The character catalog is unavailable.');
       const target = await resourceTarget('character', characters, name);
+      check();
       if (!target) fail('not_found');
       characterId = target.id;
     }
     const catalog = await resourceCatalogSnapshot();
+    check();
     if (partial) {
-      if (shared.catalogRevision !== catalog.catalogRevision ||
-          JSON.stringify(selection) !== JSON.stringify(await resourceSelection())) fail('conflict');
+      if (shared.catalogRevision !== catalog.catalogRevision) fail('conflict');
+      const current = await resourceSelection();
+      check();
+      if (JSON.stringify(selection) !== JSON.stringify(current)) fail('conflict');
       if (primaryId !== null) worldbookNamesForIds(catalog, [primaryId]);
       worldbookNamesForIds(catalog, additionalIds);
     }
     if (hasOwn(patch, 'primary')) primaryId = patch.primary === null ? null : worldbookIds(catalog, [patch.primary])[0];
     if (hasOwn(patch, 'additional')) additionalIds = worldbookIds(catalog, patch.additional);
+    check();
     await resourcesSdk.setCharacterBindings(characterId, {primaryId, additionalIds, expectedCatalogRevision: catalog.catalogRevision});
     check();
   };
@@ -712,8 +760,11 @@ function installHelper(installScope) {
     resourceName(name);
     if (name.length > 96) fail('limit', 'Persona names may contain at most 96 characters.');
     const persona = resourceContent('persona', value), catalog = await resourceCatalog('persona');
+    check();
     if (!catalog) return null;
-    return {name, persona, catalog, current: await resourceTarget('persona', catalog, name)};
+    const current = await resourceTarget('persona', catalog, name);
+    check();
+    return {name, persona, catalog, current};
   };
   const regexSources = {user_input: 'userInput', ai_output: 'aiOutput', slash_command: 'slashCommand',
     world_info: 'worldInfo', reasoning: 'reasoning'};
@@ -819,6 +870,7 @@ function installHelper(installScope) {
     try { parsed = JSON.parse(content); } catch (_) { return false; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.findRegex !== 'string' || !parsed.findRegex) return false;
     const source = jsonRecord(parsed), snapshot = await regexSnapshot(true);
+    check();
     if (snapshot.rules.length >= 128) fail('limit', 'At most 128 regex rules are supported.');
     let id;
     do { id = `regex_${Date.now().toString(36)}_${(++importedRegexSequence).toString(36)}`; }
@@ -839,6 +891,7 @@ function installHelper(installScope) {
     imported.macros = source.substituteRegex === true || source.substituteRegex === 1 ? 'raw'
       : source.substituteRegex === 2 ? 'escaped' : 'none';
     imported.scriptSource = {document: JSON.stringify({...source, id, scriptName: fileName}), fallbackName: fileName};
+    check();
     await regexSdk.replace([...snapshot.rules, imported], snapshot.revision);
     check();
     return true;
@@ -847,6 +900,7 @@ function installHelper(installScope) {
     check();
     try {
       const snapshot = await regexSnapshot();
+      check();
       let result = text;
       for (const rule of snapshot.rules) {
         if (!rule.enabled || rule.scriptType === 'unknown' || !rule.scriptPlacements.includes(regexSources[source]) ||
@@ -912,6 +966,7 @@ function installHelper(installScope) {
     let messages;
     try { messages = await chatSnapshot(); }
     catch (_) { check(); return text; }
+    check();
     if (!messages.length) {
       if (Number.isSafeInteger(target)) fail('not_found', 'The requested message was not found.');
       return text;
@@ -982,6 +1037,7 @@ function installHelper(installScope) {
     return messages;
   };
   const writeChatMessage = async (method, ...args) => {
+    check();
     invalidateChatSnapshot();
     try {
       await chatSdk[method](...args);
@@ -996,6 +1052,7 @@ function installHelper(installScope) {
     const index = args[0];
     if (index !== undefined && (!Number.isSafeInteger(index) || index < 0)) fail('invalid');
     const messages = await chatSnapshot();
+    check();
     if (index !== undefined && index >= messages.length) fail('not_found', 'The requested message was not found.');
     const output = (message, index) => brief
       ? {index, role: message.role, text: Array.from(message.text).slice(0, 200).join('')}
@@ -1195,6 +1252,7 @@ function installHelper(installScope) {
     element.load();
   };
   const applyAudioSettings = settings => {
+    check();
     if (!audioElement) return;
     audioElement.volume = settings.volume / 100;
     audioElement.muted = settings.muted;
@@ -1202,7 +1260,10 @@ function installHelper(installScope) {
     if (!settings.enabled) audioElement.pause();
   };
   const audioSelection = async type => {
-    const lists = await readAudioStore('audio.list'), settings = await readAudioStore('audio.settings');
+    const lists = await readAudioStore('audio.list');
+    check();
+    const settings = await readAudioStore('audio.settings');
+    check();
     return lists && settings ? {list: lists[type] ?? [], settings: settings[type] ?? {...defaultAudioSettings}} : null;
   };
   const currentAudioIndex = (list, selection) => {
@@ -1225,20 +1286,24 @@ function installHelper(installScope) {
   };
   const advanceAudio = async (selection, failed = false, remaining = null) => {
     if (closed || selectedAudio !== selection || selection.revision !== audioRevision || selection.advancing) return false;
+    check();
     selection.advancing = true;
     const request = audioRequest, revision = audioRevision;
     if (failed) releaseAudio();
     try {
       if (remaining === 0) return false;
       const state = await withAudioStorage(() => audioSelection(selection.type));
-      if (closed || !state || selectedAudio !== selection || request !== audioRequest || revision !== audioRevision) return false;
+      check();
+      if (!state || selectedAudio !== selection || request !== audioRequest || revision !== audioRevision) return false;
       const current = currentAudioIndex(state.list, selection);
       if (current < 0) return false;
       const index = nextAudioIndex(state, current, 1, !failed);
       if (index < 0) return false;
-      return await startAudio(selection.type, state, index, ++audioRevision,
+      const result = await startAudio(selection.type, state, index, ++audioRevision,
         remaining === null ? state.list.length : Math.min(remaining, state.list.length));
-    } finally { selection.advancing = false; }
+      check();
+      return result;
+    } finally { check(); selection.advancing = false; }
   };
   const startAudio = async (type, state, index, revision, remaining = state.list.length) => {
     check();
@@ -1275,10 +1340,11 @@ function installHelper(installScope) {
           try { Promise.resolve(element.play()).then(() => resolve(true), () => resolve(false)); }
           catch (_) { resolve(false); }
         });
+        check();
       } catch (_) { check(); }
+      check();
       starting = false;
       selection.cancel = null;
-      check();
       if (!active() || selection.advancing) return false;
       if (played && !failed && !element.paused && !element.ended && !element.error) return true;
       releaseAudio();
@@ -1287,6 +1353,7 @@ function installHelper(installScope) {
     return false;
   };
   const moveAudio = async (type, direction) => {
+    check();
     if (typeof Audio !== 'function') fail('unsupported');
     const request = ++audioRequest;
     audioIntent = type;
@@ -1299,6 +1366,7 @@ function installHelper(installScope) {
   };
   const changeAudioList = (type, values, replace) => withAudioStorage(async () => {
     const data = await readAudioStore('audio.list');
+    check();
     if (!data) return false;
     const next = replace ? values : [...(data[type] ?? [])];
     let added = replace;
@@ -1310,6 +1378,7 @@ function installHelper(installScope) {
     if (next.length > 256) fail('limit', 'At most 256 audio items are supported.');
     if (!added) return false;
     await writeAudioStore('audio.list', {...data, [type]: next});
+    check();
     if (replace) {
       if (audioIntent === type) audioRequest++;
       if (selectedAudio?.type === type) { audioRevision++; releaseAudio(); selectedAudio = null; }
@@ -1318,9 +1387,11 @@ function installHelper(installScope) {
   });
   const setAudioSettings = (type, patch) => withAudioStorage(async () => {
     const data = await readAudioStore('audio.settings');
+    check();
     if (!data) return false;
     const settings = {...defaultAudioSettings, ...data[type], ...patch};
     await writeAudioStore('audio.settings', {...data, [type]: settings});
+    check();
     if (!settings.enabled && audioIntent === type) audioRequest++;
     if (selectedAudio?.type === type) {
       if (!settings.enabled) { audioRevision++; selectedAudio.cancel?.(); }
@@ -1331,9 +1402,11 @@ function installHelper(installScope) {
     return true;
   });
   const runSlash = async raw => {
+    check();
     let pipe = '';
     const injected = [];
     for (const line of raw.split('\n')) {
+      check();
       const command = line.trim();
       if (!command) continue;
       if (!command.startsWith('/')) fail('invalid');
@@ -1346,17 +1419,22 @@ function installHelper(installScope) {
         const key = argument.slice(0, index).trim();
         const type = name === 'setglobalvar' ? 'global' : 'chat';
         const current = await api.getVariables({type});
+        check();
         await api.replaceVariables({...current, [key]: argument.slice(index + 1)}, {type});
+        check();
         pipe = argument.slice(index + 1);
       } else if (name === 'getvar' || name === 'getglobalvar' || name === 'listvar') {
         const type = name === 'getglobalvar' ? 'global' : 'chat';
         const values = await api.getVariables({type});
+        check();
         pipe = name === 'listvar' ? Object.keys(values).join(' ') : (values[argument] == null ? '' : String(values[argument]));
       } else if (name === 'flushvar') {
         await api.replaceVariables({}, {type: 'chat'});
+        check();
         pipe = '';
       } else if (name === 'delvar') {
         await api.deleteVariable(argument, {type: 'chat'});
+        check();
         pipe = '';
       } else if (name === 'addvar' || name === 'addglobalvar') {
         const index = argument.indexOf('=');
@@ -1364,12 +1442,15 @@ function installHelper(installScope) {
         const key = argument.slice(0, index).trim();
         const type = name === 'addglobalvar' ? 'global' : 'chat';
         const current = await api.getVariables({type});
+        check();
         const next = String(Number(current[key] ?? 0) + Number(argument.slice(index + 1)));
         if (!Number.isFinite(Number(next))) fail('invalid');
         await api.replaceVariables({...current, [key]: next}, {type});
+        check();
         pipe = next;
       } else if (name === 'stop') {
         await api.stopAllGeneration().catch(() => {});
+        check();
         pipe = '';
       } else if (name === 'trigger') {
         api.eventEmit('trigger', argument);
@@ -1381,8 +1462,10 @@ function installHelper(installScope) {
         const value = Number(argument.slice(index + 1));
         if (!Number.isFinite(value) || (name === 'divvar' && value === 0)) fail('invalid');
         const current = await api.getVariables({type: 'chat'});
+        check();
         const next = String(Number(current[key] ?? 0) * (name === 'mulvar' ? value : 1 / value));
         await api.replaceVariables({...current, [key]: next}, {type: 'chat'});
+        check();
         pipe = next;
       } else if (name === 'sendas') {
         const index = argument.indexOf('=');
@@ -1390,22 +1473,29 @@ function installHelper(installScope) {
         const text = index > 0 ? argument.slice(index + 1).trim() : argument;
         if (!speaker) fail('invalid');
         await api.createChatMessages([{role: 'assistant', name: speaker, message: text}]);
+        check();
         pipe = '';
       } else if (name === 'continue' || name === 'impersonate') {
         const text = await api.generate('');
+        check();
         if (typeof text === 'string') {
           pipe = text;
-          if (text) await api.createChatMessages([{role: name === 'continue' ? 'assistant' : 'user', message: text}]);
+          if (text) {
+            await api.createChatMessages([{role: name === 'continue' ? 'assistant' : 'user', message: text}]);
+            check();
+          }
         }
       } else if (name === 'inject') {
         const id = `slash-inject-${injected.length}-${Date.now()}`;
         await api.injectPrompts([{id, content: argument, position: 'inChat', depth: 0, role: 'system'}]);
+        check();
         injected.push(id);
         pipe = '';
       } else if (name === 'listinjects') {
         pipe = injected.join(' ');
       } else if (name === 'flushinject') {
         await api.uninjectPrompts([...injected]);
+        check();
         injected.length = 0;
         pipe = '';
       } else if (name === 'cut') {
@@ -1421,6 +1511,7 @@ function installHelper(installScope) {
       } else if (name === 'send' || name === 'message' || name === 'sys' || name === 'comment') {
         await api.createChatMessages([{role: name === 'send' ? 'user' : name === 'message' ? 'assistant' : 'system',
           message: argument, is_hidden: name === 'comment'}]);
+        check();
         pipe = '';
       } else {
         fail('unsupported');
@@ -1439,6 +1530,7 @@ function installHelper(installScope) {
       const name = resourceName(args[0] === undefined ? 'current' : args[0]);
       try {
         const result = await request('character.get', {name});
+        check();
         if (result == null) return null;
         const data = hasOwn(hostValue(() => record(result)), 'dto') ? result.dto : result;
         return data == null ? null : hostValue(() => clone(record(data)));
@@ -1448,8 +1540,16 @@ function installHelper(installScope) {
         throw error;
       }
     },
-    getCharacterNames: async () => (await request('character.catalog')).map(item => item.name),
-    getCharacterIds: async () => (await request('character.catalog')).map(item => `${item.id}.png`),
+    getCharacterNames: async () => {
+      const items = await request('character.catalog');
+      check();
+      return items.map(item => item.name);
+    },
+    getCharacterIds: async () => {
+      const items = await request('character.catalog');
+      check();
+      return items.map(item => `${item.id}.png`);
+    },
     importRawCharacter: (...args) => importRaw('character', args),
     importRawPreset: (...args) => importRaw('preset', args),
     importRawWorldbook: (...args) => importRaw('worldbook', args),
@@ -1459,6 +1559,7 @@ function installHelper(installScope) {
     getCharAvatarPath: (...args) => resourceAvatarPath(args, 'character.get'),
     createCharacter: async (name, character = {}) => {
       const receipt = await request('character.create', {name, character});
+      check();
       if (typeof receipt?.created !== 'boolean') fail('unavailable');
       return receipt.created;
     },
@@ -1468,12 +1569,15 @@ function installHelper(installScope) {
       const [name, value] = args;
       resourceName(name);
       const character = resourceContent('character', value), catalog = await resourceCatalog('character');
+      check();
       if (!catalog) return null;
       const current = await resourceTarget('character', catalog, name);
+      check();
       if (name === 'current' && !current) return null;
       if (current) resourceContent('character', character, true);
       else if (hasOwn(character, 'name') && character.name !== name) fail('invalid');
       const receipt = await request(current ? 'character.update' : 'character.create', {name: current?.id ?? name, character});
+      check();
       if (receipt == null || hostValue(() => record(receipt)).created == null) return null;
       if (typeof receipt.created !== 'boolean') fail('unavailable');
       return receipt.created;
@@ -1484,10 +1588,13 @@ function installHelper(installScope) {
       const [name, updater] = args;
       resourceName(name);
       const catalog = await resourceCatalog('character');
+      check();
       if (!catalog) return null;
       const current = await resourceTarget('character', catalog, name);
+      check();
       if (!current) return null;
       const previous = await api.getCharData(current.id);
+      check();
       if (previous == null) return null;
       const next = jsonRecord(updater(clone(previous)));
       check();
@@ -1495,11 +1602,12 @@ function installHelper(installScope) {
         !hasOwn(previous, key) || JSON.stringify(value) !== JSON.stringify(previous[key])));
       const character = resourceContent('character', changed, true);
       const receipt = await request('character.update', {name: current.id, character});
+      check();
       if (receipt == null || hostValue(() => record(receipt)).created == null) return null;
       if (receipt.created !== false) fail('unavailable');
       return clone(next);
     },
-    replaceCharacter: async (name, character) => { await request('character.update', {name, character}); },
+    replaceCharacter: async (name, character) => { await request('character.update', {name, character}); check(); },
     deleteCharacter: async (name, options = {}) => {
       record(options);
       if (Object.keys(options).some(key => key !== 'delete_chats')) fail('unsupported');
@@ -1509,27 +1617,39 @@ function installHelper(installScope) {
     getPersonas: async () => {
       check();
       const catalog = await request('persona.catalog');
+      check();
       return Array.isArray(catalog?.items) ? catalog.items.map(item => clone(item)) : [];
     },
-    getPersonaNames: async () => (await request('persona.catalog')).items.map(item => item.name),
-    getPersonaIds: async () => (await request('persona.catalog')).items.map(item => item.avatar_id),
+    getPersonaNames: async () => {
+      const catalog = await request('persona.catalog');
+      check();
+      return catalog.items.map(item => item.name);
+    },
+    getPersonaIds: async () => {
+      const catalog = await request('persona.catalog');
+      check();
+      return catalog.items.map(item => item.avatar_id);
+    },
     getCurrentPersonaName: (...args) => currentResourceValue(args, 'persona.get', ['name']),
     getCurrentPersonaId: (...args) => currentResourceValue(args, 'persona.get', ['avatar_id', 'avatarId']),
     getPersonaAvatarPath: (...args) => resourceAvatarPath(args, 'persona.get'),
     createPersona: async (...args) => {
       const target = await personaWriteTarget(args);
+      check();
       if (!target) return null;
       const {name, persona, catalog, current} = target;
       if (current) return false;
       if (name === 'current') return null;
       if (hasOwn(persona, 'name') && persona.name !== name) fail('invalid');
       const result = await request('persona.create', {name, persona, expectedRevision: catalog.revision});
+      check();
       if (result == null) return null;
       if (typeof result !== 'boolean') fail('unavailable');
       return result;
     },
     createOrReplacePersona: async (...args) => {
       const target = await personaWriteTarget(args);
+      check();
       if (!target) return null;
       const {name, persona, catalog, current} = target;
       if (name === 'current' && !current) return null;
@@ -1538,97 +1658,153 @@ function installHelper(installScope) {
         name: current?.id ?? name, persona: {...(current ? {name: current.name} : {}), ...persona},
         expectedRevision: catalog.revision,
       });
+      check();
       if (result == null) return null;
       if (typeof result !== 'boolean') fail('unavailable');
       return result && !current;
     },
     replacePersona: async (name, persona) => {
       const catalog = await request('persona.catalog');
+      check();
       await request('persona.update', {name, persona, expectedRevision: catalog.revision});
+      check();
     },
     updatePersonaWith: async (name, updater) => {
+      check();
       if (typeof updater !== 'function') fail('invalid');
       const catalog = await request('persona.catalog');
+      check();
       const matches = catalog.items.filter(item => item.name === name || item.id === name || item.avatar_id === name);
       if (matches.length !== 1) fail(matches.length ? 'conflict' : 'not_found');
-      const next = record(await updater(clone(matches[0])));
+      const value = await updater(clone(matches[0]));
+      check();
+      const next = record(value);
       await request('persona.update', {name, persona: next, expectedRevision: catalog.revision});
+      check();
       return next;
     },
     deletePersona: async name => {
       const catalog = await request('persona.catalog');
+      check();
       return request('persona.delete', {name, expectedRevision: catalog.revision});
     },
     setDefaultPersona: async (name = null) => {
       check();
       if (name !== null) resourceName(name);
       const catalog = await resourceCatalog('persona');
+      check();
       if (!catalog) return null;
       const current = name === null ? null : await resourceTarget('persona', catalog, name);
+      check();
       if (name !== null && !current) fail('not_found');
       await request('persona.default.set', {name: current?.id ?? null, expectedRevision: catalog.revision});
+      check();
     },
     getPreset: readPreset,
-    getLoadedPresetName: async () => (await readPreset())?.name ?? null,
-    getPresetCatalog: async () => (await presetCatalog())?.items ?? [],
+    getLoadedPresetName: async () => {
+      const preset = await readPreset();
+      check();
+      return preset?.name ?? null;
+    },
+    getPresetCatalog: async () => {
+      const catalog = await presetCatalog();
+      check();
+      return catalog?.items ?? [];
+    },
     getPresetNames: async (...args) => {
       check();
       if (args.length) fail('invalid');
       const names = await request('preset.names');
+      check();
       if (names == null) return null;
       if (!Array.isArray(names)) fail('unavailable');
       return hostValue(() => Array.from(names, resourceName));
     },
-    isPresetNormalPrompt: async (...args) => await presetPromptKind(args) === 'normal',
-    isPresetPlaceholderPrompt: async (...args) => await presetPromptKind(args) === 'placeholder',
-    isPresetSystemPrompt: async (...args) => await presetPromptKind(args) === 'system',
+    isPresetNormalPrompt: async (...args) => {
+      const kind = await presetPromptKind(args);
+      check();
+      return kind === 'normal';
+    },
+    isPresetPlaceholderPrompt: async (...args) => {
+      const kind = await presetPromptKind(args);
+      check();
+      return kind === 'placeholder';
+    },
+    isPresetSystemPrompt: async (...args) => {
+      const kind = await presetPromptKind(args);
+      check();
+      return kind === 'system';
+    },
     createPreset: async (name, preset) => {
       check();
       resourceName(name);
       const content = presetContent(preset, name);
       const catalog = await presetCatalog('create');
+      check();
       if (!catalog) return null;
-      if (name === 'in_use' || await presetTarget(catalog, name)) return false;
-      return await writePreset('create', name, content) == null ? null : true;
+      if (name === 'in_use') return false;
+      const current = await presetTarget(catalog, name);
+      check();
+      if (current) return false;
+      const result = await writePreset('create', name, content);
+      check();
+      return result == null ? null : true;
     },
     createOrReplacePreset: async (name, preset) => {
       check();
       resourceName(name);
       const content = presetContent(preset, name), catalog = await presetCatalog();
+      check();
       if (!catalog) return null;
       const current = await presetTarget(catalog, name);
+      check();
       if (name === 'in_use' && !current) return null;
       const result = await writePreset(current ? 'update' : 'create', current?.name ?? name, content, catalog.revision);
+      check();
       return result == null ? null : !current;
     },
     replacePreset: async (name, preset) => {
       check();
       resourceName(name);
       const content = presetContent(preset, name), catalog = await presetCatalog('update');
+      check();
       const current = await presetTarget(catalog, name);
+      check();
       if (!current) return null;
-      if (await writePreset('update', current.name, content, catalog.revision) == null) return null;
+      const result = await writePreset('update', current.name, content, catalog.revision);
+      check();
+      if (result == null) return null;
     },
     updatePresetWith: async (name, updater) => {
       check();
       resourceName(name);
       if (typeof updater !== 'function') fail('invalid');
-      const catalog = await presetCatalog('update'), current = await presetTarget(catalog, name);
+      const catalog = await presetCatalog('update');
+      check();
+      const current = await presetTarget(catalog, name);
+      check();
       if (!current) return null;
       const previous = await readPreset(current.name);
+      check();
       if (!previous) return null;
       const next = await updater(previous);
       check();
       const content = presetContent(next, current.name);
-      return await writePreset('update', current.name, content, catalog.revision) == null ? null : clone(content);
+      const result = await writePreset('update', current.name, content, catalog.revision);
+      check();
+      return result == null ? null : clone(content);
     },
     deletePreset: async name => {
       check();
       resourceName(name);
       if (name === 'in_use') fail('invalid');
-      const catalog = await presetCatalog('delete'), current = await presetTarget(catalog, name);
+      const catalog = await presetCatalog('delete');
+      check();
+      const current = await presetTarget(catalog, name);
+      check();
       if (!catalog) return null;
       if (!current) return false;
+      check();
       const result = await presetSdk.delete(current.name);
       check();
       if (result == null) return null;
@@ -1640,14 +1816,21 @@ function installHelper(installScope) {
       resourceName(name);
       resourceName(nextName);
       if (name === 'in_use' || nextName === 'in_use') fail('invalid');
-      const catalog = await presetCatalog('update'), current = await presetTarget(catalog, name);
+      const catalog = await presetCatalog('update');
+      check();
+      const current = await presetTarget(catalog, name);
+      check();
       if (!catalog) return null;
       if (!current) return false;
       if (name === nextName) return true;
-      if (await presetTarget(catalog, nextName)) return false;
+      const next = await presetTarget(catalog, nextName);
+      check();
+      if (next) return false;
       const previous = await readPreset(name);
+      check();
       if (!previous) return null;
       const content = presetContent({...previous, name: nextName});
+      check();
       const result = await presetSdk.update(name, content, catalog.revision);
       check();
       if (result == null) return null;
@@ -1657,46 +1840,64 @@ function installHelper(installScope) {
     setDefaultPreset: (...args) => selectPreset(args),
     setPreset: (...args) => selectPreset(args),
     loadPreset: (...args) => selectPreset(args),
-    getWorldbook: async name => (await request('worldbook.get', {name})).entries,
+    getWorldbook: async name => {
+      const worldbook = await request('worldbook.get', {name});
+      check();
+      return worldbook.entries;
+    },
     createWorldbook: async (name, entries = []) => {
       check();
       resourceName(name);
       const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      check();
       if (catalog.names.includes(name)) return false;
       await writeWorldbook('worldbook.create', name, next, catalog);
+      check();
       return true;
     },
     createOrReplaceWorldbook: async (name, entries = []) => {
       check();
       resourceName(name);
       const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      check();
       await writeWorldbook('worldbook.upsert', name, next, catalog);
+      check();
       return !catalog.names.includes(name);
     },
     replaceWorldbook: async (name, entries) => {
       check();
       resourceName(name);
       const next = worldbookEntries(entries), catalog = await worldbookCatalog();
+      check();
       if (!catalog.names.includes(name)) fail('not_found');
       await writeWorldbook('worldbook.upsert', name, next, catalog);
+      check();
     },
     updateWorldbookWith: async (name, updater) => {
+      check();
       if (typeof updater !== 'function') fail('invalid');
       const current = await readWorldbookForWrite(name);
-      const next = worldbookEntries(await updater(clone(current.entries)));
+      check();
+      const values = await updater(clone(current.entries));
+      check();
+      const next = worldbookEntries(values);
       await writeWorldbook('worldbook.upsert', name, next, current.catalog);
+      check();
       return clone(next);
     },
     deleteWorldbook: async name => {
       check();
       resourceName(name);
       const catalog = await worldbookCatalog();
+      check();
       const result = await request('worldbook.delete', {name, expectedCatalogRevision: catalog.catalogRevision});
+      check();
       if (typeof result !== 'boolean') fail('unavailable');
       return result;
     },
     createWorldbookEntries: async (name, entries) => {
       const added = worldbookEntries(entries), current = await readWorldbookForWrite(name);
+      check();
       const reserved = new Set(current.entries.map(entry => entry.uid));
       let nextUid = 0;
       const newEntries = added.map(entry => {
@@ -1707,17 +1908,25 @@ function installHelper(installScope) {
       });
       const worldbook = [...current.entries, ...newEntries];
       await writeWorldbook('worldbook.upsert', name, worldbook, current.catalog);
+      check();
       return {worldbook: clone(worldbook), new_entries: clone(newEntries)};
     },
     deleteWorldbookEntries: async (name, predicate) => {
+      check();
       if (typeof predicate !== 'function') fail('invalid');
-      const current = await readWorldbookForWrite(name), worldbook = [], deletedEntries = [];
+      const current = await readWorldbookForWrite(name);
+      check();
+      const worldbook = [], deletedEntries = [];
       for (const entry of current.entries) {
         const remove = predicate(clone(entry));
+        check();
         if (typeof remove !== 'boolean') fail('invalid');
         (remove ? deletedEntries : worldbook).push(entry);
       }
-      if (deletedEntries.length) await writeWorldbook('worldbook.upsert', name, worldbook, current.catalog);
+      if (deletedEntries.length) {
+        await writeWorldbook('worldbook.upsert', name, worldbook, current.catalog);
+        check();
+      }
       return {worldbook: clone(worldbook), deleted_entries: clone(deletedEntries)};
     },
     rebindChatWorldbook: async (chat = 'current', name) => {
@@ -1725,8 +1934,11 @@ function installHelper(installScope) {
       if (name !== null) resourceName(name);
       requireResourcesSdk('setSelection');
       const selection = await resourceSelection();
+      check();
       const catalog = await resourceCatalogSnapshot('session');
+      check();
       const ids = name === null ? [] : worldbookIds(catalog, [name]);
+      check();
       await resourcesSdk.setSelection({worldbookIds: ids}, {expectedSessionRevision: selection.sessionRevision});
       check();
     },
@@ -1737,7 +1949,11 @@ function installHelper(installScope) {
       currentScope(args[0] === undefined ? 'current' : args[0]);
       const requestedName = args[1] === undefined ? undefined : resourceName(args[1]);
       const operation = chatWorldbookQueue.then(async () => {
-        const selection = await resourceSelection(), catalog = await resourceCatalogSnapshot('session');
+        check();
+        const selection = await resourceSelection();
+        check();
+        const catalog = await resourceCatalogSnapshot('session');
+        check();
         const current = chatWorldbookName(worldbookNamesForIds(catalog, selection.worldbookIds));
         if (current !== null) return current;
         requireResourcesSdk('setSelection');
@@ -1749,13 +1965,16 @@ function installHelper(installScope) {
         if (!item) {
           requireResourcesSdk('create');
           const global = await resourceCatalogSnapshot();
+          check();
           if (namedWorldbook(global, name)) fail('conflict');
+          check();
           const result = await resourcesSdk.create('worldbook', {name, entries: []},
             {scope: 'global', expectedCatalogRevision: global.catalogRevision});
           check();
           item = hostValue(() => record(record(result).content));
           hostValue(() => textValue(item.id, 256));
         }
+        check();
         await resourcesSdk.setSelection({worldbookIds: [item.id]}, {expectedSessionRevision: selection.sessionRevision});
         check();
         return name;
@@ -1768,6 +1987,7 @@ function installHelper(installScope) {
       if (args.length > 1) fail('invalid');
       const option = regexOptions(args[0], true);
       const snapshot = await regexSnapshot();
+      check();
       return outputRegexes(snapshot.rules, option.legacy)
         .filter(rule => option.enableState === 'all' || rule.enabled === (option.enableState === 'enabled'));
     },
@@ -1775,6 +1995,7 @@ function installHelper(installScope) {
       check();
       if (args.length) fail('invalid');
       const selection = await resourceSelection();
+      check();
       return selection?.characterRegexEnabled === true;
     },
     replaceTavernRegexes: async (...args) => {
@@ -1782,6 +2003,7 @@ function installHelper(installScope) {
       if (args.length < 1 || args.length > 2) fail('invalid');
       regexOptions(args[1]);
       const rules = tavernRegexes(args[0]), snapshot = await regexSnapshot(true);
+      check();
       await regexSdk.replace(inputRegexes(rules, snapshot), snapshot.revision);
       check();
     },
@@ -1789,9 +2011,11 @@ function installHelper(installScope) {
       check();
       if (args.length < 1 || args.length > 2 || typeof args[0] !== 'function') fail('invalid');
       const option = regexOptions(args[1]), snapshot = await regexSnapshot(true);
+      check();
       const next = await args[0](outputRegexes(snapshot.rules, option.legacy));
       check();
       const rules = inputRegexes(tavernRegexes(next), snapshot);
+      check();
       await regexSdk.replace(rules, snapshot.revision);
       check();
       return outputRegexes(rules, option.legacy);
@@ -1803,25 +2027,44 @@ function installHelper(installScope) {
     substituteMacros,
     getScriptTrees: async (option = {}) => {
       scriptScope(option);
-      return (await request('script.read')).trees;
+      const script = await request('script.read');
+      check();
+      return script.trees;
     },
-    getScriptName: async () => { scriptId(); return (await request('script.read')).name; },
-    getScriptInfo: async () => { scriptId(); return (await request('script.read')).info; },
-    replaceScriptInfo: async info => { scriptId(); await request('script.info', {info}); },
+    getScriptName: async () => {
+      scriptId();
+      const script = await request('script.read');
+      check();
+      return script.name;
+    },
+    getScriptInfo: async () => {
+      scriptId();
+      const script = await request('script.read');
+      check();
+      return script.info;
+    },
+    replaceScriptInfo: async info => { scriptId(); await request('script.info', {info}); check(); },
     setScriptInfo: async (id, info) => {
       if (id !== scriptId()) fail('unsupported');
       await request('script.info', {info});
+      check();
     },
     replaceScriptTrees: async (trees, option = {}) => {
       scriptScope(option);
       const current = await request('script.read');
+      check();
       await request('script.replace', {trees, expected: current.trees});
+      check();
     },
     updateScriptTreesWith: async (updater, option = {}) => {
       scriptScope(option);
       if (typeof updater !== 'function') fail('invalid');
-      const current = await request('script.read'), next = await updater(clone(current.trees));
+      const current = await request('script.read');
+      check();
+      const next = await updater(clone(current.trees));
+      check();
       await request('script.replace', {trees: next, expected: current.trees});
+      check();
       return clone(next);
     },
     retrieveDisplayedMessage: index => request('display.message', {index}),
@@ -1849,6 +2092,7 @@ function installHelper(installScope) {
       invalidateChatSnapshot();
     },
     getChatMessages: async (...args) => {
+      check();
       if (args.length < 1 || args.length > 2) fail('invalid');
       const options = exactOptions(args[1] === undefined ? {} : args[1], ['role', 'hide_state', 'include_swipes']);
       const role = options.role === undefined ? 'all' : options.role;
@@ -1856,7 +2100,9 @@ function installHelper(installScope) {
       const includeSwipes = options.include_swipes === undefined ? false : options.include_swipes;
       if (!['all', 'system', 'assistant', 'user'].includes(role) ||
           !['all', 'hidden', 'unhidden'].includes(hideState) || typeof includeSwipes !== 'boolean') fail('invalid');
-      const messages = await chatSnapshot(), bounds = queryRange(args[0], messages.length);
+      const messages = await chatSnapshot();
+      check();
+      const bounds = queryRange(args[0], messages.length);
       if (!bounds) return [];
       const result = [];
       for (let index = bounds[0]; index <= bounds[1]; index++) {
@@ -1869,13 +2115,18 @@ function installHelper(installScope) {
     },
     getLastMessageId: async (...args) => {
       if (args.length) fail('invalid');
-      return (await chatSnapshot()).length - 1;
+      const messages = await chatSnapshot();
+      check();
+      return messages.length - 1;
     },
     setChatMessages: async (...args) => {
+      check();
       if (args.length < 1 || args.length > 2) fail('invalid');
       const changes = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['refresh']);
       requireRefresh(options);
-      const messages = await chatSnapshot('updateMessage'), seen = new Set();
+      const messages = await chatSnapshot('updateMessage');
+      check();
+      const seen = new Set();
       const updates = changes.map(patch => {
         record(patch);
         const index = messageIndex(patch.message_id, messages.length);
@@ -1884,10 +2135,13 @@ function installHelper(installScope) {
         return {message: messages[index], next: setMessagePatch(patch, messages[index])};
       });
       for (const update of updates) {
+        check();
         await writeChatMessage('updateMessage', update.message.id, update.next);
+        check();
       }
     },
     setChatMessage: async (...args) => {
+      check();
       if (args.length < 2 || args.length > 3) fail('invalid');
       const fields = typeof args[0] === 'string' ? {message: args[0]} : record(args[0]);
       const options = exactOptions(args[2] === undefined ? {} : args[2], ['swipe_id', 'refresh']);
@@ -1904,8 +2158,10 @@ function installHelper(installScope) {
       const patch = {...fields, message_id: args[1]};
       if (swipeId !== 'current') patch.swipe_id = swipeId;
       await api.setChatMessages([patch]);
+      check();
     },
     createChatMessages: async (...args) => {
+      check();
       if (args.length < 1 || args.length > 2) fail('invalid');
       const values = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['insert_before', 'insert_at', 'refresh']);
       requireRefresh(options);
@@ -1915,6 +2171,7 @@ function installHelper(installScope) {
         : options.insert_at === undefined ? 'end' : options.insert_at;
       if (position !== 'end' && !Number.isSafeInteger(position)) fail('invalid');
       const messages = await chatSnapshot('insertMessage');
+      check();
       const beforeIndex = position === 'end' ? messages.length : messageIndex(position, messages.length, true);
       const inserts = values.map(value => {
         exactOptions(value, ['role', 'is_hidden', 'message', 'name', 'data', 'extra']);
@@ -1929,14 +2186,19 @@ function installHelper(installScope) {
         };
       });
       for (let offset = inserts.length - 1; offset >= 0; offset--) {
+        check();
         await writeChatMessage('insertMessage', inserts[offset], beforeIndex);
+        check();
       }
     },
     deleteChatMessages: async (...args) => {
+      check();
       if (args.length < 1 || args.length > 2) fail('invalid');
       const indices = messageList(args[0]), options = exactOptions(args[1] === undefined ? {} : args[1], ['refresh']);
       requireRefresh(options);
-      const messages = await chatSnapshot('deleteMessage'), seen = new Set();
+      const messages = await chatSnapshot('deleteMessage');
+      check();
+      const seen = new Set();
       const ids = indices.map(value => {
         const index = messageIndex(value, messages.length);
         if (seen.has(index)) fail('invalid');
@@ -1944,10 +2206,13 @@ function installHelper(installScope) {
         return messages[index].id;
       });
       for (const id of ids) {
+        check();
         await writeChatMessage('deleteMessage', id);
+        check();
       }
     },
     rotateChatMessages: async (...args) => {
+      check();
       if (args.length < 3 || args.length > 4) fail('invalid');
       const withOffset = typeof args[2] === 'object' && args[2] !== null;
       if (withOffset && args.length !== 3) fail('invalid');
@@ -1956,6 +2221,7 @@ function installHelper(installScope) {
       requireRefresh(options);
       if (withOffset && !Number.isSafeInteger(options.by)) fail('invalid');
       const messages = await chatSnapshot('deleteMessage', 'insertMessage');
+      check();
       const begin = messageIndex(args[0], messages.length, true);
       const end = messageIndex(args[withOffset ? 1 : 2], messages.length, true);
       const middle = withOffset ? begin : messageIndex(args[1], messages.length, true);
@@ -1970,16 +2236,21 @@ function installHelper(installScope) {
       if (moved.some(message => message.toolCalls?.length || message.toolCallId != null ||
           message.toolName != null || message.providerParts?.length)) fail('unsupported');
       for (const message of selected) {
+        check();
         await writeChatMessage('deleteMessage', message.id);
+        check();
       }
       for (let offset = 0; offset < moved.length; offset++) {
+        check();
         const message = moved[offset];
         await writeChatMessage('insertMessage', message, begin + offset);
+        check();
       }
     },
     getScriptButtons: async () => {
       check();
       const raw = await window.Nyx.storage.get('script.buttons');
+      check();
       const list = raw ? JSON.parse(raw) : [];
       return Array.isArray(list) ? list : [];
     },
@@ -1992,13 +2263,16 @@ function installHelper(installScope) {
         const name = textValue(item.name, 64);
         return {name, visible: item.visible !== false};
       });
+      check();
       await window.Nyx.storage.set('script.buttons', JSON.stringify(list));
+      check();
       return true;
     },
     appendScriptButtons: async (...args) => {
       check();
       if (args.length !== 1 || !Array.isArray(args[0])) fail('invalid');
       const current = await api.getScriptButtons();
+      check();
       const names = new Set(current.map(item => item.name));
       const merged = [...current];
       for (const item of args[0]) {
@@ -2009,17 +2283,26 @@ function installHelper(installScope) {
         merged.push({name, visible: item.visible !== false});
       }
       if (merged.length > 64) fail('limit', 'At most 64 script buttons are supported.');
+      check();
       await window.Nyx.storage.set('script.buttons', JSON.stringify(merged));
+      check();
       return true;
     },
     updateScriptButtonsWith: async (...args) => {
       check();
       if (args.length !== 1 || typeof args[0] !== 'function') fail('invalid');
-      const next = args[0](await api.getScriptButtons());
+      const current = await api.getScriptButtons();
+      check();
+      const next = args[0](current);
+      check();
       if (!Array.isArray(next)) fail('invalid');
       return api.replaceScriptButtons(next);
     },
-    getAllEnabledScriptButtons: async () => (await api.getScriptButtons()).filter(item => item.visible !== false),
+    getAllEnabledScriptButtons: async () => {
+      const buttons = await api.getScriptButtons();
+      check();
+      return buttons.filter(item => item.visible !== false);
+    },
     eventOnButton: (...args) => {
       check();
       if (args.length < 1 || args.length > 2) fail('invalid');
@@ -2077,11 +2360,14 @@ function installHelper(installScope) {
     triggerSlashWithResult: async (...args) => {
       check();
       if (args.length !== 1 || typeof args[0] !== 'string') fail('invalid');
-      return {pipe: await runSlash(args[0])};
+      const pipe = await runSlash(args[0]);
+      check();
+      return {pipe};
     },
     getLorebookSettings: async () => {
       check();
       const result = await request('worldbook.settings.get');
+      check();
       const raw = result && typeof result === 'object' ? (result.settings ?? {}) : {};
       const mapped = {
         scan_depth: 2,
@@ -2116,6 +2402,7 @@ function installHelper(installScope) {
         use_group_scoring: 'useGroupScoring', overflow_alert: 'overflowAlert',
       };
       const current = await request('worldbook.settings.get');
+      check();
       const settings = {...(current?.settings ?? {})};
       for (const [key, value] of Object.entries(input)) {
         settings[mapping[key] ?? key] = value;
@@ -2124,6 +2411,7 @@ function installHelper(installScope) {
         settings,
         expectedSessionRevision: current?.sessionRevision ?? 0,
       });
+      check();
       return true;
     },
     refreshOneMessage: async (...args) => {
@@ -2132,11 +2420,13 @@ function installHelper(installScope) {
       const index = args[0];
       if (!Number.isSafeInteger(index) || index < 0) fail('invalid');
       await request('display.refresh', {index});
+      check();
       return true;
     },
     getProxyPresetNames: async () => {
       check();
       const names = await request('preset.names');
+      check();
       return Array.isArray(names) ? names.filter(name => typeof name === 'string') : [];
     },
     generate: (...args) => {
@@ -2164,6 +2454,7 @@ function installHelper(installScope) {
       if (args.length < 1 || args.length > 2 || !Array.isArray(args[0])) fail('invalid');
       for (const entry of args[0]) {
         record(entry);
+        check();
         await window.Nyx.prompt.inject({
           id: entry.id,
           content: entry.content,
@@ -2171,13 +2462,18 @@ function installHelper(installScope) {
           depth: entry.depth,
           role: entry.role,
         });
+        check();
       }
       return true;
     },
     uninjectPrompts: async (...args) => {
       check();
       if (args.length !== 1 || !Array.isArray(args[0])) fail('invalid');
-      for (const id of args[0]) await window.Nyx.prompt.uninject(id);
+      for (const id of args[0]) {
+        check();
+        await window.Nyx.prompt.uninject(id);
+        check();
+      }
       return true;
     },
     eventOn: (...args) => {
@@ -2229,6 +2525,7 @@ function installHelper(installScope) {
         textValue(callback, 128);
         if (/[^A-Za-z0-9_.:-]/.test(callback)) fail('invalid');
         if (typeof macrosSdk?.register !== 'function') fail('unsupported');
+        check();
         await macrosSdk.register(name, callback);
         check();
         localMacros.delete(name);
@@ -2241,6 +2538,7 @@ function installHelper(installScope) {
       const name = macroName(args[0]);
       if (localMacros.delete(name)) return true;
       if (typeof macrosSdk?.unregister !== 'function') fail('unsupported');
+      check();
       await macrosSdk.unregister(name);
       check();
       return true;
@@ -2278,15 +2576,20 @@ function installHelper(installScope) {
       requireVariablesSdk('readScope', 'replaceScope');
       const current = await api.getVariables(option);
       check();
-      const next = record(await args[0](clone(current)));
+      const value = await args[0](clone(current));
       check();
+      const next = record(value);
       await api.replaceVariables(next, option);
+      check();
       return clone(next);
     },
     insertOrAssignVariables: async (values, options) => {
       check();
       if (!values || typeof values !== 'object' || Array.isArray(values)) fail('invalid');
-      await window.Nyx.variables.patchScope(options && options.type ? options.type : 'chat', values);
+      const scope = options && options.type ? options.type : 'chat';
+      check();
+      await window.Nyx.variables.patchScope(scope, values);
+      check();
       return true;
     },
     insertVariables: async (values, options) => {
@@ -2295,7 +2598,9 @@ function installHelper(installScope) {
       const scope = options && options.type ? options.type : 'chat';
       const patch = {};
       for (const [key, value] of Object.entries(values)) patch[key] = {$ifAbsent: value};
+      check();
       await window.Nyx.variables.patchScope(scope, patch);
+      check();
       return true;
     },
     deleteVariable: async (key, options) => {
@@ -2303,22 +2608,28 @@ function installHelper(installScope) {
       if (typeof key !== 'string' || !key) fail('invalid');
       const scope = options && options.type ? options.type : 'chat';
       const current = await window.Nyx.variables.readScope(scope);
+      check();
       if (!(key in current)) return false;
       delete current[key];
+      check();
       await window.Nyx.variables.replaceScope(scope, current);
+      check();
       return true;
     },
     getWorldbookNames: async () => {
       const result = await request('worldbook.names');
+      check();
       return hostValue(() => worldbookNames(result));
     },
     getGlobalWorldbookNames: async () => {
       const result = await request('worldbook.bindings');
+      check();
       return hostValue(() => boundWorldbookNames(record(result).global));
     },
     getChatWorldbookName: async (chat = 'current') => {
       currentScope(chat);
       const result = await request('worldbook.bindings');
+      check();
       return hostValue(() => chatWorldbookName(record(result).chat));
     },
     getCharWorldbookNames: (name = 'current') => readCharacterWorldbooks(name),
@@ -2326,6 +2637,7 @@ function installHelper(installScope) {
       const values = boundWorldbookNames(names);
       requireResourcesSdk('setGlobalBindings');
       const catalog = await resourceCatalogSnapshot();
+      check();
       await resourcesSdk.setGlobalBindings(worldbookIds(catalog, values), {expectedCatalogRevision: catalog.catalogRevision});
       check();
     },
@@ -2336,17 +2648,24 @@ function installHelper(installScope) {
       const values = exactOptions(option, ['name', 'type']);
       if (values.type !== undefined && !['all', 'primary', 'additional'].includes(values.type)) fail('invalid');
       const bindings = await readCharacterWorldbooks(values.name === undefined ? 'current' : values.name);
+      check();
       return values.type === 'primary' ? {...bindings, additional: []}
         : values.type === 'additional' ? {...bindings, primary: null} : bindings;
     },
-    getCurrentCharPrimaryLorebook: async () => (await readCharacterWorldbooks()).primary,
+    getCurrentCharPrimaryLorebook: async () => {
+      const bindings = await readCharacterWorldbooks();
+      check();
+      return bindings.primary;
+    },
     getChatLorebook: () => api.getChatWorldbookName('current'),
     getOrCreateChatLorebook: name => api.getOrCreateChatWorldbook('current', name),
     createLorebook: async name => {
       resourceName(name);
       requireResourcesSdk('create');
       const catalog = await resourceCatalogSnapshot();
+      check();
       if (namedWorldbook(catalog, name)) return false;
+      check();
       await resourcesSdk.create('worldbook', {name, entries: []}, {scope: 'global', expectedCatalogRevision: catalog.catalogRevision});
       check();
       return true;
@@ -2354,9 +2673,12 @@ function installHelper(installScope) {
     deleteLorebook: async name => {
       resourceName(name);
       requireResourcesSdk('delete');
-      const catalog = await resourceCatalogSnapshot(), item = namedWorldbook(catalog, name);
+      const catalog = await resourceCatalogSnapshot();
+      check();
+      const item = namedWorldbook(catalog, name);
       if (!item) return false;
       if (!Number.isSafeInteger(item.revision) || item.revision < 0) fail('unavailable');
+      check();
       await resourcesSdk.delete('worldbook', item.id, {scope: 'global', expectedRevision: item.revision,
         expectedCatalogRevision: catalog.catalogRevision});
       check();
@@ -2368,26 +2690,34 @@ function installHelper(installScope) {
         : typeof values.filter === 'number' || Array.isArray(values.filter) ? {uid: values.filter}
           : exactOptions(jsonRecord(values.filter), lorebookFields);
       if (filter !== null && hasOwn(filter, 'uid')) filter.uid = lorebookUids(filter.uid);
-      const entries = (await readLorebook(name)).entries.map(outputLorebookEntry);
+      const current = await readLorebook(name);
+      check();
+      const entries = current.entries.map(outputLorebookEntry);
       return filter === null ? entries : entries.filter(entry => Object.entries(filter).every(([key, value]) =>
         key === 'uid' ? value.includes(entry.uid)
           : Array.isArray(entry[key]) ? (Array.isArray(value) ? value : [value]).every(item => entry[key].includes(item))
             : typeof entry[key] === 'string' && typeof value === 'string' ? entry[key].includes(value) : entry[key] === value));
     },
     replaceLorebookEntries: async (name, values) => {
+      check();
       const entries = lorebookValues(values), current = await readLorebook(name, true);
+      check();
       await writeLorebook(name, replaceLorebookValues(entries, current), current);
+      check();
     },
     updateLorebookEntriesWith: async (name, updater) => {
       check();
       if (typeof updater !== 'function') fail('invalid');
       const current = await readLorebook(name, true);
-      const values = lorebookValues(await updater(current.entries.map(outputLorebookEntry)));
       check();
+      const next = await updater(current.entries.map(outputLorebookEntry));
+      check();
+      const values = lorebookValues(next);
       return writeLorebook(name, replaceLorebookValues(values, current), current);
     },
     updatelorebookEntriesWith: (name, updater) => api.updateLorebookEntriesWith(name, updater),
     setLorebookEntries: async (name, values) => {
+      check();
       const patches = lorebookValues(values), byUid = new Map();
       for (const patch of patches) {
         lorebookUid(patch.uid);
@@ -2395,6 +2725,7 @@ function installHelper(installScope) {
         byUid.set(patch.uid, patch);
       }
       const current = await readLorebook(name, true);
+      check();
       const rows = current.entries.map((entry, index) => {
         const patch = byUid.get(entry.uid);
         byUid.delete(entry.uid);
@@ -2404,10 +2735,13 @@ function installHelper(installScope) {
         const index = rows.length;
         rows.push({entry: inputLorebookEntry(patch, patch.uid), order: patch.display_index ?? index, index});
       }
+      check();
       return writeLorebook(name, orderLorebookEntries(rows), current);
     },
     createLorebookEntries: async (name, values) => {
+      check();
       const added = lorebookValues(values), current = await readLorebook(name, true);
+      check();
       if (current.entries.length + added.length > 1000) fail('limit', 'At most 1000 lorebook entries are supported.');
       const reserved = new Set(current.entries.map(entry => entry.uid)), newUids = [];
       const rows = current.entries.map((entry, index) => ({entry, order: index, index}));
@@ -2419,35 +2753,52 @@ function installHelper(installScope) {
         newUids.push(uid);
         rows.push({entry: inputLorebookEntry(value, uid), order: value.display_index ?? index, index});
       }
+      check();
       const entries = await writeLorebook(name, orderLorebookEntries(rows), current);
+      check();
       return {entries, new_uids: newUids};
     },
-    createLorebookEntry: async (name, entry = {}) => (await api.createLorebookEntries(name, [entry])).new_uids[0],
+    createLorebookEntry: async (name, entry = {}) => {
+      const result = await api.createLorebookEntries(name, [entry]);
+      check();
+      return result.new_uids[0];
+    },
     deleteLorebookEntries: async (name, uids) => {
       check();
       if (!Array.isArray(uids)) fail('invalid');
       if (uids.length > 1000) fail('limit', 'At most 1000 lorebook entry IDs are supported.');
       const ids = new Set(Array.from(uids, lorebookUid)), current = await readLorebook(name, true);
+      check();
       const next = current.entries.filter(entry => !ids.has(entry.uid)), deleted = next.length !== current.entries.length;
       const entries = deleted ? await writeLorebook(name, next, current) : next.map(outputLorebookEntry);
+      check();
       return {entries, delete_occurred: deleted};
     },
-    deleteLorebookEntry: async (name, uid) => (await api.deleteLorebookEntries(name, lorebookUids(uid))).delete_occurred,
+    deleteLorebookEntry: async (name, uid) => {
+      const result = await api.deleteLorebookEntries(name, lorebookUids(uid));
+      check();
+      return result.delete_occurred;
+    },
     setChatLorebook: name => api.rebindChatWorldbook('current', name),
     isInstalledExtension: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
-      return (await window.Nyx.packages.list()).some(item => item.id === id);
+      const items = await window.Nyx.packages.list();
+      check();
+      return items.some(item => item.id === id);
     },
     getExtensionInstallationInfo: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
-      return (await window.Nyx.packages.list()).find(item => item.id === id) ?? null;
+      const items = await window.Nyx.packages.list();
+      check();
+      return items.find(item => item.id === id) ?? null;
     },
     getExtensionStatus: async (...args) => {
       check();
       if (args.length !== 1) fail('invalid');
       const id = resourceName(args[0]), items = await request('packages.list');
+      check();
       if (items == null) return null;
       if (!Array.isArray(items)) fail('unavailable');
       const matches = items.map(value => hostValue(() => record(value))).filter(item => item.id === id);
@@ -2457,13 +2808,16 @@ function installHelper(installScope) {
     getExtensionType: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
-      const item = (await window.Nyx.packages.list()).find(entry => entry.id === id);
+      const items = await window.Nyx.packages.list();
+      check();
+      const item = items.find(entry => entry.id === id);
       return item ? 'local' : null;
     },
     installExtension: async url => {
       check();
       if (typeof url !== 'string' || !url) fail('invalid');
       const result = await window.Nyx.packages.install(url);
+      check();
       return result != null;
     },
     uninstallExtension: async id => {
@@ -2474,12 +2828,16 @@ function installHelper(installScope) {
     updateExtension: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
-      return (await window.Nyx.packages.update(id)) != null;
+      const result = await window.Nyx.packages.update(id);
+      check();
+      return result != null;
     },
     reinstallExtension: async id => {
       check();
       if (typeof id !== 'string' || !id) fail('invalid');
-      return (await window.Nyx.packages.update(id, {reinstall: true})) != null;
+      const result = await window.Nyx.packages.update(id, {reinstall: true});
+      check();
+      return result != null;
     },
     isAdmin: () => { check(); return false; },
     getTavernVersion: () => { check(); return '1.0.0'; },
@@ -2488,7 +2846,11 @@ function installHelper(installScope) {
     updateTavernHelper: async () => { check(); return false; },
     getAudioList: (...args) => {
       const type = audioArguments(args, 1);
-      return withAudioStorage(async () => (await readAudioStore('audio.list'))?.[type] ?? null);
+      return withAudioStorage(async () => {
+        const data = await readAudioStore('audio.list');
+        check();
+        return data?.[type] ?? null;
+      });
     },
     replaceAudioList: (...args) => {
       const type = audioArguments(args, 2);
@@ -2500,7 +2862,11 @@ function installHelper(installScope) {
     },
     getAudioSettings: (...args) => {
       const type = audioArguments(args, 1);
-      return withAudioStorage(async () => (await readAudioStore('audio.settings'))?.[type] ?? null);
+      return withAudioStorage(async () => {
+        const data = await readAudioStore('audio.settings');
+        check();
+        return data?.[type] ?? null;
+      });
     },
     setAudioSettings: (...args) => {
       const type = audioArguments(args, 2);
@@ -2522,7 +2888,10 @@ function installHelper(installScope) {
       const request = ++audioRequest;
       audioIntent = type;
       const state = await withAudioStorage(async () => {
-        const data = await readAudioStore('audio.list'), settings = await readAudioStore('audio.settings');
+        const data = await readAudioStore('audio.list');
+        check();
+        const settings = await readAudioStore('audio.settings');
+        check();
         if (!data || !settings || request !== audioRequest) return null;
         const list = data[type] ?? [];
         let index = typeof choice === 'number' ? choice : typeof choice === 'string'
@@ -2533,6 +2902,7 @@ function installHelper(installScope) {
           index = list.length;
           list.push(choice);
           await writeAudioStore('audio.list', {...data, [type]: list});
+          check();
         }
         return list[index] ? {list, index, settings: settings[type] ?? {...defaultAudioSettings}} : null;
       });
@@ -2602,7 +2972,9 @@ function installHelper(installScope) {
         return changeAudioList(type, [audioItem({url})], false);
       }
       try {
-        const file = await request('file.read', {path: value}), bytes = file?.bytes;
+        const file = await request('file.read', {path: value});
+        check();
+        const bytes = file?.bytes;
         if (!Array.isArray(bytes) && !(bytes instanceof Uint8Array) || !bytes.length || bytes.length > audioFileLimit ||
             bytes.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) return false;
         const chunks = [];
@@ -2612,23 +2984,28 @@ function installHelper(installScope) {
         const mimeType = typeof file.mimeType === 'string' && /^audio\/[a-z\d.+-]+$/i.test(file.mimeType)
           ? file.mimeType : 'audio/mpeg';
         const url = `data:${mimeType};base64,${btoa(chunks.join(''))}`;
-        return await changeAudioList(type, [audioItem({url})], false);
-      } catch (_) { return false; }
+        const result = await changeAudioList(type, [audioItem({url})], false);
+        check();
+        return result;
+      } catch (_) { check(); return false; }
     },
     getTavernFile: async name => {
       check();
       const value = await window.Nyx.storage.get(fileKey(name));
+      check();
       return value ?? null;
     },
     uploadTavernFile: async (name, content) => {
       check();
       if (typeof content !== 'string') fail('invalid');
       await window.Nyx.storage.set(fileKey(name), content);
+      check();
       return name;
     },
     deleteTavernFile: async name => {
       check();
       await window.Nyx.storage.delete(fileKey(name));
+      check();
       return true;
     },
   };
