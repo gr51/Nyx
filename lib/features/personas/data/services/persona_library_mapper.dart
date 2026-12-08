@@ -31,7 +31,12 @@ abstract final class PersonaLibraryMapper {
 
   /// Written only when set, so libraries without avatars keep their old bytes
   /// and documents from before avatars existed still decode.
-  static const _optionalPersonaKeys = {'avatarId'};
+  static const _optionalPersonaKeys = {
+    'avatarId',
+    'title',
+    'lorebook',
+    'connections',
+  };
 
   /// Throws [PersonaIssue.invalid] or [PersonaIssue.tooLarge] for a library
   /// that must not be stored.
@@ -52,6 +57,10 @@ abstract final class PersonaLibraryMapper {
               'depth': persona.depth,
               'role': persona.role.name,
               if (persona.avatarId != null) 'avatarId': persona.avatarId,
+              if (persona.title.isNotEmpty) 'title': persona.title,
+              if (persona.lorebook != null) 'lorebook': persona.lorebook,
+              if (persona.connections.isNotEmpty)
+                'connections': persona.connections,
             },
         ],
       }),
@@ -126,12 +135,35 @@ abstract final class PersonaLibraryMapper {
     final description = fields['description'];
     final depth = fields['depth'];
     final avatarId = fields['avatarId'];
+    final title = fields['title'];
+    final lorebook = fields['lorebook'];
+    final rawConnections = fields['connections'];
     if (id is! String ||
         name is! String ||
         description is! String ||
         depth is! int ||
-        (fields.containsKey('avatarId') && avatarId is! String)) {
+        (fields.containsKey('avatarId') && avatarId is! String) ||
+        (fields.containsKey('title') && title is! String) ||
+        (fields.containsKey('lorebook') && lorebook is! String) ||
+        (fields.containsKey('connections') && rawConnections is! List)) {
       _fail(PersonaIssue.corrupt);
+    }
+    final connections = <Map<String, String>>[];
+    if (rawConnections is List) {
+      for (final item in rawConnections) {
+        if (item is! Map<String, Object?> ||
+            item.length != 2 ||
+            item['type'] is! String ||
+            item['id'] is! String) {
+          _fail(PersonaIssue.corrupt);
+        }
+        connections.add(
+          Map.unmodifiable({
+            'type': item['type'] as String,
+            'id': item['id'] as String,
+          }),
+        );
+      }
     }
     return Persona(
       id: id,
@@ -141,6 +173,9 @@ abstract final class PersonaLibraryMapper {
       depth: depth,
       role: _enum(PromptRole.values, fields['role']),
       avatarId: avatarId as String?,
+      title: title as String? ?? '',
+      lorebook: lorebook as String?,
+      connections: List.unmodifiable(connections),
     );
   }
 

@@ -3434,6 +3434,12 @@ final class ChatNativePluginHost
           'avatarPath': persona.avatarId == null
               ? null
               : 'nyx-asset://personas/${persona.avatarId}',
+          'title': persona.title,
+          'lorebook': persona.lorebook,
+          'connections': [
+            for (final item in persona.connections)
+              {'type': item['type'], 'id': item['id']},
+          ],
           'scope': scope,
           'inherited': inherited,
           'isDefault': isDefault,
@@ -3464,6 +3470,32 @@ final class ChatNativePluginHost
     final avatarId = raw.containsKey('avatarId')
         ? raw['avatarId'] as String?
         : fallback?.avatarId;
+    final title = raw.containsKey('title')
+        ? (raw['title'] as String? ?? '')
+        : (fallback?.title ?? '');
+    final lorebook = raw.containsKey('lorebook')
+        ? raw['lorebook'] as String?
+        : fallback?.lorebook;
+    final List<Map<String, String>> connections;
+    if (raw.containsKey('connections')) {
+      final rawList = raw['connections'];
+      if (rawList is! List) throw ArgumentError('connections 无效');
+      connections = List.unmodifiable([
+        for (final item in rawList)
+          if (item is Map &&
+              item['type'] is String &&
+              item['id'] is String &&
+              item.length == 2)
+            Map<String, String>.unmodifiable({
+              'type': item['type'] as String,
+              'id': item['id'] as String,
+            })
+          else
+            throw ArgumentError('connections 项无效'),
+      ]);
+    } else {
+      connections = fallback?.connections ?? const [];
+    }
     final persona = Persona(
       id: id ?? fallback!.id,
       name: name,
@@ -3472,6 +3504,9 @@ final class ChatNativePluginHost
       depth: depth,
       role: role ?? (throw ArgumentError('role 无效')),
       avatarId: avatarId,
+      title: title,
+      lorebook: lorebook,
+      connections: connections,
     );
     if (!PersonaLimits.valid(persona)) throw ArgumentError('人设字段无效');
     return persona;

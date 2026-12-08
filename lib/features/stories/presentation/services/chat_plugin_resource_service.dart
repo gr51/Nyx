@@ -827,6 +827,12 @@ final class ChatPluginResourceService
       'avatarPath': value.avatarId == null
           ? null
           : 'nyx-asset://personas/${value.avatarId}',
+      'title': value.title,
+      'lorebook': value.lorebook,
+      'connections': [
+        for (final item in value.connections)
+          {'type': item['type'], 'id': item['id']},
+      ],
       'inherited': model.currentSession!.personaId == null,
       'scope': 'session',
     };

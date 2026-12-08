@@ -23,6 +23,9 @@ final class Persona {
     this.depth = defaultDepth,
     this.role = PromptRole.system,
     this.avatarId,
+    this.title = '',
+    this.lorebook,
+    this.connections = const [],
   });
 
   static const defaultDepth = 2;
@@ -39,6 +42,9 @@ final class Persona {
 
   /// A managed avatar image, or null to draw the name's first character.
   final String? avatarId;
+  final String title;
+  final String? lorebook;
+  final List<Map<String, String>> connections;
 
   @override
   bool operator ==(Object other) =>
@@ -49,11 +55,40 @@ final class Persona {
       other.placement == placement &&
       other.depth == depth &&
       other.role == role &&
-      other.avatarId == avatarId;
+      other.avatarId == avatarId &&
+      other.title == title &&
+      other.lorebook == lorebook &&
+      _connectionsEqual(other.connections, connections);
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, description, placement, depth, role, avatarId);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    description,
+    placement,
+    depth,
+    role,
+    avatarId,
+    title,
+    lorebook,
+    Object.hashAll([
+      for (final item in connections) Object.hash(item['type'], item['id']),
+    ]),
+  );
+
+  static bool _connectionsEqual(
+    List<Map<String, String>> left,
+    List<Map<String, String>> right,
+  ) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      if (left[i]['type'] != right[i]['type'] ||
+          left[i]['id'] != right[i]['id']) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
   String toString() => 'Persona($id, <redacted>)';

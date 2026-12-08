@@ -93,13 +93,23 @@ export function personaDto(raw) {
   return {id: raw.id, avatar_id: raw.avatarId,
     ...(raw.avatarPath != null ? {avatar_path: raw.avatarPath} : {}),
     name: raw.name, description: raw.description,
+    title: raw.title ?? '', lorebook: raw.lorebook ?? null,
+    connections: Array.isArray(raw.connections) ? copy(raw.connections) : [],
     position, depth: raw.depth, role, is_default: raw.isDefault === true};
 }
 export function personaInput(name, raw) {
-  keys(raw, ['id', 'name', 'avatar_id', 'description', 'position', 'depth', 'role', 'is_default']);
+  keys(raw, ['id', 'name', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default']);
   const result = {name: text(raw.name ?? name, 96, false)};
   if (own(raw, 'description')) result.description = text(raw.description);
   if (own(raw, 'avatar_id')) result.avatarId = raw.avatar_id == null ? null : text(raw.avatar_id, 256, false);
+  if (own(raw, 'title')) result.title = raw.title == null ? '' : text(raw.title, 256);
+  if (own(raw, 'lorebook')) result.lorebook = raw.lorebook == null ? null : text(raw.lorebook, 256);
+  if (own(raw, 'connections')) {
+    result.connections = list(raw.connections, 128).map(item => {
+      const entry = keys(object(item), ['type', 'id']);
+      return {type: choice(entry.type, ['character', 'group']), id: text(entry.id, 256, false)};
+    });
+  }
   if (own(raw, 'position')) result.placement = {0: 'inPrompt', 4: 'atDepth', 9: 'none'}[choice(raw.position, [0, 4, 9])];
   if (own(raw, 'role')) result.role = {0: 'system', 1: 'user', 2: 'assistant'}[choice(raw.role, [0, 1, 2])];
   if (own(raw, 'depth')) result.depth = integer(raw.depth, 0, 999);

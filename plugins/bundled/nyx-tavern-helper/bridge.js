@@ -513,7 +513,7 @@ function installHelper(installScope) {
   const resourceContent = (kind, value, update = false) => {
     const content = jsonRecord(value), character = kind === 'character';
     const allowed = character ? ['name', 'description', 'personality', 'scenario', 'first_messages']
-      : ['name', 'avatar_id', 'description', 'position', 'depth', 'role', 'is_default'];
+      : ['name', 'avatar_id', 'description', 'title', 'lorebook', 'connections', 'position', 'depth', 'role', 'is_default'];
     if (Object.keys(content).some(key => !allowed.includes(key))) fail('unsupported');
     if (hasOwn(content, 'name')) {
       resourceName(content.name);
@@ -529,6 +529,16 @@ function installHelper(installScope) {
     }
     if (!character) {
       if (hasOwn(content, 'avatar_id') && content.avatar_id !== null) textValue(content.avatar_id, 256);
+      if (hasOwn(content, 'title') && content.title !== null) textValue(content.title, 256, true);
+      if (hasOwn(content, 'lorebook') && content.lorebook !== null) textValue(content.lorebook, 256, true);
+      if (hasOwn(content, 'connections')) {
+        if (!Array.isArray(content.connections) || content.connections.length > 128) fail('invalid');
+        for (const item of content.connections) {
+          exactOptions(item, ['type', 'id']);
+          if (!['character', 'group'].includes(item.type)) fail('invalid');
+          textValue(item.id, 256);
+        }
+      }
       if (hasOwn(content, 'position') && ![0, 4, 9].includes(content.position) ||
           hasOwn(content, 'role') && ![0, 1, 2].includes(content.role) ||
           hasOwn(content, 'depth') && (!Number.isSafeInteger(content.depth) || content.depth < 0 || content.depth > 999) ||

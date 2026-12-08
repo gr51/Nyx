@@ -477,7 +477,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   const missingContracts = Object.freeze({
     'character.avatar': {reason: 'requires_managed_asset_write'},
     'character.worldbook': {reason: 'requires_cross_owner_atomic_commit', use: 'rebindCharWorldbooks'},
-    'persona.fields': {reason: 'absent_from_public_model', fields: ['avatar', 'title', 'lorebook', 'connections']},
+    'persona.fields': {reason: 'requires_managed_asset_write', fields: ['avatar']},
     isCharacterTavernRegexesEnabled: {reason: 'no_public_character_regex_enable_setting'},
   });
   return {api, missingContracts,

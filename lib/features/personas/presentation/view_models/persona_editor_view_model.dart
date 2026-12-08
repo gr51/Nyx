@@ -80,6 +80,9 @@ final class PersonaEditorViewModel extends ChangeNotifier {
           : initial.depth,
       role: role,
       avatarId: avatarId,
+      title: initial.title,
+      lorebook: initial.lorebook,
+      connections: initial.connections,
     );
   }
 
