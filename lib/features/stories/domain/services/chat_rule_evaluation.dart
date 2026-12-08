@@ -106,6 +106,7 @@ final class ChatRuleEvaluation {
     bool stateChanged,
     List<String> notices,
     List<RuleDiagnostic> diagnostics,
+    List<RuleGenerationRequest> generationRequests,
   })
   applyEvent({
     required RulePack pack,
@@ -119,7 +120,12 @@ final class ChatRuleEvaluation {
     bool Function()? isAuthorized,
   }) {
     if (isAuthorized != null && !isAuthorized()) {
-      return (stateChanged: false, notices: const [], diagnostics: const []);
+      return (
+        stateChanged: false,
+        notices: const [],
+        diagnostics: const [],
+        generationRequests: const [],
+      );
     }
     final frozenPack = pack.frozenCopy();
     final hasMatchingRules = frozenPack.rules.any(
@@ -134,7 +140,12 @@ final class ChatRuleEvaluation {
     final needsMigration =
         storedVersion < frozenPack.version && frozenPack.migrations.isNotEmpty;
     if (!hasMatchingRules && !needsMigration) {
-      return (stateChanged: false, notices: const [], diagnostics: const []);
+      return (
+        stateChanged: false,
+        notices: const [],
+        diagnostics: const [],
+        generationRequests: const [],
+      );
     }
     final sources = session.projectedChatVariables();
     final overrides = _applicableOverrides(state, sources);
@@ -161,7 +172,12 @@ final class ChatRuleEvaluation {
       ),
     );
     if (isAuthorized != null && !isAuthorized()) {
-      return (stateChanged: false, notices: const [], diagnostics: const []);
+      return (
+        stateChanged: false,
+        notices: const [],
+        diagnostics: const [],
+        generationRequests: const [],
+      );
     }
     final nextVariables = VariableValues(
       _changes(overrides, rawContext, result.variables),
@@ -187,6 +203,7 @@ final class ChatRuleEvaluation {
         stateChanged: false,
         notices: result.notices,
         diagnostics: result.diagnostics,
+        generationRequests: result.generationRequests,
       );
     }
     final anchor = _latestActiveAssistantAnchor(stream);
@@ -276,6 +293,7 @@ final class ChatRuleEvaluation {
       stateChanged: true,
       notices: result.notices,
       diagnostics: result.diagnostics,
+      generationRequests: result.generationRequests,
     );
   }
 
@@ -416,6 +434,9 @@ final class ChatRuleEvaluation {
       .map((item) => item.content)
       .join('\n');
 
+  /// 复核本次规则求值绑定的逐会话授权是否仍然有效。
+  bool get isAuthorized => _isAuthorized?.call() ?? true;
+
   List<DepthNote> get depthNotes => [
     for (final item in before.promptContributions)
       if (item.position == RulePromptPosition.atDepth)
@@ -429,24 +450,29 @@ final class ChatRuleEvaluation {
 
   /// 调用方须先确认 attempt 仍有效；这里无异步、无仓库写入或自动生成请求。
   /// 成功完成回复推进一个回合，临时 Buff 默认在此到期；显式 payload 可覆盖到期信号。
-  List<String> complete(
+  ({List<String> notices, List<RuleGenerationRequest> generationRequests})
+  complete(
     ChatSession session,
     ChatTurn turn, {
     Map<String, Object?> eventPayload = const {},
   }) {
+    const empty = (
+      notices: <String>[],
+      generationRequests: <RuleGenerationRequest>[],
+    );
     if ((_isAuthorized != null && !_isAuthorized()) ||
         turn.status != ChatTurnStatus.complete ||
         turn.assistantVisibility == ChatMessageVisibility.deleted) {
-      return const [];
+      return empty;
     }
     final stream = session.messageStream;
     final turnIndex = session.turns.indexWhere((item) => item.id == turn.id);
-    if (turnIndex < 0) return const [];
+    if (turnIndex < 0) return empty;
     final current = session.turns[turnIndex];
     if (current.assistantText != turn.assistantText ||
         current.assistantVisibility == ChatMessageVisibility.deleted ||
         current.status != ChatTurnStatus.complete) {
-      return const [];
+      return empty;
     }
     final link = stream.turnLinks[turnIndex];
     final message = stream.messageAt(
@@ -454,13 +480,13 @@ final class ChatRuleEvaluation {
     )!;
     final candidateId = turn.assistantCandidateIds[turn.selectedReply];
     final candidateIndex = message.swipeId;
-    if (message.candidateIds[candidateIndex] != candidateId) return const [];
+    if (message.candidateIds[candidateIndex] != candidateId) return empty;
     final paths = _pathsThrough(session, stream, turnIndex);
     final existing = _asMap(message.selectedInfo[metadataKey]);
     // 同一候选的完成回调即使换了求值器实例也不能再次结算。
     if (existing['path'] == paths.canonical ||
         existing['path'] == paths.legacy) {
-      return const [];
+      return empty;
     }
     final path = paths.canonical;
 
@@ -587,7 +613,7 @@ final class ChatRuleEvaluation {
     final oldState = _asMap(stream.chatMetadata[metadataKey]);
     // 最终发布门与持久会话授权同刻复核，过期授权不写入规则状态。
     if (_isAuthorized != null && !_isAuthorized()) {
-      return const [];
+      return empty;
     }
     session.replaceMessageStream(
       effectiveStream.copyWith(
@@ -612,7 +638,10 @@ final class ChatRuleEvaluation {
         },
       ),
     );
-    return List<String>.unmodifiable([...before.notices, ...result.notices]);
+    return (
+      notices: List<String>.unmodifiable([...before.notices, ...result.notices]),
+      generationRequests: result.generationRequests,
+    );
   }
 
   static List<ChatMessageRecord> _buildInsertedRecords(

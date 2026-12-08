@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:nyx/features/rules/data/mappers/rule_pack_codec.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
@@ -17,6 +18,7 @@ import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
+import 'package:nyx/features/rules/domain/services/rule_engine.dart';
 import 'package:nyx/features/plugins/public/nyx_plugin_public.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 
@@ -469,6 +471,7 @@ final class ChatViewModel extends ChangeNotifier
   Future<String>? _pluginGenerationWork;
   ChatAuxiliaryGeneration? _cardGeneration;
   Future<String>? _cardGenerationWork;
+  ChatAuxiliaryGeneration? _ruleGeneration;
   ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
   late final autoSummary = ChatAutoSummaryScheduler(
     memory: _memory,
@@ -636,6 +639,7 @@ final class ChatViewModel extends ChangeNotifier
       !_editingMessage &&
       _attempt == null &&
       _cardGeneration == null &&
+      _ruleGeneration == null &&
       _memorySummary == null &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
@@ -2493,7 +2497,10 @@ final class ChatViewModel extends ChangeNotifier
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy =>
-      _attempt != null || _pluginGeneration != null || _cardGeneration != null;
+      _attempt != null ||
+      _pluginGeneration != null ||
+      _cardGeneration != null ||
+      _ruleGeneration != null;
   final ValueNotifier<List<String>> _nativeRuleNotices = ValueNotifier(
     const [],
   );
@@ -2577,9 +2584,237 @@ final class ChatViewModel extends ChangeNotifier
         unawaited(_trackWrite(_persistence.save(session)));
         _notify();
       }
+      if (outcome.generationRequests.isNotEmpty) {
+        unawaited(
+          _runPostEventRuleGenerations(
+            session,
+            outcome.generationRequests,
+            prefix: 'rule-gen:${event.name}:${session.revision}',
+            isAuthorized: () =>
+                !_disposed &&
+                identical(currentSession, session) &&
+                isSettingsCurrent(token) &&
+                (cardGrant == null || isPluginGrantActive(token, cardGrant)),
+          ),
+        );
+      }
     } catch (_) {
       // 规则事件是辅助状态，不阻断编辑、删除、切换候选或变量写入。
     }
+  }
+
+  bool _cancelRuleGeneration() {
+    final job = _ruleGeneration;
+    if (job == null) return false;
+    _ruleGeneration = null;
+    job.cancel();
+    return true;
+  }
+
+  static String _buildRuleGenerationPrompt(RuleGenerationRequest request) {
+    final base = request.prompt.trim();
+    return switch (request.output) {
+      RuleGenerationOutput.text => base,
+      RuleGenerationOutput.jsonObject =>
+        '$base\n\n请仅输出严格合法的 JSON 对象，不要附加解释或代码块标记。',
+      RuleGenerationOutput.jsonSchema =>
+        '$base\n\n请仅输出严格符合以下 JSON Schema 的 JSON 对象，不要附加解释或代码块标记：\n'
+            '${jsonEncode(request.jsonSchema)}',
+    };
+  }
+
+  static String? _validateRuleGenerationOutput(
+    RuleGenerationRequest request,
+    String rawText,
+  ) {
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) return null;
+    if (request.output == RuleGenerationOutput.text) return trimmed;
+    var candidate = trimmed;
+    if (candidate.startsWith('```')) {
+      final firstNewline = candidate.indexOf('\n');
+      final lastFence = candidate.lastIndexOf('```');
+      if (firstNewline > 0 && lastFence > firstNewline) {
+        candidate = candidate.substring(firstNewline + 1, lastFence).trim();
+      }
+    }
+    try {
+      final decoded = decodeStrictJsonText(candidate, maxDepth: 16);
+      if (decoded is! Map<String, Object?>) return null;
+      return jsonEncode(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 串行执行最多 3 个规则辅助生成请求，复用 ChatAuxiliaryGeneration 与用量账本。
+  Future<({List<({RuleGenerationRequest request, String text})> results, List<String> notices})>
+  _executeRuleGenerationRequests(
+    ChatSession session,
+    List<RuleGenerationRequest> requests, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+    required bool flushDirty,
+  }) async {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        requests.isEmpty ||
+        _ruleGeneration != null ||
+        !isCurrent()) {
+      return (
+        results: const <({RuleGenerationRequest request, String text})>[],
+        notices: const <String>[],
+      );
+    }
+    final results = <({RuleGenerationRequest request, String text})>[];
+    final notices = <String>[];
+    final capped = requests.take(RuleEngine.maxGenerationRequestsPerEvaluation);
+    for (final request in capped) {
+      if (_disposed || !isCurrent() || session.revision != expectedRevision) {
+        break;
+      }
+      final prompt = _buildRuleGenerationPrompt(request);
+      final raw = request.mode == RuleGenerationMode.raw
+          ? ChatAuxiliaryGeneration.freezeRawMessages([
+              ChatMessage(role: ChatMessageRole.user, content: prompt),
+            ])
+          : null;
+      late final ChatAuxiliaryGeneration job;
+      bool current() =>
+          !_disposed &&
+          identical(_ruleGeneration, job) &&
+          identical(currentSession, session) &&
+          session.revision == expectedRevision &&
+          isCurrent();
+      job = ChatAuxiliaryGeneration(
+        revision: expectedRevision,
+        repository: _runner.repository,
+        isAuthorized: current,
+        flush: () async => flushDirty && session.dirty
+            ? await _saveStable(session)
+            : !session.saveFailed,
+        prepare: () => _generation._prepareAuxiliaryGeneration(
+          session,
+          revision: expectedRevision,
+          input: raw == null ? prompt : '',
+          raw: raw,
+          isCurrent: current,
+        ),
+        rawMessages: raw,
+      );
+      _ruleGeneration = job;
+      try {
+        final rawOutput = await job.settle(Future<String>.microtask(job.run));
+        if (!current()) break;
+        final validated = _validateRuleGenerationOutput(request, rawOutput);
+        if (validated == null) {
+          notices.add(
+            request.output == RuleGenerationOutput.text
+                ? '规则「${request.ruleId}」辅助生成结果为空，已跳过'
+                : '规则「${request.ruleId}」生成结果非有效 JSON，已跳过',
+          );
+          continue;
+        }
+        results.add((request: request, text: validated));
+      } on ChatFailure catch (failure) {
+        if (failure.kind == ChatFailureKind.interrupted) break;
+        notices.add('规则「${request.ruleId}」辅助生成失败，已跳过');
+      } catch (_) {
+        notices.add('规则「${request.ruleId}」辅助生成失败，已跳过');
+      } finally {
+        if (identical(_ruleGeneration, job)) {
+          _ruleGeneration = null;
+        }
+      }
+    }
+    return (
+      results: List<({RuleGenerationRequest request, String text})>.unmodifiable(
+        results,
+      ),
+      notices: List<String>.unmodifiable(notices),
+    );
+  }
+
+  /// 在回复完成或显式事件后串行执行规则生成请求，并按修订号 CAS 写入消息流，不二次触发规则。
+  Future<void> _runPostEventRuleGenerations(
+    ChatSession session,
+    List<RuleGenerationRequest> requests, {
+    required String prefix,
+    required bool Function() isAuthorized,
+  }) async {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        requests.isEmpty ||
+        _ruleGeneration != null ||
+        !identical(currentSession, session) ||
+        !isAuthorized()) {
+      return;
+    }
+    final expectedRevision = session.revision;
+    final outcome = await _executeRuleGenerationRequests(
+      session,
+      requests,
+      expectedRevision: expectedRevision,
+      flushDirty: true,
+      isCurrent: () =>
+          !_disposed &&
+          identical(currentSession, session) &&
+          session.revision == expectedRevision &&
+          isAuthorized(),
+    );
+    if (_disposed || !identical(currentSession, session)) return;
+    if (outcome.notices.isNotEmpty) {
+      _publishNativeRuleNotices(session, [
+        if (_nativeRuleNoticeSessionId == session.id) ..._nativeRuleNotices.value,
+        ...outcome.notices,
+      ]);
+    }
+    if (outcome.results.isEmpty ||
+        session.revision != expectedRevision ||
+        !isAuthorized()) {
+      return;
+    }
+    final stream = session.messageStream;
+    final existingIds = {for (final item in stream.messages) item.id};
+    final now = DateTime.now().toUtc();
+    final appended = <ChatMessageRecord>[];
+    for (final (index, item) in outcome.results.indexed) {
+      final id = '$prefix:$index';
+      if (existingIds.contains(id)) continue;
+      final isSystem = item.request.output != RuleGenerationOutput.text;
+      final role = isSystem
+          ? ChatMessageRole.system
+          : ChatMessageRole.assistant;
+      final name = isSystem ? 'System' : session.character.name;
+      appended.add(
+        ChatMessageRecord(
+          id: id,
+          role: role,
+          name: name,
+          hidden: false,
+          mes: item.text,
+          createdAt: now,
+          swipes: [item.text],
+          candidateIds: ['candidate-$id-0'],
+          swipeId: 0,
+          variables: const [{}],
+          extra: {'ruleId': item.request.ruleId, 'ruleGeneration': true},
+          swipeInfo: const [{}],
+        ),
+      );
+    }
+    if (appended.isEmpty) return;
+    await _saveNativeStream(
+      session.id,
+      stream.copyWith(messages: [...stream.messages, ...appended]),
+      isCurrent: () =>
+          !_disposed &&
+          identical(currentSession, session) &&
+          session.revision == expectedRevision &&
+          isAuthorized(),
+    );
   }
 
   bool get impersonating => _attempt?.isImpersonation == true;
@@ -2700,7 +2935,11 @@ final class ChatViewModel extends ChangeNotifier
     _settingsEpoch++;
     final pluginStopped = _cancelPluginGeneration();
     final cardStopped = _cancelCardGeneration();
-    if (_settings._cancelMemorySummary() || pluginStopped || cardStopped) {
+    final ruleStopped = _cancelRuleGeneration();
+    if (_settings._cancelMemorySummary() ||
+        pluginStopped ||
+        cardStopped ||
+        ruleStopped) {
       _notify();
     }
     // An unreadable persona library does not hide the conversations; it is
@@ -3003,6 +3242,11 @@ final class ChatViewModel extends ChangeNotifier
     final card = _cardGeneration;
     if (card != null && !card.isCurrent) {
       _cancelCardGeneration();
+      draftOnly = false;
+    }
+    final rule = _ruleGeneration;
+    if (rule != null && !rule.isCurrent) {
+      _cancelRuleGeneration();
       draftOnly = false;
     }
     final session = currentSession;

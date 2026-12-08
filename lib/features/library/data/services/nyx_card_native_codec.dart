@@ -152,7 +152,7 @@ RulePack _decodeRulePack(Object raw) {
             rule.trigger != RuleTriggerEvent.afterReply,
           RuleActionType.insertMessage =>
             rule.trigger == RuleTriggerEvent.beforeSend,
-          RuleActionType.requestGeneration => true,
+          RuleActionType.requestGeneration => false,
         })) {
       throw const FormatException('原生角色卡规则使用了尚未支持的事件或动作');
     }

@@ -543,12 +543,17 @@ final class _ChatGenerationFlow {
       completedTurn,
       prefix: attempt.continuationPrefix,
     );
+    List<RuleGenerationRequest> ruleGenerationRequests = const [];
     try {
-      final notices =
-          attempt.nativeRules?.complete(session, completedTurn) ?? const [];
-      if (identical(model.currentSession, session)) {
-        model._nativeRuleNoticeSessionId = session.id;
-        model._nativeRuleNotices.value = List.unmodifiable(notices);
+      final ruleOutcome = attempt.nativeRules?.complete(session, completedTurn);
+      if (ruleOutcome != null) {
+        ruleGenerationRequests = ruleOutcome.generationRequests;
+        if (identical(model.currentSession, session)) {
+          model._nativeRuleNoticeSessionId = session.id;
+          model._nativeRuleNotices.value = List.unmodifiable(
+            ruleOutcome.notices,
+          );
+        }
       }
     } catch (_) {
       // Rule state is auxiliary and must never turn a successful reply into failure.
@@ -577,6 +582,20 @@ final class _ChatGenerationFlow {
       session.restoredTurnId = null;
     }
     _finish(attempt);
+    if (ruleGenerationRequests.isNotEmpty) {
+      final ruleEvaluation = attempt.nativeRules;
+      unawaited(
+        model._runPostEventRuleGenerations(
+          session,
+          ruleGenerationRequests,
+          prefix: 'rule-gen:${completedTurn.id}:${completedTurn.selectedReply}',
+          isAuthorized: () =>
+              !model._disposed &&
+              identical(model.currentSession, session) &&
+              (ruleEvaluation?.isAuthorized ?? true),
+        ),
+      );
+    }
     unawaited(
       scheduleChatMemoryIndex(
         repository: model._memory,
@@ -602,9 +621,12 @@ final class _ChatGenerationFlow {
     model._groupSpeakers.cancelSelection();
     final stoppedPlugin = model._cancelPluginGeneration();
     final stoppedCard = model._cancelCardGeneration();
+    final stoppedRule = model._cancelRuleGeneration();
     final attempt = model._attempt;
     if (attempt == null) {
-      if ((stoppedPlugin || stoppedCard) && notify) model._notify();
+      if ((stoppedPlugin || stoppedCard || stoppedRule) && notify) {
+        model._notify();
+      }
       return;
     }
     _settleImpersonationDraft(persist: persist);
@@ -736,6 +758,7 @@ final class _ChatGenerationFlow {
         attempt,
         isCurrent: isCurrent,
         includeNativePlugins: false,
+        includeNativeRuleGenerations: false,
       );
       checkCurrent();
       final compiled = await model._promptInputs._compileResources(

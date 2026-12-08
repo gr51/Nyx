@@ -143,6 +143,7 @@ final class _ChatPromptInputLoader {
     ChatPromptDryRun? dryRun,
     required bool Function() isCurrent,
     bool includeNativePlugins = true,
+    bool includeNativeRuleGenerations = true,
   }) async {
     if (!isCurrent()) {
       throw const ChatFailure(ChatFailureKind.interrupted);
@@ -334,8 +335,39 @@ final class _ChatPromptInputLoader {
       }
     }
     attempt.nativeRules = ruleEvaluation;
-    if (ruleEvaluation != null && ruleEvaluation.before.notices.isNotEmpty) {
-      model._publishNativeRuleNotices(session, ruleEvaluation.before.notices);
+    final notices = <String>[...?ruleEvaluation?.before.notices];
+    final ruleGeneratedPrompts = <String>[];
+    if (includeNativeRuleGenerations &&
+        dryRun == null &&
+        ruleEvaluation != null &&
+        ruleEvaluation.before.blockedSendReason == null &&
+        ruleEvaluation.before.generationRequests.isNotEmpty &&
+        isCurrent()) {
+      final generated = await model._executeRuleGenerationRequests(
+        session,
+        ruleEvaluation.before.generationRequests,
+        expectedRevision: session.revision,
+        flushDirty: false,
+        isCurrent: () => isCurrent() && ruleEvaluation!.isAuthorized,
+      );
+      if (!isCurrent()) {
+        throw const ChatFailure(ChatFailureKind.interrupted);
+      }
+      notices.addAll(generated.notices);
+      var budgetRemaining = 16384;
+      for (final item in generated.results) {
+        if (budgetRemaining <= 0) break;
+        final text = item.text.length > budgetRemaining
+            ? item.text.substring(0, budgetRemaining)
+            : item.text;
+        if (text.isNotEmpty) {
+          ruleGeneratedPrompts.add(text);
+          budgetRemaining -= text.length;
+        }
+      }
+    }
+    if (notices.isNotEmpty) {
+      model._publishNativeRuleNotices(session, notices);
     }
     final precedence =
         cardPreferences?.promptPrecedence ??
@@ -356,6 +388,7 @@ final class _ChatPromptInputLoader {
         tables,
         ruleEvaluation,
         nativePrompts,
+        ruleGeneratedPrompts: ruleGeneratedPrompts,
         precedence: precedence,
       ),
       extraNotes: [
@@ -397,6 +430,7 @@ final class _ChatPromptInputLoader {
     TablePromptContribution tables,
     ChatRuleEvaluation? rules,
     List<String> nativePrompts, {
+    List<String> ruleGeneratedPrompts = const [],
     NyxCardPromptPrecedence precedence = NyxCardPromptPrecedence.pluginsFirst,
   }) {
     final before = rules?.systemText(RulePromptPosition.beforeSystem);
@@ -405,6 +439,7 @@ final class _ChatPromptInputLoader {
         ? [
             if (before != null && before.trim().isNotEmpty) before,
             if (after != null && after.trim().isNotEmpty) after,
+            ...ruleGeneratedPrompts.where((text) => text.trim().isNotEmpty),
             if (tables.systemText.trim().isNotEmpty) tables.systemText,
             ...nativePrompts.where((text) => text.trim().isNotEmpty),
           ]
@@ -412,6 +447,7 @@ final class _ChatPromptInputLoader {
             if (before != null && before.trim().isNotEmpty) before,
             if (tables.systemText.trim().isNotEmpty) tables.systemText,
             if (after != null && after.trim().isNotEmpty) after,
+            ...ruleGeneratedPrompts.where((text) => text.trim().isNotEmpty),
             ...nativePrompts.where((text) => text.trim().isNotEmpty),
           ];
     return contributions.isEmpty ? null : contributions.join('\n');

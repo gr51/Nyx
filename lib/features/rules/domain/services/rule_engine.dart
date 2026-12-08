@@ -128,6 +128,7 @@ final class RuleEngine {
   const RuleEngine();
 
   static const int maxInsertedMessagesPerEvaluation = 4;
+  static const int maxGenerationRequestsPerEvaluation = 3;
   static const int maxRewrittenOutputLength = 65536;
 
   /// 按声明顺序应用确定性输出改写（字面量替换或整段替换），结果按上限截断。
@@ -364,7 +365,13 @@ final class RuleEngine {
           ..addAll(candidateVars);
         rawContributions.addAll(candidateContributions);
         notices.addAll(candidateNotices);
-        generationRequests.addAll(candidateGenerationRequests);
+        final remainingGen =
+            maxGenerationRequestsPerEvaluation - generationRequests.length;
+        if (remainingGen > 0 && candidateGenerationRequests.isNotEmpty) {
+          generationRequests.addAll(
+            candidateGenerationRequests.take(remainingGen),
+          );
+        }
         outputRewrites.addAll(candidateRewrites);
         if (blockedSendReason == null && candidateBlockReason != null) {
           blockedSendReason = candidateBlockReason;
