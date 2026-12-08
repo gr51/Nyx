@@ -143,7 +143,7 @@ final class _ChatPromptInputLoader {
     ChatPromptDryRun? dryRun,
     required bool Function() isCurrent,
     bool includeNativePlugins = true,
-    bool includeNativeRuleGenerations = true,
+    bool includeNativeRuleGenerations = false,
   }) async {
     if (!isCurrent()) {
       throw const ChatFailure(ChatFailureKind.interrupted);

@@ -155,6 +155,7 @@ final class _ChatGenerationFlow {
         session,
         attempt,
         isCurrent: () => model._current(attempt),
+        includeNativeRuleGenerations: !attempt.isImpersonation,
       );
       if (!model._current(attempt)) return;
       final blockedReason = attempt.nativeRules?.before.blockedSendReason;
