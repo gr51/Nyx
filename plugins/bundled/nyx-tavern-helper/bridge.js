@@ -164,6 +164,43 @@ function installHelper(installScope) {
         catch (error) { console.error('[TavernHelper script]', error); }
       };
     },
+    getVariables: async options => {
+      check();
+      const scope = options && options.type ? options.type : 'chat';
+      return window.Nyx.variables.readScope(scope);
+    },
+    replaceVariables: async (values, options) => {
+      check();
+      if (!values || typeof values !== 'object' || Array.isArray(values)) fail('invalid');
+      const scope = options && options.type ? options.type : 'chat';
+      await window.Nyx.variables.replaceScope(scope, values);
+      return true;
+    },
+    insertOrAssignVariables: async (values, options) => {
+      check();
+      if (!values || typeof values !== 'object' || Array.isArray(values)) fail('invalid');
+      await window.Nyx.variables.patchScope(options && options.type ? options.type : 'chat', values);
+      return true;
+    },
+    insertVariables: async (values, options) => {
+      check();
+      if (!values || typeof values !== 'object' || Array.isArray(values)) fail('invalid');
+      const scope = options && options.type ? options.type : 'chat';
+      const patch = {};
+      for (const [key, value] of Object.entries(values)) patch[key] = {$ifAbsent: value};
+      await window.Nyx.variables.patchScope(scope, patch);
+      return true;
+    },
+    deleteVariable: async (key, options) => {
+      check();
+      if (typeof key !== 'string' || !key) fail('invalid');
+      const scope = options && options.type ? options.type : 'chat';
+      const current = await window.Nyx.variables.readScope(scope);
+      if (!(key in current)) return false;
+      delete current[key];
+      await window.Nyx.variables.replaceScope(scope, current);
+      return true;
+    },
     getWorldbookNames: () => { check(); return request('worldbook.names'); },
     getChatWorldbookName: async () => {
       check();
