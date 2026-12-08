@@ -181,6 +181,33 @@ extension _ScriptData on NyxPluginScriptBridge {
         );
         _check();
         return null;
+      case 'resource.importRaw':
+        const fields = {'kind', 'fileName', 'bytesBytes'};
+        if (a.keys.any((key) => !fields.contains(key))) {
+          throw _failure('invalid_arguments');
+        }
+        final kind = switch (_string(a, 'kind')) {
+          'character' => NyxPluginImportKind.character,
+          'preset' => NyxPluginImportKind.preset,
+          'worldbook' => NyxPluginImportKind.worldbook,
+          'chat' => NyxPluginImportKind.chat,
+          _ => throw _failure('invalid_arguments'),
+        };
+        final bytes = a['bytesBytes'];
+        if (bytes is! List || bytes.isEmpty) {
+          throw _failure('invalid_arguments');
+        }
+        if (bytes.length > NyxPluginImports.maxBytes) {
+          throw _failure('response_too_large');
+        }
+        return _encodeJsonDocument(
+          _host.imports.raw(
+            kind: kind,
+            name: _string(a, 'fileName'),
+            bytes: _scriptBytes(bytes),
+            scope: NyxResourceScope.global,
+          ),
+        );
       case 'characters.list':
         return _encodeJsonDocument(_host.characters.list());
       case 'characters.get':

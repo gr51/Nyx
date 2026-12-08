@@ -598,6 +598,23 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
     },
     resources: {
+      importRaw(kind, fileName, bytes) {
+        if (!['character', 'preset', 'worldbook', 'chat'].includes(kind) ||
+            typeof fileName !== 'string' || !fileName.trim() || fileName.length > 512 ||
+            /[\x00-\x1f\x7f]/.test(fileName) ||
+            !(bytes instanceof Uint8Array || Array.isArray(bytes)) || bytes.length === 0) {
+          throw makeError('invalid_arguments');
+        }
+        if (bytes.length > maxByteLength) throw makeError('response_too_large');
+        if (Array.isArray(bytes)) {
+          for (const byte of bytes) {
+            if (!Number.isInteger(byte) || byte < 0 || byte > 255) throw makeError('invalid_arguments');
+          }
+        }
+        return mapTask(call('resource.importRaw', {
+          kind, fileName, bytesBytes: new Uint8Array(bytes),
+        }), readDocument);
+      },
       replaceCollection(kind, items, options = {}) {
         return mapTask(call('resources.replaceCollection', {...options, kind, itemsBytes: documentBytes(items)}), readDocument);
       },
