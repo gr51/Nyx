@@ -1892,13 +1892,23 @@ function installHelper(installScope) {
       check();
       const result = await request('worldbook.settings.get');
       const raw = result && typeof result === 'object' ? (result.settings ?? {}) : {};
+      const mapped = {
+        scan_depth: 2,
+        include_names: true,
+        nyx_character_budget: 32768,
+        context_percentage: 25,
+        budget_cap: 0,
+        max_recursion_steps: 0,
+        insertion_strategy: 'evenly',
+        use_group_scoring: false,
+        overflow_alert: false,
+      };
       const mapping = {
         scanDepth: 'scan_depth', includeNames: 'include_names', characterBudget: 'nyx_character_budget',
         contextPercentage: 'context_percentage', budgetCap: 'budget_cap',
         maxRecursionSteps: 'max_recursion_steps', insertionStrategy: 'insertion_strategy',
         useGroupScoring: 'use_group_scoring', overflowAlert: 'overflow_alert',
       };
-      const mapped = {};
       for (const [key, value] of Object.entries(raw)) {
         mapped[mapping[key] ?? key] = clone(value);
       }
