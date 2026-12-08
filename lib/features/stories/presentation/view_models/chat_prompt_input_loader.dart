@@ -34,6 +34,7 @@ final class _ChatPromptInputLoader {
     MemoryRecallCandidates? recall,
     String? extraSystemText,
     List<DepthNote> extraNotes = const [],
+    List<DepthNote>? fallbackExtraNotes,
     List<ChatMessage> trailing = const [],
     int? modelContextTokens,
     SamplingParameters? sampling,
@@ -95,6 +96,7 @@ final class _ChatPromptInputLoader {
       recall: recall,
       extraSystemText: extraSystemText,
       extraNotes: extraNotes,
+      fallbackExtraNotes: fallbackExtraNotes,
       trailing: [...before, ...after, ...trailing],
       modelContextTokens: modelContextTokens,
       sampling: sampling,
@@ -134,6 +136,7 @@ final class _ChatPromptInputLoader {
       MemoryRecallCandidates? recall,
       String? extraSystemText,
       List<DepthNote> extraNotes,
+      List<DepthNote>? fallbackExtraNotes,
       List<NyxPromptInjection> injections,
     })
   >
@@ -377,6 +380,37 @@ final class _ChatPromptInputLoader {
         cardPreferences?.promptPrecedence ??
         NyxCardPromptPrecedence.pluginsFirst;
     final orderedInjections = _orderInjections(nativeInjections, precedence);
+    final hasGuidance =
+        attempt.isRegeneration &&
+        attempt.guidance != null &&
+        attempt.guidance!.isNotEmpty;
+    final hasGuidanceSource = hasGuidance && attempt.guidanceSourceReply != null;
+    List<DepthNote> buildExtraNotes({required bool includeGuidanceSource}) => [
+      ...tables.depthNotes,
+      ...?ruleEvaluation?.depthNotes,
+      if (hasGuidance)
+        (
+          depth: 0,
+          order: 950,
+          role: PromptRole.system,
+          text: includeGuidanceSource && attempt.guidanceSourceReply != null
+              ? '【本轮重写意见】\n'
+                    '以下是上一版待改写的回复（仅供修改参考，请勿原样复述）：\n'
+                    '${attempt.guidanceSourceReply!}\n\n'
+                    '请保留当前剧情上下文，严格按以下修改要求重新生成本轮回复：\n'
+                    '${attempt.guidance!}'
+              : '【本轮重写意见】请保留当前剧情上下文，按以下要求重新生成本轮回复：\n'
+                    '${attempt.guidance!}',
+        ),
+      for (final injection in orderedInjections)
+        if (injection.position == NyxPromptPosition.inChat)
+          (
+            depth: injection.depth,
+            order: injection.order,
+            role: PromptRole.values.byName(injection.role),
+            text: injection.content,
+          ),
+    ];
     return (
       variables: ChatPromptVariables(
         snapshot:
@@ -395,34 +429,10 @@ final class _ChatPromptInputLoader {
         ruleGeneratedPrompts: ruleGeneratedPrompts,
         precedence: precedence,
       ),
-      extraNotes: [
-        ...tables.depthNotes,
-        ...?ruleEvaluation?.depthNotes,
-        if (attempt.isRegeneration &&
-            attempt.guidance != null &&
-            attempt.guidance!.isNotEmpty)
-          (
-            depth: 0,
-            order: 950,
-            role: PromptRole.system,
-            text: attempt.guidanceSourceReply != null
-                ? '【本轮重写意见】\n'
-                      '以下是上一版待改写的回复（仅供修改参考，请勿原样复述）：\n'
-                      '${attempt.guidanceSourceReply!}\n\n'
-                      '请保留当前剧情上下文，严格按以下修改要求重新生成本轮回复：\n'
-                      '${attempt.guidance!}'
-                : '【本轮重写意见】请保留当前剧情上下文，按以下要求重新生成本轮回复：\n'
-                      '${attempt.guidance!}',
-          ),
-        for (final injection in orderedInjections)
-          if (injection.position == NyxPromptPosition.inChat)
-            (
-              depth: injection.depth,
-              order: injection.order,
-              role: PromptRole.values.byName(injection.role),
-              text: injection.content,
-            ),
-      ],
+      extraNotes: buildExtraNotes(includeGuidanceSource: true),
+      fallbackExtraNotes: hasGuidanceSource
+          ? buildExtraNotes(includeGuidanceSource: false)
+          : null,
     );
   }
 
@@ -828,6 +838,7 @@ final class _ChatPromptInputLoader {
       recall: inputs.recall,
       extraSystemText: inputs.extraSystemText,
       extraNotes: inputs.extraNotes,
+      fallbackExtraNotes: inputs.fallbackExtraNotes,
       injections: inputs.injections,
       modelContextTokens: modelContextTokens,
       sampling: previewSampling,

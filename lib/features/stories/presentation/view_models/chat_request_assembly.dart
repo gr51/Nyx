@@ -26,6 +26,7 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   DepthNote? memoryNote,
   MemoryRecallCandidates? recall,
   List<DepthNote> extraNotes = const [],
+  List<DepthNote>? fallbackExtraNotes,
   String? extraSystemText,
   List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
@@ -53,6 +54,8 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
     maxRequestBytes: maxRequestBytes,
   );
 
+  var activeExtraNotes = extraNotes;
+
   ChatAssembledRequest build(
     DepthNote? note, {
     List<DepthNote> notes = const [],
@@ -63,7 +66,7 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
     lore: compiled.lore,
     macroContext: dryRun?.macros,
     memoryNote: note,
-    extraNotes: [...extraNotes, ...notes],
+    extraNotes: [...activeExtraNotes, ...notes],
     extraSystemText: extraSystemText,
     templateVariables: promptVariables?.template,
     variables: promptVariables?.macros,
@@ -74,8 +77,12 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   );
 
   var result = build(memoryNote);
-  // Optional memory must not prevent a request that fits without it.
+  // 预算吃紧时先降级可选参考（如待改写原回复），再按需放弃长期记忆，避免阻塞请求。
   var usedMemoryNote = memoryNote;
+  if (result.budgetExceeded && fallbackExtraNotes != null) {
+    activeExtraNotes = fallbackExtraNotes;
+    result = build(memoryNote);
+  }
   if (result.budgetExceeded && memoryNote != null) {
     usedMemoryNote = null;
     result = build(null);
@@ -113,6 +120,7 @@ List<ChatMessage> assembleChatTurnRequest({
   DepthNote? memoryNote,
   MemoryRecallCandidates? recall,
   List<DepthNote> extraNotes = const [],
+  List<DepthNote>? fallbackExtraNotes,
   String? extraSystemText,
   List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
@@ -130,6 +138,7 @@ List<ChatMessage> assembleChatTurnRequest({
   memoryNote: memoryNote,
   recall: recall,
   extraNotes: extraNotes,
+  fallbackExtraNotes: fallbackExtraNotes,
   extraSystemText: extraSystemText,
   trailing: trailing,
   sessionContextTokens: sessionContextTokens,

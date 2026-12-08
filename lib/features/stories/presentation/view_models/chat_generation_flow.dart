@@ -213,6 +213,7 @@ final class _ChatGenerationFlow {
           recall: inputs.recall,
           extraSystemText: inputs.extraSystemText,
           extraNotes: inputs.extraNotes,
+          fallbackExtraNotes: inputs.fallbackExtraNotes,
           injections: inputs.injections,
           modelContextTokens: configuration.contextTokens,
           sampling: attempt.sampling,
