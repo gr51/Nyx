@@ -6,6 +6,7 @@ function installHelper(installScope) {
   const transport = window.NyxSandbox;
   if (!transport || typeof transport.request !== 'function') fail('unsupported');
   const chatSdk = window.Nyx?.chat;
+  const regexSdk = window.Nyx?.regex;
   const author = installScope();
   let closed = false, pending = 0;
   const check = () => { if (closed) fail('closed'); };
@@ -46,6 +47,131 @@ function installHelper(installScope) {
         Reflect.ownKeys(options).some(key => !allowed.includes(key))) fail('invalid');
     return options;
   };
+  const textValue = (value, maximum, allowEmpty = false) => {
+    if (typeof value !== 'string' || !allowEmpty && !value || value.length > maximum || value.includes('\0')) fail('invalid');
+    return value;
+  };
+  const resourceName = value => {
+    textValue(value, 256);
+    if (!value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
+    return value;
+  };
+  const resourceData = async (method, name = 'current') => {
+    try {
+      const result = await request(method, {name});
+      if (result == null) return null;
+      record(result);
+      if (!hasOwn(result, 'dto')) return result;
+      const data = record(result.dto);
+      return {...data, id: data.id ?? result.expected?.characterId ?? null};
+    } catch (error) {
+      if (error?.code === 'not_found' || error?.code === 'conflict') return null;
+      throw error;
+    }
+  };
+  const currentResourceValue = async (args, method, fields) => {
+    check();
+    if (args.length) fail('invalid');
+    const data = await resourceData(method);
+    for (const field of fields) if (data?.[field] != null) return textValue(data[field], 65536);
+    return null;
+  };
+  const resourceAvatarPath = async (args, method) => {
+    check();
+    if (args.length > 1) fail('invalid');
+    const data = await resourceData(method, resourceName(args[0] === undefined ? 'current' : args[0]));
+    for (const field of ['avatar_path', 'avatarPath']) {
+      if (data?.[field] != null) return textValue(data[field], 65536, true) || null;
+    }
+    if (data?.avatar == null) return null;
+    const avatar = textValue(data.avatar, 65536, true);
+    return /[\\/]|^[a-z][a-z\d+.-]*:/i.test(avatar) ? avatar : null;
+  };
+  const regexSources = {user_input: 'userInput', ai_output: 'aiOutput', slash_command: 'slashCommand',
+    world_info: 'worldInfo', reasoning: 'reasoning'};
+  const regexCodes = {user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6};
+  const regexOptions = (value, read = false) => {
+    const option = exactOptions(value === undefined ? {} : value, ['type', 'scope', 'name', ...(read ? ['enable_state'] : [])]);
+    if (option.type !== undefined && !['global', 'character', 'preset'].includes(option.type) ||
+        option.scope !== undefined && !['all', 'global', 'character'].includes(option.scope) ||
+        option.type !== undefined && option.scope !== undefined && option.type !== option.scope) fail('invalid');
+    if (option.name !== undefined) resourceName(option.name);
+    const enableState = option.enable_state === undefined ? 'all' : option.enable_state;
+    if (!['all', 'enabled', 'disabled'].includes(enableState)) fail('invalid');
+    if (!['all', 'global'].includes(option.type ?? option.scope ?? 'global') || option.name !== undefined) fail('unsupported');
+    return {legacy: option.scope !== undefined, enableState};
+  };
+  const tavernRegexes = value => {
+    if (!Array.isArray(value) || value.length > 128) fail('invalid');
+    const ids = new Set();
+    return Array.from(value, rule => {
+      exactOptions(rule, ['id', 'script_name', 'enabled', 'scope', 'find_regex', 'replace_string', 'trim_strings',
+        'source', 'destination', 'run_on_edit', 'min_depth', 'max_depth']);
+      textValue(rule.id, 96);
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(rule.id) || ids.has(rule.id)) fail('invalid');
+      ids.add(rule.id);
+      textValue(rule.script_name, 65536);
+      if (!rule.script_name.trim() || /[\x00-\x1f\x7f]/.test(rule.script_name)) fail('invalid');
+      textValue(rule.find_regex, 4096);
+      textValue(rule.replace_string, 512 * 1024, true);
+      if (!Array.isArray(rule.trim_strings) || rule.trim_strings.length > 32) fail('invalid');
+      Array.from(rule.trim_strings, item => textValue(item, 256, true));
+      exactOptions(rule.source, Object.keys(regexSources));
+      exactOptions(rule.destination, ['display', 'prompt']);
+      if (Object.keys(regexSources).some(key => typeof rule.source[key] !== 'boolean') ||
+          typeof rule.destination.display !== 'boolean' || typeof rule.destination.prompt !== 'boolean' ||
+          typeof rule.enabled !== 'boolean' || typeof rule.run_on_edit !== 'boolean') fail('invalid');
+      for (const depth of [rule.min_depth, rule.max_depth]) {
+        if (depth !== null && (!Number.isSafeInteger(depth) || depth < 0 || depth > 9999)) fail('invalid');
+      }
+      if (rule.min_depth !== null && rule.max_depth !== null && rule.min_depth > rule.max_depth ||
+          rule.scope !== undefined && !['global', 'character'].includes(rule.scope)) fail('invalid');
+      if (rule.scope === 'character') fail('unsupported');
+      return clone(rule);
+    });
+  };
+  const outputRegexes = (rules, legacy = false) => tavernRegexes(rules.map(rule => {
+    record(rule);
+    const placements = rule.scriptPlacements;
+    if (!Array.isArray(placements) || placements.length > 5 || new Set(placements).size !== placements.length ||
+        Array.from(placements).some(value => !Object.values(regexSources).includes(value)) ||
+        !['message', 'display', 'prompt', 'displayAndPrompt'].includes(rule.scope)) fail('invalid');
+    return {id: rule.id, script_name: rule.name, enabled: rule.enabled, ...(legacy ? {scope: 'global'} : {}),
+      find_regex: rule.pattern, replace_string: rule.replacement, trim_strings: rule.trim,
+      source: Object.fromEntries(Object.entries(regexSources).map(([key, value]) => [key, placements.includes(value)])),
+      destination: {display: ['display', 'displayAndPrompt'].includes(rule.scope), prompt: ['prompt', 'displayAndPrompt'].includes(rule.scope)},
+      run_on_edit: rule.runOnEdit, min_depth: rule.minDepth, max_depth: rule.maxDepth};
+  }));
+  const regexSnapshot = async (write = false) => {
+    check();
+    if (!regexSdk || typeof regexSdk.list !== 'function' || write && typeof regexSdk.replace !== 'function') fail('unsupported');
+    const snapshot = record(await regexSdk.list());
+    check();
+    if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0 ||
+        !Array.isArray(snapshot.rules) || snapshot.rules.length > 128) fail('invalid');
+    outputRegexes(snapshot.rules);
+    return {revision: snapshot.revision, rules: clone(snapshot.rules)};
+  };
+  const inputRegexes = (rules, snapshot) => rules.map(rule => {
+    const previous = snapshot.rules.find(item => item.id === rule.id);
+    let source = {};
+    if (previous?.scriptSource != null) {
+      const document = textValue(record(previous.scriptSource).document, 1024 * 1024);
+      try { source = record(JSON.parse(document)); } catch (_) { fail('invalid'); }
+    }
+    Object.assign(source, {id: rule.id, scriptName: rule.script_name, disabled: !rule.enabled,
+      findRegex: rule.find_regex, replaceString: rule.replace_string, trimStrings: [...rule.trim_strings],
+      placement: Object.entries(regexCodes).filter(([key]) => rule.source[key]).map(([, value]) => value),
+      markdownOnly: rule.destination.display, promptOnly: rule.destination.prompt, runOnEdit: rule.run_on_edit,
+      minDepth: rule.min_depth, maxDepth: rule.max_depth});
+    const placements = Object.entries(regexSources).filter(([key]) => rule.source[key]).map(([, value]) => value);
+    return {...previous, id: rule.id, revision: previous?.revision ?? 0, name: rule.script_name,
+      pattern: rule.find_regex, replacement: rule.replace_string, trim: [...rule.trim_strings], placements, scriptPlacements: [...placements],
+      scriptType: previous?.scriptType ?? 'global', scriptSource: {document: JSON.stringify(source), fallbackName: rule.script_name},
+      scope: rule.destination.display ? rule.destination.prompt ? 'displayAndPrompt' : 'display' : rule.destination.prompt ? 'prompt' : 'message',
+      enabled: rule.enabled, runOnEdit: rule.run_on_edit, literalReplacement: previous?.literalReplacement ?? false,
+      macros: previous?.macros ?? 'none', minDepth: rule.min_depth, maxDepth: rule.max_depth};
+  });
   const messageList = value => {
     if (!Array.isArray(value) || value.length > 1024) fail('invalid');
     return Array.from(value);
@@ -164,6 +290,9 @@ function installHelper(installScope) {
     getCharacter: (name = 'current') => request('character.get', {name}),
     getCharacterNames: async () => (await request('character.catalog')).map(item => item.name),
     getCharacterIds: async () => (await request('character.catalog')).map(item => `${item.id}.png`),
+    getCurrentCharacterName: (...args) => currentResourceValue(args, 'character.get', ['name']),
+    getCurrentCharacterId: (...args) => currentResourceValue(args, 'character.get', ['id', 'avatar']),
+    getCharAvatarPath: (...args) => resourceAvatarPath(args, 'character.get'),
     createCharacter: async (name, character = {}) => {
       const receipt = await request('character.create', {name, character});
       if (typeof receipt?.created !== 'boolean') fail('invalid_response');
@@ -178,6 +307,9 @@ function installHelper(installScope) {
     getPersona: (name = 'current') => request('persona.get', {name}),
     getPersonaNames: async () => (await request('persona.catalog')).items.map(item => item.name),
     getPersonaIds: async () => (await request('persona.catalog')).items.map(item => item.avatar_id),
+    getCurrentPersonaName: (...args) => currentResourceValue(args, 'persona.get', ['name']),
+    getCurrentPersonaId: (...args) => currentResourceValue(args, 'persona.get', ['avatar_id', 'avatarId']),
+    getPersonaAvatarPath: (...args) => resourceAvatarPath(args, 'persona.get'),
     replacePersona: async (name, persona) => {
       const catalog = await request('persona.catalog');
       await request('persona.update', {name, persona, expectedRevision: catalog.revision});
@@ -214,6 +346,38 @@ function installHelper(installScope) {
     rebindChatWorldbook: async (chat = 'current', name) => {
       currentScope(chat);
       await request('worldbook.bindChat', {name});
+    },
+    getTavernRegexes: async (...args) => {
+      check();
+      if (args.length > 1) fail('invalid');
+      const option = regexOptions(args[0], true);
+      const snapshot = await regexSnapshot();
+      return outputRegexes(snapshot.rules, option.legacy)
+        .filter(rule => option.enableState === 'all' || rule.enabled === (option.enableState === 'enabled'));
+    },
+    isCharacterTavernRegexesEnabled: (...args) => {
+      check();
+      if (args.length) fail('invalid');
+      return false;
+    },
+    replaceTavernRegexes: async (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2) fail('invalid');
+      regexOptions(args[1]);
+      const rules = tavernRegexes(args[0]), snapshot = await regexSnapshot(true);
+      await regexSdk.replace(inputRegexes(rules, snapshot), snapshot.revision);
+      check();
+    },
+    updateTavernRegexesWith: async (...args) => {
+      check();
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'function') fail('invalid');
+      const option = regexOptions(args[1]), snapshot = await regexSnapshot(true);
+      const next = await args[0](outputRegexes(snapshot.rules, option.legacy));
+      check();
+      const rules = inputRegexes(tavernRegexes(next), snapshot);
+      await regexSdk.replace(rules, snapshot.revision);
+      check();
+      return outputRegexes(rules, option.legacy);
     },
     getScriptTrees: async (option = {}) => {
       scriptScope(option);
