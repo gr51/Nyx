@@ -10,6 +10,7 @@ function installHelper(installScope) {
   const regexSdk = window.Nyx?.regex;
   const presetSdk = window.Nyx?.preset;
   const resourcesSdk = window.Nyx?.resources;
+  const audioStorage = window.Nyx?.storage;
   const author = installScope();
   let closed = false, pending = 0;
   const check = () => { if (closed) fail('closed'); };
@@ -578,6 +579,157 @@ function installHelper(installScope) {
     return 'tavern-file.' + Array.from(new TextEncoder().encode(name))
       .map(byte => byte.toString(16).padStart(2, '0')).join('');
   };
+  const audioModes = ['repeat_one', 'repeat_all', 'shuffle', 'play_one_and_stop'];
+  const defaultAudioSettings = {enabled: true, mode: 'repeat_all', muted: false, volume: 100};
+  let audioQueue = Promise.resolve(), audioElement = null, selectedAudio = null, audioRevision = 0, audioIntent = null;
+  const audioArguments = (args, minimum, maximum = minimum) => {
+    check();
+    if (args.length < minimum || args.length > maximum || !['bgm', 'ambient'].includes(args[0])) fail('invalid');
+    return args[0];
+  };
+  const audioUrl = value => {
+    textValue(value, 1024 * 1024);
+    if (value !== value.trim() || /[\x00-\x1f\x7f]/.test(value)) fail('invalid');
+    if (typeof URL !== 'function') fail('unsupported');
+    let parsed;
+    try { parsed = new URL(value); } catch (_) { fail('invalid'); }
+    if (!['http:', 'https:', 'blob:', 'data:'].includes(parsed.protocol) ||
+        parsed.protocol === 'data:' && !/^data:audio\/[a-z\d.+-]+(?:;[^,]*)?,.+$/i.test(value)) fail('unsupported');
+    return value;
+  };
+  const audioItem = value => {
+    const item = exactOptions(jsonRecord(value), ['title', 'url']);
+    const url = audioUrl(item.url);
+    const title = hasOwn(item, 'title') ? textValue(item.title, 512, true)
+      : /^https?:/i.test(url) ? new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? '' : '';
+    textValue(title, 512, true);
+    return {title, url};
+  };
+  const audioList = value => {
+    if (!Array.isArray(value) || value.length > 256) fail('invalid');
+    return jsonRecord({items: value}).items.map(audioItem);
+  };
+  const audioSettings = (value, partial = false) => {
+    const settings = exactOptions(jsonRecord(value), ['enabled', 'mode', 'muted', 'volume']);
+    if (!partial && Object.keys(defaultAudioSettings).some(key => !hasOwn(settings, key)) ||
+        hasOwn(settings, 'enabled') && typeof settings.enabled !== 'boolean' ||
+        hasOwn(settings, 'muted') && typeof settings.muted !== 'boolean' ||
+        hasOwn(settings, 'mode') && !audioModes.includes(settings.mode) ||
+        hasOwn(settings, 'volume') && (typeof settings.volume !== 'number' ||
+          !Number.isFinite(settings.volume) || settings.volume < 0 || settings.volume > 100)) fail('invalid');
+    return settings;
+  };
+  const withAudioStorage = action => {
+    const operation = audioQueue.then(() => { check(); return action(); });
+    audioQueue = operation.catch(() => {});
+    return operation;
+  };
+  const readAudioStore = async key => {
+    check();
+    if (!audioStorage || typeof audioStorage.get !== 'function') fail('unsupported');
+    const raw = await audioStorage.get(key);
+    check();
+    if (raw == null) return {};
+    if (typeof raw !== 'string') return null;
+    try {
+      const data = exactOptions(jsonRecord(JSON.parse(raw)), ['bgm', 'ambient']);
+      for (const type of Object.keys(data)) data[type] = key === 'audio.list' ? audioList(data[type]) : audioSettings(data[type]);
+      return data;
+    } catch (_) { return null; }
+  };
+  const writeAudioStore = async (key, data) => {
+    check();
+    if (!audioStorage || typeof audioStorage.set !== 'function') fail('unsupported');
+    await audioStorage.set(key, JSON.stringify(data));
+    check();
+  };
+  const releaseAudio = () => {
+    const element = audioElement;
+    audioElement = null;
+    if (!element) return;
+    element.onended = null;
+    element.pause();
+    element.removeAttribute('src');
+    element.load();
+  };
+  const applyAudioSettings = settings => {
+    if (!audioElement) return;
+    audioElement.volume = settings.volume / 100;
+    audioElement.muted = settings.muted;
+    audioElement.loop = settings.mode === 'repeat_one';
+    if (!settings.enabled) audioElement.pause();
+  };
+  const audioSelection = async type => {
+    const lists = await readAudioStore('audio.list'), settings = await readAudioStore('audio.settings');
+    return lists && settings ? {list: lists[type] ?? [], settings: settings[type] ?? {...defaultAudioSettings}} : null;
+  };
+  const startAudio = async (type, item, settings, revision) => {
+    check();
+    if (revision !== audioRevision) return false;
+    if (typeof Audio !== 'function') fail('unsupported');
+    if (selectedAudio?.type !== type || selectedAudio.item.url !== item.url) releaseAudio();
+    selectedAudio = {type, item, settings, revision};
+    if (!settings.enabled) { applyAudioSettings(settings); return false; }
+    if (!audioElement) {
+      try { audioElement = new Audio(item.url); } catch (_) { fail('unsupported'); }
+      const element = audioElement;
+      element.onended = () => {
+        if (closed || audioElement !== element || selectedAudio.revision !== audioRevision ||
+            selectedAudio.settings.mode === 'play_one_and_stop') return;
+        const nextRevision = audioRevision;
+        withAudioStorage(() => audioSelection(type)).then(state => {
+          if (closed || !state || audioElement !== element || nextRevision !== audioRevision || !state.list.length) return false;
+          const current = state.list.findIndex(entry => entry.url === selectedAudio.item.url);
+          if (current < 0) return false;
+          const index = state.settings.mode === 'shuffle' && state.list.length > 1
+            ? (current + 1 + Math.floor(Math.random() * (state.list.length - 1))) % state.list.length
+            : state.settings.mode === 'repeat_one' ? current : (current + 1) % state.list.length;
+          if (state.settings.mode === 'play_one_and_stop') return false;
+          return startAudio(type, state.list[index], state.settings, nextRevision);
+        }).catch(() => {});
+      };
+    }
+    const element = audioElement;
+    applyAudioSettings(settings);
+    if (element.ended) element.currentTime = 0;
+    try { await element.play(); }
+    catch (error) {
+      check();
+      if (revision !== audioRevision || audioElement !== element) return false;
+      if (error?.name === 'NotSupportedError') fail('unsupported');
+      return false;
+    }
+    check();
+    return revision === audioRevision && audioElement === element && !element.paused && !element.ended;
+  };
+  const changeAudioList = (type, values, replace) => withAudioStorage(async () => {
+    const data = await readAudioStore('audio.list');
+    if (!data) return false;
+    const next = replace ? values : [...(data[type] ?? [])];
+    let added = replace;
+    if (!replace) for (const item of values) {
+      if (next.some(previous => previous.url === item.url || item.title && previous.title === item.title)) continue;
+      next.push(item);
+      added = true;
+    }
+    if (next.length > 256) fail('invalid');
+    if (!added) return false;
+    await writeAudioStore('audio.list', {...data, [type]: next});
+    if (replace) {
+      if (audioIntent === type) audioRevision++;
+      if (selectedAudio?.type === type) { releaseAudio(); selectedAudio = null; }
+    }
+    return true;
+  });
+  const setAudioSettings = (type, patch) => withAudioStorage(async () => {
+    const data = await readAudioStore('audio.settings');
+    if (!data) return false;
+    const settings = {...defaultAudioSettings, ...data[type], ...patch};
+    await writeAudioStore('audio.settings', {...data, [type]: settings});
+    if (!settings.enabled && audioIntent === type) audioRevision++;
+    if (selectedAudio?.type === type) { selectedAudio.settings = settings; applyAudioSettings(settings); }
+    return true;
+  });
   const api = {
     ...author.api,
     getTavernHelperVersion: () => { check(); return '1.0.0'; },
@@ -1209,6 +1361,97 @@ function installHelper(installScope) {
     getFrontendVersion: () => { check(); return '1.0.0'; },
     updateFrontendVersion: async () => { check(); return false; },
     updateTavernHelper: async () => { check(); return false; },
+    getAudioList: (...args) => {
+      const type = audioArguments(args, 1);
+      return withAudioStorage(async () => (await readAudioStore('audio.list'))?.[type] ?? null);
+    },
+    replaceAudioList: (...args) => {
+      const type = audioArguments(args, 2);
+      return changeAudioList(type, audioList(args[1]), true);
+    },
+    appendAudioList: (...args) => {
+      const type = audioArguments(args, 2);
+      return changeAudioList(type, audioList(args[1]), false);
+    },
+    getAudioSettings: (...args) => {
+      const type = audioArguments(args, 1);
+      return withAudioStorage(async () => (await readAudioStore('audio.settings'))?.[type] ?? null);
+    },
+    setAudioSettings: (...args) => {
+      const type = audioArguments(args, 2);
+      return setAudioSettings(type, audioSettings(args[1], true));
+    },
+    getCurrentAudio: (...args) => {
+      const type = audioArguments(args, 1);
+      if (selectedAudio?.type !== type || typeof selectedAudio.item.url !== 'string') return null;
+      const element = audioElement;
+      return {src: selectedAudio.item.url, title: selectedAudio.item.title,
+        playing: !!element && !element.paused && !element.ended,
+        progress: element && Number.isFinite(element.duration) && element.duration > 0 && Number.isFinite(element.currentTime)
+          ? Math.max(0, Math.min(100, element.currentTime / element.duration * 100)) : 0};
+    },
+    playAudio: async (...args) => {
+      const type = audioArguments(args, 2), item = audioItem(args[1]);
+      if (typeof Audio !== 'function') fail('unsupported');
+      const revision = ++audioRevision;
+      audioIntent = type;
+      const state = await withAudioStorage(async () => {
+        const data = await readAudioStore('audio.list'), settings = await readAudioStore('audio.settings');
+        if (!data || !settings) return null;
+        const list = data[type] ?? [], previous = list.find(entry => entry.url === item.url || item.title && entry.title === item.title);
+        if (!previous) {
+          if (list.length >= 256) fail('invalid');
+          await writeAudioStore('audio.list', {...data, [type]: [...list, item]});
+        }
+        return {item: previous ?? item, settings: settings[type] ?? {...defaultAudioSettings}};
+      });
+      return state ? startAudio(type, state.item, state.settings, revision) : false;
+    },
+    pauseAudio: (...args) => {
+      const type = audioArguments(args, 1);
+      if (audioIntent === type) audioRevision++;
+      if (selectedAudio?.type !== type || !audioElement) return false;
+      audioElement.pause();
+      return true;
+    },
+    audioEnable: (...args) => {
+      const type = audioArguments(args, 1, 2), enabled = args.length === 1 ? true : args[1];
+      if (typeof enabled !== 'boolean') fail('invalid');
+      return setAudioSettings(type, {enabled});
+    },
+    audioMode: (...args) => {
+      const type = audioArguments(args, 2);
+      if (!audioModes.includes(args[1])) fail('invalid');
+      return setAudioSettings(type, {mode: args[1]});
+    },
+    audioSelect: async (...args) => {
+      const type = audioArguments(args, 2), index = args[1];
+      if (!Number.isSafeInteger(index) || index < 0 || index >= 256) fail('invalid');
+      const revision = ++audioRevision;
+      audioIntent = type;
+      const state = await withAudioStorage(() => audioSelection(type));
+      check();
+      if (!state || !state.list[index] || revision !== audioRevision) return false;
+      const playing = selectedAudio?.type === type && !!audioElement && !audioElement.paused && !audioElement.ended;
+      const item = state.list[index];
+      releaseAudio();
+      selectedAudio = {type, item, settings: state.settings, revision};
+      return playing ? startAudio(type, item, state.settings, revision) : true;
+    },
+    audioPlay: async (...args) => {
+      const type = audioArguments(args, 1);
+      if (selectedAudio?.type !== type) return false;
+      if (typeof Audio !== 'function') fail('unsupported');
+      const item = selectedAudio.item, revision = ++audioRevision;
+      audioIntent = type;
+      const state = await withAudioStorage(() => audioSelection(type));
+      if (!state || !state.list.some(entry => entry.url === item.url)) return false;
+      return startAudio(type, item, state.settings, revision);
+    },
+    audioImport: (...args) => {
+      const type = audioArguments(args, 2), url = audioUrl(args[1]);
+      return changeAudioList(type, [audioItem({url})], false);
+    },
     getTavernFile: async name => {
       check();
       const value = await window.Nyx.storage.get(fileKey(name));
@@ -1274,6 +1517,9 @@ isPresetSystemPrompt getTavernFile uploadTavernFile deleteTavernFile`.trim().spl
   const close = () => {
     if (closed) return;
     closed = true;
+    audioRevision++;
+    releaseAudio();
+    selectedAudio = null;
     author.dispose();
     window.removeEventListener('pagehide', close);
     window.removeEventListener('unload', close);
