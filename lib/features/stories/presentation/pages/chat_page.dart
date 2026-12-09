@@ -1853,6 +1853,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final registry = host!.registry;
       final resolution = registry.cardRuntimeFor(request);
       final selected = resolution?.runtime;
+      if (kDebugMode) {
+        unawaited(() async {
+          try {
+            final dir = await getApplicationDocumentsDirectory();
+            await File('${dir.path}/nyx-surface-debug.json').writeAsString(
+              '{"session":"${session.id}","protocol":"${session.character.runtimeProtocolId}",'
+              '"resolution":"${resolution?.runtime.runtimeType}","selected":"${selected.runtimeType}",'
+              '"runtimes":${registry.cardRuntimes.length},"current":${host.isCurrent}}',
+              flush: true,
+            );
+          } on Object {}
+        }());
+      }
       if (selected is NyxCardRuntimeSurface) {
         runtimes.add(_sdkCardSurfaceRuntime);
       } else if (selected is ChatNativeCardRuntime) {
