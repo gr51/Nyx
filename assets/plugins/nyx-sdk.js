@@ -55,8 +55,8 @@ export function createNyxSdk(transport, legacyGeneration) {
 
   // 二进制沿文档私有句柄分块传送；普通 JSON 消息上限保持不变。
   // Android 请求帧包含会话租约和 JSON 信封；输入数组必须在远低于 64 KiB 时转为句柄。
-  const byteMarker = '$nyxBytes', inlineBytes = 8 * 1024, byteChunk = 48 * 1024,
-    writeChunk = 24 * 1024, maxByteLength = 16 * 1024 * 1024;
+  const byteMarker = '$nyxBytes', inlineBytes = 8 * 1024, byteChunk = 144 * 1024,
+    writeChunk = 144 * 1024, maxByteLength = 64 * 1024 * 1024, arrayBytesThreshold = 256 * 1024;
   const isByteReference = value => value && typeof value === 'object' &&
     Object.prototype.hasOwnProperty.call(value, byteMarker);
   const decodeBytes = async (value, guard = check, depth = 0) => {
@@ -67,7 +67,8 @@ export function createNyxSdk(transport, legacyGeneration) {
       if (Object.keys(value).length !== 2 || typeof id !== 'string' ||
           !Number.isSafeInteger(length) || length < 0 || length > maxByteLength) throw makeError('invalid_arguments');
       try {
-        const result = new Array(length);
+        // 大文件用 Uint8Array 避免 8 倍 JS 数组内存膨胀；小文件保留 Array 兼容既有插件。
+        const result = length > arrayBytesThreshold ? new Uint8Array(length) : new Array(length);
         let offset = 0;
         while (offset < length) {
           guard();
@@ -117,10 +118,15 @@ export function createNyxSdk(transport, legacyGeneration) {
       owned.push(id);
       for (let offset = 0; offset < value.length; offset += writeChunk) {
         guard();
-        let raw = '';
-        for (let i = offset; i < Math.min(offset + writeChunk, value.length); i++) raw += String.fromCharCode(value[i]);
-        const result = await wire('bytes.write', {id, offset, data: globalThis.btoa(raw)}, true);
-        if (result.offset !== Math.min(offset + writeChunk, value.length)) throw makeError('invalid_arguments');
+        const end = Math.min(offset + writeChunk, value.length);
+        const parts = [];
+        for (let i = offset; i < end; i += 8192) {
+          const stop = Math.min(i + 8192, end);
+          parts.push(String.fromCharCode.apply(null,
+            value instanceof Uint8Array ? value.subarray(i, stop) : value.slice(i, stop)));
+        }
+        const result = await wire('bytes.write', {id, offset, data: globalThis.btoa(parts.join(''))}, true);
+        if (result.offset !== end) throw makeError('invalid_arguments');
       }
       guard();
       return reference;

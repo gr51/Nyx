@@ -1,6 +1,6 @@
 // 为酒馆资源交换限制 JSON 深度、节点、输入字节与标识，避免非有限值或原型键改变对象语义。
 import {parseJson} from './json.js';
-export const limits = Object.freeze({inputBytes: 16 * 1024 * 1024, nodes: 120000, depth: 32});
+export const limits = Object.freeze({inputBytes: 64 * 1024 * 1024, nodes: 250000, depth: 32});
 export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const controls = /[\x00-\x1f\x7f]/g;
 export const line = value => typeof value === 'string' ? value.replace(controls, ' ').trim() : '';

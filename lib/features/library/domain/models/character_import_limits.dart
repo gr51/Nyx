@@ -9,8 +9,8 @@ const maxCardAlternateGreetings = 128;
 // 仅统计备选开场白，不包含默认开场白。
 const maxCardGreetingsLength = 512 * 1024;
 
-const maxCardFileBytes = 16 * 1024 * 1024;
+const maxCardFileBytes = 64 * 1024 * 1024;
 const maxCardDocumentBytes = 8 * 1024 * 1024;
-const maxCardMetadataBytes = 12 * 1024 * 1024;
+const maxCardMetadataBytes = 32 * 1024 * 1024;
 const maxPortraitDimension = 4096;
 const maxPortraitPixels = 12 * 1024 * 1024;

@@ -4,11 +4,11 @@ part of 'nyx_plugin_script_bridge.dart';
 final class _ScriptByteTransfers {
   static const marker = r'$nyxBytes';
   static const inlineBytes = 32 * 1024;
-  static const readChunkBytes = 48 * 1024;
-  // Android 输入请求还包含会话租约和 JSON 信封，写入块预留封装空间。
-  static const writeChunkBytes = 24 * 1024;
-  static const maxFileBytes = 16 * 1024 * 1024;
-  static const maxBufferedBytes = 32 * 1024 * 1024;
+  static const readChunkBytes = 144 * 1024;
+  // Android 对 bytes.write 开放与回执对称的 240 KiB 帧上限，144 KiB 原始块编码后约 192 KiB。
+  static const writeChunkBytes = 144 * 1024;
+  static const maxFileBytes = 64 * 1024 * 1024;
+  static const maxBufferedBytes = 128 * 1024 * 1024;
   static const maxTransfers = 16;
   final _entries = <String, _ScriptByteTransfer>{};
   int _sequence = 0;
@@ -16,7 +16,8 @@ final class _ScriptByteTransfers {
 
   Object encode(List<int> bytes) {
     if (bytes.length > maxFileBytes ||
-        bytes.any((value) => value < 0 || value > 255)) {
+        (bytes is! Uint8List &&
+            bytes.any((value) => value < 0 || value > 255))) {
       throw _failure('response_too_large');
     }
     if (bytes.length <= inlineBytes) return List<int>.of(bytes);

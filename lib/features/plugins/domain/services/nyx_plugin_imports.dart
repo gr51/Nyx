@@ -25,7 +25,7 @@ final class NyxPluginImports {
   const NyxPluginImports._(this._host);
 
   final NyxPluginHostContext _host;
-  static const maxBytes = 16 * 1024 * 1024;
+  static const maxBytes = 64 * 1024 * 1024;
 
   NyxPluginImportPorts get _owner {
     final ports = _host._ports;

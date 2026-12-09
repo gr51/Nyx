@@ -53,7 +53,7 @@ function inspectPng(bytes, readMetadata) {
     if (type === imageData && size > 0) hasImage = true;
     if (type === end) {
       if (size || !hasImage || offset !== bytes.length) throw invalidPng();
-      return {portrait: portrait.subarray(0, written), metadata: v3 ?? legacy};
+      return {portrait: portrait.slice(0, written), metadata: v3 ?? legacy};
     }
     if (!readMetadata || (type !== text && type !== internationalText && type !== compressedText)) continue;
     const keywordBytes = bytes.subarray(start, Math.min(stop, start + 80));

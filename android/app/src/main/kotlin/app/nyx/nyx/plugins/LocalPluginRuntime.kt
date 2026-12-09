@@ -36,6 +36,8 @@ private const val storageDeadlineMillis = 29_000L
 private const val maxSdkResultUnits = 262144
 // 留出共享桥信封开销，保持其原有 256 KiB 完整回执预算不变。
 private const val maxSdkResultBytes = 240 * 1024
+// 分块读写大角色卡二进制会连续触发数百次顺序 RPC，避免触发 64/s 静默限流。
+private const val maxPluginMessagesPerSecond = 1024
 private const val maxPluginJsonDepth = 64
 private const val maxPluginJsonNodes = 262144
 private val generationErrorCode = Regex("[a-z_]{1,64}")
@@ -278,15 +280,19 @@ internal class LocalPluginRuntime(
             generation = r.generation,
             allowedOrigins = setOf(r.origin),
             allowedMethods = r.methods,
+            maxPerSecond = maxPluginMessagesPerSecond,
             isSessionCurrent = { sessionId, epoch, generation ->
                 !disposed && resources === r && web === view &&
                     NyxWebHostView.forView(view)?.view === view &&
                     sessionId == r.sessionId && epoch == r.epoch && generation == r.generation
             },
             onRequest = { request, reply ->
+                val isBytesWrite = request.params.optString("method") == "sdk" &&
+                    request.params.optString("operation") == "bytes.write"
+                val maxParamsBytes = if (isBytesWrite) maxSdkResultBytes else 65536
                 if (current(r) && r.isDocumentReady() && request.sourceOrigin == r.origin &&
                     request.method == "plugin.request" && r.matchesDocument(request.params) &&
-                    request.params.toString().toByteArray(Charsets.UTF_8).size <= 65536) {
+                    request.params.toString().toByteArray(Charsets.UTF_8).size <= maxParamsBytes) {
                     incoming(r, request.params, reply)
                 } else reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
             },

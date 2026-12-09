@@ -129,12 +129,17 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
         ? _host.pluginId
         : _scriptIdentifier(args, 'id');
     final callbackId = _scriptIdentifier(args, 'callbackId');
-    Future<Object?> callback(Map<String, Object?> data) =>
-        _callback(callbackId, {
-          ...data,
-          if (kind == 'importer' && data['bytes'] is List<int>)
-            'bytes': _bytes.encode(data['bytes']! as List<int>),
-        });
+    Future<Object?> callback(Map<String, Object?> data) => _callback(
+      callbackId,
+      {
+        ...data,
+        if (kind == 'importer' && data['bytes'] is List<int>)
+          'bytes': _bytes.encode(data['bytes']! as List<int>),
+      },
+      timeout: kind == 'importer'
+          ? const Duration(minutes: 2)
+          : const Duration(seconds: 30),
+    );
     final priority = _scriptPriority(args);
     final void Function() install;
     switch (kind) {
@@ -330,6 +335,7 @@ Set<String> _scriptProtocols(Map<String, Object?> args) {
 
 List<int> _scriptBytes(Object? value) {
   if (value is Map<String, Object?>) value = value['bytes'];
+  if (value is Uint8List) return value.asUnmodifiableView();
   if (value is! List ||
       value.any((element) => element is! int || element < 0 || element > 255)) {
     throw _failure('invalid_arguments');
@@ -508,6 +514,15 @@ final class _ScriptImporter implements NyxImporter {
                 ? _scriptBytes(catalog)
                 : utf8.encode(jsonEncode(_map(catalog))),
           );
+    final characterBytes = character == null
+        ? null
+        : character is Uint8List
+        ? character
+        : Uint8List.fromList(
+            character is List
+                ? _scriptBytes(character)
+                : utf8.encode(jsonEncode(_map(character))),
+          );
     return NyxImportResult(
       chat: chat == null
           ? null
@@ -517,15 +532,9 @@ final class _ScriptImporter implements NyxImporter {
                   : utf8.encode(jsonEncode(_map(chat))),
               pluginId: pluginId,
             ),
-      character: character == null
+      character: characterBytes == null
           ? null
-          : decodeNyxCharacterImport(
-              Uint8List.fromList(
-                character is List
-                    ? _scriptBytes(character)
-                    : utf8.encode(jsonEncode(_map(character))),
-              ),
-            ),
+          : await Isolate.run(() => decodeNyxCharacterImport(characterBytes)),
       resources: [
         if (snapshot != null)
           for (final kind in ResourceKind.values) ...snapshot.resources(kind),

@@ -1,6 +1,7 @@
 // 将脚本 JSON 调用桥接到会话 SDK，管理文档租约、异步任务、订阅及回调。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 

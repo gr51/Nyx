@@ -47,10 +47,10 @@ r'''{
   }
 }''',
     )),
-    digest: '55cb6c7daab266c89e61f4d6db8cd80193b7488fbf548b1fba85daf44122da2d',
+    digest: '78e9414a8525513ab851f9cbc6f5c3bfd544bee9b008296e224c585330a7930c',
     assetPath: 'assets/plugins/bundled/nyx-tavern-format.tpg',
     summary: r'''导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。''',
-    previousDigests: {'231f75ba357501c207059a801ba8aeb43f355026d35823b6d71da5ec81c9a8dc', 'cace6799151eca93f86fc5a83ebeccb652c56ea42654b20cbfd591d59916999a', '821ff5d7d009cbc54d7603f9fb358cc573d62f1ae8f9d0f890bc1b5510f88ae6'},
+    previousDigests: {'55cb6c7daab266c89e61f4d6db8cd80193b7488fbf548b1fba85daf44122da2d', '231f75ba357501c207059a801ba8aeb43f355026d35823b6d71da5ec81c9a8dc', 'cace6799151eca93f86fc5a83ebeccb652c56ea42654b20cbfd591d59916999a', '821ff5d7d009cbc54d7603f9fb358cc573d62f1ae8f9d0f890bc1b5510f88ae6'},
   ),
   BundledPluginEntry(
     manifest: PluginManifestCodec.decode(utf8.encode(

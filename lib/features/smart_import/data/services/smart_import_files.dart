@@ -1,8 +1,10 @@
 // 将智能导入的解析和目录预检放到后台 isolate，头像沿用共享解码校验。
 import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/data/services/character_portrait_validator.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 
 import '../../domain/models/smart_import_detection.dart';
@@ -25,6 +27,7 @@ final class SmartImportFiles {
           error.issue == SmartImportIssue.tooLarge) {
         rethrow;
       }
+      Object? importerFailure;
       final resolved = await (importers ?? NyxImporterRegistry.instance)
           .resolveWithLease(
             file.name,
@@ -33,8 +36,23 @@ final class SmartImportFiles {
                 result.character != null ||
                 result.resources.isNotEmpty ||
                 result.chat != null,
+            onError: (failure) => importerFailure ??= failure,
           );
-      if (resolved == null) rethrow;
+      if (resolved == null) {
+        if (importerFailure case final CharacterImportException failure) {
+          throw failure;
+        }
+        if (importerFailure case final PlatformException failure) {
+          if (failure.code == 'response_too_large' ||
+              failure.code == 'pending_limit') {
+            throw const SmartImportException(SmartImportIssue.tooLarge);
+          }
+          if (failure.code == 'callback_timeout') {
+            throw const SmartImportException(SmartImportIssue.unreadable);
+          }
+        }
+        rethrow;
+      }
       final result = resolved.result;
       if (result.chat != null &&
           result.character == null &&

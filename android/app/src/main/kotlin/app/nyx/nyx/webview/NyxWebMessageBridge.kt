@@ -46,6 +46,7 @@ internal class NyxWebMessageBridge private constructor(
     private val generation: Long,
     private val origins: Set<String>,
     private val methods: Set<String>,
+    private val maxPerSecond: Int,
     isSessionCurrent: (String, Long, Long) -> Boolean,
     onRequest: (Request, Reply) -> Unit,
 ) {
@@ -154,7 +155,7 @@ internal class NyxWebMessageBridge private constructor(
         if (origin !in origins || exactOrigin(sourceView.url, true) != origin) return
         val now = SystemClock.elapsedRealtime()
         if (now - windowStart >= 1000L) { windowStart = now; windowCount = 0 }
-        if (windowCount >= MAX_PER_SECOND) return
+        if (windowCount >= maxPerSecond) return
         windowCount++
         // 仅接受字符串 JSON；不接收可携带原生端口或二进制的另一条消息通道。
         if (!ports.isNullOrEmpty() || message.type != WebMessageCompat.TYPE_STRING) return
@@ -277,13 +278,15 @@ internal class NyxWebMessageBridge private constructor(
             generation: Long,
             allowedOrigins: Set<String>,
             allowedMethods: Set<String>,
+            maxPerSecond: Int = MAX_PER_SECOND,
             isSessionCurrent: (String, Long, Long) -> Boolean,
             onRequest: (Request, Reply) -> Unit,
         ): InstallResult {
             if (!onMainThread()) return InstallResult.Failed(InstallFailure.WRONG_THREAD)
             if (!OBJECT_NAME.matches(jsObjectName) || !identifier(sessionId) ||
                 epoch !in 0..MAX_JS_INTEGER || generation !in 0..MAX_JS_INTEGER || allowedOrigins.size !in 1..16 ||
-                allowedMethods.size !in 1..128 || allowedMethods.any { !METHOD.matches(it) }) {
+                allowedMethods.size !in 1..128 || allowedMethods.any { !METHOD.matches(it) } ||
+                maxPerSecond !in 1..4096) {
                 return InstallResult.Failed(InstallFailure.INVALID_CONFIGURATION)
             }
             val origins = mutableSetOf<String>()
@@ -299,7 +302,7 @@ internal class NyxWebMessageBridge private constructor(
             val names = registered.getOrPut(view) { mutableSetOf() }
             if (!names.add(jsObjectName)) return InstallResult.Failed(InstallFailure.ALREADY_BOUND)
             val bridge = NyxWebMessageBridge(view, jsObjectName, sessionId, epoch, generation, origins.toSet(),
-                allowedMethods.toSet(), isSessionCurrent, onRequest)
+                allowedMethods.toSet(), maxPerSecond, isSessionCurrent, onRequest)
             return try {
                 WebViewCompat.addWebMessageListener(view, jsObjectName, origins, bridge::receive)
                 InstallResult.Installed(bridge)

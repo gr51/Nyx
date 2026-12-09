@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, kDebugMode;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -46,12 +47,32 @@ final class CharacterImportFiles {
           : await compute(decodeNyxCharacterImport, file.bytes);
     } on CharacterImportException catch (error) {
       if (error.issue != CharacterImportIssue.unsupported) rethrow;
+      Object? importerFailure;
       final resolved = await NyxImporterRegistry.instance.resolveWithLease(
         file.name,
         file.bytes,
         accepts: (result) => result.character != null,
+        onError: (failure) => importerFailure ??= failure,
       );
-      if (resolved == null) rethrow;
+      if (resolved == null) {
+        if (importerFailure case final CharacterImportException failure) {
+          throw failure;
+        }
+        if (importerFailure case final PlatformException failure) {
+          if (failure.code == 'response_too_large' ||
+              failure.code == 'pending_limit') {
+            throw const CharacterImportException(
+              CharacterImportIssue.fileTooLarge,
+            );
+          }
+          if (failure.code == 'callback_timeout') {
+            throw const CharacterImportException(
+              CharacterImportIssue.unreadableFile,
+            );
+          }
+        }
+        rethrow;
+      }
       final prepared = await prepareCharacterImportPortrait(
         resolved.result.character!,
       );

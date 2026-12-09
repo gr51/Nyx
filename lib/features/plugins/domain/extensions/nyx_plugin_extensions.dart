@@ -416,6 +416,7 @@ final class NyxImporterRegistry {
     String fileName,
     List<int> bytes, {
     bool Function(NyxImportResult)? accepts,
+    void Function(Object error)? onError,
   }) async {
     await applicationReady?.call();
     for (final registration in _ordered) {
@@ -431,7 +432,8 @@ final class NyxImporterRegistry {
             (accepts == null || accepts(result))) {
           return (importer: importer, result: result, isCurrent: isCurrent);
         }
-      } on Object {
+      } on Object catch (error) {
+        onError?.call(error);
         continue;
       }
     }

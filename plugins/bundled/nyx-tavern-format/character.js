@@ -16,7 +16,7 @@ const stringFields = ['description', 'first_mes', 'personality', 'scenario'];
 const cardEntry = 'card.json';
 const coverEntry = '_nyx/portrait.png';
 const embeddedPng = 'data:image/png;base64,';
-const maxMetadataBytes = 12 * 1024 * 1024;
+const maxMetadataBytes = 32 * 1024 * 1024;
 const maxNyxCardDepth = 16;
 const encoder = new TextEncoder();
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
