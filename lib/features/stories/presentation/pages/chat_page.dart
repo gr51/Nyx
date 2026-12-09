@@ -1554,15 +1554,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }),
       );
     });
-    unawaited(
-      host.start().then((_) => _attachCardRuntime(host, session!)).catchError((
-        Object _,
-      ) {
-        if (mounted && identical(_nativePluginHost, host) && host.isCurrent) {
-          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
-        }
-      }),
-    );
+    unawaited(_startNativePluginHost(host, session!));
+  }
+
+  /// 启动插件宿主；激活回调可能因会话切换被撤销，仍在当前宿主时重试。
+  Future<void> _startNativePluginHost(
+    ChatNativePluginHost host,
+    ChatSession session, {
+    int attempt = 0,
+  }) async {
+    bool current() =>
+        mounted && identical(_nativePluginHost, host) && host.isCurrent;
+    if (!current()) return;
+    try {
+      await host.start();
+      if (!current()) return;
+      await _attachCardRuntime(host, session);
+    } on Object {
+      if (!current()) return;
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        return _startNativePluginHost(host, session, attempt: attempt + 1);
+      }
+      showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+    }
   }
 
   /// 卡片标签 `requires:<插件 ID>` 或运行协议决定接管插件；插件未启用时提示用户启用。
