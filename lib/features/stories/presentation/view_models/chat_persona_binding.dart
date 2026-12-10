@@ -36,9 +36,26 @@ final class ChatPersonaBinding {
     }
   }
 
-  void apply(Iterable<ChatSession> sessions) {
+  /// Reads the library again and reports whether any visible state changed.
+  Future<bool> refreshIfChanged() async {
+    final previousLibrary = library;
+    final previousFailed = failed;
+    await refresh();
+    return failed != previousFailed ||
+        library.revision != previousLibrary.revision ||
+        library.defaultPersonaId != previousLibrary.defaultPersonaId ||
+        library.personas.length != previousLibrary.personas.length;
+  }
+
+  bool apply(Iterable<ChatSession> sessions) {
+    var changed = false;
     for (final session in sessions) {
-      session.persona = library.resolve(session.personaId);
+      final resolved = library.resolve(session.personaId);
+      if (session.persona != resolved) {
+        session.persona = resolved;
+        changed = true;
+      }
     }
+    return changed;
   }
 }

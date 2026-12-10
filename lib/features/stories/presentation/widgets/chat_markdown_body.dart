@@ -123,8 +123,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     if (searching ||
         match != null ||
         widget.isStreaming ||
-        nyx.layoutMode == NyxLayoutMode.galgame ||
-        MediaQuery.maybeOf(context)?.accessibleNavigation == true) {
+        nyx.layoutMode == NyxLayoutMode.galgame) {
       _source = null;
       _displayText = null;
       _document = null;
@@ -140,6 +139,9 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       _parsed = false;
     }
     final displayText = _displayText ?? widget.text;
+    if (MediaQuery.maybeOf(context)?.accessibleNavigation == true) {
+      return ChatSearchText(displayText, style: widget.style);
+    }
     final threshold = widget.collapseThreshold;
     if (threshold != null && displayText.length > threshold) {
       return _ReadingFoldCard(

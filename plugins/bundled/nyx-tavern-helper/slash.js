@@ -91,12 +91,14 @@ export function createSlashApi({api, fail}) {
           continue;
         }
         if (name === 'trigger') {
+          if (messages.length) await api.createChatMessages(messages.splice(0));
           const generated = await api.generate({});
           pipe = typeof generated === 'string' ? generated : '';
           if (pipe) messages.push({role: 'assistant', message: pipe});
           continue;
         }
         if (name === 'continue' || name === 'impersonate') {
+          if (messages.length) await api.createChatMessages(messages.splice(0));
           const generated = await api.generate(argument ? {user_input: argument} : {});
           const text = typeof generated === 'string' ? generated : '';
           pipe = text;

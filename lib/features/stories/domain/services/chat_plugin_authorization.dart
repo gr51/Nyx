@@ -109,6 +109,36 @@ final class ChatPluginAuthorization {
         ],
       );
 
+  /// 将仍引用旧预装摘要的持久授权升级到当前预装版本；非预装或摘要不在升级链内保持原样。
+  static List<ChatPluginGrant> migrateBundledGrants(
+    Iterable<ChatPluginGrant> grants,
+    PluginInstallationRepository repository,
+  ) {
+    final enabledById = {
+      for (final item in repository.enabledInstallations) item.manifest.id: item,
+    };
+    final catalog = repository.bundledCatalog;
+    final result = <ChatPluginGrant>[];
+    for (final grant in grants) {
+      if (grant.isNativeCardGrant) {
+        result.add(grant);
+        continue;
+      }
+      final current = enabledById[grant.id];
+      final entry = catalog.byId(grant.id);
+      if (current != null &&
+          current.source == PluginSource.appProvided &&
+          current.digest != grant.digest &&
+          entry != null &&
+          entry.previousDigests.contains(grant.digest)) {
+        result.add(grantFor(current));
+      } else {
+        result.add(grant);
+      }
+    }
+    return List.unmodifiable(result);
+  }
+
   /// 只生成待持久化的候选，不在运行时替会话补权或截断超限集合。
   static List<ChatPluginGrant> defaultCandidates(
     PluginInstallationRepository repository,

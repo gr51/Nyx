@@ -108,12 +108,13 @@ final class LocalPluginPackageRepository extends ChangeNotifier
   Future<T> _operation<T>(
     Future<T> Function() operation, {
     bool Function()? isCurrent,
+    bool refresh = true,
   }) => _bootstrap.serialized((state) async {
     bool current() => !_disposed && (isCurrent?.call() ?? true);
     _check(current);
     if (!_initialized) {
       await _initialize(state, current);
-    } else {
+    } else if (refresh) {
       // 同目录的另一个仓库可能已提交；一次读取当前版与保留版后再同步通知。
       await _refreshSnapshot(current);
     }
@@ -388,15 +389,24 @@ final class LocalPluginPackageRepository extends ChangeNotifier
 
   @override
   Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
-      _operation(() => _storage.readInstalledVersion(id, digest));
+      _operation(
+        () => _storage.readInstalledVersion(id, digest),
+        refresh: false,
+      );
 
   @override
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
-      _operation(() => _storage.readRuntimeFiles(id, digest));
+      _operation(
+        () => _storage.readRuntimeFiles(id, digest),
+        refresh: false,
+      );
 
   @override
   Future<List<int>> readFile(String id, String digest, String relativePath) =>
-      _operation(() => _storage.readFile(id, digest, relativePath));
+      _operation(
+        () => _storage.readFile(id, digest, relativePath),
+        refresh: false,
+      );
 
   @override
   Future<void> remove(

@@ -160,12 +160,18 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   ChatPluginAuthorization _resolve(
     Iterable<ChatPluginGrant> grants,
     List<PluginInstallation> installed,
-  ) => ChatPluginAuthorization.resolve(
-    grants: grants,
-    installed: installed,
-    enabled: _installationRepository?.enabledInstallations ?? installed,
-    retained: _installationRepository?.retainedInstallations ?? _retained,
-  );
+  ) {
+    final repo = _installationRepository;
+    final effectiveGrants = repo == null
+        ? grants
+        : ChatPluginAuthorization.migrateBundledGrants(grants, repo);
+    return ChatPluginAuthorization.resolve(
+      grants: effectiveGrants,
+      installed: installed,
+      enabled: repo?.enabledInstallations ?? installed,
+      retained: repo?.retainedInstallations ?? _retained,
+    );
+  }
 
   ChatPluginGrant _grantFor(PluginInstallation value) =>
       ChatPluginAuthorization.grantFor(value);

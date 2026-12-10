@@ -42,7 +42,7 @@ internal fun compatibilityDocuments(raw: Any?): List<SandboxDocument> {
         }
         var nodes = 0
         fun check(value: Any?, depth: Int) {
-            rejectUnless(depth <= 16 && ++nodes <= 8192, "input_too_large")
+            rejectUnless(depth <= 64 && ++nodes <= 262144, "input_too_large")
             when (value) {
                 is JSONObject -> value.keys().forEach { check(value.get(it), depth + 1) }
                 is JSONArray -> for (index in 0 until value.length()) check(value.get(index), depth + 1)

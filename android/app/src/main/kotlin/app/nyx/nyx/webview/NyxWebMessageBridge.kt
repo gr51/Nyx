@@ -257,11 +257,11 @@ internal class NyxWebMessageBridge private constructor(
 
     companion object {
         private const val MAX_BYTES = 16 * 1024 * 1024
-        private const val MAX_DEPTH = 24
-        private const val MAX_NODES = 8192
+        private const val MAX_DEPTH = 64
+        private const val MAX_NODES = 262144
         private const val MAX_PENDING = 32
         private const val MAX_PER_SECOND = 64
-        private const val TIMEOUT_MS = 30_000L
+        private const val TIMEOUT_MS = 180_000L
         private const val MAX_JS_INTEGER = 9_007_199_254_740_991L
         private val OBJECT_NAME = Regex("[A-Za-z_$][A-Za-z0-9_$]{0,63}")
         private val METHOD = Regex("[A-Za-z][A-Za-z0-9_.:-]{0,95}")

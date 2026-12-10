@@ -459,6 +459,13 @@ class ChatDialogueMessage extends StatelessWidget {
                 if (isHidden || isFolded)
                   TextButton.icon(
                     onPressed: onReveal,
+                    style: userBubble
+                        ? TextButton.styleFrom(
+                            foregroundColor: nyx.bubbleUserText,
+                            disabledForegroundColor: nyx.bubbleUserText
+                                .withValues(alpha: 0.78),
+                          )
+                        : null,
                     icon: Icon(
                       isHidden
                           ? Icons.visibility_outlined

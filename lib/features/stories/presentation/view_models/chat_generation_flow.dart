@@ -704,6 +704,7 @@ final class _ChatGenerationFlow {
     required int revision,
     required String input,
     required List<ChatMessage>? raw,
+    int? maxChatHistory,
     required bool Function() isCurrent,
   }) async {
     void checkCurrent() {
@@ -781,6 +782,8 @@ final class _ChatGenerationFlow {
         null,
         promptVariables: inputs.variables,
         includeUserInput: input.isNotEmpty,
+        allowNativeWorldbookTakeover: false,
+        maxChatHistory: maxChatHistory,
         tokenizer: contentTokenizer,
       );
       checkCurrent();

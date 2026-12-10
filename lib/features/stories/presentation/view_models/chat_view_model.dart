@@ -2079,6 +2079,7 @@ final class ChatViewModel extends ChangeNotifier
     required int expectedRevision,
     required String input,
     List<ChatMessage>? rawMessages,
+    int? maxChatHistory,
     required bool Function() isRendererCurrent,
     void Function(String)? onDelta,
   }) => _startPluginGeneration(
@@ -2088,6 +2089,7 @@ final class ChatViewModel extends ChangeNotifier
     expectedRevision: expectedRevision,
     input: input,
     rawMessages: rawMessages,
+    maxChatHistory: maxChatHistory,
     isRendererCurrent: isRendererCurrent,
     onDelta: onDelta,
   );
@@ -2100,6 +2102,7 @@ final class ChatViewModel extends ChangeNotifier
     required ChatSessionSettingsToken token,
     required int expectedRevision,
     required String input,
+    int? maxChatHistory,
     required bool Function() isRendererCurrent,
   }) {
     if (authorization.scope.pluginId != release.manifest.id ||
@@ -2111,7 +2114,7 @@ final class ChatViewModel extends ChangeNotifier
       token: token,
       expectedRevision: expectedRevision,
       input: input,
-      rawMessages: [ChatMessage(role: ChatMessageRole.user, content: input)],
+      maxChatHistory: maxChatHistory,
       isRendererCurrent: isRendererCurrent,
     );
   }
@@ -2139,6 +2142,7 @@ final class ChatViewModel extends ChangeNotifier
     required int expectedRevision,
     required String input,
     List<ChatMessage>? rawMessages,
+    int? maxChatHistory,
     required bool Function() isRendererCurrent,
     void Function(String)? onDelta,
   }) {
@@ -2157,7 +2161,7 @@ final class ChatViewModel extends ChangeNotifier
             (authorization.scope.pluginId != grant.id ||
                 authorization.scope.digest != grant.digest)) ||
         _nativeRawOperations.isNotEmpty ||
-        session.revision != expectedRevision ||
+        (grant != null && session.revision != expectedRevision) ||
         !canGenerate ||
         !isRendererCurrent()) {
       return null;
@@ -2177,7 +2181,7 @@ final class ChatViewModel extends ChangeNotifier
     bool authorityCurrent() =>
         authorization.isCurrent &&
         identical(currentSession, session) &&
-        session.revision == expectedRevision &&
+        (grant == null || session.revision == expectedRevision) &&
         (grant == null
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
@@ -2194,6 +2198,7 @@ final class ChatViewModel extends ChangeNotifier
         revision: expectedRevision,
         input: input,
         raw: raw,
+        maxChatHistory: maxChatHistory,
         isCurrent: current,
       ),
       rawMessages: raw,
@@ -2461,15 +2466,17 @@ final class ChatViewModel extends ChangeNotifier
   /// Picks up personas edited elsewhere, such as in the workshop.
   Future<void> refreshPersonas() async {
     final epoch = _selectionEpoch;
-    await _personas.refresh();
+    final libraryChanged = await _personas.refreshIfChanged();
     if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
       return;
     }
     if (epoch != _selectionEpoch) {
       return;
     }
-    _personas.apply(sessions);
-    _notify();
+    final appliedChanged = _personas.apply(sessions);
+    if (libraryChanged || appliedChanged) {
+      _notify();
+    }
   }
 
   PersonaRepository? get personaRepository => _personas.repository;

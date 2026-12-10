@@ -7,7 +7,7 @@ import org.json.JSONObject
 internal object SandboxScriptProtocol {
     const val MAX_BYTES = 16 * 1024 * 1024
     const val MAX_PENDING = 16
-    const val TIMEOUT_MS = 30000L
+    const val TIMEOUT_MS = 180000L
     const val BRIDGE_REQUEST = "script.request"
     const val BRIDGE_CANCEL = "script.cancel"
     const val REVOKED_EVENT = "scriptRequestRevoked"
@@ -39,7 +39,7 @@ internal object SandboxScriptProtocol {
     fun json(value: Any?): Any {
         var nodes = 0
         fun convert(item: Any?, depth: Int): Any {
-            rejectUnless(depth <= 24 && ++nodes <= 8192, "input_too_large")
+            rejectUnless(depth <= 64 && ++nodes <= 262144, "input_too_large")
             return when (item) {
                 null, JSONObject.NULL -> JSONObject.NULL
                 is String -> item.also { rejectUnless(it.length <= MAX_BYTES, "input_too_large") }

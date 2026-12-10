@@ -84,13 +84,17 @@ export function createScopedVariables() {
     const first = await read(context), second = await read(context);
     const signature = value => value.entries.map(([key, scope]) => [key, scope.owner, scope.revision, scope.values]);
     if (await digest(signature(first)) !== await digest(signature(second))) fail('conflict');
-    const after = object(await context.document('conversation.snapshot'));
-    if (after.revision !== before.revision || after.context?.sessionId !== before.context?.sessionId ||
+    const [after, selection] = await Promise.all([
+      context.document('conversation.snapshot'),
+      before.presetCatalogRevision != null
+        ? context.document('resources.selection')
+        : Promise.resolve(null),
+    ]);
+    if (object(after).revision !== before.revision || after.context?.sessionId !== before.context?.sessionId ||
         after.context?.characterId !== before.context?.characterId ||
         second.document && second.document.characterId !== before.context?.characterId) fail('conflict');
     if (before.presetCatalogRevision != null) {
-      const selection = object(await context.document('resources.selection'));
-      if (selection.catalogRevision !== before.presetCatalogRevision || selection.sessionRevision !== before.revision) fail('conflict');
+      if (object(selection).catalogRevision !== before.presetCatalogRevision || selection.sessionRevision !== before.revision) fail('conflict');
     }
     const result = clone(before);
     for (const collection of ['variables', 'scopeRevisions', 'scopeOwners']) {

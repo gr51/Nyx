@@ -1,8 +1,8 @@
 // 用宿主的会话快照和 swipe 选择能力建立酒馆宿主门面，作者脚本按原生 ST 原语即可跳转。
 // 工厂会被字符串化后嵌入沙箱帧，函数体只能引用参数与全局内建。
-export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
+export function createSillyTavernCompat({readSnapshot, request, check, fail, getApi}) {
   const registryKey = '__nyxSillyTavernProviders';
-  const provider = {readSnapshot, request, check};
+  const provider = {readSnapshot, request, check, getApi};
   let shared = null;
   const host = (() => {
     try { return window.parent && window.parent !== window ? window.parent : window; } catch (_) { return window; }
@@ -54,10 +54,72 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
       });
   };
   const swipe = Object.freeze({to: swipeTo, show: swipeTo, hide() {}});
-  const executeSlashCommands = command => {
-    const match = /^\/swipe(?:\s+(left|right))?$/i.exec(String(command ?? '').trim());
-    return match ? swipeTo(match[1] || 'right') : Promise.resolve('');
+  const activeApi = () => {
+    const entry = source();
+    return typeof entry.getApi === 'function' ? entry.getApi() : null;
   };
+  const submitUserMessage = async text => {
+    const message = String(text ?? '').trim();
+    if (!message) return '';
+    const api = activeApi();
+    if (!api || typeof api.createChatMessages !== 'function' || typeof api.generate !== 'function') {
+      fail('unavailable');
+    }
+    await api.createChatMessages([{role: 'user', message}]);
+    const generated = await api.generate({});
+    const reply = typeof generated === 'string' ? generated : '';
+    if (reply) await api.createChatMessages([{role: 'assistant', message: reply}]);
+    return reply;
+  };
+  const triggerSlash = command => {
+    const raw = String(command ?? '').trim();
+    if (!raw) return Promise.resolve('');
+    const match = /^\/swipe(?:\s+(left|right))?$/i.exec(raw);
+    if (match) return swipeTo(match[1] || 'right');
+    const api = activeApi();
+    if (api && typeof api.triggerSlash === 'function') {
+      return Promise.resolve(api.triggerSlash(raw));
+    }
+    return Promise.resolve('');
+  };
+  const triggerSlashWithResult = command =>
+    triggerSlash(command).then(pipe => ({pipe: typeof pipe === 'string' ? pipe : ''}));
+  const executeSlashCommands = triggerSlash;
+  const primaryWorldbookName = current => {
+    const charId = current?.context?.characterId;
+    const resources = current?.resources;
+    const primary = charId && resources?.bindings?.characters?.[charId]?.primary;
+    const books = Array.isArray(resources?.worldbooks) ? resources.worldbooks : [];
+    if (primary) {
+      const match = books.find(item => item.id === primary || item.name === primary);
+      if (match?.name) return match.name;
+      if (typeof primary === 'string') return primary;
+    }
+    const charName = current?.context?.characterName ?? '';
+    if (charName) {
+      const byName = books.find(item => item.name === charName);
+      if (byName?.name) return byName.name;
+    }
+    return '';
+  };
+  const currentCharacterEntry = current => {
+    const ctx = current?.context ?? {};
+    const charId = ctx.characterId;
+    if (!charId) return null;
+    const name = ctx.characterName ?? '';
+    const avatar = `${charId}.png`;
+    const world = primaryWorldbookName(current);
+    return {
+      name,
+      avatar,
+      chat: ctx.chatId ?? '',
+      data: {
+        name,
+        extensions: {world},
+      },
+    };
+  };
+  const getRequestHeaders = () => ({'Content-Type': 'application/json'});
   const getContext = () => {
     const current = snapshot();
     const chat = current.messages.map(message => ({
@@ -74,12 +136,29 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
       variables: Array.isArray(message.variables) ? message.variables.slice() : [],
       extra: {variables: (message.variables && message.variables[message.swipeIndex]) || {}},
     }));
+    const charEntry = currentCharacterEntry(current);
     return {
       chat,
+      characters: charEntry ? [charEntry] : [],
+      characterId: charEntry ? 0 : null,
+      groupId: null,
+      streamingProcessor: null,
+      getRequestHeaders,
+      saveChat: async () => true,
       swipe,
       executeSlashCommands,
+      sendMessageAsUser: submitUserMessage,
+      generate: async () => {
+        const api = activeApi();
+        if (!api || typeof api.generate !== 'function') fail('unavailable');
+        const generated = await api.generate({});
+        const reply = typeof generated === 'string' ? generated : '';
+        if (reply && typeof api.createChatMessages === 'function') {
+          await api.createChatMessages([{role: 'assistant', message: reply}]);
+        }
+        return reply;
+      },
       chatId: current.context?.chatId ?? null,
-      characterId: current.context?.characterId ?? null,
     };
   };
   const getCurrentChatId = () => {
@@ -99,14 +178,85 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
     position: entry.position?.type ?? 'before_character_definition', role: entry.position?.role ?? 0,
     probability: entry.probability ?? 100,
   });
+  const worldbookEntryToTh = (raw, index) => {
+    const uid = Number.isSafeInteger(Number(raw?.uid)) ? Number(raw.uid) : index;
+    const keys = Array.isArray(raw?.key) ? raw.key.map(String) : [];
+    const secondary = Array.isArray(raw?.keysecondary) ? raw.keysecondary.map(String) : [];
+    const type = raw?.constant ? 'constant' : (raw?.selective === false ? 'normal' : 'selective');
+    return {
+      uid,
+      name: String(raw?.comment ?? ''),
+      enabled: raw?.disable !== true,
+      content: String(raw?.content ?? ''),
+      probability: Number.isFinite(Number(raw?.probability)) ? Number(raw.probability) : 100,
+      strategy: {
+        type,
+        keys,
+        keys_secondary: {logic: 'and_any', keys: secondary},
+        scan_depth: 'same_as_global',
+      },
+      position: {
+        type: typeof raw?.position === 'string' ? raw.position : 'before_character_definition',
+        role: Number.isFinite(Number(raw?.role)) ? Number(raw.role) : 0,
+        depth: Number.isFinite(Number(raw?.depth)) ? Number(raw.depth) : 4,
+        order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : 100,
+      },
+    };
+  };
+  const convertCharacterBook = book => {
+    const entries = {};
+    const list = Array.isArray(book?.entries) ? book.entries : [];
+    list.forEach((raw, index) => {
+      if (!raw || typeof raw !== 'object') return;
+      const ext = raw.extensions && typeof raw.extensions === 'object' ? raw.extensions : {};
+      const uid = Number.isSafeInteger(Number(raw.id)) ? Number(raw.id) : index;
+      const position = ext.position ?? (raw.position === 'after_char' ? 1 : 0);
+      entries[String(uid)] = {
+        uid,
+        key: Array.isArray(raw.keys) ? raw.keys.map(String) : [],
+        keysecondary: Array.isArray(raw.secondary_keys) ? raw.secondary_keys.map(String) : [],
+        comment: String(raw.comment ?? raw.name ?? ''),
+        content: String(raw.content ?? ''),
+        constant: raw.constant === true,
+        vectorized: ext.vectorized === true,
+        selective: raw.selective !== false,
+        selectiveLogic: Number.isFinite(Number(ext.selectiveLogic)) ? Number(ext.selectiveLogic) : 0,
+        addMemo: true,
+        order: Number.isFinite(Number(raw.insertion_order)) ? Number(raw.insertion_order) : 100,
+        position,
+        disable: raw.enabled === false,
+        excludeRecursion: ext.exclude_recursion === true,
+        preventRecursion: ext.prevent_recursion === true,
+        delayUntilRecursion: ext.delay_until_recursion ?? false,
+        probability: Number.isFinite(Number(ext.probability)) ? Number(ext.probability) : 100,
+        useProbability: ext.useProbability !== false,
+        depth: Number.isFinite(Number(ext.depth)) ? Number(ext.depth) : 4,
+        group: String(ext.group ?? ''),
+        groupOverride: ext.group_override === true,
+        groupWeight: Number.isFinite(Number(ext.group_weight)) ? Number(ext.group_weight) : 100,
+        scanDepth: ext.scan_depth ?? null,
+        caseSensitive: ext.case_sensitive ?? null,
+        matchWholeWords: ext.match_whole_words ?? null,
+        useGroupScoring: ext.use_group_scoring ?? null,
+        automationId: String(ext.automation_id ?? ''),
+        role: Number.isFinite(Number(ext.role)) ? Number(ext.role) : 0,
+        sticky: Number.isFinite(Number(ext.sticky)) ? Number(ext.sticky) : 0,
+        cooldown: Number.isFinite(Number(ext.cooldown)) ? Number(ext.cooldown) : 0,
+        delay: Number.isFinite(Number(ext.delay)) ? Number(ext.delay) : 0,
+        displayIndex: Number.isFinite(Number(ext.display_index)) ? Number(ext.display_index) : index,
+      };
+    });
+    return {entries};
+  };
   const worldbook = async name => {
+    const entry = source();
     const state = snapshot(), books = Array.isArray(state.resources?.worldbooks) ? state.resources.worldbooks : [];
     const match = books.find(item => item.id === name || item.name === name);
     if (!match) fail('not_found');
-    const value = await request('worldbook.get', {name: match.id, scope: match.expected?.scope});
+    const value = await entry.request('worldbook.get', {name: match.id, scope: match.expected?.scope});
     if (!value || !Array.isArray(value.entries)) fail('invalid_response');
-    return {entries: Object.fromEntries(value.entries.map((entry, index) =>
-      [String(entry.uid), worldbookEntry(entry, index)]))};
+    return {entries: Object.fromEntries(value.entries.map((item, index) =>
+      [String(item.uid), worldbookEntry(item, index)]))};
   };
   // 扩展在前端帧里读写这两张设置表；数值语义由插件处理，宿主只保证对象稳定可写。
   const extensionSettings = {}, chatCompletionSettings = {};
@@ -114,15 +264,17 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
     get chat() { return getContext().chat; },
     get name1() { return contextValue().personaName ?? 'User'; },
     get name2() { return contextValue().characterName ?? ''; },
-    get characters() { return []; },
-    get characterId() { return contextValue().characterId ?? null; },
+    get characters() { return getContext().characters; },
+    get characterId() { return getContext().characterId; },
+    get groupId() { return null; },
+    get streamingProcessor() { return null; },
     get chatMetadata() { return {}; },
     get extensionSettings() { return extensionSettings; },
     get chatCompletionSettings() { return chatCompletionSettings; },
     getContext, getCurrentChatId, swipe, executeSlashCommands,
     saveChat: async () => true,
     saveSettingsDebounced() {},
-    getRequestHeaders: () => ({}),
+    getRequestHeaders,
     getCharacterCardFields: () => ({name: contextValue().characterName ?? '', description: '', personality: '',
       scenario: '', mesExamples: '', persona: ''}),
     callGenericPopup: async () => null,
@@ -138,6 +290,192 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
     getCurrentLocale: () => 'zh-cn',
     getChatCompletionModel: () => '',
   });
+  const syncComposerDraft = value => {
+    try {
+      const textarea = host.document?.getElementById('send_textarea');
+      if (!textarea || typeof value !== 'string') return;
+      if (textarea.value !== value) textarea.value = value;
+    } catch (_) {}
+  };
+  // 酒馆前端卡片常直接读写父文档 #send_textarea 并触发 #send_but.click()；在兼容父页提供隐藏 DOM 契约。
+  const ensureComposerDom = () => {
+    try {
+      const doc = host.document;
+      const root = doc?.body || doc?.documentElement;
+      if (!doc || !root) return;
+      let textarea = doc.getElementById('send_textarea');
+      if (!textarea) {
+        textarea = doc.createElement('textarea');
+        textarea.id = 'send_textarea';
+        textarea.style.display = 'none';
+        textarea.setAttribute('aria-hidden', 'true');
+        textarea.tabIndex = -1;
+        root.appendChild(textarea);
+      }
+      let sendButton = doc.getElementById('send_but');
+      if (!sendButton) {
+        sendButton = doc.createElement('button');
+        sendButton.id = 'send_but';
+        sendButton.type = 'button';
+        sendButton.style.display = 'none';
+        sendButton.setAttribute('aria-hidden', 'true');
+        sendButton.tabIndex = -1;
+        root.appendChild(sendButton);
+      }
+      if (!textarea.__nyxComposerBound) {
+        Object.defineProperty(textarea, '__nyxComposerBound', {value: true});
+        const syncDraft = () => {
+          let entry;
+          try { entry = source(); } catch (_) { return; }
+          Promise.resolve(entry.request('draft.set', {text: String(textarea.value ?? '')})).catch(() => {});
+        };
+        textarea.addEventListener('input', syncDraft);
+        textarea.addEventListener('change', syncDraft);
+      }
+      if (!sendButton.__nyxComposerBound) {
+        Object.defineProperty(sendButton, '__nyxComposerBound', {value: true});
+        sendButton.addEventListener('click', () => {
+          let entry;
+          try { entry = source(); } catch (_) { return; }
+          const text = String(textarea.value ?? '').trim();
+          if (!text) return;
+          textarea.value = '';
+          Promise.resolve(entry.request('draft.set', {text: ''})).catch(() => {});
+          submitUserMessage(text).catch(error => {
+            console.error('[SillyTavern compat] #send_but submit failed', error);
+          });
+        });
+      }
+      try { syncComposerDraft(snapshot().context?.composer?.text); } catch (_) {}
+    } catch (_) {}
+  };
+  // 为通过动态 import() 访问原生酒馆内部模块的作者脚本提供通用兼容表。
+  const compatModules = Object.freeze({
+    '/script.js': Object.freeze({
+      isGenerating: () => {
+        try { return snapshot().context?.generation?.busy === true; } catch (_) { return false; }
+      },
+      get isChatSaving() { return false; },
+    }),
+    '/scripts/world-info.js': Object.freeze({
+      convertCharacterBook,
+      loadWorldInfo: worldbook,
+    }),
+    '/scripts/user.js': Object.freeze({
+      getCurrentUserHandle: () => {
+        try { return String(contextValue().personaName || 'default-user'); } catch (_) { return 'default-user'; }
+      },
+    }),
+  });
+  const patchEval = target => {
+    try {
+      if (!target || typeof target.eval !== 'function') return;
+      Object.defineProperty(target, '__nyxCompatModules', {value: compatModules, configurable: true, writable: true});
+      if (target.__nyxCompatEvalPatched) return;
+      const nativeEval = target.eval;
+      const wrappedEval = function(code) {
+        if (typeof code === 'string' && code.includes('import(')) {
+          const rewritten = code.replace(
+            /\bimport\(\s*(['"])(\/(?:script\.js|scripts\/world-info\.js|scripts\/user\.js))\1\s*\)/g,
+            (_, _quote, mod) => `Promise.resolve(window.__nyxCompatModules[${JSON.stringify(mod)}])`,
+          );
+          if (rewritten !== code) return nativeEval.call(target, rewritten);
+        }
+        return nativeEval.call(target, code);
+      };
+      Object.defineProperty(target, '__nyxCompatEvalPatched', {value: true});
+      Object.defineProperty(target, 'eval', {value: wrappedEval, configurable: true, writable: true});
+    } catch (_) {}
+  };
+  const jsonResponse = (payload, status = 200) => new Response(JSON.stringify(payload), {
+    status,
+    headers: {'Content-Type': 'application/json'},
+  });
+  const handleCompatApi = async (pathname, init) => {
+    let body = {};
+    if (typeof init?.body === 'string' && init.body.trim()) {
+      try { body = JSON.parse(init.body); } catch (_) { body = {}; }
+    }
+    try {
+      if (pathname === '/api/characters/get') {
+        const entry = source();
+        const raw = await entry.request('character.get', {name: 'current'});
+        const content = raw?.expected?.content;
+        const parsed = typeof content === 'string' ? JSON.parse(content) : content;
+        if (!parsed || typeof parsed !== 'object') {
+          console.error('[SillyTavern compat] characters/get missing content', raw ? Object.keys(raw) : raw);
+          return jsonResponse({error: 'not_found'}, 404);
+        }
+        const world = primaryWorldbookName(snapshot());
+        if (world && parsed.data && typeof parsed.data === 'object') {
+          if (!parsed.data.extensions || typeof parsed.data.extensions !== 'object') parsed.data.extensions = {};
+          if (!parsed.data.extensions.world) parsed.data.extensions.world = world;
+        }
+        return jsonResponse(parsed, 200);
+      }
+      if (pathname === '/api/worldinfo/get') {
+        const name = typeof body?.name === 'string' ? body.name : '';
+        if (!name) return jsonResponse({error: 'invalid'}, 400);
+        try {
+          return jsonResponse(await worldbook(name), 200);
+        } catch (error) {
+          console.error('[SillyTavern compat] worldinfo/get failed', name, error?.code, error?.message);
+          return jsonResponse({error: error?.code ?? 'not_found'}, error?.code === 'not_found' ? 404 : 500);
+        }
+      }
+      if (pathname === '/api/worldinfo/edit') {
+        const name = typeof body?.name === 'string' ? body.name : '';
+        const rawEntries = body?.data?.entries;
+        const api = activeApi();
+        if (!name || !rawEntries || typeof rawEntries !== 'object' || !api || typeof api.replaceWorldbook !== 'function') {
+          return jsonResponse({error: 'unsupported'}, 501);
+        }
+        const list = Object.values(rawEntries).map((item, index) => worldbookEntryToTh(item, index));
+        await api.replaceWorldbook(name, list);
+        return jsonResponse({ok: true}, 200);
+      }
+      if (pathname === '/api/chats/get') {
+        return jsonResponse(getContext().chat, 200);
+      }
+      if (pathname === '/api/chats/export') {
+        const current = snapshot();
+        const header = {
+          user_name: current.context?.personaName ?? 'User',
+          character_name: current.context?.characterName ?? '',
+          create_date: '',
+          chat_metadata: {},
+        };
+        const rows = [header, ...getContext().chat];
+        const jsonl = rows.map(row => JSON.stringify(row)).join('\n');
+        return jsonResponse({result: jsonl}, 200);
+      }
+      return jsonResponse({error: 'unsupported_in_nyx', path: pathname}, 501);
+    } catch (error) {
+      console.error('[SillyTavern compat] api failed', pathname, error?.code ?? '', error?.message ?? String(error));
+      throw error;
+    }
+  };
+  const patchFetch = target => {
+    try {
+      if (!target || typeof target.fetch !== 'function' || target.__nyxCompatFetchPatched) return;
+      const nativeFetch = target.fetch.bind(target);
+      const wrappedFetch = function(input, init) {
+        try {
+          const rawUrl = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
+          if (rawUrl) {
+            const parsed = new URL(rawUrl, target.location?.href || window.location.href);
+            if (parsed.origin === (target.location?.origin || window.location.origin) &&
+                parsed.pathname.startsWith('/api/')) {
+              return handleCompatApi(parsed.pathname, init);
+            }
+          }
+        } catch (_) {}
+        return nativeFetch(input, init);
+      };
+      Object.defineProperty(target, '__nyxCompatFetchPatched', {value: true});
+      Object.defineProperty(target, 'fetch', {value: wrappedFetch, configurable: true, writable: true});
+    } catch (_) {}
+  };
   const define = (target, name, value) => {
     try {
       if (Object.prototype.hasOwnProperty.call(target, name)) return;
@@ -146,13 +484,21 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail}) {
   };
   return {
     install() {
-      // 作者脚本优先查 window.parent.SillyTavern，同时保留本帧全局供直接访问。
+      // 作者脚本优先查 window.parent.SillyTavern 与父页 #send_textarea/#send_but，同时保留本帧全局供直接访问。
       define(host, 'SillyTavern', facade);
       define(host, 'swipe', swipeTo);
+      define(host, 'triggerSlash', triggerSlash);
+      define(host, 'triggerSlashWithResult', triggerSlashWithResult);
+      patchEval(host);
+      patchFetch(host);
+      ensureComposerDom();
       if (host !== window) {
         define(window, 'SillyTavern', facade);
         define(window, 'swipe', swipeTo);
+        patchEval(window);
+        patchFetch(window);
       }
     },
+    syncComposerDraft,
   };
 }

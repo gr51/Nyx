@@ -267,6 +267,8 @@ List<Widget> presentChatMessages({
   List<Widget> presentEntry(ChatMessageStreamEntry entry) {
     final link = entry.turn;
     if (link == null) {
+      // 脚本/卡视图写入的隐藏状态行（无对应用户回合）仅供上下文或视图内部读取，不在聊天流占位。
+      if (entry.record.hidden) return const [];
       return [
         message(
           key: ValueKey('row:${entry.record.id}'),
@@ -275,9 +277,7 @@ List<Widget> presentChatMessages({
           compatibilityKey: sessionId == null
               ? null
               : ChatDisplayText.rowKey(sessionId, entry.record.id),
-          visibility: entry.record.hidden
-              ? ChatMessageVisibility.hidden
-              : ChatMessageVisibility.visible,
+          visibility: ChatMessageVisibility.visible,
           speaker: entry.record.role.value == 'user'
               ? null
               : (group == null &&

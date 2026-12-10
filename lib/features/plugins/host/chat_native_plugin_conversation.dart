@@ -2,6 +2,8 @@
 part of 'chat_native_plugin_host.dart';
 
 final _conversationStates = Expando<_PluginConversationState>();
+final _conversationInflight =
+    Expando<Map<String, Future<Map<String, Object?>>>>();
 
 final class _PluginConversationState {
   final receipts = <String, ({String digest, Map<String, Object?>? receipt})>{};
@@ -38,15 +40,47 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
     _conversationRequire(access, 'chat.read');
     _conversationRequire(access, 'variables.read');
     final session = model.currentSession!;
-    return _sessionVariableWriter.serialize(
+    final inflight = _conversationInflight[this] ??=
+        <String, Future<Map<String, Object?>>>{};
+    final key =
+        '${access.pluginId}:${session.id}:${session.revision}:${session.draftRevision}:${model.completedReplySerial}';
+    final existing = inflight[key];
+    if (existing != null) {
+      return existing.then((result) {
+        _conversationRequire(access, 'chat.read');
+        _conversationRequire(access, 'variables.read');
+        return result;
+      });
+    }
+    final future = _sessionVariableWriter.serialize(
       session,
-      () => _conversationSnapshot(access),
+      () async {
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            return await _conversationSnapshot(access);
+          } on StateError catch (error) {
+            if ((error.message == 'stale' || error.message == 'conflict') &&
+                attempt < 2 &&
+                identical(model.currentSession, session) &&
+                isCurrent) {
+              continue;
+            }
+            rethrow;
+          }
+        }
+        return _conversationSnapshot(access);
+      },
       isCurrent: () {
         _check(access);
         return isCurrent;
       },
       revoked: access.revoked,
     );
+    inflight[key] = future;
+    future.whenComplete(() {
+      if (identical(inflight[key], future)) inflight.remove(key);
+    });
+    return future;
   }
 
   Future<Map<String, Object?>> _conversationSnapshot(

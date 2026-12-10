@@ -16,9 +16,36 @@ final class _ChatPluginGrantsOwner {
     _repository?.removeListener(_onInstallationsChanged);
     _repository = next;
     next?.addListener(_onInstallationsChanged);
+    if (next != null) {
+      for (final session in model.sessions) {
+        migrateBundledIfNeeded(session);
+      }
+    }
   }
 
-  void _onInstallationsChanged() => model._notify();
+  void _onInstallationsChanged() {
+    for (final session in model.sessions) {
+      migrateBundledIfNeeded(session);
+    }
+    model._notify();
+  }
+
+  /// 预装插件升级导致旧摘要从保留表移除时，将会话授权同步到当前预装版本并随下次落盘持久化。
+  bool migrateBundledIfNeeded(ChatSession session) {
+    final repository = _repository;
+    if (repository == null || session.pluginGrants.isEmpty) return false;
+    final migrated = ChatPluginAuthorization.migrateBundledGrants(
+      session.pluginGrants,
+      repository,
+    );
+    if (listEquals(session.pluginGrants, migrated)) return false;
+    session.pluginGrants = migrated;
+    if (session.savedRevision > 0) {
+      _saved[session.id] = migrated;
+    }
+    session.changed(DateTime.now().toUtc());
+    return true;
+  }
 
   List<ChatPluginGrant> remember(ChatSession session) {
     final pending = _initial[session.id];
@@ -26,12 +53,16 @@ final class _ChatPluginGrantsOwner {
       _saved[session.id] = pending.grants;
       _initial.remove(session.id);
     }
-    return _saved.putIfAbsent(
+    final baseline = _saved.putIfAbsent(
       session.id,
       () => session.savedRevision > 0
           ? List.unmodifiable(session.pluginGrants)
           : const [],
     );
+    if (migrateBundledIfNeeded(session)) {
+      return _saved[session.id] ?? baseline;
+    }
+    return baseline;
   }
 
   void beginInitialSave(ChatSession session) {

@@ -1,7 +1,7 @@
 // 跟踪原生脚本请求的身份、截止时间、撤销通知和宿主工作配额。
 import 'dart:async';
 
-const compatibilityScriptMaxTimeout = Duration(seconds: 30);
+const compatibilityScriptMaxTimeout = Duration(seconds: 180);
 
 /// 沙箱调用可以透传给作者脚本的通用错误码；其余异常统一收敛为 unavailable。
 const compatibilityScriptErrorCodes = {

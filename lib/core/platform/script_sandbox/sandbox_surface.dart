@@ -1026,7 +1026,7 @@ class SandboxSurface {
         params is! Map ||
         timeout is! int ||
         timeout <= 0 ||
-        timeout > 30000 ||
+        timeout > compatibilityScriptMaxTimeout.inMilliseconds ||
         identity.sessionId != sessionId ||
         identity.epoch != epoch ||
         identity.generation != _generation ||

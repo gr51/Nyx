@@ -29,6 +29,7 @@ final class ChatConversationSandbox extends StatefulWidget {
     required this.isCurrent,
     required this.buildConversation,
     this.inlineMessageFilter,
+    this.autoAuthorized = false,
   });
 
   final ChatCardSurfaceRequest request;
@@ -40,6 +41,7 @@ final class ChatConversationSandbox extends StatefulWidget {
   final Widget Function(BuildContext context, ChatInlineCardBinding binding)
   buildConversation;
   final bool Function(String messageKey)? inlineMessageFilter;
+  final bool autoAuthorized;
 
   @override
   State<ChatConversationSandbox> createState() =>
@@ -58,10 +60,12 @@ final class _ChatConversationSandboxState
   bool _confirmingAction = false;
   bool _sandboxFailed = false;
 
-  bool get _authorized => CardViewAuthorizationStore.isAuthorized(
-    sessionId: widget.registry.sessionId,
-    characterId: widget.cardId,
-  );
+  bool get _authorized =>
+      widget.autoAuthorized ||
+      CardViewAuthorizationStore.isAuthorized(
+        sessionId: widget.registry.sessionId,
+        characterId: widget.cardId,
+      );
 
   bool get _current =>
       mounted &&

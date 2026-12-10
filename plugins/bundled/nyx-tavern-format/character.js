@@ -12,6 +12,7 @@ const otherFormats = new Set([
   'nyx-model-backup', 'nyx-backup', 'tables@1',
 ]);
 const tavernApiCall = /\b(?:TavernHelper|SillyTavern)\s*(?:\.|\[)|\b(?:getChatMessages|setChatMessages|createChatMessages|deleteChatMessages|rotateChatMessages|getVariables|getAllVariables|replaceVariables|insertOrAssignVariables|updateVariablesWith|injectPrompts|uninjectPrompts|generateRaw|generate|stopGenerationById|eventOn|eventOnce|eventEmit|eventMakeFirst|eventMakeLast|triggerSlash|getWorldbook|replaceWorldbook|updateWorldbookWith|getLorebookEntries|getWorldbookNames)\s*\(/i;
+const frontendMarkup = /<!doctype\s+html\b|<(?:script|html|head|body|iframe|style|div|section|article|button|input|textarea|form|table|details|summary|svg|canvas|video|audio|link)\b/i;
 const stringFields = ['description', 'first_mes', 'personality', 'scenario'];
 const cardEntry = 'card.json';
 const coverEntry = '_nyx/portrait.png';
@@ -35,12 +36,19 @@ function characterFields(value) {
   return fields;
 }
 
-function requiresTavernRuntime(extensions) {
+function requiresTavernRuntime(card) {
+  if (typeof card.first_mes === 'string' && frontendMarkup.test(card.first_mes)) return true;
+  if (Array.isArray(card.alternate_greetings) &&
+      card.alternate_greetings.some(item => typeof item === 'string' && frontendMarkup.test(item))) {
+    return true;
+  }
+  const extensions = card.extensions;
   if (!isObject(extensions)) return false;
-  const helperKeys = ['tavern_helper', 'TavernHelper_scripts', 'tavern_helper_scripts'];
+  const helperKeys = ['tavern_helper', 'TavernHelper_scripts', 'tavern_helper_scripts', 'xiaobaix-tasks', 'rvr_update'];
   if (helperKeys.some(key => has(extensions, key))) return true;
   return Array.isArray(extensions.regex_scripts) && extensions.regex_scripts.some(script =>
-    isObject(script) && typeof script.replaceString === 'string' && tavernApiCall.test(script.replaceString));
+    isObject(script) && typeof script.replaceString === 'string' &&
+    (tavernApiCall.test(script.replaceString) || frontendMarkup.test(script.replaceString)));
 }
 
 function validateDepth(value, depth = 1) {
@@ -54,11 +62,11 @@ function nyxCard(fields) {
   if (typeof card.creator_notes !== 'string' || !card.creator_notes) {
     if (typeof card.creatorcomment === 'string') card.creator_notes = card.creatorcomment;
   }
-  const document = {format: 'nyxcard', version: 1, card};
+  const document = {format: 'nyxcard', version: 1, origin: 'tavern', card};
   if (isObject(card.extensions?.depth_prompt)) card.depth_prompt = {...card.extensions.depth_prompt};
   const resources = characterResources(card);
   if (resources) document.resources = resources;
-  if (requiresTavernRuntime(card.extensions)) {
+  if (requiresTavernRuntime(card)) {
     document.runtime = {protocol: 'tavernCompatibility'};
   }
   return document;

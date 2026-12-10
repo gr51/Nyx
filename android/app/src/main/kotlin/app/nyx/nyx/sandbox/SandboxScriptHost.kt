@@ -9,7 +9,7 @@ internal val compatibilityScriptHost = """
     initial.enabledMethods.filter(method => scriptKnownMethods.has(method)) : []);
   const scriptChildHighWater = new WeakMap();
   const scriptNow = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
-  const scriptTimeoutMs = 30000;
+  const scriptTimeoutMs = 180000;
   let scriptSequence = 0, scriptWindow = 0, scriptCount = 0;
   let scriptState = null, scriptStateRevision = -1;
   const scriptPost = (slot, value) => {

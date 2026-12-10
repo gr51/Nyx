@@ -762,7 +762,19 @@ extension _ScriptData on NyxPluginScriptBridge {
   Object? _generation(String operation, Map<String, Object?> a) {
     if (operation == 'generation.request') {
       final prompt = _string(a, 'prompt');
-      return _longOperation(a, () => _host.generation.request(prompt));
+      final maxChatHistory = _integer(a, 'maxChatHistory');
+      if (maxChatHistory != null && maxChatHistory < 0) {
+        throw _failure('invalid');
+      }
+      return _longOperation(
+        a,
+        () => maxChatHistory == null
+            ? _host.generation.request(prompt)
+            : _host.generation.requestSession(
+                prompt,
+                maxChatHistory: maxChatHistory,
+              ),
+      );
     }
     final data = a['request'] == null ? a : _map(a['request']);
     final token = NyxPluginCancellationToken();

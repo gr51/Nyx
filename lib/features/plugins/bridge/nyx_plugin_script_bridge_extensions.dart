@@ -136,8 +136,8 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
         if (kind == 'importer' && data['bytes'] is List<int>)
           'bytes': _bytes.encode(data['bytes']! as List<int>),
       },
-      timeout: kind == 'importer'
-          ? const Duration(minutes: 2)
+      timeout: kind == 'importer' || kind == 'scriptSandbox'
+          ? const Duration(minutes: 3)
           : const Duration(seconds: 30),
     );
     final priority = _scriptPriority(args);
@@ -246,7 +246,8 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
               },
               revoked: request.revoked,
               isRequestCurrent: request.isCurrent,
-              jsonOnly: !staticDocument,
+              jsonOnly: false,
+              timeout: const Duration(minutes: 3),
             );
           },
           handlesStaticClicks: _boolean(args, 'handlesStaticClicks', false),

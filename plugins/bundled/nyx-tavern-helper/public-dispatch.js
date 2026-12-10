@@ -45,9 +45,9 @@ async function replaceScripts(context, envelope, method, args) {
   context.invalidateCharacterDocuments();
   return {ok: true};
 }
-export async function preloadHelper(nyx, isCurrent = () => true, presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments()) {
+export async function preloadHelper(nyx, isCurrent = () => true, presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments(), resourceDocCache = new Map()) {
   const check = () => { if (!isCurrent()) fail('stale_context'); };
-  const context = {check, call: async (operation, args = {}) => { check(); const value = await nyx.call(operation, args); check(); return value; },
+  const context = {check, resourceDocCache, call: async (operation, args = {}) => { check(); const value = await nyx.call(operation, args); check(); return value; },
     document: async (operation, args = {}) => {
       check(); const value = await nyx.call(operation, args); check();
       if (value instanceof Uint8Array || Array.isArray(value)) {
@@ -57,17 +57,28 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
     }};
   context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
   context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
-  const snapshot = await context.document('conversation.snapshot');
-  const resources = await resourceOperation(context, {}, 'resource.snapshot', {});
+  const [snapshot, resources, providers, packages] = await Promise.all([
+    (async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const base = await context.document('conversation.snapshot');
+          const preset = await presetVariables.snapshot(context, base);
+          return await scopedVariables.snapshot(context, preset);
+        } catch (error) {
+          if ((error?.code === 'conflict' || error?.code === 'invalid_state') && attempt < 4) continue;
+          throw error;
+        }
+      }
+    })(),
+    resourceOperation(context, {}, 'resource.snapshot', {}),
+    context.call('models.providers'),
+    context.call('packages.list'),
+  ]);
   if (!resources.handled) fail('unavailable');
-  const providers = await context.call('models.providers');
-  const packages = await context.call('packages.list');
-  const preset = await presetVariables.snapshot(context, snapshot);
-  const current = await scopedVariables.snapshot(context, preset);
   check();
-  return {...current, resources: resources.value, providers, packages};
+  return {...snapshot, resources: resources.value, providers, packages};
 }
-function requestContext(request, signal, isLive, characterDocuments) {
+function requestContext(request, signal, isLive, characterDocuments, resourceDocCache) {
   if (typeof request.call !== 'function') fail('unavailable');
   const check = () => { if (!isLive() || signal?.aborted) fail('stale_context'); };
   const call = (operation, args = {}) => {
@@ -81,36 +92,174 @@ function requestContext(request, signal, isLive, characterDocuments) {
     Object.defineProperty(result, 'cancel', {value: cancel});
     return result;
   };
-  const context = {check, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
+  const context = {check, resourceDocCache, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
   context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
   context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
   return context;
 }
 export function createPublicDispatcher(isLive) {
-  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments();
-  const snapshot = async context => scopedVariables.snapshot(context, await presetVariables.snapshot(context));
+  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments(), resourceDocCache = new Map();
+  let inflightSnapshot = null, inflightResourceSnapshot = null;
+  let cachedState = null, cachedStateAt = 0;
+  let cachedResource = null, cachedResourceAt = 0;
+  let hostDirty = false;
+  const cacheWindowMs = 800;
+  const invalidateReadCaches = () => {
+    cachedState = null; cachedStateAt = 0;
+    cachedResource = null; cachedResourceAt = 0;
+    hostDirty = true;
+  };
+  const stateSignature = value => value == null ? null : [
+    value.revision,
+    value.eventCursor,
+    value.presetCatalogRevision,
+    value.context?.sessionId,
+    value.context?.characterId,
+    value.context?.composer?.draftRevision,
+    value.context?.generation?.busy,
+    value.context?.generation?.completedSerial,
+  ].join(':');
+  const snapshot = async (context, fresh = false, knownSignature = null) => {
+    if (!fresh && !hostDirty && cachedState) {
+      if (knownSignature != null && knownSignature === stateSignature(cachedState)) {
+        context.check();
+        return {unchanged: true, signature: knownSignature};
+      }
+      if (Date.now() - cachedStateAt < cacheWindowMs) {
+        context.check();
+        return cachedState;
+      }
+    }
+    if (inflightSnapshot) {
+      try {
+        const value = await inflightSnapshot;
+        context.check();
+        if (knownSignature != null && knownSignature === stateSignature(value)) {
+          return {unchanged: true, signature: knownSignature};
+        }
+        return value;
+      } catch (error) {
+        // 先前的共享读因并发写入产生瞬时冲突时，当前调用自行重抓一次，避免一个冲突连坐所有并发帧。
+        if (error?.code !== 'conflict' && error?.code !== 'resource_conflict' && error?.code !== 'invalid_state') throw error;
+      }
+    }
+    const task = (async () => {
+      let lastError;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const base = await context.document('conversation.snapshot');
+          if (!fresh && cachedState &&
+              cachedState.revision === base.revision &&
+              cachedState.context?.sessionId === base.context?.sessionId &&
+              cachedState.context?.characterId === base.context?.characterId &&
+              cachedState.context?.composer?.draftRevision === base.context?.composer?.draftRevision &&
+              cachedState.context?.generation?.busy === base.context?.generation?.busy &&
+              cachedState.context?.generation?.completedSerial === base.context?.generation?.completedSerial &&
+              cachedState.eventCursor === base.eventCursor) {
+            const selection = await context.document('resources.selection');
+            if (selection?.catalogRevision === cachedState.presetCatalogRevision &&
+                selection?.sessionRevision === base.revision) {
+              hostDirty = false;
+              cachedStateAt = Date.now();
+              return cachedState;
+            }
+          }
+          const value = await scopedVariables.snapshot(context, await presetVariables.snapshot(context, base));
+          hostDirty = false;
+          cachedState = value;
+          cachedStateAt = Date.now();
+          return value;
+        } catch (error) {
+          lastError = error;
+          if ((error?.code === 'conflict' || error?.code === 'resource_conflict' || error?.code === 'invalid_state') && attempt < 4) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw lastError;
+    })();
+    inflightSnapshot = task;
+    try {
+      const value = await task;
+      if (knownSignature != null && knownSignature === stateSignature(value)) {
+        return {unchanged: true, signature: knownSignature};
+      }
+      return value;
+    } finally { if (inflightSnapshot === task) inflightSnapshot = null; }
+  };
   let pending = 0, closed = false;
   const current = () => !closed && isLive();
   const dispatch = async (context, envelope, method, args) => {
     const {call, document} = context;
     switch (method) {
       case 'state.read':
-        keys(args, []); return snapshot(context);
+        keys(args, ['signature']); return snapshot(context, false, args.signature ?? null);
+      case 'resource.snapshot': {
+        const token = args?.revisionToken;
+        if (!hostDirty && cachedResource && cachedResource.token === token) {
+          context.check();
+          return cachedResource.value;
+        }
+        if (inflightResourceSnapshot && inflightResourceSnapshot.token === token) {
+          const value = await inflightResourceSnapshot.promise;
+          context.check();
+          return value;
+        }
+        const entry = {token, promise: null};
+        entry.promise = resourceOperation(context, envelope, method, args).then(result => {
+          if (!result.handled) fail('unavailable');
+          const nextToken = result.value?.revisionToken ?? token;
+          cachedResource = {
+            token: nextToken,
+            value: {unchanged: true, revisionToken: nextToken},
+          };
+          cachedResourceAt = Date.now();
+          hostDirty = false;
+          return result.value;
+        });
+        inflightResourceSnapshot = entry;
+        try { return await entry.promise; } finally { if (inflightResourceSnapshot === entry) inflightResourceSnapshot = null; }
+      }
       case 'state.commit': {
         keys(args, ['expectedRevision', 'operationId', 'change']);
+        invalidateReadCaches();
         const change = object(args.change);
         let receipt;
         if (change.type === 'variables.replace' && change.scope === 'preset') receipt = await presetVariables.commit(context, args);
         else if (change.type === 'variables.replace' && ['script', 'extension'].includes(change.scope)) receipt = await scopedVariables.commit(context, args);
-        else receipt = object(await document('conversation.commit', {expectedRevision: integer(args.expectedRevision),
-          operationId: text(args.operationId, 128, false), changeBytes: documentBytes(change)}));
-        const current = await snapshot(context);
+        else {
+          let expectedRevision = integer(args.expectedRevision);
+          const operationId = text(args.operationId, 128, false);
+          const changeBytes = documentBytes(change);
+          let lastError;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+              receipt = object(await document('conversation.commit', {expectedRevision, operationId, changeBytes}));
+              lastError = null;
+              break;
+            } catch (error) {
+              lastError = error;
+              // 会话资源写入（例如后台脚本更新世界书）会推进 session.revision，但不改变消息或变量本身。
+              // 若底层仅因 session.revision 漂移报 invalid_state/conflict，拉取最新快照重试。
+              if ((error?.code !== 'invalid_state' && error?.code !== 'conflict') || attempt >= 4) throw error;
+              const latest = await context.document('conversation.snapshot');
+              if (!Number.isSafeInteger(latest?.revision) || latest.revision === expectedRevision) throw error;
+              expectedRevision = latest.revision;
+            }
+          }
+          if (lastError) throw lastError;
+        }
+        const current = await snapshot(context, true);
         return {...receipt, revision: current.revision, snapshot: current};
       }
       case 'history.read':
         keys(args, ['id']); return document('conversation.history.read', {id: text(args.id, 256, false)});
       case 'scripts.snapshot': keys(args, []); return scriptsSnapshot(context);
-      case 'scripts.replace': case 'script.buttons': return replaceScripts(context, envelope, method, args);
+      case 'scripts.replace': case 'script.buttons': {
+        invalidateReadCaches();
+        return replaceScripts(context, envelope, method, args);
+      }
       case 'context.read': keys(args, []); return snapshot(context);
       case 'chat.turn': {
         keys(args, []);
@@ -123,6 +272,7 @@ export function createPublicDispatcher(isLive) {
       }
       case 'chat.selectSwipe':
         keys(args, ['messageId', 'swipeIndex']);
+        invalidateReadCaches();
         await call('chat.selectSwipe', {messageId: text(args.messageId, 256, false),
           swipeIndex: integer(args.swipeIndex, 0, 4095)});
         return null;
@@ -130,6 +280,7 @@ export function createPublicDispatcher(isLive) {
         keys(args, ['kind', 'scope', 'items', 'expectedCatalogRevision']);
         if (args.kind !== 'regex' || args.scope !== 'global' || !Array.isArray(args.items) || args.items.length > 128) fail('invalid');
         for (const item of args.items) object(item);
+        invalidateReadCaches();
         return document('resources.replaceCollection', {kind: 'regex', scope: 'global',
           itemsBytes: documentBytes(args.items), expectedCatalogRevision: integer(args.expectedCatalogRevision)});
       }
@@ -170,13 +321,17 @@ export function createPublicDispatcher(isLive) {
         if (args.reinstall != null && typeof args.reinstall !== 'boolean') fail('invalid');
         return call('packages.update', {id: text(args.id, 96, false), reinstall: args.reinstall === true});
       case 'generation.run': {
-        keys(args, ['id', 'mode', 'prompt', 'request', 'stream', 'detailed']);
+        keys(args, ['id', 'mode', 'prompt', 'maxChatHistory', 'request', 'stream', 'detailed']);
         const id = text(args.id, 128, false), key = `${envelope.documentId}\0${id}`;
         if (generations.has(key)) fail('conflict');
         let task;
         if (args.mode === 'session') {
-          if (args.stream || args.detailed) fail('invalid');
-          task = call('generation.request', {prompt: text(args.prompt)});
+          if (args.detailed) fail('invalid');
+          if (args.maxChatHistory != null && (!Number.isSafeInteger(args.maxChatHistory) || args.maxChatHistory < 0)) fail('invalid');
+          task = call('generation.request', {
+            prompt: text(args.prompt),
+            ...(args.maxChatHistory != null ? {maxChatHistory: args.maxChatHistory} : {}),
+          });
         } else if (args.mode === 'raw') {
           const input = keys(args.request, ['messages', 'systemPrompt', 'maxTokens', 'jsonSchema', 'tools', 'toolChoice',
             'presetRevision', 'connection', 'image']);
@@ -198,6 +353,7 @@ export function createPublicDispatcher(isLive) {
         await task.cancel?.(); return true;
       }
       default: {
+        if (/(?:create|upsert|replace|update|delete|rename|session|default|bind)/.test(method)) invalidateReadCaches();
         const result = await resourceOperation(context, envelope, method, args);
         if (result.handled) return result.value;
         fail('unavailable');
@@ -208,7 +364,7 @@ export function createPublicDispatcher(isLive) {
     if (pending >= 12) fail('busy');
     pending++;
     try {
-      const context = requestContext(request, signal, current, characterDocuments), envelope = object(request.message);
+      const context = requestContext(request, signal, current, characterDocuments, resourceDocCache), envelope = object(request.message);
       if (envelope.method !== 'sandbox.message') fail('invalid');
       const payload = keys(object(object(envelope.params).message), ['method', 'params']);
       const method = text(payload.method, 128, false), args = object(payload.params ?? {});
@@ -217,12 +373,29 @@ export function createPublicDispatcher(isLive) {
     } finally { pending--; }
   };
   return {handle: handler,
+    invalidate() {
+      invalidateReadCaches();
+    },
     preload(nyx, isCurrent = () => true) {
-      return preloadHelper(nyx, () => current() && isCurrent(), presetVariables, scopedVariables, characterDocuments);
+      return preloadHelper(nyx, () => current() && isCurrent(), presetVariables, scopedVariables, characterDocuments, resourceDocCache)
+        .then(seed => {
+          const {resources, providers, packages, ...stateSeed} = seed;
+          hostDirty = false;
+          cachedState = stateSeed;
+          cachedStateAt = Date.now();
+          if (resources?.revisionToken != null) {
+            cachedResource = {token: resources.revisionToken, value: {unchanged: true, revisionToken: resources.revisionToken}};
+            cachedResourceAt = Date.now();
+          }
+          return seed;
+        });
     },
     dispose() {
       if (closed) return;
       closed = true;
+      invalidateReadCaches();
+      inflightSnapshot = null;
+      inflightResourceSnapshot = null;
       transfers.dispose();
       presetVariables.dispose();
       scopedVariables.dispose();

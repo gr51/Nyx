@@ -75,13 +75,16 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       widget.isCurrent() &&
       _connection?.isCurrent == true;
 
+  static bool _isLifecycleVisible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _visible =
-        WidgetsBinding.instance.lifecycleState == null ||
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _visible = _isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     _bindRegistry();
     _prepare();
   }
@@ -147,7 +150,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed;
+    final visible = _isLifecycleVisible(state);
     if (visible == _visible) return;
     _visible = visible;
     if (visible) {

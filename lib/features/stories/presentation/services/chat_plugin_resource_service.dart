@@ -32,6 +32,14 @@ final class ChatPluginResourceService
   ResourceCatalogRepository get _repository =>
       model.resources ?? (throw UnsupportedError('当前聊天未提供资源目录'));
 
+  ({
+    String sessionId,
+    String characterId,
+    ChatResourceSelection selection,
+    int baseRevision,
+    ResourceCatalogSnapshot projected,
+  })? _sessionCatalogCache;
+
   Future<ResourceCatalogSnapshot> _catalog(
     NyxPluginAccess access,
     NyxResourceScope scope,
@@ -39,23 +47,26 @@ final class ChatPluginResourceService
     checkCurrent(access);
     final session = model.currentSession!;
     final selection = session.resources;
-    final result = scope == NyxResourceScope.global
-        ? await _repository.load()
-        : await _repository.loadForCharacter(
-            characterId: session.promptCharacter.id,
-            presetId: selection.presetId,
-            useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
-          );
+    final characterId = session.promptCharacter.id;
+    final base = await _repository.load();
     checkCurrent(access);
     if (!identical(model.currentSession, session) ||
         (scope == NyxResourceScope.session && session.resources != selection)) {
       throw StateError('stale');
     }
-    if (scope == NyxResourceScope.global) return result;
-    final merged = selection.effectiveCatalog(result);
+    if (scope == NyxResourceScope.global) return base;
+    final cached = _sessionCatalogCache;
+    if (cached != null &&
+        cached.sessionId == session.id &&
+        cached.characterId == characterId &&
+        cached.selection == selection &&
+        cached.baseRevision == base.revision) {
+      return cached.projected;
+    }
+    final merged = selection.effectiveCatalog(base);
     final projected = await _repository.projectForCharacter(
       merged,
-      characterId: session.promptCharacter.id,
+      characterId: characterId,
       presetId: selection.presetId,
       useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
     );
@@ -64,6 +75,13 @@ final class ChatPluginResourceService
         session.resources != selection) {
       throw StateError('stale');
     }
+    _sessionCatalogCache = (
+      sessionId: session.id,
+      characterId: characterId,
+      selection: selection,
+      baseRevision: base.revision,
+      projected: projected,
+    );
     // Overlay presets have already passed through the repository's owner.
     return projected;
   }

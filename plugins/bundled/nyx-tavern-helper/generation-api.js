@@ -104,9 +104,14 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
         stage = 'request';
         const useSessionPipeline = !raw && !config.overrides && !config.ordered_prompts && !config.custom_api &&
           !config.image && !config.tools?.length && !config.json_schema && !config.should_return_reasoning &&
-          !config.should_stream && !injections.length && config.max_chat_history == null;
+          !injections.length;
+        const maxChatHistory = config.max_chat_history === 'all' || config.max_chat_history == null
+          ? null : config.max_chat_history;
+        if (maxChatHistory != null && (!Number.isSafeInteger(maxChatHistory) || maxChatHistory < 0)) fail('invalid');
         const result = await request('generation.run', {id, mode: useSessionPipeline ? 'session' : 'raw',
-          ...(useSessionPipeline ? {prompt: stringify(config.user_input)} : {request: rawRequest(config, injections)}),
+          ...(useSessionPipeline
+            ? {prompt: stringify(config.user_input), ...(maxChatHistory != null ? {maxChatHistory} : {})}
+            : {request: rawRequest(config, injections)}),
           stream: config.should_stream === true, detailed: config.should_return_reasoning === true || !!config.tools?.length});
         stage = 'done';
         live(); if (job.cancelled) fail('cancelled');

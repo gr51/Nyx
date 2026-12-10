@@ -11,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.zip.GZIPInputStream
 
 /** 每次会话、授权或文档代际变更创建新实例；resolver 捕获该代快照，不读取可切换的全局状态。 */
 internal class NyxWebAssetRouter(
@@ -108,7 +109,13 @@ internal class NyxWebAssetRouter(
             asset.input.close()
             return denied()
         }
-        return response(asset, headers)
+        return response(
+            asset,
+            headers + mapOf(
+                "Access-Control-Allow-Origin" to "*",
+                "Cross-Origin-Resource-Policy" to "cross-origin",
+            ),
+        )
     }
 
     /** 不转发页面 header、不用平台 HTTP 缓存；每一跳重新执行 URL 与会话授权检查。 */
@@ -126,7 +133,7 @@ internal class NyxWebAssetRouter(
                 connection.connectTimeout = 12000
                 connection.readTimeout = 25000
                 connection.setRequestProperty("Accept", "*/*")
-                connection.setRequestProperty("Accept-Encoding", "identity")
+                connection.setRequestProperty("Accept-Encoding", "gzip, identity")
                 if (!externalAllowed(currentUrl)) {
                     connection.disconnect()
                     return null
@@ -146,8 +153,9 @@ internal class NyxWebAssetRouter(
                     connection.disconnect()
                     return null
                 }
-                val encoding = connection.contentEncoding
-                if (encoding != null && !encoding.equals("identity", true)) {
+                val encoding = connection.contentEncoding?.trim()?.lowercase(Locale.ROOT)
+                val isGzip = encoding == "gzip"
+                if (encoding != null && encoding.isNotEmpty() && encoding != "identity" && !isGzip) {
                     connection.disconnect()
                     return null
                 }
@@ -156,12 +164,13 @@ internal class NyxWebAssetRouter(
                     connection.disconnect()
                     return null
                 }
-                val length = connection.contentLengthLong.takeIf { it >= 0 }
+                val length = if (isGzip) null else connection.contentLengthLong.takeIf { it >= 0 }
                 if (length != null && length > MAX_EXTERNAL_RESPONSE_BYTES) {
                     connection.disconnect()
                     return null
                 }
-                val stream = object : FilterInputStream(connection.inputStream) {
+                val rawStream = if (isGzip) GZIPInputStream(connection.inputStream) else connection.inputStream
+                val stream = object : FilterInputStream(rawStream) {
                     private var count = 0L
                     override fun read(): Int {
                         val value = super.read()
@@ -194,7 +203,7 @@ internal class NyxWebAssetRouter(
             asset.mimeType,
             if (asset.mimeType.startsWith("text/") || asset.mimeType == "application/javascript" ||
                 asset.mimeType == "application/json" || asset.mimeType == "image/svg+xml") "utf-8" else null,
-            200, "OK", headers + SECURITY_HEADERS, asset.input,
+            200, "OK", SECURITY_HEADERS + headers, asset.input,
         )
 
     private fun denied() = WebResourceResponse(
@@ -263,7 +272,7 @@ internal class NyxWebAssetRouter(
             value.split('.').last().any { it in 'a'..'z' } && value != "localhost" && !value.endsWith(".localhost")
 
         private fun allowedExternalMime(type: String): Boolean = type in setOf(
-            "text/css", "text/javascript", "application/javascript", "application/x-javascript",
+            "text/css", "text/html", "text/javascript", "application/javascript", "application/x-javascript",
             "application/json", "text/plain", "application/xml", "text/xml", "application/octet-stream",
             "application/vnd.ms-fontobject",
         ) || type.startsWith("image/") || type.startsWith("font/") ||

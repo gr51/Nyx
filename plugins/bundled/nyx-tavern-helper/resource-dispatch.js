@@ -59,21 +59,33 @@ async function resourceSnapshot(context, args) {
   for (let attempt = 1; ; attempt++) {
     try { return await resourceSnapshotOnce(context, args); }
     catch (error) {
-      if (error?.code !== 'conflict' || attempt >= 3) {
+      const retryable = error?.code === 'conflict' || error?.code === 'resource_conflict' || error?.code === 'invalid_state';
+      if (!retryable || attempt >= 5) {
         console.error('[TavernHelper snapshot] code=' + (error?.code ?? '') + ' message=' + (error?.message ?? String(error)));
         throw error;
       }
     }
   }
 }
+async function mapBatched(items, limit, worker) {
+  const results = new Array(items.length);
+  for (let start = 0; start < items.length; start += limit) {
+    const slice = items.slice(start, start + limit);
+    const batch = await Promise.all(slice.map((item, offset) => worker(item, start + offset)));
+    for (let offset = 0; offset < batch.length; offset++) results[start + offset] = batch[offset];
+  }
+  return results;
+}
 async function resourceSnapshotOnce(context, args) {
-  const session = await context.call('resources.catalog', {scope: 'session'});
-  const global = await context.call('resources.catalog', {scope: 'global'});
-  const selection = await context.document('resources.selection');
-  const bindings = await context.document('resources.bindings');
-  const personaCatalog = await context.document('personas.catalog');
-  const currentPersona = await context.document('personas.current');
-  const characterRows = await context.document('characters.list');
+  const [session, global, selection, bindings, personaCatalog, currentPersona, characterRows] = await Promise.all([
+    context.call('resources.catalog', {scope: 'session'}),
+    context.call('resources.catalog', {scope: 'global'}),
+    context.document('resources.selection'),
+    context.document('resources.bindings'),
+    context.document('personas.catalog'),
+    context.document('personas.current'),
+    context.document('characters.list'),
+  ]);
   const currentCharacter = selection.characterId;
   const characters = [], characterVersions = [];
   for (const row of characterRows) {
@@ -101,8 +113,27 @@ async function resourceSnapshotOnce(context, args) {
     characters: characterVersions};
   const revisionToken = digest(metadata);
   if (args.revisionToken === revisionToken) return {unchanged: true, revisionToken};
-  const globalBooks = await context.call('resources.list', {kind: 'worldbook', scope: 'global'});
-  const allBooks = [...globalBooks, ...await context.call('resources.list', {kind: 'worldbook', scope: 'session'})]
+  // 已有缓存的同类资源（preset/regex）按 (scope, kind, id, revision) 复用，避免仅因 worldbook 改写就重拉全部 40+ 个正则/预设。
+  const resourceDocCache = context.resourceDocCache;
+  const cachedDoc = async (scope, kind, id, revision, expectedCatalogRevision) => {
+    const key = `${scope}:${kind}:${id}:${revision}`;
+    const hit = resourceDocCache?.get(key);
+    if (hit) {
+      return {...hit, catalogRevision: expectedCatalogRevision};
+    }
+    const document = await context.document('resources.get', {kind, id, scope});
+    if (!document || document.catalogRevision !== expectedCatalogRevision || document.content.revision !== revision) {
+      return null;
+    }
+    resourceDocCache?.set(key, document);
+    return document;
+  };
+  const [globalBooks, sessionBooks, active] = await Promise.all([
+    context.call('resources.list', {kind: 'worldbook', scope: 'global'}),
+    context.call('resources.list', {kind: 'worldbook', scope: 'session'}),
+    context.document('resources.currentPreset'),
+  ]);
+  const allBooks = [...globalBooks, ...sessionBooks]
     .filter((row, index, rows) => rows.findIndex(item => item.id === row.id) === index);
   const result = {revisionToken, catalog: {session, global}, selection, bindings: null,
     presets: [], worldbooks: [], regexes: [], globalRegexes: [],
@@ -110,40 +141,53 @@ async function resourceSnapshotOnce(context, args) {
     personas: personaCatalog.items.map(personaDto), persona: personaDto(currentPersona),
     personaRevision: personaCatalog.revision, defaultPersonaId: personaCatalog.defaultPersonaId,
     currentPresetId: null};
+  const sessionFetchRows = [];
   for (const row of session.resources) {
     if (row.kind === 'worldbook') {
       result.worldbooks.push({id: row.id, name: row.name,
         expected: {id: row.id, revision: row.revision, catalogRevision: session.catalogRevision, scope: 'session'}});
       continue;
     }
-    const document = await context.document('resources.get', {kind: row.kind, id: row.id, scope: 'session'});
-    if (!document || document.catalogRevision !== session.catalogRevision || document.content.revision !== row.revision) {
+    sessionFetchRows.push(row);
+  }
+  // 受限并发拉取，避免突破原生桥 16 槽字节传输句柄上限。
+  const sessionDocs = await mapBatched(sessionFetchRows, 4, async row => {
+    const document = await cachedDoc('session', row.kind, row.id, row.revision, session.catalogRevision);
+    if (!document) {
       console.error('[resourceSnapshot] session resource mismatch', row.kind, row.id,
-        document?.catalogRevision, session.catalogRevision, document?.content?.revision, row.revision);
+        session.catalogRevision, row.revision);
       fail('conflict');
     }
+    return {row, document};
+  });
+  for (const {row, document} of sessionDocs) {
     const expected = resourceExpected(document);
     if (row.kind === 'preset') result.presets.push({...presetDto(document), expected});
     else if (row.kind === 'regex') result.regexes.push({...regexDto(document), expected});
   }
-  for (const row of global.resources.filter(item => item.kind === 'regex')) {
-    const document = await context.document('resources.get', {kind: 'regex', id: row.id, scope: 'global'});
-    if (!document || document.catalogRevision !== global.catalogRevision || document.content.revision !== row.revision) {
+  const globalRegexRows = global.resources.filter(item => item.kind === 'regex');
+  const globalRegexDocs = await mapBatched(globalRegexRows, 4, async row => {
+    const document = await cachedDoc('global', 'regex', row.id, row.revision, global.catalogRevision);
+    if (!document) {
       console.error('[resourceSnapshot] global regex mismatch', row.id,
-        document?.catalogRevision, global.catalogRevision, document?.content?.revision, row.revision);
+        global.catalogRevision, row.revision);
       fail('conflict');
     }
+    return document;
+  });
+  for (const document of globalRegexDocs) {
     if (document.content.scriptType === 'global') result.globalRegexes.push({...regexDto(document), expected: resourceExpected(document)});
   }
-  const active = await context.document('resources.currentPreset');
   if (active) {
     result.currentPresetId = active.content.id;
     result.currentPreset = {...presetDto(active), expected: resourceExpected(active)};
   } else result.currentPreset = null;
   result.bindings = bindingNames(bindings, selection, allBooks);
-  const after = await context.document('resources.selection');
-  const afterGlobal = await context.call('resources.catalog', {scope: 'global'});
-  const afterPersona = await context.document('personas.catalog');
+  const [after, afterGlobal, afterPersona] = await Promise.all([
+    context.document('resources.selection'),
+    context.call('resources.catalog', {scope: 'global'}),
+    context.document('personas.catalog'),
+  ]);
   // sessionRevision 随任意消息写入推进，与资源视图无关；比较稳定字段即可。
   const stableSelection = value => { const copy = clone(value); delete copy.sessionRevision; return copy; };
   if (!same(stableSelection(selection), stableSelection(after)) || !same(global, afterGlobal) || afterPersona.revision !== personaCatalog.revision) {

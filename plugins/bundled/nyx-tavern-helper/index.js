@@ -20,6 +20,7 @@ export async function activate({sdk: nyx, root}) {
   await step('start');
   let closed = false, semanticsTakeover = false, attachedCardId = null;
   let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
+  const eventUnsubscribers = [];
   let settingsTail = Promise.resolve();
   const check = request => {
     if (closed) fail('stale_context');
@@ -32,6 +33,9 @@ export async function activate({sdk: nyx, root}) {
     if (closed) return;
     closed = true;
     dispatch.dispose();
+    for (const unsub of eventUnsubscribers.splice(0)) {
+      try { await unsub?.(); } catch (_) {}
+    }
     try { await unsubscribeSettings?.(); } catch (_) {}
     await settingsTail.catch(() => {});
     try { await worldbooks.clear(); } catch (_) {}
@@ -74,8 +78,10 @@ export async function activate({sdk: nyx, root}) {
           if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
           const current = () => { guard(); check(request); return !signal?.aborted; };
           const scopedSdk = {call: scopedCall};
-          const seed = await dispatch.preload(scopedSdk, current);
-          const documentBytes = await scopedCall('characters.documents.read', {idOrName: request.cardId});
+          const [seed, documentBytes] = await Promise.all([
+            dispatch.preload(scopedSdk, current),
+            scopedCall('characters.documents.read', {idOrName: request.cardId}),
+          ]);
           if (!current()) fail('stale_context');
           let document = documentBytes;
           if (documentBytes instanceof Uint8Array || Array.isArray(documentBytes)) {
@@ -134,6 +140,14 @@ export async function activate({sdk: nyx, root}) {
     };
     try {
       registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置'}));
+    } catch (_) {}
+    try {
+      for (const topic of ['conversation.changed', 'variables.changed', 'resources.changed',
+        'chat.session.changed', 'chat.swipe.changed', 'chat.message.accepted', 'chat.reply.completed',
+        'chat.message.edited', 'chat.message.deleted', 'chat.reply.regenerated', 'chat.generation.cancelled']) {
+        const unsub = await nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidate());
+        if (typeof unsub === 'function') eventUnsubscribers.push(unsub);
+      }
     } catch (_) {}
     try {
       unsubscribeSettings = await nyx.settings.subscribe(() => {

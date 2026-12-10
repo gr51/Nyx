@@ -9,8 +9,8 @@ import '../../../stories/domain/models/variable_address.dart';
 import '../../../stories/domain/models/variable_snapshot.dart';
 import '../../../stories/domain/models/variable_values.dart';
 import '../../../stories/domain/services/variable_write_port.dart';
-import 'character_document_fields.dart';
 import 'character_card_decoder.dart';
+import 'character_document_fields.dart';
 
 final class CharacterVariableDocument {
   CharacterVariableDocument._(this.characterId, this._raw, this._extensions,
@@ -33,8 +33,9 @@ final class CharacterVariableDocument {
   final List<CharacterVariableReceipt> receipts;
 
   factory CharacterVariableDocument.decode(Uint8List bytes, String characterId) {
-    decodeCharacterDocument(bytes, id: characterId);
-    final raw = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic>) _invalid();
+    final raw = decoded;
     final fields = characterDocumentFields(raw);
     final extensions = _optionalMap(fields, 'extensions');
     final settings = _settingsMap(extensions['tavern_helper']);

@@ -473,8 +473,8 @@ internal class LocalPluginRuntime(
                 val parsed = NyxWebMessageBridge.parseObject(
                     "{\"value\":$raw}",
                     maxBytes = maxSdkResultBytes + 10,
-                    maxDepth = 23,
-                    maxNodes = 8160,
+                    maxDepth = maxPluginJsonDepth - 1,
+                    maxNodes = maxPluginJsonNodes - 32,
                 )
                 if (parsed == null || parsed.length() != 1 || !parsed.has("value")) wire.put("error", "invalid_response")
                 else {

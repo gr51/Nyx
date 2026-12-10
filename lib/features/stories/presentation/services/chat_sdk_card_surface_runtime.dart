@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 
 import '../widgets/chat_inline_card_scope.dart';
@@ -312,6 +314,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         identical(resolution?.registrationToken, token);
   }
 
+  static const _maxBuildRetries = 2;
+
   Future<void> _build(
     int generation,
     ChatNativePluginHost host,
@@ -319,42 +323,56 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     NyxCardRuntimeSurface runtime,
     Object token,
   ) async {
-    final ended = Completer<void>();
-    _surfaceRequest = ended;
-    var phase = 'attach';
-    bool current() =>
-        identical(_surfaceRequest, ended) &&
-        !ended.isCompleted &&
-        _current(generation, host, request, runtime, token);
-    final NyxRenderedContent? content;
-    try {
-      await host.attachCardRuntime(request);
-      if (!current()) return;
-      phase = 'surface';
-      content = await runtime.buildSurface(
-        NyxCardRuntimeRequest(
-          cardId: request.cardId,
-          protocol: request.protocol,
-          requires: request.requires,
-          isCurrent: current,
-          revoked: ended.future,
-        ),
-      );
-    } on Object catch (error) {
-      debugPrint('[NyxCardSurface] build failed phase=$phase error=$error');
+    for (var attempt = 0; attempt <= _maxBuildRetries; attempt++) {
+      if (!_current(generation, host, request, runtime, token)) return;
+      final ended = Completer<void>();
+      _surfaceRequest = ended;
+      var phase = 'attach';
+      bool current() =>
+          identical(_surfaceRequest, ended) &&
+          !ended.isCompleted &&
+          _current(generation, host, request, runtime, token);
+      NyxRenderedContent? content;
+      Object? failure;
+      try {
+        await host.attachCardRuntime(request);
+        if (!current()) return;
+        phase = 'surface';
+        content = await runtime.buildSurface(
+          NyxCardRuntimeRequest(
+            cardId: request.cardId,
+            protocol: request.protocol,
+            requires: request.requires,
+            isCurrent: current,
+            revoked: ended.future,
+          ),
+        );
+      } on Object catch (error) {
+        failure = error;
+        debugPrint(
+          '[NyxCardSurface] build failed attempt=${attempt + 1}/${_maxBuildRetries + 1} '
+          'phase=$phase error=$error',
+        );
+      } finally {
+        if (identical(_surfaceRequest, ended)) _surfaceRequest = null;
+        if (!ended.isCompleted) ended.complete();
+      }
+      if (!_current(generation, host, request, runtime, token)) return;
+      if (failure == null) {
+        setState(() {
+          _loading = false;
+          _content = content;
+        });
+        return;
+      }
+      if (attempt < _maxBuildRetries) {
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+        continue;
+      }
       if (generation == _generation && mounted) {
         setState(() => _loading = false);
       }
-      return;
-    } finally {
-      if (identical(_surfaceRequest, ended)) _surfaceRequest = null;
-      if (!ended.isCompleted) ended.complete();
     }
-    if (!_current(generation, host, request, runtime, token)) return;
-    setState(() {
-      _loading = false;
-      _content = content;
-    });
   }
 
   @override
@@ -395,6 +413,14 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
       if (document.protocol != request.protocol) {
         return buildConversation(context, emptyChatInlineCardBinding);
       }
+      final packages = host.packages;
+      final isBundledRuntime =
+          packages is PluginInstallationRepository &&
+          packages.installedSnapshot.any(
+            (item) =>
+                item.manifest.id == pluginId &&
+                item.source == PluginSource.appProvided,
+          );
       return ChatConversationSandbox(
         key: ObjectKey(token),
         request: widget.request,
@@ -405,6 +431,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         isCurrent: isCurrent,
         buildConversation: buildConversation,
         inlineMessageFilter: mvuHit ? null : widget.pool?.inlineMessageFilter,
+        autoAuthorized: isBundledRuntime,
       );
     }
     return buildPluginContent(

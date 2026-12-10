@@ -491,6 +491,8 @@ final class _ChatPromptInputLoader {
     ChatPromptDryRun? dryRun,
     required ChatPromptVariables promptVariables,
     bool includeUserInput = true,
+    bool allowNativeWorldbookTakeover = true,
+    int? maxChatHistory,
     WorldbookTokenizer? tokenizer,
   }) async {
     final compile = await _prepareResourceCompiler(
@@ -500,6 +502,8 @@ final class _ChatPromptInputLoader {
       dryRun: dryRun,
       promptVariables: promptVariables,
       includeUserInput: includeUserInput,
+      allowNativeWorldbookTakeover: allowNativeWorldbookTakeover,
+      maxChatHistory: maxChatHistory,
     );
     return compile(tokenizer);
   }
@@ -513,9 +517,12 @@ final class _ChatPromptInputLoader {
     ChatPromptDryRun? dryRun,
     required ChatPromptVariables promptVariables,
     required bool includeUserInput,
+    bool allowNativeWorldbookTakeover = true,
+    int? maxChatHistory,
   }) async {
     final handlesWorldbooks =
-        model._cardRuntimeHandlesWorldbooks?.call() ?? false;
+        allowNativeWorldbookTakeover &&
+        (model._cardRuntimeHandlesWorldbooks?.call() ?? false);
     final handlesRegex = model._cardRuntimeHandlesRegex?.call() ?? false;
     final rewriter = handlesRegex ? model._cardRuntimeTextRewriter?.call() : null;
     if (kDebugMode) {
@@ -570,9 +577,16 @@ final class _ChatPromptInputLoader {
         images: attempt.images,
       );
     }
+    final prior = history.take(history.length - 1).toList(growable: false);
+    final trimmedPrior =
+        maxChatHistory == null || prior.length <= maxChatHistory
+        ? prior
+        : maxChatHistory <= 0
+        ? const <ChatMessage>[]
+        : prior.sublist(prior.length - maxChatHistory);
     final messages = includeUserInput
-        ? history
-        : history.take(history.length - 1).toList(growable: false);
+        ? [...trimmedPrior, history.last]
+        : trimmedPrior;
     if (attempt.assistantOnly && messages.isEmpty) {
       throw const ChatFailure(ChatFailureKind.request);
     }

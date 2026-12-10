@@ -155,18 +155,22 @@ export function createPresetVariables() {
     check(context);
     before ??= await context.document('conversation.snapshot');
     const sessionId = snapshotSession(before);
-    const selection = object(await context.document('resources.selection'));
-    const presetCatalogRevision = integer(selection.catalogRevision);
+    const [selection, document] = await Promise.all([
+      context.document('resources.selection'),
+      context.document('resources.currentPreset'),
+    ]);
+    const presetCatalogRevision = integer(object(selection).catalogRevision);
     if (selection.sessionId !== sessionId || selection.sessionRevision !== before.revision) fail('conflict');
-    const document = await context.document('resources.currentPreset');
     const scope = document == null ? null : await scopeDocument(document);
     if (requiredIdentity && (!scope || !sameIdentity(requiredIdentity, scope.identity))) fail('stale_context');
-    const after = await context.document('conversation.snapshot');
+    const [after, selected, selectedAfter] = await Promise.all([
+      context.document('conversation.snapshot'),
+      context.document('resources.currentPreset'),
+      context.document('resources.selection'),
+    ]);
     if (snapshotSession(after) !== sessionId || after.revision !== before.revision) fail('conflict');
-    const selected = await context.document('resources.currentPreset');
     if (!sameSelection(document, selected)) fail('conflict');
-    const selectedAfter = object(await context.document('resources.selection'));
-    if (selectedAfter.sessionId !== sessionId || selectedAfter.sessionRevision !== after.revision ||
+    if (object(selectedAfter).sessionId !== sessionId || selectedAfter.sessionRevision !== after.revision ||
         selectedAfter.catalogRevision !== presetCatalogRevision) fail('conflict');
     check(context);
     const variables = {...after.variables}, scopeRevisions = {...after.scopeRevisions}, scopeOwners = {...after.scopeOwners};

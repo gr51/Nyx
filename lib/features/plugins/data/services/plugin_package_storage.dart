@@ -284,15 +284,23 @@ final class PluginPackageStorage {
       final root = await _root(create: false);
       if (!await root.exists()) _fail('conflict', '插件版本未安装');
       return await _locked(root, () async {
-        final matching = (await _list(root))
-            .where((item) => item.manifest.id == id);
-        if (matching.isEmpty) _fail('conflict', '插件版本未安装或已失效');
         final idDirectory = Directory('${root.path}/$id');
+        if (!await idDirectory.exists()) {
+          _fail('conflict', '插件版本未安装或已失效');
+        }
+        await _directory(idDirectory, create: false);
         final index = await _versionIndex(idDirectory);
         // 安装列表只展示当前版，读取仍按调用方摘要选择已发布的保留版本。
-        final retained = currentOnly || index == null
-            ? {matching.single.digest}
-            : index.retained;
+        final Set<String> retained;
+        if (index != null) {
+          retained = currentOnly ? {index.active} : index.retained;
+        } else {
+          final matching = (await _list(
+            root,
+          )).where((item) => item.manifest.id == id);
+          if (matching.isEmpty) _fail('conflict', '插件版本未安装或已失效');
+          retained = {matching.single.digest};
+        }
         if (!retained.contains(digest)) {
           _fail('conflict', '插件版本未安装或已失效');
         }

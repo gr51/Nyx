@@ -157,7 +157,7 @@ internal fun compatibilityScriptPrelude(
   let mount = null;
   const mountQueue = [];
   const now = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
-  const timeoutMs = 30000;
+  const timeoutMs = 180000;
   // 定位壳与视口测高上限；流式内容另由 maxInline 约束。
   const maxViewport = 20000;
   const pending = new Map(); let sequence = 0, closed = false, queued = 0, observer;

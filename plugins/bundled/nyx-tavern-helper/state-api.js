@@ -97,7 +97,13 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
     const next = snapshotFrom(value), previous = state;
     if (regresses(committed, next)) return false;
     const progressed = advanced(committed, next);
-    if (progressed) externalEpoch++;
+    const contentChanged = progressed && (
+      selectionChanged(committed, next) ||
+      characterOwner(committed) !== characterOwner(next) ||
+      JSON.stringify(committed.messages) !== JSON.stringify(next.messages) ||
+      JSON.stringify(committed.variables) !== JSON.stringify(next.variables)
+    );
+    if (contentChanged) externalEpoch++;
     accept(next);
     if (fault && !writes.length && progressed) fault = undefined;
     rebuild(); emit(previous, state); return true;
@@ -132,17 +138,20 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
       if (!matchesScope(pin, committed)) fail('conflict');
       if (!receipt || !Number.isSafeInteger(receipt.revision) || !receipt.snapshot || receipt.snapshot.revision !== receipt.revision) fail('invalid_response');
       const next = snapshotFrom(receipt.snapshot);
-      if (regresses(committed, next) || !matchesScope(pin, next)) fail('conflict');
+      if (!matchesScope(pin, next)) fail('conflict');
       const index = writes.indexOf(item); if (index >= 0) writes.splice(index, 1);
       const previous = state;
       const ownPresetWrite = payload.type === 'variables.replace' && payload.scope === 'preset';
-      if (selectionChanged(committed, next) && !ownPresetWrite) externalEpoch++;
-      accept(next, ownPresetWrite); rebuild(); emit(previous, state);
+      if (!regresses(committed, next)) {
+        if (selectionChanged(committed, next) && !ownPresetWrite) externalEpoch++;
+        accept(next, ownPresetWrite);
+      }
+      rebuild(); emit(previous, state);
       return receipt;
     });
     tail = result.catch(error => {
       const previous = state;
-      if (!matchesScope(pin, committed)) {
+      if (error?.code === 'conflict' || !matchesScope(pin, committed)) {
         const index = writes.indexOf(item); if (index >= 0) writes.splice(index, 1);
       } else { fault = error; writes.length = 0; }
       rebuild(); emit(previous, state);

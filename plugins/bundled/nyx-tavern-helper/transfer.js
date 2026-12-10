@@ -4,7 +4,7 @@ import {bounded, fail, integer, keys, object, text} from './protocol.js';
 export function createTransfers() {
   const reads = new Map(), writes = new Map();
   let sequence = 0, closed = false;
-  const chunkSize = 4 * 1024 * 1024;
+  const chunkSize = 48000;
   const release = (map, handle) => { map.delete(handle); };
   const prune = () => {
     const now = Date.now();
@@ -82,7 +82,7 @@ export function createTransfers() {
 }
 
 export function createTransferClient(transport, check, fail) {
-  const chunkSize = 4 * 1024 * 1024;
+  const chunkSize = 48000;
   const raw = async (method, params) => {
     check(); const value = await transport.request({method, params}); check(); return value;
   };

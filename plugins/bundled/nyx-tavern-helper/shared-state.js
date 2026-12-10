@@ -114,7 +114,7 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
       const pin = pinScope(params.change);
       const result = shared.tail.then(async () => {
         live(); if (shared.fault) throw shared.fault;
-        if (params.expectedRevision !== shared.snapshot.revision || !matchesScope(pin, shared.snapshot)) fail('conflict');
+        if (!matchesScope(pin, shared.snapshot) || params.expectedRevision > shared.snapshot.revision) fail('conflict');
         const change = clone(params.change), variable = change.type === 'variables.replace';
         const scoped = variable && ['preset', 'script', 'extension'].includes(change.scope);
         if ((scoped && change.expectedScopeOwner !== pin.owner) || (variable && change.scope === 'preset' &&
@@ -124,13 +124,41 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
           const revision = shared.snapshot.scopeRevisions?.[key] ?? (change.scope === 'extension' ? 0 : undefined);
           if (revision !== undefined && change.expectedScopeRevision !== revision) fail('conflict');
         }
-        const receipt = await request(method, {...params, change});
+        let receipt;
+        let expectedRevision = shared.snapshot.revision;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            receipt = await request(method, {...params, expectedRevision, change});
+            break;
+          } catch (error) {
+            // 会话资源写入（例如后台脚本更新世界书）会推进 session.revision，但不改变消息/变量本身。
+            // 遇到 invalid_state / conflict 时拉取最新快照，确认未冲突后用新 revision 重试。
+            if ((error?.code !== 'invalid_state' && error?.code !== 'conflict') || attempt >= 4) throw error;
+            const fresh = await request('state.read', {});
+            live();
+            if (!fresh || fresh.unchanged || !Number.isSafeInteger(fresh.revision)) throw error;
+            const next = snapshotFrom(shared.snapshot, fresh);
+            if (regresses(shared.snapshot, next) || !matchesScope(pin, next)) throw error;
+            if (variable) {
+              const key = change.scopeId ? `${change.scope}:${change.scopeId}` : change.scope;
+              const latestScopeRev = next.scopeRevisions?.[key];
+              if (latestScopeRev !== undefined && change.expectedScopeRevision !== latestScopeRev) throw error;
+              if (change.scope === 'preset' && change.expectedPresetCatalogRevision !== next.presetCatalogRevision) throw error;
+            } else if (JSON.stringify(next.messages) !== JSON.stringify(shared.snapshot.messages)) {
+              throw error;
+            }
+            accept(next, variable && change.scope === 'preset');
+            expectedRevision = next.revision;
+          }
+        }
         live();
         if (!matchesScope(pin, shared.snapshot)) fail('conflict');
         if (!receipt?.snapshot || receipt.revision !== receipt.snapshot.revision) fail('invalid_response');
         const next = snapshotFrom(shared.snapshot, receipt.snapshot);
-        if (regresses(shared.snapshot, next) || !matchesScope(pin, next)) fail('conflict');
-        accept(next, variable && change.scope === 'preset');
+        if (!matchesScope(pin, next)) fail('conflict');
+        // 提交已在宿主成功；若并发的 state.read 已把共享快照推进到更新修订，保留更新后的快照，不把成功提交判为冲突。
+        const effective = regresses(shared.snapshot, next) ? shared.snapshot : next;
+        if (effective === next) accept(next, variable && change.scope === 'preset');
         // 发起者先由其自己的回执队列落地，再向其他帧广播，不能用同修订覆盖乐观草稿。
         const failures = [];
         for (const member of [...shared.owners]) {
@@ -139,9 +167,11 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
           }
         }
         for (const error of failures) console.error('[TavernHelper state delivery]', error);
-        return {...receipt, revision: next.revision, snapshot: clone(next)};
+        return {...receipt, revision: effective.revision, snapshot: clone(effective)};
       });
-      shared.tail = result.catch(error => { if (matchesScope(pin, shared.snapshot)) shared.fault = error; });
+      shared.tail = result.catch(error => {
+        if (error?.code !== 'conflict' && matchesScope(pin, shared.snapshot)) shared.fault = error;
+      });
       return result;
     },
     async flush() { live(); await shared.tail; live(); if (shared.fault) throw shared.fault; },

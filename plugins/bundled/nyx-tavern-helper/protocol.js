@@ -24,9 +24,15 @@ export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
 }
 export function decodeDocument(value) {
   if (!Array.isArray(value) && !(value instanceof Uint8Array)) return value;
-  if (Array.isArray(value) && value.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) fail('invalid_response');
+  if (Array.isArray(value) && value.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
+    console.error('[nyx-plugin] decodeDocument non-byte array len=' + value.length + ' head=' + typeof value[0]);
+    fail('invalid_response');
+  }
   try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); }
-  catch (_) { fail('invalid_response'); }
+  catch (error) {
+    console.error('[nyx-plugin] decodeDocument json failed len=' + value.length + ' error=' + (error?.message ?? error));
+    fail('invalid_response');
+  }
 }
 export const documentBytes = value => new TextEncoder().encode(JSON.stringify(value));
 export function requestContext(request, signal, isLive) {

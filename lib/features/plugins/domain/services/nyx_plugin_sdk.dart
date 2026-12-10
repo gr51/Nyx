@@ -656,6 +656,14 @@ abstract interface class NyxPluginDetailedGenerationPorts {
   );
 }
 
+abstract interface class NyxPluginSessionGenerationPorts {
+  Future<String?> requestSession(
+    NyxPluginAccess access,
+    String prompt, {
+    int? maxChatHistory,
+  });
+}
+
 final class NyxPluginCancellationToken {
   final Completer<void> _cancelled = Completer<void>();
   final _listeners = <void Function()>{};
@@ -1816,6 +1824,24 @@ final class NyxPluginGeneration {
   final NyxPluginAccess _access;
   final NyxPluginHostPorts _ports;
   final Future<String?> Function(String prompt) request;
+  Future<String?> requestSession(
+    String prompt, {
+    int? maxChatHistory,
+  }) async {
+    _require();
+    if (maxChatHistory != null && maxChatHistory < 0) {
+      throw ArgumentError.value(maxChatHistory, 'maxChatHistory', '历史消息上限不能为负数');
+    }
+    final ports = _ports;
+    if (ports is NyxPluginSessionGenerationPorts) {
+      return (ports as NyxPluginSessionGenerationPorts).requestSession(
+        _access,
+        prompt,
+        maxChatHistory: maxChatHistory,
+      );
+    }
+    return request(prompt);
+  }
   NyxPluginRawGenerationPorts get _raw => _ports is NyxPluginRawGenerationPorts
       ? _ports as NyxPluginRawGenerationPorts
       : throw UnsupportedError('宿主尚未提供 raw generation 能力');

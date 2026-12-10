@@ -37,6 +37,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       if (shellNodes.has(node) || node === shellRoot || node.contains(shellRoot)) continue;
       try { node.remove(); } catch (_) {}
     }
+    floatingDockHeight = 0;
   };
   let stopped = false;
   // 安装结果由可信原生配置给出；对象缺失或发送失败不能降级为第二条通道。
@@ -193,35 +194,34 @@ ${compatibilityScriptHost}
   window.addEventListener('scroll', onScroll, {passive: true});
   // 父 surface 上由作者挂载的模态面板可能拥有独立滚动区；变化后重新报告给 Flutter，
   // 让卡片手势交给 WebView，而不是被外层聊天列表抢走。
-  let visibleTop = 0, visibleHeight = viewport, parentScroll = false;
+  let visibleTop = 0, visibleHeight = viewport, parentScroll = false, floatingDockHeight = 0;
   const overlayFrames = new WeakSet(), floatingControls = new WeakMap();
-  const overlaps = (a, b, gap = 8) => a.left < b.right + gap && a.right > b.left - gap &&
-    a.top < b.bottom + gap && a.bottom > b.top - gap;
-  // 父页浮动入口不能遮住楼层内的表单导航；只移动小型 fixed 控件，不改作者的全屏面板或消息布局。
+  const insideOverlay = node => {
+    for (let current = node; current && current !== document.body; current = current.parentElement) {
+      if (overlayFrames.has(current)) return true;
+    }
+    return false;
+  };
+  // 父页小型 fixed 浮动入口统一停靠到消息帧下方的预留带中，不遮挡楼层正文，也不改动全屏弹层。
   const fitFloatingControls = () => {
-    const protectedRects = [], selector = 'button,input,textarea,select,a[href],[role="button"]';
+    const selector = 'button,input,textarea,select,a[href],[role="button"]';
+    let contentBottom = 0;
     for (const slot of slots.values()) {
       if (!slot.loaded || !slot.frame || slot.background) continue;
-      try {
-        const frame = slot.frame, doc = frame.contentDocument, win = frame.contentWindow;
-        if (!doc || !win) continue;
-        const box = frame.getBoundingClientRect(), ratio = box.width / (win.innerWidth || box.width);
-        for (const node of Array.from(doc.querySelectorAll(selector)).slice(0, 256)) {
-          const style = win.getComputedStyle(node), rect = node.getBoundingClientRect();
-          if (!rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none') continue;
-          const mapped = {left: box.left + rect.left * ratio, right: box.left + rect.right * ratio,
-            top: box.top + rect.top * ratio, bottom: box.top + rect.bottom * ratio};
-          if (mapped.bottom > visibleTop && mapped.top < visibleTop + visibleHeight) protectedRects.push(mapped);
-        }
-      } catch (_) { /* 已撤销文档不参与布局，也不复活其控件。 */ }
+      const box = slot.frame.getBoundingClientRect();
+      if (box.bottom > contentBottom) contentBottom = box.bottom;
     }
-    const candidates = [];
+    const candidates = [], seen = new Set();
     for (const root of topLevelNodes()) {
-      if (shellNodes.has(root) || root === shellRoot || root.contains(shellRoot)) continue;
-      if (root.matches(selector)) candidates.push(root);
-      candidates.push(...Array.from(root.querySelectorAll(selector)).slice(0, 64));
+      if (shellNodes.has(root) || root === shellRoot || root.contains(shellRoot) || overlayFrames.has(root)) continue;
+      if (root.matches(selector) && !seen.has(root)) { seen.add(root); candidates.push(root); }
+      for (const child of Array.from(root.querySelectorAll(selector)).slice(0, 64)) {
+        if (!seen.has(child)) { seen.add(child); candidates.push(child); }
+      }
     }
+    const dockItems = [];
     for (const node of candidates.slice(0, 64)) {
+      if (insideOverlay(node) || node.getAttribute('aria-hidden') === 'true') continue;
       const style = getComputedStyle(node), rect = node.getBoundingClientRect();
       if (style.position !== 'fixed' || style.display === 'none' || style.visibility === 'hidden' ||
           !rect.width || !rect.height || rect.width > innerWidth * 0.6 || rect.height > visibleHeight * 0.25) continue;
@@ -229,30 +229,49 @@ ${compatibilityScriptHost}
       // 独立 translate 不覆盖作者的 transform 动画、拖拽 top/left 或 CSS 定位规则。
       if (!saved) {
         if (style.translate && style.translate !== 'none') continue;
-        saved = {value: node.style.getPropertyValue('translate'), priority: node.style.getPropertyPriority('translate'), delta: 0, applied: ''};
+        saved = {value: node.style.getPropertyValue('translate'), priority: node.style.getPropertyPriority('translate'), dx: 0, dy: 0, applied: ''};
         floatingControls.set(node, saved);
-      } else if (saved.delta && node.style.getPropertyValue('translate') !== saved.applied) {
+      } else if ((saved.dx || saved.dy) && node.style.getPropertyValue('translate') !== saved.applied) {
         floatingControls.delete(node); continue; // 作者主动改变了 translate，交还控制权。
       }
-      const base = {left: rect.left, right: rect.right, top: rect.top - saved.delta, bottom: rect.bottom - saved.delta};
-      let delta = 0;
-      if (protectedRects.some(other => overlaps(base, other))) {
-        const offsets = protectedRects.flatMap(other => [other.top - 8 - base.bottom, other.bottom + 8 - base.top]);
-        offsets.push(visibleTop + 4 - base.top, visibleTop + visibleHeight - 4 - base.bottom);
-        const safe = offsets.filter(value => {
-          const moved = {...base, top: base.top + value, bottom: base.bottom + value};
-          return moved.top >= visibleTop + 4 && moved.bottom <= visibleTop + visibleHeight - 4 &&
-            !protectedRects.some(other => overlaps(moved, other, 7));
-        }).sort((a, b) => Math.abs(a) - Math.abs(b));
-        if (safe.length) delta = safe[0];
+      dockItems.push({node, rect, saved});
+    }
+    const nextDockHeight = dockItems.length && contentBottom > 0
+      ? Math.ceil(Math.max(...dockItems.map(item => item.rect.height))) + 16
+      : 0;
+    if (nextDockHeight !== floatingDockHeight) {
+      floatingDockHeight = nextDockHeight;
+      dirty = true;
+    }
+    if (!nextDockHeight) return;
+    const maxH = nextDockHeight - 16;
+    const placed = [];
+    for (const {node, rect, saved} of dockItems) {
+      const base = {
+        left: rect.left - saved.dx,
+        right: rect.right - saved.dx,
+        top: rect.top - saved.dy,
+        bottom: rect.bottom - saved.dy,
+      };
+      const targetTop = contentBottom + 8 + Math.round((maxH - rect.height) / 2);
+      const dy = Math.round(targetTop - base.top);
+      let dx = 0;
+      for (const other of placed) {
+        const curLeft = base.left + dx, curRight = base.right + dx;
+        if (curLeft < other.right + 8 && curRight > other.left - 8) {
+          const shiftRight = other.right + 8 - base.left;
+          const shiftLeft = other.left - 8 - base.right;
+          if (base.left + shiftRight + rect.width <= innerWidth - 8) dx = Math.round(shiftRight);
+          else if (base.left + shiftLeft >= 8) dx = Math.round(shiftLeft);
+        }
       }
-      if (delta !== saved.delta) {
-        if (delta) node.style.setProperty('translate', '0px ' + delta + 'px', 'important');
+      if (dx !== saved.dx || dy !== saved.dy) {
+        if (dx || dy) node.style.setProperty('translate', dx + 'px ' + dy + 'px', 'important');
         else if (saved.value) node.style.setProperty('translate', saved.value, saved.priority);
         else node.style.removeProperty('translate');
-        saved.delta = delta; saved.applied = node.style.getPropertyValue('translate');
+        saved.dx = dx; saved.dy = dy; saved.applied = node.style.getPropertyValue('translate');
       }
-      protectedRects.push({...base, top: base.top + delta, bottom: base.bottom + delta});
+      placed.push({left: base.left + dx, right: base.right + dx, top: base.top + dy, bottom: base.bottom + dy});
     }
   };
   const fitSurfaceOverlays = bounds => {
@@ -717,10 +736,16 @@ ${compatibilityBackgroundHost}
         if (nextParentScroll !== parentScroll) { parentScroll = nextParentScroll; dirty = true; }
         const action = scriptsEnabled ? null : takeCardAction();
         if (!dirty && !action) return null;
-        const frames = dirty ? frameOrder.map(id => slots.get(id)).filter(Boolean).map(slot => ({
+        const orderedSlots = dirty ? frameOrder.map(id => slots.get(id)).filter(Boolean) : [];
+        let lastVisibleId = null;
+        for (const slot of orderedSlots) {
+          if (!slot.background && (slot.loaded || !scriptsEnabled)) lastVisibleId = slot.id;
+        }
+        const frames = dirty ? orderedSlots.map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues),
           interactiveScroll: parentScroll || slot.interactiveScroll === true,
-          ...(slot.loaded || !scriptsEnabled ? {height: slot.height} : {}),
+          ...(slot.loaded || !scriptsEnabled
+            ? {height: slot.height + (slot.id === lastVisibleId ? floatingDockHeight : 0)} : {}),
           ...(slot.reloadRequested && !slot.reloadReported && Number.isSafeInteger(slot.mount)
             ? {reloadMount: slot.mount} : {})
         })) : null;

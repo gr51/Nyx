@@ -139,6 +139,7 @@ final class ChatNativePluginHost
         NyxPluginPromptLedgerPorts,
         NyxPluginRawGenerationPorts,
         NyxPluginDetailedGenerationPorts,
+        NyxPluginSessionGenerationPorts,
         NyxPluginInteractionPorts,
         NyxPluginResourcePorts,
         NyxPluginResourceAvailabilityPorts,
@@ -1083,7 +1084,6 @@ final class ChatNativePluginHost
       current: () {
         _check(access);
         return model.isSettingsCurrent(token) &&
-            model.currentSession!.revision == revision &&
             (policy == null ||
                 model.pluginGenerationPolicy?.sameSnapshot(policy) == true) &&
             ((lease.started && raw == null) || model.canChangeModel) &&
@@ -1365,19 +1365,28 @@ final class ChatNativePluginHost
         ? repository as CharacterDocumentRepository
         : null;
     final rows = <Map<String, Object?>>[];
-    for (final item in items) {
-      final stat = documents?.readCardDocumentStat(item.id);
-      final documentStat = stat == null ? null : await stat;
-      rows.add({
-        'id': item.id,
-        'name': item.name,
-        'avatarPath': item.portraitPath == null
-            ? null
-            : 'nyx-asset://characters/${item.id}/portrait.png',
-        'documentRevision': documentStat == null
-            ? null
-            : '${documentStat.length}:${documentStat.modifiedMicros}',
-      });
+    const batchSize = 4;
+    for (var start = 0; start < items.length; start += batchSize) {
+      final slice = items.skip(start).take(batchSize);
+      rows.addAll(
+        await Future.wait(
+          slice.map((item) async {
+            final documentStat = documents == null
+                ? null
+                : await documents.readCardDocumentStat(item.id);
+            return <String, Object?>{
+              'id': item.id,
+              'name': item.name,
+              'avatarPath': item.portraitPath == null
+                  ? null
+                  : 'nyx-asset://characters/${item.id}/portrait.png',
+              'documentRevision': documentStat == null
+                  ? null
+                  : '${documentStat.length}:${documentStat.modifiedMicros}',
+            };
+          }),
+        ),
+      );
     }
     _check(access);
     return List.unmodifiable(rows);
@@ -2095,7 +2104,15 @@ final class ChatNativePluginHost
   }
 
   @override
-  Future<String?> generate(NyxPluginAccess access, String prompt) async {
+  Future<String?> generate(NyxPluginAccess access, String prompt) =>
+      requestSession(access, prompt);
+
+  @override
+  Future<String?> requestSession(
+    NyxPluginAccess access,
+    String prompt, {
+    int? maxChatHistory,
+  }) async {
     _require(access, 'chat.generate');
     final lease = _openGeneration(access);
     try {
@@ -2147,6 +2164,7 @@ final class ChatNativePluginHost
               token: lease.token,
               expectedRevision: lease.revision,
               input: prompt,
+              maxChatHistory: maxChatHistory,
               isRendererCurrent: () => authorization.isCurrent,
             )
           : grant == null
@@ -2157,9 +2175,7 @@ final class ChatNativePluginHost
               grant: grant,
               expectedRevision: lease.revision,
               input: prompt,
-              rawMessages: [
-                ChatMessage(role: ChatMessageRole.user, content: prompt),
-              ],
+              maxChatHistory: maxChatHistory,
               isRendererCurrent: () => authorization.isCurrent,
             );
       if (operation == null) throw StateError('当前会话暂时无法生成');

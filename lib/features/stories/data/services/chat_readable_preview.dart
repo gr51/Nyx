@@ -85,15 +85,36 @@ Iterable<({int start, int end})> _cardFences(
 }
 
 /// 折叠完整 HTML 与明确的卡片片段，不改变围栏外正文及原始消息。
-String readableInlineCardText(String source) =>
-    _readableCharacterCardText(source, '')
+String readableInlineCardText(String source) {
+  final stripped = _readableCharacterCardText(source, '');
+  // 裸 HTML 片段（例如正则输出的 `<div style=...><details>...</details></div><style>...</style>`）
+  // 整条消息已由前端沙箱 WebView 渲染时，不再在上方重复渲染一份 Flutter 文本。
+  if (stripped == source &&
+      source.contains('<') &&
+      !source.contains('```') &&
+      !source.contains('~~~')) {
+    try {
+      if (detectFrontendDocuments(source, extractFromMessage: true)
+          .isNotEmpty) {
+        return '';
+      }
+    } on SandboxException {
+      // 超限消息保留原文。
+    }
+  }
+  return stripped
+      .replaceAll(_comment, '')
+      .replaceAll(_control, '')
+      .replaceAll(_markers, '')
+      .trim();
+}
+
+String readableCharacterCardText(String source) =>
+    _readableCharacterCardText(source, embeddedCardText)
         .replaceAll(_comment, '')
         .replaceAll(_control, '')
         .replaceAll(_markers, '')
         .trim();
-
-String readableCharacterCardText(String source) =>
-    _readableCharacterCardText(source, embeddedCardText);
 
 String _readableCharacterCardText(String source, String replacement) {
   if (!source.contains('<')) return source;

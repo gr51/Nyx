@@ -68,8 +68,10 @@ function installRuntime(seed, factories, version) {
   };
   const state = factories.state({seed: coordinator.seed, request: coordinator.request, check, fail, clone, publish});
   coordinator.bind(state.updateSnapshot);
+  let apiRef = null;
   // 作者脚本按原生酒馆习惯读取 SillyTavern.getContext() 或调用 swipe 原语；门面装在脚本帧与兼容父页。
-  factories.st({readSnapshot: state.readSnapshot, request, check, fail}).install();
+  const stCompat = factories.st({readSnapshot: state.readSnapshot, request, check, fail, getApi: () => apiRef});
+  stCompat.install();
   const documentRuntime = factories.document({readSnapshot: state.readSnapshot});
   const scripts = factories.scripts({check, fail, clone, request, readSnapshot: state.readSnapshot, mergeSnapshot: state.mergeSnapshot});
   const resources = factories.resources({check, fail, clone, request, readSnapshot: state.readSnapshot,
@@ -166,13 +168,28 @@ function installRuntime(seed, factories, version) {
     closed = true;
     window.removeEventListener('pagehide', close); window.removeEventListener('unload', close);
   };
+  const stateSignature = value => value == null ? null : [
+    value.revision,
+    value.eventCursor,
+    value.presetCatalogRevision,
+    value.context?.sessionId,
+    value.context?.characterId,
+    value.context?.composer?.draftRevision,
+    value.context?.generation?.busy,
+    value.context?.generation?.completedSerial,
+  ].join(':');
   async function refresh() {
     if (closed || refreshing) return;
     refreshing = true;
     let stage = 'state.read';
     try {
-      // state.read 已携带当前脚本树；资源正文按修订增量合并，不再重复拉取脚本快照。
-      const snapshot = await request('state.read'); check(); coordinator.update(snapshot);
+      // state.read 已携带当前脚本树；无变化时只返回轻量标记，避免重复搬运整份会话快照。
+      const sig = stateSignature(state.readSnapshot());
+      const snapshot = await request('state.read', sig ? {signature: sig} : {}); check();
+      if (!snapshot?.unchanged) {
+        coordinator.update(snapshot);
+        stCompat.syncComposerDraft(snapshot?.context?.composer?.text);
+      }
       stage = 'resource.snapshot';
       const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
       check(); if (!resource?.unchanged) state.mergeSnapshot({resources: resource});
@@ -184,6 +201,7 @@ function installRuntime(seed, factories, version) {
       }
     } finally { refreshing = false; if (!closed) timer = setTimeout(refresh, 1500); }
   }
+  apiRef = api;
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
   window.Nyx = Object.freeze({apiVersion: '1.0.0', call: request, flush, supports: method => !closed &&
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',

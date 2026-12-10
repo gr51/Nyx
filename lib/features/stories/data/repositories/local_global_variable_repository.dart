@@ -1,4 +1,5 @@
 // 持久化全局变量的 CAS 写穿、幂等回执和有界日志，重启从已发布文件回放。
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../../domain/models/chat_session_failure.dart';
@@ -22,13 +23,36 @@ final class LocalGlobalVariableRepository implements GlobalVariableRepository {
   const LocalGlobalVariableRepository({this.fileStore = const VariableFileStore()});
 
   final VariableFileStore fileStore;
+  static final _cache = <String, ({int? length, int? modifiedMicros, VariableSnapshot snapshot})>{};
+
+  static void invalidateAfterRestore() => _cache.clear();
 
   @override
   Future<VariableSnapshot> load() => _guard(ChatSessionFailureKind.load, () =>
       fileStore.exclusive((file) async {
+        final stat = await file.stat();
+        final key = file.path;
+        if (stat.type == FileSystemEntityType.file) {
+          final cached = _cache[key];
+          if (cached != null &&
+              cached.length == stat.size &&
+              cached.modifiedMicros == stat.modified.microsecondsSinceEpoch) {
+            return cached.snapshot;
+          }
+        }
         final bytes = await fileStore.read(file);
-        return (bytes == null ? GlobalVariableDocument.empty() :
+        final snapshot = (bytes == null ? GlobalVariableDocument.empty() :
             GlobalVariableMapper.decode(bytes)).snapshot;
+        if (stat.type == FileSystemEntityType.file) {
+          _cache[key] = (
+            length: stat.size,
+            modifiedMicros: stat.modified.microsecondsSinceEpoch,
+            snapshot: snapshot,
+          );
+        } else {
+          _cache.remove(key);
+        }
+        return snapshot;
       }));
 
   @override
@@ -85,6 +109,7 @@ final class LocalGlobalVariableRepository implements GlobalVariableRepository {
         return null;
       }
       final published = await fileStore.publish(pending, file, () => lease.isActive);
+      if (published) _cache.remove(file.path);
       return published ? next.revision : null;
     });
   });

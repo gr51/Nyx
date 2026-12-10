@@ -76,9 +76,14 @@ final class LocalCharacterRepository
   // 目录列举与插件文档读取会反复解码同一张卡；按文档和头像的文件状态复用已解析结果。
   static final _readCardCache = <String, _CardCacheEntry>{};
   static final _publicDataCache = <String, _PublicDataCacheEntry>{};
+  static final _variableSnapshotCache =
+      <String, _VariableSnapshotCacheEntry>{};
 
   /// Backup publication replaces files outside this repository's write path.
-  static void invalidateAfterRestore() => _publicDataCache.clear();
+  static void invalidateAfterRestore() {
+    _publicDataCache.clear();
+    _variableSnapshotCache.clear();
+  }
   bool _validId(String id) =>
       _importId.stringMatch(id) == id || _createdId.stringMatch(id) == id;
   final Future<Directory> Function() _documentsDirectory;
@@ -93,10 +98,45 @@ final class LocalCharacterRepository
       characterId: characterId,
       transaction: <T>(CharacterVariableAction<T> action) =>
           _variableTransaction(characterId, action),
+      cachedLoad: () => _readVariableSnapshotCached(characterId),
     );
     await owner.load();
     return owner;
   }
+
+  Future<({String generation, VariableSnapshot snapshot})?>
+  _readVariableSnapshotCached(String id) => _exclusive(id, (directory) async {
+    if (await _type(directory) != FileSystemEntityType.directory ||
+        (await _removalState(directory))?.single == 49) {
+      _variableSnapshotCache.remove(directory.path);
+      return null;
+    }
+    final stat = await _document(directory).stat();
+    if (stat.type != FileSystemEntityType.file) {
+      _variableSnapshotCache.remove(directory.path);
+      return null;
+    }
+    final key = directory.path;
+    final cached = _variableSnapshotCache[key];
+    if (cached != null &&
+        cached.size == stat.size &&
+        cached.modifiedMicros == stat.modified.microsecondsSinceEpoch) {
+      return (generation: cached.generation, snapshot: cached.snapshot);
+    }
+    final source = await _storage(directory).read();
+    if (source == null) return null;
+    final document = CharacterVariableDocument.decode(source, id);
+    if (_variableSnapshotCache.length >= 32) {
+      _variableSnapshotCache.remove(_variableSnapshotCache.keys.first);
+    }
+    _variableSnapshotCache[key] = _VariableSnapshotCacheEntry(
+      size: stat.size,
+      modifiedMicros: stat.modified.microsecondsSinceEpoch,
+      generation: document.generation,
+      snapshot: document.snapshot,
+    );
+    return (generation: document.generation, snapshot: document.snapshot);
+  });
 
   Future<T> _variableTransaction<T>(
     String id,
@@ -140,6 +180,8 @@ final class LocalCharacterRepository
       // No awaited preparation between the lease check and rename submission.
       if (!canCommit()) return false;
       await pending.rename(_document(directory).path);
+      _variableSnapshotCache.remove(directory.path);
+      _publicDataCache.remove(directory.path);
       return true;
     } finally {
       if (await _type(staging) == FileSystemEntityType.directory) {
@@ -1566,23 +1608,30 @@ final class LocalCharacterRepository
   Future<List<CharacterCard>> loadImported() async {
     final root = await _root();
     if (!await root.exists()) return const [];
-    final cards = <CharacterCard>[];
+    final ids = <String>[];
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final id = entity.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-      if (!_validId(id)) continue;
-      try {
-        await withAvailableImported(id, cards.add);
-      } on CharacterImportException {
-        continue;
-      } on DocumentTooLargeException {
-        continue;
-      } on FileSystemException {
-        continue;
-      } on FormatException {
-        continue;
-      }
+      if (_validId(id)) ids.add(id);
     }
+    final loaded = await Future.wait(
+      ids.map((id) async {
+        CharacterCard? found;
+        try {
+          await withAvailableImported(id, (card) => found = card);
+          return found;
+        } on CharacterImportException {
+          return null;
+        } on DocumentTooLargeException {
+          return null;
+        } on FileSystemException {
+          return null;
+        } on FormatException {
+          return null;
+        }
+      }),
+    );
+    final cards = <CharacterCard>[for (final card in loaded) ?card];
     cards.sort((a, b) {
       final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
       return order == 0 ? a.id.compareTo(b.id) : order;
@@ -1902,6 +1951,19 @@ final class _PublicDataCacheEntry {
   final int size;
   final int modifiedMicros;
   final Map<String, Object?> data;
+}
+
+final class _VariableSnapshotCacheEntry {
+  const _VariableSnapshotCacheEntry({
+    required this.size,
+    required this.modifiedMicros,
+    required this.generation,
+    required this.snapshot,
+  });
+  final int size;
+  final int modifiedMicros;
+  final String generation;
+  final VariableSnapshot snapshot;
 }
 
 /// 在独立 isolate 中提取公开数据。闭包必须是顶层函数的局部闭包，

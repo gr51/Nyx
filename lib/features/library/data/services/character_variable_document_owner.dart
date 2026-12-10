@@ -28,18 +28,33 @@ final class CharacterVariableDocumentOwner implements VariableDocumentOwner {
   CharacterVariableDocumentOwner({
     required this.characterId,
     required this._transaction,
+    this.cachedLoad,
   }) {
     VariableAddress.validateId(characterId);
   }
 
   final String characterId;
   final CharacterVariableTransaction _transaction;
+  final Future<({String generation, VariableSnapshot snapshot})?> Function()?
+  cachedLoad;
   String? _generation;
   bool _loaded = false;
 
   @override
   Future<VariableSnapshot> load() async {
     try {
+      final fast = cachedLoad;
+      if (fast != null) {
+        final hit = await fast();
+        if (hit != null) {
+          if (_loaded && hit.generation != _generation) {
+            throw const ChatSessionFailure(ChatSessionFailureKind.load);
+          }
+          _generation = hit.generation;
+          _loaded = true;
+          return hit.snapshot;
+        }
+      }
       return await _transaction((source, _) async {
         if (source == null) {
           throw const ChatSessionFailure(ChatSessionFailureKind.load);

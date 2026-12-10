@@ -251,7 +251,13 @@ CharacterCard _mapCard(
   final extensions = native ? null : fields['extensions'];
   final requiresTavernCompatibility =
       declaredRuntime == CharacterCardRuntimeProtocol.tavernCompatibility.name ||
-      _requiresTavernCompatibility(extensions);
+      (!native &&
+          (_requiresTavernCompatibility(extensions) ||
+              _hasEmbeddedScripts(
+                extensions,
+                opening: opening,
+                greetings: greetings,
+              )));
   return CharacterCard(
     id: id,
     name: name,

@@ -313,14 +313,14 @@ final class AndroidWebHostAdapter
     }
     final remaining = raw['remainingTimeoutMs'];
     if (remaining != null &&
-        (remaining is! int || remaining <= 0 || remaining > 30000)) {
+        (remaining is! int || remaining <= 0 || remaining > 180000)) {
       throw const WebHostException('timeout');
     }
     _documents[message.document.frameId] = message.document;
     final lease = AndroidWebHostMessageLease(
       document: message.document,
       request: request,
-      timeout: Duration(milliseconds: remaining is int ? remaining : 29000),
+      timeout: Duration(milliseconds: remaining is int ? remaining : 179000),
       isCurrent: () =>
           _accepting &&
           identical(_messageHandler, handler) &&
