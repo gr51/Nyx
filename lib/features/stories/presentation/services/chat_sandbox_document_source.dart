@@ -11,14 +11,24 @@ import 'package:nyx/features/stories/presentation/view_models/chat_display_text.
 typedef ChatSandboxDocumentProjection = ({
   String? messageKey,
   String? messageId,
+  bool mvuHit,
   SandboxProjection projection,
 });
+
+/// 协议常量只决定是否需要插件表面，不解释作者自定义标签或变量指令。
+bool chatMessageHasMvuMarkers(String text) => _mvuMarkers.hasMatch(text);
+
+final _mvuMarkers = RegExp(
+  r'<StatusPlaceHolderImpl/>|<UpdateVariable>|</UpdateVariable>',
+  caseSensitive: false,
+);
 
 /// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
 ChatSandboxDocumentProjection projectChatSandboxDocuments(
   ChatSession session, {
   ChatDisplayText? display,
 }) {
+  final mvuHit = _latestMvuHit(session);
   for (final turn in session.turns.reversed) {
     if (turn.assistantVisibility != ChatMessageVisibility.visible ||
         turn.status == ChatTurnStatus.generating) {
@@ -32,7 +42,14 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       display: display,
       turn: turn,
     );
-    if (projection != null) return projection;
+    if (projection != null) {
+      return (
+        messageKey: projection.messageKey,
+        messageId: projection.messageId,
+        mvuHit: mvuHit,
+        projection: projection.projection,
+      );
+    }
   }
 
   if (session.openingVisibility == ChatMessageVisibility.visible) {
@@ -43,14 +60,32 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       session.openingText,
       display: display,
     );
-    if (projection != null) return projection;
+    if (projection != null) {
+      return (
+        messageKey: projection.messageKey,
+        messageId: projection.messageId,
+        mvuHit: mvuHit,
+        projection: projection.projection,
+      );
+    }
   }
 
   return (
     messageKey: null,
     messageId: null,
+    mvuHit: mvuHit,
     projection: SandboxProjection(messages: const [], renderDepth: 1),
   );
+}
+
+/// 变量指令取最新可见回复，用于判断是否继续沿用对话文档表面。
+bool _latestMvuHit(ChatSession session) {
+  for (final turn in session.turns.reversed) {
+    if (turn.assistantVisibility != ChatMessageVisibility.visible) continue;
+    return chatMessageHasMvuMarkers(turn.assistantText);
+  }
+  return session.openingVisibility == ChatMessageVisibility.visible &&
+      chatMessageHasMvuMarkers(session.openingText);
 }
 
 ChatSandboxDocumentProjection? _projectMessage(
@@ -60,10 +95,14 @@ ChatSandboxDocumentProjection? _projectMessage(
   ChatDisplayText? display,
   ChatTurn? turn,
 }) {
-  final text = display?.of(key, rawText, sessionId: session.id) ?? rawText;
-  if (!text.contains('<')) return null;
+  final displayedText =
+      display?.of(key, rawText, sessionId: session.id) ?? rawText;
+  if (!displayedText.contains('<')) return null;
 
-  final documents = detectFrontendDocuments(text, extractFromMessage: true);
+  final documents = detectFrontendDocuments(
+    displayedText,
+    extractFromMessage: true,
+  );
   if (documents.isEmpty) return null;
   final stream = session.messageStream;
   final messageId = turn == null
@@ -79,12 +118,13 @@ ChatSandboxDocumentProjection? _projectMessage(
     id: base64Url.encode(utf8.encode(key)).replaceAll('=', ''),
     selection: swipe,
     messageIndex: index,
-    text: documents.first,
+    text: displayedText,
     documents: documents,
   );
   return (
     messageKey: key,
     messageId: messageId,
+    mvuHit: false,
     projection: SandboxProjection(messages: [message], renderDepth: 1),
   );
 }

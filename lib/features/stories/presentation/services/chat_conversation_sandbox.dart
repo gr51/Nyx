@@ -1,7 +1,9 @@
 // 将已授权的会话文档挂到插件沙箱，按需在消息楼层和离屏位置之间移动。
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/takeover_debug.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_failure.dart';
@@ -125,10 +127,42 @@ final class _ChatConversationSandboxState
         _invalidDocument != invalid ||
         _document?.messageKey != next?.messageKey ||
         _document?.messageId != next?.messageId ||
+        _document?.mvuHit != next?.mvuHit ||
         (next != null && _document?.projection.sameAs(next.projection) != true);
     _invalidDocument = invalid;
-    if (changed) _document = next;
+    if (changed) {
+      _document = next;
+      _writeProjectionDebug(next, invalid);
+    }
     return changed;
+  }
+
+  void _writeProjectionDebug(
+    ChatSandboxDocumentProjection? projection,
+    bool invalid,
+  ) {
+    if (!kDebugMode) return;
+    final message = projection?.projection.messages.firstOrNull;
+    unawaited(
+      writeTakeoverDebug({
+        'messageKey': projection?.messageKey,
+        'mvuHit': projection?.mvuHit ?? false,
+        'request': {
+          'messageId': projection?.messageId,
+          'textLength': message?.text.length,
+          'documentCount': message?.documents?.length ?? 0,
+          'backgroundScriptIds': [
+            for (final script in widget.document.backgroundScripts) script.id,
+          ],
+          'authorized': _authorized,
+        },
+        'result': {
+          'projected': projection?.messageKey != null,
+          'frameCount': projection?.projection.frames.length ?? 0,
+          'invalid': invalid,
+        },
+      }, name: 'nyx-message-surface-debug.json'),
+    );
   }
 
   Future<SandboxAssets?> _load() async {
@@ -190,6 +224,7 @@ final class _ChatConversationSandboxState
 
   void _slotChanged(String key, Object owner, bool attached) {
     if (!mounted) return;
+    if (kDebugMode) debugPrint('[NyxConversationSandbox] slot changed key=$key attached=$attached doc=${_document?.messageKey}');
     if (attached && _document?.messageKey == key) {
       setState(() => _slot = (key, owner));
     } else if (identical(_slot?.$2, owner)) {
@@ -305,8 +340,19 @@ final class _ChatConversationSandboxState
                     for (final message in document.projection.messages)
                       message.id: messageId,
                 },
-                isFrameCurrent: (frame) =>
-                    identical(_document, document) && _ownsFrame(frame),
+                isFrameCurrent: (frame) {
+                  final same = identical(_document, document);
+                  final owns = _ownsFrame(frame);
+                  if (kDebugMode && !(same && owns)) {
+                    debugPrint(
+                      '[NyxConversationSandbox] frame stale same=$same owns=$owns '
+                      'current=$_current slot=${_slot?.$1} '
+                      'doc=${_document?.messageKey} '
+                      'msg=${frame.messageId}/${frame.messageIndex}',
+                    );
+                  }
+                  return same && owns;
+                },
                 onFailureChanged: (failed) =>
                     _sandboxFailureChanged(sandboxKey, failed),
               );
@@ -329,6 +375,13 @@ final class _ChatConversationSandboxState
             !snapshot.hasError &&
             resources != null &&
             _current;
+        if (kDebugMode) {
+          debugPrint('[NyxConversationSandbox] build key=$messageKey inline=$inline '
+              'authorized=$authorized hasDoc=${document != null} resources=${resources != null} '
+              'state=${snapshot.connectionState} err=${snapshot.hasError} current=$_current '
+              'slot=${_slot?.$1} mountedInline=$mountedInline canMount=$canMountInline '
+              'bg=${widget.document.backgroundScripts.length}');
+        }
         final inlineAction = canMountInline ? null : action;
         final binding = (
           sessionId: session?.id,

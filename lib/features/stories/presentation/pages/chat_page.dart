@@ -1,5 +1,6 @@
 // 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
@@ -266,6 +267,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Map<String, String> _presetNames = const {};
   StreamSubscription<void>? _presetChanges;
   ChatNativePluginHost? _nativePluginHost;
+  bool _rebuildingNativePluginHost = false;
+  Future<void> _nativePluginRehostDebugWrites = Future<void>.value();
   BuildContext? _interactionContext;
   late final _pluginInteractions = FlutterPluginInteractionService(
     context: () => _interactionContext ?? context,
@@ -1480,14 +1483,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  void _syncNativePluginHost() {
+  ChatNativePluginHost? _syncNativePluginHost({
+    bool forceRecreate = false,
+    ChatSession? expectedSession,
+    List<ChatNativePluginRegistration>? pluginSnapshot,
+    int rehostAttempt = 0,
+  }) {
+    if (_rebuildingNativePluginHost) return _nativePluginHost;
     final model = _model;
     final session = model?.currentSession;
     final sessionId = session?.id;
     final states = widget.pluginStateRepository;
     final tables = widget.tableRepository;
     final old = _nativePluginHost;
-    if (model != null) {
+    if (expectedSession != null && !identical(session, expectedSession)) {
+      return null;
+    }
+    if (model != null && pluginSnapshot == null) {
       _sessionContribution?.synchronize();
     }
     if (model == null ||
@@ -1495,73 +1507,99 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         states == null ||
         !_ready ||
         model.captureSettings() == null) {
+      if (expectedSession != null) return null;
       _clearNativeRuntimeChanges();
       old?.dispose();
       _nativePluginHost = null;
       _sdkCardSurfaceRuntime.updateHost(null);
       _syncPluginExecutionController();
-      return;
+      return null;
     }
-    final plugins = <ChatNativePluginRegistration>[
-      ...?widget.nativePlugins?.call(sessionId),
-      ...?_sessionContribution?.registrations,
-    ];
+    final plugins =
+        pluginSnapshot ??
+        <ChatNativePluginRegistration>[
+          ...?widget.nativePlugins?.call(sessionId),
+          ...?_sessionContribution?.registrations,
+        ];
     final byId = <String, ChatNativePluginRegistration>{
       for (final registration in plugins)
         registration.release.manifest.id: registration,
     };
-    if (old != null &&
+    final hostPlugins =
+        pluginSnapshot ?? byId.values.toList(growable: false);
+    if (!forceRecreate &&
+        old != null &&
         old.sessionId == sessionId &&
         old.isCurrent &&
-        listEquals(old.plugins, byId.values.toList(growable: false))) {
+        listEquals(old.plugins, hostPlugins)) {
       _sdkCardSurfaceRuntime.updateHost(old);
       _syncPluginExecutionController();
-      return;
+      return old;
     }
-    _clearNativeRuntimeChanges();
-    old?.dispose();
-    _nativePluginHost = null;
-    _sdkCardSurfaceRuntime.updateHost(null);
-    late final ChatNativePluginHost host;
-    host = ChatNativePluginHost(
-      model: model,
-      sessionId: sessionId,
-      states: states,
-      tables: () => tables,
-      context: () => context,
-      packages: widget.pluginPackageRepository,
-      characters: widget.characterRepository,
-      connections: widget.connectionRepository!,
-      display: _display,
-      regexMatcher: widget.regexMatcher,
-      plugins: byId.values.toList(growable: false),
-      networkTransport: widget.pluginNetworkTransport,
-      interactionService: _pluginInteractions,
-      conversationScopeOwnerFactory: widget.conversationScopeOwnerFactory,
-      isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,
-    );
-    _nativePluginHost = host;
-    _sdkCardSurfaceRuntime.updateHost(host);
-    _syncPluginExecutionController();
-    _nativeRuntimeChanges = host.registry.changes.listen((_) {
-      if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
-        return;
+    _rebuildingNativePluginHost = true;
+    try {
+      _clearNativeRuntimeChanges();
+      _nativePluginHost = null;
+      _sdkCardSurfaceRuntime.updateHost(null);
+      old?.dispose();
+      if (!identical(model.currentSession, session) ||
+          model.sessionId != sessionId) {
+        _syncPluginExecutionController();
+        return null;
       }
-      setState(() {});
-      unawaited(
-        _attachCardRuntime(host, session!).catchError((Object _) {
-          // 启用、替换与撤销可使旧 attach 失效；下次登记变化由新租约重试。
-        }),
+      late final ChatNativePluginHost host;
+      host = ChatNativePluginHost(
+        model: model,
+        sessionId: sessionId,
+        states: states,
+        tables: () => tables,
+        context: () => context,
+        packages: widget.pluginPackageRepository,
+        characters: widget.characterRepository,
+        connections: widget.connectionRepository!,
+        display: _display,
+        regexMatcher: widget.regexMatcher,
+        plugins: hostPlugins,
+        networkTransport: widget.pluginNetworkTransport,
+        interactionService: _pluginInteractions,
+        conversationScopeOwnerFactory: widget.conversationScopeOwnerFactory,
+        isCurrent: () =>
+            mounted && identical(_nativePluginHost, host) && _ready,
       );
-    });
-    unawaited(_startNativePluginHost(host, session!));
+      _nativePluginHost = host;
+      _sdkCardSurfaceRuntime.updateHost(host);
+      _syncPluginExecutionController();
+      _nativeRuntimeChanges = host.registry.changes.listen((_) {
+        if (!mounted ||
+            !identical(_nativePluginHost, host) ||
+            !host.isCurrent) {
+          return;
+        }
+        setState(() {});
+        unawaited(
+          _attachCardRuntime(host, session!).catchError((Object _) {
+            // 启用、替换与撤销可使旧 attach 失效；下次登记变化由新租约重试。
+          }),
+        );
+      });
+      unawaited(
+        _startNativePluginHost(
+          host,
+          session!,
+          rehostAttempt: rehostAttempt,
+        ),
+      );
+      return host;
+    } finally {
+      _rebuildingNativePluginHost = false;
+    }
   }
 
-  /// 启动插件宿主；激活回调可能因会话切换被撤销，仍在当前宿主时重试。
+  /// 启动失败时替换宿主，确保插件激活使用全新的回调租约。
   Future<void> _startNativePluginHost(
     ChatNativePluginHost host,
     ChatSession session, {
-    int attempt = 0,
+    int rehostAttempt = 0,
   }) async {
     bool current() =>
         mounted && identical(_nativePluginHost, host) && host.isCurrent;
@@ -1570,14 +1608,105 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await host.start();
       if (!current()) return;
       await _attachCardRuntime(host, session);
-    } on Object {
-      if (!current()) return;
-      if (attempt < 2) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        return _startNativePluginHost(host, session, attempt: attempt + 1);
+    } on Object catch (error) {
+      if (!mounted ||
+          !identical(_nativePluginHost, host) ||
+          !host.isCurrent) {
+        return;
       }
-      showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+      if (rehostAttempt >= 2) {
+        _appendNativePluginRehostDebug(
+          attempt: rehostAttempt + 1,
+          reason: error.toString(),
+          previousHost: host,
+          currentHost: host,
+        );
+        showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted ||
+          !identical(_nativePluginHost, host) ||
+          !host.isCurrent) {
+        return;
+      }
+      ChatNativePluginHost? replacement;
+      try {
+        replacement = _syncNativePluginHost(
+          forceRecreate: true,
+          expectedSession: session,
+          pluginSnapshot: host.plugins,
+          rehostAttempt: rehostAttempt + 1,
+        );
+      } on Object catch (rehostError) {
+        _syncPluginExecutionController();
+        _appendNativePluginRehostDebug(
+          attempt: rehostAttempt + 1,
+          reason: '${error.toString()}; rehost failed: ${rehostError.toString()}',
+          previousHost: host,
+          currentHost: _nativePluginHost,
+        );
+        if (mounted && _ready) {
+          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+        }
+        return;
+      }
+      if (replacement == null) {
+        if (mounted &&
+            _ready &&
+            identical(_model?.currentSession, session) &&
+            _model?.sessionId == session.id) {
+          _appendNativePluginRehostDebug(
+            attempt: rehostAttempt + 1,
+            reason: error.toString(),
+            previousHost: host,
+            currentHost: _nativePluginHost,
+          );
+          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+        }
+        return;
+      }
+      _appendNativePluginRehostDebug(
+        attempt: rehostAttempt + 1,
+        reason: error.toString(),
+        previousHost: host,
+        currentHost: replacement,
+      );
     }
+  }
+
+  void _appendNativePluginRehostDebug({
+    required int attempt,
+    required String reason,
+    required ChatNativePluginHost previousHost,
+    required ChatNativePluginHost? currentHost,
+  }) {
+    if (!kDebugMode) return;
+    final line =
+        '${jsonEncode(<String, Object?>{
+          'attempt': attempt,
+          'reason': reason,
+          'hostIdentity': {
+            'previous': identityHashCode(previousHost),
+            'current': currentHost == null
+                ? null
+                : identityHashCode(currentHost),
+            'changed':
+                currentHost != null && !identical(previousHost, currentHost),
+          },
+        })}\n';
+    _nativePluginRehostDebugWrites = _nativePluginRehostDebugWrites.then((
+      _,
+    ) async {
+      try {
+        final directory = await getApplicationDocumentsDirectory();
+        await File(
+          '${directory.path}/nyx-plugin-rehost-debug.json',
+        ).writeAsString(line, mode: FileMode.append, flush: true);
+      } on Object {
+        // 调试日志写入失败不影响宿主重试。
+      }
+    });
   }
 
   /// 卡片标签 `requires:<插件 ID>` 或运行协议决定接管插件；插件未启用时提示用户启用。
@@ -1878,7 +2007,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               '"runtimes":${registry.cardRuntimes.length},"current":${host.isCurrent}}',
               flush: true,
             );
-          } on Object {}
+          } on Object {
+            // 调试日志写入失败不影响渲染。
+          }
         }());
       }
       if (selected is NyxCardRuntimeSurface) {
@@ -2255,6 +2386,8 @@ extension on _ChatPageState {
         }
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
-    } on Object {}
+    } on Object {
+      // 调试观测辅助失败不影响会话。
+    }
   }
 }

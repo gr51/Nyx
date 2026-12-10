@@ -53,6 +53,8 @@ class ChatPageComposerPanels extends StatelessWidget {
         ? ChatPluginPanels(
             controller: controller,
             onOpenSettings: onOpenPluginSettings,
+            // 会话页不常驻插件面板；仅保留生成授权确认，插件入口在“当前会话 → 插件”。
+            panelsVisible: false,
           )
         : null;
     final panel = speakerBar == null

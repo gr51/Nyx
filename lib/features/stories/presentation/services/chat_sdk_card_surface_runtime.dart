@@ -9,6 +9,8 @@ import '../widgets/chat_inline_card_scope.dart';
 import '../widgets/chat_markdown_body.dart';
 import 'chat_card_surface_runtime.dart';
 import 'chat_conversation_sandbox.dart';
+import 'chat_sandbox_document_source.dart';
+
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 
 /// SDK 运行时表面适配器保持稳定身份，宿主变化只替换其当前 registry。
@@ -90,6 +92,9 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   bool _released = false;
   bool _loading = false;
   Completer<void>? _surfaceRequest;
+  NyxRenderedContent? _convertedContent;
+  NyxRenderedContent? _convertedFrom;
+  NyxRenderedContent? _fallbackContent;
 
   @override
   void initState() {
@@ -169,11 +174,82 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _runtime = null;
     _registrationToken = null;
     _pluginId = null;
+    _convertedContent = null;
+    _convertedFrom = null;
+    _fallbackContent = null;
     if (_content != null && mounted) {
       setState(() => _content = null);
     } else {
       _content = null;
     }
+  }
+
+  bool _mvuHit(NyxCardRuntimeRequest? request) {
+    final session = widget.request.chat.currentSession;
+    if (request == null ||
+        session == null ||
+        session.id != _boundHost?.sessionId ||
+        session.character.id != request.cardId ||
+        session.character.runtimeProtocolId != request.protocol) {
+      return false;
+    }
+    try {
+      return projectChatSandboxDocuments(
+        session,
+        display: widget.request.display,
+      ).mvuHit;
+    } on Object {
+      return chatMessageHasMvuMarkers(
+        session.turns.lastOrNull?.assistantText ?? session.openingText,
+      );
+    }
+  }
+
+  NyxRenderedContent? _contentForBuild(
+    NyxRenderedContent? content,
+    NyxCardRuntimeRequest? request, {
+    required bool mvuHit,
+  }) {
+    if (_loading || !mvuHit || request == null) return content;
+    if (content is NyxScriptSandboxContent) {
+      final document = content.document;
+      if (document.protocol != request.protocol ||
+          document.useConversationDocuments) {
+        return content;
+      }
+      final cached = _convertedContent;
+      if (identical(_convertedFrom, content) && cached != null) return cached;
+      final converted = NyxScriptSandboxContent(
+        NyxScriptSandboxDocument(
+          protocol: document.protocol,
+          html: document.html,
+          useConversationDocuments: true,
+          staticFallback: document.staticFallback,
+          bridgeScript: document.bridgeScript,
+          initialDataJson: document.initialDataJson,
+          externalResourcesEnabled: document.externalResourcesEnabled,
+          backgroundScripts: document.backgroundScripts,
+        ),
+      );
+      _convertedFrom = content;
+      _convertedContent = converted;
+      return converted;
+    }
+    final cached = _fallbackContent;
+    if (cached is NyxScriptSandboxContent &&
+        cached.document.protocol == request.protocol) {
+      return cached;
+    }
+    final fallback = NyxScriptSandboxContent(
+      NyxScriptSandboxDocument(
+        protocol: request.protocol,
+        useConversationDocuments: true,
+        staticFallback: true,
+        externalResourcesEnabled: false,
+      ),
+    );
+    _fallbackContent = fallback;
+    return fallback;
   }
 
   void _load() {
@@ -196,6 +272,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
       _clear();
       return;
     }
+    // 会话内容变化由 ChatConversationSandbox 就地更新投影；重建表面会撤销
+    // 卡片自身仍在进行的请求（例如提交后的变量写入与生成）。
     final same =
         identical(_boundHost, host) &&
         _sameRequest(_boundRequest, request) &&
@@ -243,6 +321,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   ) async {
     final ended = Completer<void>();
     _surfaceRequest = ended;
+    var phase = 'attach';
     bool current() =>
         identical(_surfaceRequest, ended) &&
         !ended.isCompleted &&
@@ -251,6 +330,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     try {
       await host.attachCardRuntime(request);
       if (!current()) return;
+      phase = 'surface';
       content = await runtime.buildSurface(
         NyxCardRuntimeRequest(
           cardId: request.cardId,
@@ -260,8 +340,11 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
           revoked: ended.future,
         ),
       );
-    } on Object {
-      if (generation == _generation) _loading = false;
+    } on Object catch (error) {
+      debugPrint('[NyxCardSurface] build failed phase=$phase error=$error');
+      if (generation == _generation && mounted) {
+        setState(() => _loading = false);
+      }
       return;
     } finally {
       if (identical(_surfaceRequest, ended)) _surfaceRequest = null;
@@ -293,8 +376,10 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     final token = _registrationToken;
     final generation = _generation;
     final pluginId = _pluginId;
+    final mvuHit = _mvuHit(request);
+    final effectiveContent = _contentForBuild(content, request, mvuHit: mvuHit);
     final current =
-        content != null &&
+        effectiveContent != null &&
         host != null &&
         request != null &&
         runtime != null &&
@@ -305,7 +390,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
       return buildConversation(context, emptyChatInlineCardBinding);
     }
     bool isCurrent() => _current(generation, host, request, runtime, token);
-    if (content case NyxScriptSandboxContent(:final document)
+    if (effectiveContent case NyxScriptSandboxContent(:final document)
         when document.useConversationDocuments) {
       if (document.protocol != request.protocol) {
         return buildConversation(context, emptyChatInlineCardBinding);
@@ -319,12 +404,12 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         document: document,
         isCurrent: isCurrent,
         buildConversation: buildConversation,
-        inlineMessageFilter: widget.pool?.inlineMessageFilter,
+        inlineMessageFilter: mvuHit ? null : widget.pool?.inlineMessageFilter,
       );
     }
     return buildPluginContent(
       context,
-      content,
+      effectiveContent,
       widget.markdown,
       registry: host.registry,
       pluginId: pluginId,

@@ -293,7 +293,7 @@ final class _SessionVariableQueue {
     if (isCurrent?.call() == false) {
       throw StateError('当前会话变量租约已失效');
     }
-    final job = _SessionVariableJob(operation, isCurrent);
+    final job = _SessionVariableJob(operation, isCurrent, Zone.current);
     _pending.addLast(job);
     job.revocation = revoked.asStream().listen((_) => _cancel(job));
     if (!_draining) {
@@ -318,10 +318,13 @@ final class _SessionVariableQueue {
       while (_pending.isNotEmpty) {
         final job = _running = _pending.removeFirst();
         try {
-          if (job.isCurrent?.call() == false) {
+          // 队列存活期可跨多个请求；每个任务在自己的入队 Zone 内执行，
+          // 请求级守卫随任务走，不把首个入队者的 Zone 泄漏给后续任务。
+          final isCurrent = job.isCurrent;
+          if (isCurrent != null && !job.zone.run(isCurrent)) {
             throw StateError('当前会话变量租约已失效');
           }
-          final value = await job.operation();
+          final value = await job.zone.run(job.operation);
           if (!job.result.isCompleted) job.result.complete(value);
         } catch (error, stack) {
           if (!job.result.isCompleted) job.result.completeError(error, stack);
@@ -345,10 +348,11 @@ final class _SessionVariableQueue {
 }
 
 final class _SessionVariableJob<T> {
-  _SessionVariableJob(this.operation, this.isCurrent);
+  _SessionVariableJob(this.operation, this.isCurrent, this.zone);
 
   final Future<T> Function() operation;
   final SessionVariableCurrent? isCurrent;
+  final Zone zone;
   StreamSubscription<void>? revocation;
   final result = Completer<T>();
 }

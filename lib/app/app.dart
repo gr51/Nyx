@@ -45,7 +45,6 @@ import 'package:nyx/features/library/domain/repositories/read_only_character_cat
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_connection_repository.dart';
-import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/native_card_plugins/presentation/services/native_card_session_contribution.dart';
@@ -482,7 +481,9 @@ class _NyxAppState extends State<NyxApp> {
           'ok',
           flush: true,
         );
-      } on Object {}
+      } on Object {
+        // 调试辅助写回失败不影响启动。
+      }
       if (mounted) {
         _onModelConfigurationChanged(
           await repository.loadConfiguration(),
@@ -585,7 +586,9 @@ class _NyxAppState extends State<NyxApp> {
       await Future<void>.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
       await _showCharacterImport();
-    } on Object {}
+    } on Object {
+      // 调试自动导入失败不影响启动。
+    }
   }
 
   Future<SavedCharacter?> _showCharacterImport() async {
