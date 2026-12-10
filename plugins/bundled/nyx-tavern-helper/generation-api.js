@@ -81,32 +81,44 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
       rejectCancel(Object.assign(new Error('cancelled'), {code: 'cancelled'}));
     }};
     jobs.set(id, job);
+    let stage = 'start';
     const run = async () => {
-      // 使用共享事件实参引用；作者可在请求事件中修改本次配置。
-      await emit(events.GENERATION_REQUESTED, id, raw ? 'generateRaw' : 'generate', config);
-      live(); if (job.cancelled) fail('cancelled');
-      const injections = (config.injects ?? []).map(validatePrompt), consume = [];
-      for (const entry of [...prompts.values()]) {
-        if (entry.once && reservations.has(entry.id)) continue;
-        if (entry.once) reservations.set(entry.id, job);
-        if (!entry.filter || await entry.filter()) {
-          live(); if (job.cancelled) fail('cancelled');
-          if (prompts.get(entry.id) !== entry) continue;
-          injections.push(entry); if (entry.once) consume.push(entry);
-        } else if (reservations.get(entry.id) === job) reservations.delete(entry.id);
+      try {
+        // 使用共享事件实参引用；作者可在请求事件中修改本次配置。
+        stage = 'requested';
+        await emit(events.GENERATION_REQUESTED, id, raw ? 'generateRaw' : 'generate', config);
+        stage = 'inject';
+        live(); if (job.cancelled) fail('cancelled');
+        const injections = (config.injects ?? []).map(validatePrompt), consume = [];
+        for (const entry of [...prompts.values()]) {
+          if (entry.once && reservations.has(entry.id)) continue;
+          if (entry.once) reservations.set(entry.id, job);
+          if (!entry.filter || await entry.filter()) {
+            live(); if (job.cancelled) fail('cancelled');
+            if (prompts.get(entry.id) !== entry) continue;
+            injections.push(entry); if (entry.once) consume.push(entry);
+          } else if (reservations.get(entry.id) === job) reservations.delete(entry.id);
+        }
+        stage = 'flush';
+        await flush(); live(); if (job.cancelled) fail('cancelled');
+        stage = 'request';
+        const useSessionPipeline = !raw && !config.overrides && !config.ordered_prompts && !config.custom_api &&
+          !config.image && !config.tools?.length && !config.json_schema && !config.should_return_reasoning &&
+          !config.should_stream && !injections.length && config.max_chat_history == null;
+        const result = await request('generation.run', {id, mode: useSessionPipeline ? 'session' : 'raw',
+          ...(useSessionPipeline ? {prompt: stringify(config.user_input)} : {request: rawRequest(config, injections)}),
+          stream: config.should_stream === true, detailed: config.should_return_reasoning === true || !!config.tools?.length});
+        stage = 'done';
+        live(); if (job.cancelled) fail('cancelled');
+        for (const entry of consume) if (prompts.get(entry.id) === entry) prompts.delete(entry.id);
+        // STARTED、增量与 ENDED 只从真实任务 owner 投递；不把发送请求当成模型已经开始。
+        if (config.should_return_reasoning || config.tools?.length) return result;
+        return typeof result === 'string' ? result : result?.text ?? fail('invalid_response');
+      } catch (error) {
+        console.error('[TavernHelper generate] stage=' + stage + ' code=' + (error?.code ?? '') +
+          ' message=' + (error?.message ?? String(error)));
+        throw error;
       }
-      await flush(); live(); if (job.cancelled) fail('cancelled');
-      const useSessionPipeline = !raw && !config.overrides && !config.ordered_prompts && !config.custom_api &&
-        !config.image && !config.tools?.length && !config.json_schema && !config.should_return_reasoning &&
-        !config.should_stream && !injections.length && config.max_chat_history == null;
-      const result = await request('generation.run', {id, mode: useSessionPipeline ? 'session' : 'raw',
-        ...(useSessionPipeline ? {prompt: stringify(config.user_input)} : {request: rawRequest(config, injections)}),
-        stream: config.should_stream === true, detailed: config.should_return_reasoning === true || !!config.tools?.length});
-      live(); if (job.cancelled) fail('cancelled');
-      for (const entry of consume) if (prompts.get(entry.id) === entry) prompts.delete(entry.id);
-      // STARTED、增量与 ENDED 只从真实任务 owner 投递；不把发送请求当成模型已经开始。
-      if (config.should_return_reasoning || config.tools?.length) return result;
-      return typeof result === 'string' ? result : result?.text ?? fail('invalid_response');
     };
     try { return await Promise.race([run(), cancellation]); }
     finally {

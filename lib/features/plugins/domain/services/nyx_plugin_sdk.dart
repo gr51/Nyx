@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 
@@ -114,7 +115,15 @@ final class NyxPluginAccess {
 
   void _check() {
     final requestCurrent = Zone.current[_requestCurrentZoneKey];
-    if (!isCurrent || requestCurrent is bool Function() && !requestCurrent()) {
+    final guardOk = requestCurrent is! bool Function() || requestCurrent();
+    if (!isCurrent || !guardOk) {
+      if (kDebugMode) {
+        debugPrint(
+          'NyxImportTrace access stale plugin=${scope.pluginId} '
+          'revoked=${!isCurrent} guard=$guardOk '
+          'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
+        );
+      }
       throw const PluginStateException(PluginStateIssue.stale);
     }
   }
@@ -495,7 +504,13 @@ final class NyxPromptInjection {
   final String? sourcePluginId;
 }
 
-enum NyxPromptPosition { beforePrompt, afterPrompt, inChat, examplesTop, examplesBottom }
+enum NyxPromptPosition {
+  beforePrompt,
+  afterPrompt,
+  inChat,
+  examplesTop,
+  examplesBottom,
+}
 
 /// 可选的结构化提示词宿主；按 access 的插件和会话隔离，撤销租约时移除。
 abstract interface class NyxPluginPromptPorts {
@@ -966,7 +981,8 @@ final class NyxPluginHostContext {
       'resources.get': resourceOwner,
       'resources.create': resourceOwner,
       'resources.update': resourceOwner,
-      'resources.replaceCollection': resourcesAvailable && _ports is NyxPluginResourceCollectionPorts,
+      'resources.replaceCollection':
+          resourcesAvailable && _ports is NyxPluginResourceCollectionPorts,
       'sharedDocuments.list': _ports is NyxPluginSharedDocumentPorts,
       'sharedDocuments.replace': _ports is NyxPluginSharedDocumentPorts,
       'resources.delete': resourceOwner,
@@ -981,6 +997,8 @@ final class NyxPluginHostContext {
       'characters.delete': characterOwner,
       'characters.import': characterOwner,
       'characters.documents.read': documentOwner,
+      'characters.documents.readVersioned':
+          _ports is NyxPluginCharacterDocumentRevisionPorts,
       'characters.documents.replace': documentOwner,
       'characters.documents.presentation':
           _ports is NyxPluginCharacterPresentationPorts &&
@@ -1086,8 +1104,20 @@ final class NyxPluginHostContext {
     Future<T> Function() operation,
   ) {
     final parent = Zone.current[_requestCurrentZoneKey];
-    bool guarded() =>
-        (parent is bool Function() ? parent() : true) && current();
+    bool guarded() {
+      final parentOk = parent is! bool Function() || parent();
+      final currentOk = current();
+      if (!parentOk || !currentOk) {
+        if (kDebugMode) {
+          debugPrint(
+            'NyxImportTrace guard false parent=$parentOk current=$currentOk '
+            'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
+          );
+        }
+      }
+      return parentOk && currentOk;
+    }
+
     return runZoned(
       () => operation(),
       zoneValues: {_requestCurrentZoneKey: guarded},
@@ -2086,7 +2116,7 @@ final class NyxPluginResources {
     NyxResourceScope scope = NyxResourceScope.session,
     required int expectedCatalogRevision,
   }) {
-    final copy = _resourceMap(content);
+    final copy = _resourceMap(content, maxBytes: null);
     return _writeDocument(
       scope,
       () => _documents.createResourceDocument(
@@ -2108,7 +2138,7 @@ final class NyxPluginResources {
     required int expectedCatalogRevision,
     int? expectedSessionRevision,
   }) {
-    final copy = _resourceMap(content);
+    final copy = _resourceMap(content, maxBytes: null);
     var targetSessionRevision = expectedSessionRevision;
     Future<NyxPluginResourceDocument> write() => _writeDocument(
       scope,
@@ -2818,11 +2848,22 @@ final class NyxScriptSandboxConnection {
         }),
       );
     }
-    bool current() =>
-        this.isCurrent &&
-        !ended.isCompleted &&
-        _pending.contains(ended) &&
-        (isCurrent?.call() ?? true);
+    bool current() {
+      final live = this.isCurrent;
+      final closed = ended.isCompleted;
+      final pending = _pending.contains(ended);
+      final widget = live && !closed && pending ? (isCurrent?.call() ?? true) : true;
+      final ok = live && !closed && pending && widget;
+      if (!ok) {
+        // ignore: avoid_print
+        print(
+          'NyxImportTrace connection false live=$live closed=$closed '
+          'pending=$pending widget=$widget '
+          'session=${request.sessionId} sandbox=${request.sandboxId}',
+        );
+      }
+      return ok;
+    }
     try {
       if (!current()) throw const PluginStateException(PluginStateIssue.stale);
       final result = await Future.any<T>([
@@ -2886,10 +2927,7 @@ final class _RuntimePlugin {
   final exporters = <String, NyxExporter>{};
   final cardRuntimes = <String, NyxCardRuntime>{};
   final cardRuntimeRegistrations =
-      <
-        String,
-        ({Object token, bool handlesWorldbooks, bool handlesRegex})
-      >{};
+      <String, ({Object token, bool handlesWorldbooks, bool handlesRegex})>{};
   final scriptSandboxes = <String, _ScriptSandboxRegistration>{};
   final importers = <String, NyxImporter>{};
 
@@ -2903,6 +2941,12 @@ final class _RuntimePlugin {
   }
 
   void revoke() {
+    if (kDebugMode) {
+      debugPrint(
+        'NyxImportTrace plugin revoke id=${release.manifest.id} '
+        'stack=${StackTrace.current.toString().split('\n').take(8).join(' | ')}',
+      );
+    }
     NyxImporterRegistry.instance.unregisterPlugin(
       release.manifest.id,
       owner: this,

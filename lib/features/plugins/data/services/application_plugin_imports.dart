@@ -14,6 +14,7 @@ import '../../domain/repositories/plugin_package_repository.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../../domain/services/nyx_event_bus.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
+
 import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart';
 
 final class ApplicationPluginImports implements BackupWriterLifecycleOwner {
@@ -219,6 +220,7 @@ final class _ApplicationImporter {
   ) async {
     final manifest = _installation.manifest;
     final digest = _installation.digest;
+    debugPrint('NyxImportTrace start ${manifest.id} digest=$digest');
     const scope = 'application-plugin-import';
     bool current() {
       if (_revoked) return false;
@@ -264,8 +266,20 @@ final class _ApplicationImporter {
             isCurrent: current,
             onStorage: (_) async => throw PlatformException(code: 'denied'),
             onSdk: (request) {
-              if (!_allowedOperations.contains(request.operation) &&
-                  !request.operation.startsWith('bytes.')) {
+              // SDK 把非会话直连调用包成 tasks.start，需放行被允许的目标操作。
+              final operation = request.operation;
+              final started = request.arguments['operation'];
+              final allowed =
+                  _allowedOperations.contains(operation) ||
+                  operation.startsWith('bytes.') ||
+                  operation == 'tasks.cancel' ||
+                  operation == 'tasks.start' &&
+                      started is String &&
+                      _allowedOperations.contains(started);
+              debugPrint(
+                'NyxImportTrace sdk $operation target=$started allowed=$allowed',
+              );
+              if (!allowed) {
                 throw PlatformException(code: 'denied');
               }
               final bridge = _bridge ??= NyxPluginScriptBridge(
@@ -289,13 +303,22 @@ final class _ApplicationImporter {
         },
       );
       await registry.reconcile([release]);
-    } on Object {
+      debugPrint(
+        'NyxImportTrace ready ${manifest.id} importers=${NyxImporterRegistry.instance.importers.map((item) => item.id).join(',')}',
+      );
+    } on Object catch (error) {
+      debugPrint(
+        'NyxImportTrace start failed ${manifest.id} type=${error.runtimeType} code=${error is PlatformException ? error.code : '-'}',
+      );
       dispose();
     }
   }
 
   void _runtimeChanged() {
     final state = _runtime?.state.value;
+    debugPrint(
+      'NyxImportTrace state ${_installation.manifest.id} $state failure=${_runtime?.failure}',
+    );
     if (state == PluginRuntimeState.ready) {
       if (!_activation.isCompleted) _activation.complete();
     } else if (state == PluginRuntimeState.failed) {

@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/bounded_raster_image.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
@@ -50,7 +50,6 @@ import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart'
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_version.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -150,6 +149,7 @@ final class ChatNativePluginHost
         NyxPluginPersonaPorts,
         NyxPluginCharacterPorts,
         NyxPluginCharacterDocumentPorts,
+        NyxPluginCharacterDocumentRevisionPorts,
         NyxPluginCharacterPresentationPorts,
         NyxPluginModelPorts,
         NyxPluginDisplayPorts,
@@ -785,6 +785,7 @@ final class ChatNativePluginHost
   /// 同步撤销能力，不等待注册表队列或 WebView 的异步销毁回执。
   void detachScript(String id, {Object? owner}) {
     if (owner != null && !identical(_scriptBindings[id]?.owner, owner)) return;
+    debugPrint('NyxImportTrace detachScript id=$id');
     if (_scriptRegistrations.remove(id) == null) return;
     _scriptBindings.remove(id);
     final context = _scriptContexts.remove(id);
@@ -1360,17 +1361,26 @@ final class ChatNativePluginHost
     final repository = characters;
     if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
     final items = await repository.loadImported();
+    final documents = repository is CharacterDocumentRepository
+        ? repository as CharacterDocumentRepository
+        : null;
+    final rows = <Map<String, Object?>>[];
+    for (final item in items) {
+      final stat = documents?.readCardDocumentStat(item.id);
+      final documentStat = stat == null ? null : await stat;
+      rows.add({
+        'id': item.id,
+        'name': item.name,
+        'avatarPath': item.portraitPath == null
+            ? null
+            : 'nyx-asset://characters/${item.id}/portrait.png',
+        'documentRevision': documentStat == null
+            ? null
+            : '${documentStat.length}:${documentStat.modifiedMicros}',
+      });
+    }
     _check(access);
-    return List.unmodifiable([
-      for (final item in items)
-        {
-          'id': item.id,
-          'name': item.name,
-          'avatarPath': item.portraitPath == null
-              ? null
-              : 'nyx-asset://characters/${item.id}/portrait.png',
-        },
-    ]);
+    return List.unmodifiable(rows);
   }
 
   @override
@@ -1644,6 +1654,36 @@ final class ChatNativePluginHost
       throw const FormatException('角色文档无效');
     }
     return NyxPluginCharacterDocument(characterId: id, content: content);
+  }
+
+  @override
+  Future<Map<String, Object?>> readCharacterDocumentVersioned(
+    NyxPluginAccess access,
+    String idOrName,
+    String? revision,
+  ) async {
+    _check(access);
+    final repository = characters;
+    if (repository is! CharacterDocumentRepository) {
+      throw UnsupportedError('宿主未提供公开角色文档端口');
+    }
+    final id = await _characterDocumentId(access, idOrName);
+    final stat = await (repository as CharacterDocumentRepository)
+        .readCardDocumentStat(id);
+    _check(access);
+    final token = stat == null
+        ? null
+        : '${stat.length}:${stat.modifiedMicros}';
+    if (token != null && revision == token) {
+      return {'unchanged': true, 'revision': token};
+    }
+    final document = await readCharacterDocument(access, id);
+    _check(access);
+    return {
+      'unchanged': false,
+      'revision': token,
+      'document': document?.toJson(),
+    };
   }
 
   @override

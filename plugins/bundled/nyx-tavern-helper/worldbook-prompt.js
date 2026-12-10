@@ -66,7 +66,6 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
   const ownedKeys = new Set();
   const effects = new Map();
   let effectsCard = null;
-  const encoder = new TextEncoder();
   let cachedBookSettings;
   const readBookSettings = async () => {
     let source = null;
@@ -143,7 +142,6 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             if (document) books.push({id,
               overrides: bookSettings.values.get(id) ?? bookSettings.values.get(document.content.name),
               entries: worldbookDto(document)
-              .filter(entry => typeof entry.content === 'string' && encoder.encode(JSON.stringify(entry.content)).length <= 60 * 1024)
               .map(entry => ({...entry, bookId: id, position: {...entry.position,
                 type: enginePositions.get(entry.position.type) ?? entry.position.type}})),
             });

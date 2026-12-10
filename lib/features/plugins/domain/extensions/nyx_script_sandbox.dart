@@ -59,6 +59,7 @@ final class NyxScriptSandboxDocument {
     this.useConversationDocuments = false,
     this.staticFallback = false,
     this.bridgeScript = '',
+    this.initialDataJson = '{}',
     this.externalResourcesEnabled = true,
     Iterable<NyxScriptSandboxBackgroundScript> backgroundScripts = const [],
   }) : backgroundScripts = List.unmodifiable(backgroundScripts);
@@ -68,6 +69,10 @@ final class NyxScriptSandboxDocument {
   final bool useConversationDocuments;
   final bool staticFallback;
   final String bridgeScript;
+
+  /// 原始 JSON 对象；宿主在 bridge 与作者脚本前安装为 NyxSandbox.initialData。
+  /// 仅用于文档初始化，后续状态变化由插件 API 处理。
+  final String initialDataJson;
   final bool externalResourcesEnabled;
   final List<NyxScriptSandboxBackgroundScript> backgroundScripts;
 }
@@ -78,11 +83,13 @@ final class NyxScriptSandboxBackgroundScript {
     required this.id,
     required this.source,
     Map<String, Object?> initialData = const {},
+    this.module = false,
   }) : initialData = Map.unmodifiable(initialData);
 
   final String id;
   final String source;
   final Map<String, Object?> initialData;
+  final bool module;
 }
 
 /// 身份字段由宿主绑定，撤销信号同时约束插件的快照读取与文档处理。

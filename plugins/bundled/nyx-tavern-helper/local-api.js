@@ -137,7 +137,7 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     const item = currentScript(), next = buttons(value), expected = clone(item.button ?? {enabled: false, buttons: []});
     updateSnapshot({scripts: scripts().map(entry => entry.id === item.id
       ? {...entry, button: {...expected, buttons: next}} : entry)});
-    const task = request('script.buttons', {buttons: next, expected}).catch(error => {
+    const task = request('script.buttons', {expected, buttons: next}).catch(error => {
       updateSnapshot({scripts: scripts().map(entry => entry.id === item.id ? {...entry, button: expected} : entry)});
       throw error;
     });

@@ -122,6 +122,12 @@ abstract interface class CharacterDocumentRepository {
   /// 缺失、已移除、非 V2/V3 或无法读取的角色返回 null。
   Future<Uint8List?> readCardDocument(String characterId);
 
+  /// 返回卡片文档的字节长度与修改时间；调用方用它判断正文是否需要重新读取。
+  /// 缺失、已移除或无法读取的角色返回 null。
+  Future<({int length, int modifiedMicros})?> readCardDocumentStat(
+    String characterId,
+  );
+
   /// 独立读取静态 PNG 托管头像，不经过兼容素材预算，也不返回本机路径。
   /// 没有头像、角色不可用或头像校验失败时返回 null。
   Future<Uint8List?> readCardPortrait(String characterId);

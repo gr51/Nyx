@@ -56,6 +56,8 @@ function installHelper(installScope) {
       const code = hasOwn(errorMessages, originalCode) ? originalCode
         : hasOwn(errorAliases, originalCode) ? errorAliases[originalCode] : 'unavailable';
       const originalMessage = typeof error?.message === 'string' ? error.message : typeof error === 'string' ? error : '';
+      if (!hasOwn(errorMessages, originalCode) && !hasOwn(errorAliases, originalCode))
+        console.error('[TavernHelper error] unmapped code=' + originalCode + ' message=' + originalMessage);
       const message = originalMessage.trim() && originalMessage !== originalCode ? originalMessage : errorMessages[code];
       return Object.assign(new Error(message), {code});
     };
@@ -2123,7 +2125,19 @@ function installHelper(installScope) {
     const writeLorebook = async (name, entries, current) => {
       check();
       if (entries.length > 1000) fail('limit', 'At most 1000 lorebook entries are supported.');
-      await request('worldbook.replace', {name, entries, expected: current.expected});
+      let expected = current.expected;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await request('worldbook.replace', {name, entries, expected});
+          break;
+        } catch (error) {
+          if (error?.code !== 'conflict' && error?.code !== 'resource_conflict') throw error;
+          if (attempt >= 3) throw error;
+          // 其他写入推进了目录修订；重读当前正文换取新的 CAS 凭证。
+          expected = (await readLorebook(name, true)).expected;
+          check();
+        }
+      }
       check();
       return entries.map(outputLorebookEntry);
     };

@@ -50,13 +50,13 @@ export function createNyxSdk(transport, legacyGeneration) {
     queue.push({operation, args, resolve, reject, beforeSend, allowClosing}); drain();
   });
   // 任意领域API均以异步任务执行，避免IO、用户确认或脚本回调占满短请求槽。
-  const call = (operation, args = {}) => operation === 'callbacks.complete' || operation === 'tasks.cancel' || operation === 'generation.stop'
+  const call = (operation, args = {}) => operation === 'callbacks.complete' || operation === 'tasks.cancel' || operation === 'generation.stop' || operation.startsWith('bytes.')
     ? wire(operation, args, true) : operation === 'tasks.start' ? wire(operation, args) : startTask(operation, args);
 
   // 二进制沿文档私有句柄分块传送；普通 JSON 消息上限保持不变。
-  // Android 请求帧包含会话租约和 JSON 信封；输入数组必须在远低于 64 KiB 时转为句柄。
-  const byteMarker = '$nyxBytes', inlineBytes = 8 * 1024, byteChunk = 144 * 1024,
-    writeChunk = 144 * 1024, maxByteLength = 64 * 1024 * 1024, arrayBytesThreshold = 256 * 1024;
+  // Android 请求帧包含会话租约和 JSON 信封；输入数组在远低于 64 KiB 时转为句柄。
+  const byteMarker = '$nyxBytes', inlineBytes = 8 * 1024, byteChunk = 8 * 1024 * 1024,
+    writeChunk = 8 * 1024 * 1024, arrayBytesThreshold = 256 * 1024;
   const isByteReference = value => value && typeof value === 'object' &&
     Object.prototype.hasOwnProperty.call(value, byteMarker);
   const decodeBytes = async (value, guard = check, depth = 0) => {
@@ -65,7 +65,7 @@ export function createNyxSdk(transport, legacyGeneration) {
     if (isByteReference(value)) {
       const id = value[byteMarker], length = value.length;
       if (Object.keys(value).length !== 2 || typeof id !== 'string' ||
-          !Number.isSafeInteger(length) || length < 0 || length > maxByteLength) throw makeError('invalid_arguments');
+          !Number.isSafeInteger(length) || length < 0) throw makeError('invalid_arguments');
       try {
         // 大文件用 Uint8Array 避免 8 倍 JS 数组内存膨胀；小文件保留 Array 兼容既有插件。
         const result = length > arrayBytesThreshold ? new Uint8Array(length) : new Array(length);
@@ -74,7 +74,7 @@ export function createNyxSdk(transport, legacyGeneration) {
           guard();
           const chunk = await wire('bytes.read', {id, offset}, true);
           guard();
-          if (typeof chunk.data !== 'string' || chunk.data.length > byteChunk / 3 * 4) throw makeError('invalid_arguments');
+          if (typeof chunk.data !== 'string' || chunk.data.length > Math.ceil(byteChunk / 3) * 4) throw makeError('invalid_arguments');
           const bytes = globalThis.atob(chunk.data);
           if (!bytes.length || bytes.length > byteChunk || offset + bytes.length > length ||
               chunk.offset !== offset + bytes.length || chunk.done !== (chunk.offset === length)) throw makeError('invalid_arguments');
@@ -106,7 +106,6 @@ export function createNyxSdk(transport, legacyGeneration) {
     const binary = value instanceof Uint8Array ||
       (Array.isArray(value) && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255));
     if (binary) {
-      if (value.length > maxByteLength) throw makeError('response_too_large');
       // 同一参数树共享十进制 JSON 预算，content/expected 等多个字段合计只占一份余量。
       const inlineCost = value.length * 4 + 2;
       if (inlineCost <= inlineBudget.remaining) {
@@ -242,10 +241,12 @@ export function createNyxSdk(transport, legacyGeneration) {
         const args = event.jsonOnly ? event.arguments : await decodeBytes(event.arguments || {}, guard);
         guard();
         const scopedRequest = event.requestScoped
-          ? (operation, argumentsValue = {}) => startTask(operation, argumentsValue, undefined, {
-            callbackLeaseId: event.id,
-            checkCurrent: guard,
-          })
+          ? (operation, argumentsValue = {}) => {
+            return startTask(operation, argumentsValue, undefined, {
+              callbackLeaseId: event.id,
+              checkCurrent: guard,
+            });
+          }
           : undefined;
         const value = await callback(args, guard, identity.controller?.signal, scopedRequest);
         guard();
@@ -436,14 +437,27 @@ export function createNyxSdk(transport, legacyGeneration) {
     let json;
     try { json = JSON.stringify(value); } catch (_) { throw makeError('invalid_arguments'); }
     if (typeof json !== 'string') throw makeError('invalid_arguments');
-    const bytes = new TextEncoder().encode(json);
-    if (bytes.length > maxByteLength) throw makeError('response_too_large');
-    return bytes;
+    return new TextEncoder().encode(json);
+  };
+  // 长文本走字节句柄；普通 JSON 请求帧上限保持不变。
+  const textArgument = (text, maxBytes = 16 * 1024) => {
+    const value = String(text), bytes = new TextEncoder().encode(value);
+    return bytes.length > maxBytes ? {textBytes: bytes} : {text: value};
   };
   const readDocument = value => {
-    if (value === null || !Array.isArray(value)) return value;
+    if (value === null || !(Array.isArray(value) || value instanceof Uint8Array)) return value;
     try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); }
     catch (_) { throw makeError('invalid_response'); }
+  };
+  const readText = value => {
+    if (value instanceof Uint8Array) {
+      try { return new TextDecoder('utf-8', {fatal: true}).decode(value); }
+      catch (_) { throw makeError('invalid_response'); }
+    }
+    if (Array.isArray(value) && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255)) {
+      return readText(new Uint8Array(value));
+    }
+    return value;
   };
   const presetName = name => {
     if (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name)) {
@@ -584,15 +598,17 @@ export function createNyxSdk(transport, legacyGeneration) {
       },
     },
     chat: {
-      countTokens(text) { return call('chat.countTokens', {text: String(text)}); },
+      countTokens(text) { return call('chat.countTokens', textArgument(text)); },
       turn(...args) {
         if (args.length) throw new TypeError('chat.turn does not accept arguments');
         return mapTask(call('chat.turn'), value => value === null ? null : Object.freeze(value));
       },
       readMessages(limit = 100, offset = 0) {
+        const encoded = value => value instanceof Uint8Array ||
+          (Array.isArray(value) && value.length > 0 &&
+            value.every(item => Number.isInteger(item) && item >= 0 && item <= 255));
         return mapTask(call('chat.readMessages', {limit, offset, asBytes: true}), value =>
-          Array.isArray(value) && value.length > 0 && value.every(item => Number.isInteger(item) && item >= 0 && item <= 255)
-            ? readDocument(value) : value);
+          encoded(value) ? readDocument(value) : value);
       },
       setDraft(text) { return call('chat.setDraft', {text}); },
       insertMessage(message, beforeIndex) { return call('chat.insertMessage', {message, beforeIndex}); },
@@ -605,7 +621,15 @@ export function createNyxSdk(transport, legacyGeneration) {
     prompt: {
       read(key) { return call('prompt.read', {key}); },
       set(key, text) { return call('prompt.set', {key, text}); },
-      inject(value) { return call('prompt.inject', value); },
+      inject(value) {
+        if (!value || typeof value !== 'object' || typeof value.content !== 'string') {
+          return call('prompt.inject', value);
+        }
+        const bytes = new TextEncoder().encode(value.content);
+        if (bytes.length <= 16 * 1024) return call('prompt.inject', value);
+        const {content, ...rest} = value;
+        return call('prompt.inject', {...rest, contentBytes: bytes});
+      },
       uninject(key) { return call('prompt.uninject', {key}); },
       listInjections() { return call('prompt.listInjections'); },
     },
@@ -646,7 +670,6 @@ export function createNyxSdk(transport, legacyGeneration) {
             !(bytes instanceof Uint8Array || Array.isArray(bytes)) || bytes.length === 0) {
           throw makeError('invalid_arguments');
         }
-        if (bytes.length > maxByteLength) throw makeError('response_too_large');
         if (Array.isArray(bytes)) {
           for (const byte of bytes) {
             if (!Number.isInteger(byte) || byte < 0 || byte > 255) throw makeError('invalid_arguments');
@@ -908,7 +931,7 @@ export function createNyxSdk(transport, legacyGeneration) {
           : unregister('macros.unregister', `macro/${name}`, {id: name});
       },
       list() { return call('macro.list'); },
-      expand(text) { return call('macros.expand', {text}); },
+      expand(text) { return call('macros.expand', textArgument(text)).then(readText); },
     },
     records: {
       read(collection) { return call('records.read', {collection}); },

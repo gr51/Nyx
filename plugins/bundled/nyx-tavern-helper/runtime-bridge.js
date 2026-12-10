@@ -9,12 +9,43 @@ import {createGenerationApi} from './generation-api.js';
 import {createSlashApi} from './slash.js';
 import {createResourceApi} from './resource-client.js';
 import {createDocumentRuntime} from './document-runtime.js';
+import {createSillyTavernCompat} from './sillytavern-compat.js';
 
 function installRuntime(seed, factories, version) {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   const transport = window.NyxSandbox;
   if (!transport || typeof transport.request !== 'function') fail('unavailable');
-  let closed = false, refreshing = false, timer;
+  // 酒馆作者脚本按浏览器全局读取固定库；本地审核模块按全局名安装，已有同名全局不覆盖。
+  const compatibility = window.__nyxCompatBridge;
+  const libraryModules = compatibility?.offlineLibraryModules ?? {};
+  // 酒馆运行时按 ESM 命名空间暴露 z；作者脚本同时使用 z.object 与 z.z.ZodObject。
+  const libraryValue = (name, module) => ['_', '$', 'jQuery'].includes(name) ? module?.default : module;
+  for (const [name, module] of Object.entries(libraryModules)) {
+    const value = libraryValue(name, module);
+    if (value === undefined) continue;
+    try { Object.defineProperty(window, name, {value, configurable: true, writable: true}); } catch (_) {}
+  }
+  // 脚本帧按酒馆助手习惯读取 #tavern_helper 中的脚本按钮顺序；后台文档没有界面，补一个隐藏容器。
+  if (typeof window.__nyxBackgroundScriptId === 'string') {
+    try {
+      if (!document.getElementById('tavern_helper')) {
+        const root = document.createElement('div'), row = document.createElement('div');
+        root.id = 'tavern_helper'; root.style.display = 'none';
+        row.setAttribute('data-script-id', window.__nyxBackgroundScriptId);
+        root.appendChild(row); (document.body ?? document.documentElement).appendChild(root);
+      }
+    } catch (_) {}
+  }
+  // 作者脚本用 toastr 报告失败；沙箱帧没有宿主通知面板，保留控制台回执。
+  if (typeof window.toastr === 'undefined') {
+    const notice = kind => (message, title) => {
+      try { console.warn(`[toastr:${kind}]`, title ?? '', message ?? ''); } catch (_) {}
+    };
+    try { Object.defineProperty(window, 'toastr', {value: Object.freeze({
+      success: notice('success'), info: notice('info'), warning: notice('warning'), error: notice('error'),
+    }), configurable: true}); } catch (_) {}
+  }
+  let closed = false, refreshing = false, timer, refreshFailure;
   const check = () => { if (closed) fail('stale_context'); };
   const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const request = factories.transfer(transport, check, fail), author = factories.events();
@@ -37,6 +68,8 @@ function installRuntime(seed, factories, version) {
   };
   const state = factories.state({seed: coordinator.seed, request: coordinator.request, check, fail, clone, publish});
   coordinator.bind(state.updateSnapshot);
+  // 作者脚本按原生酒馆习惯读取 SillyTavern.getContext() 或调用 swipe 原语；门面装在脚本帧与兼容父页。
+  factories.st({readSnapshot: state.readSnapshot, request, check, fail}).install();
   const documentRuntime = factories.document({readSnapshot: state.readSnapshot});
   const scripts = factories.scripts({check, fail, clone, request, readSnapshot: state.readSnapshot, mergeSnapshot: state.mergeSnapshot});
   const resources = factories.resources({check, fail, clone, request, readSnapshot: state.readSnapshot,
@@ -55,7 +88,15 @@ function installRuntime(seed, factories, version) {
     }});
   state.attachSchemaConsumer(local.schemaConsumer);
   const flush = async () => {
-    await state.flush(); await coordinator.flush(); await scripts.flush(); await local.flush(); await resources.flush?.(); check();
+    for (const [name, run] of [['state', () => state.flush()], ['shared', () => coordinator.flush()],
+      ['scripts', () => scripts.flush()], ['local', () => local.flush()], ['resources', () => resources.flush?.()]]) {
+      try { await run(); } catch (error) {
+        console.error('[TavernHelper flush] ' + name + ' code=' + (error?.code ?? '') +
+          ' message=' + (error?.message ?? String(error)));
+        throw error;
+      }
+    }
+    check();
   };
   const api = {...author.api, ...state.api, ...resources.api, ...scripts.api, ...local.api};
   const generation = factories.generation({check, fail, clone, request, readSnapshot: state.readSnapshot, flush, api, author});
@@ -128,31 +169,34 @@ function installRuntime(seed, factories, version) {
   async function refresh() {
     if (closed || refreshing) return;
     refreshing = true;
+    let stage = 'state.read';
     try {
+      // state.read 已携带当前脚本树；资源正文按修订增量合并，不再重复拉取脚本快照。
       const snapshot = await request('state.read'); check(); coordinator.update(snapshot);
+      stage = 'resource.snapshot';
       const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
       check(); if (!resource?.unchanged) state.mergeSnapshot({resources: resource});
-      const script = await request('scripts.snapshot'); check(); state.mergeSnapshot(script);
     } catch (error) {
-      if (!closed) console.error('[TavernHelper refresh]', error);
-      if (['stale_context', 'closed', 'unavailable'].includes(error?.code)) close();
+      // 文档首次挂载时宿主注册存在短暂窗口，失败的快照读取按周期重试即可。
+      if (!closed && error?.code !== refreshFailure) {
+        refreshFailure = error?.code;
+        console.error('[TavernHelper refresh]', window.__nyxCardMessageIndex ?? 'bg', stage, error?.code, error?.message);
+      }
     } finally { refreshing = false; if (!closed) timer = setTimeout(refresh, 1500); }
   }
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
   window.Nyx = Object.freeze({apiVersion: '1.0.0', call: request, flush, supports: method => !closed &&
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',
-      'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
+      'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'chat.selectSwipe', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
   window.addEventListener('pagehide', close, {once: true}); window.addEventListener('unload', close, {once: true});
   timer = setTimeout(refresh, 1500);
 }
 
-export function buildHelperBridge(seed, version = '1.0.0') {
-  const json = JSON.stringify(seed).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028')
-    .split(String.fromCharCode(0x2029)).join('\\u2029');
+export function buildHelperBridge(version = '1.0.0') {
   const factories = `{events:${createEventScope.toString()},transfer:${createTransferClient.toString()},shared:${createSharedStateClient.toString()},
 state:${createStateApi.toString()},local:${createLocalApi.toString()},scripts:${createScriptApi.toString()},generation:${createGenerationApi.toString()},slash:${createSlashApi.toString()},
-resources:${createResourceApi.toString()},document:${createDocumentRuntime.toString()}}`;
-  const source = `;(${installRuntime.toString()})(${json},${factories},${JSON.stringify(version)});`;
+resources:${createResourceApi.toString()},document:${createDocumentRuntime.toString()},st:${createSillyTavernCompat.toString()}}`;
+  const source = `;(${installRuntime.toString()})(window.NyxSandbox.initialData,${factories},${JSON.stringify(version)});`;
   if (new TextEncoder().encode(source).length > 2 * 1024 * 1024) throw Object.assign(new Error('limit'), {code: 'limit'});
   return source;
 }

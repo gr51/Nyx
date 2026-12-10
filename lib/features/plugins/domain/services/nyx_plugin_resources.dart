@@ -12,7 +12,7 @@ final class NyxPluginResourceDocument {
     required this.scope,
     required this.catalogRevision,
     required Map<String, Object?> content,
-  }) : content = _resourceMap(content);
+  }) : content = _resourceMap(content, maxBytes: null);
 
   final NyxResourceKind kind;
   final NyxResourceScope scope;
@@ -145,8 +145,11 @@ abstract interface class NyxPluginCharacterReadPorts {
   Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access);
 }
 
-// 资源原文允许超过变量配额，二进制文档传输仍使用现有 16 MiB 上限。
-Map<String, Object?> _resourceMap(Map<String, Object?> value) {
+// 完整资源正文不设序列化字节上限；其他共享 JSON 调用沿用原有配额。
+Map<String, Object?> _resourceMap(
+  Map<String, Object?> value, {
+  int? maxBytes = 16 * 1024 * 1024,
+}) {
   var nodes = 0;
   final active = Set<Object>.identity();
   Object? freeze(Object? item, int depth) {
@@ -184,8 +187,8 @@ Map<String, Object?> _resourceMap(Map<String, Object?> value) {
   }
 
   final result = freeze(value, 0) as Map<String, Object?>;
-  if (utf8.encode(jsonEncode(result)).length > 16 * 1024 * 1024) {
-    throw ArgumentError('资源文档超过 16 MiB');
+  if (maxBytes != null && utf8.encode(jsonEncode(result)).length > maxBytes) {
+    throw ArgumentError('资源文档超过 $maxBytes 字节');
   }
   return result;
 }

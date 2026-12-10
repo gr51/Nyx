@@ -4,7 +4,7 @@ import {helperEntry} from './script-documents.js';
 import {prepareScriptVariables} from './scoped-variables.js';
 import {characterDto, characterInput, characterPortraitBytes, characterFields, personaDto, personaInput, resolvePersonaAvatar, presetDto, presetInput,
   worldbookDto, worldbookInput, regexDto, regexFromSource, regexToSource, regexInput,
-  resourceByName, resourceExpected, assertExpected, boundedResourceDocument} from './resources.js';
+  resourceByName, resourceExpected, assertExpected} from './resources.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const scopeOf = args => {
@@ -55,6 +55,18 @@ function bindingNames(bindings, selection, worldbooks) {
 }
 async function resourceSnapshot(context, args) {
   keys(args, ['revisionToken']);
+  // 会话资源在读取过程中可能被写入推进修订；整次重读直到拿到一致视图。
+  for (let attempt = 1; ; attempt++) {
+    try { return await resourceSnapshotOnce(context, args); }
+    catch (error) {
+      if (error?.code !== 'conflict' || attempt >= 3) {
+        console.error('[TavernHelper snapshot] code=' + (error?.code ?? '') + ' message=' + (error?.message ?? String(error)));
+        throw error;
+      }
+    }
+  }
+}
+async function resourceSnapshotOnce(context, args) {
   const session = await context.call('resources.catalog', {scope: 'session'});
   const global = await context.call('resources.catalog', {scope: 'global'});
   const selection = await context.document('resources.selection');
@@ -62,17 +74,31 @@ async function resourceSnapshot(context, args) {
   const personaCatalog = await context.document('personas.catalog');
   const currentPersona = await context.document('personas.current');
   const characterRows = await context.document('characters.list');
-  const currentCharacter = await context.document('character.read');
-  const characters = [];
+  const currentCharacter = selection.characterId;
+  const characters = [], characterVersions = [];
   for (const row of characterRows) {
     context.check();
-    const stored = await context.document('characters.documents.read', {idOrName: row.id});
-    if (!stored) fail('conflict');
-    characters.push({...row, dto: characterDto(stored.content, {avatarPath: row.avatarPath ?? null}), document: stored.content,
-      expected: {characterId: stored.characterId, content: stored.content}});
+    const revision = typeof row.documentRevision === 'string' ? row.documentRevision : null;
+    let contentDigest, regexes = [];
+    if (revision == null) {
+      // 没有文档修订的宿主才回读全文；当前宿主用目录行修订判断变化。
+      const stored = await context.characterDocument(row.id);
+      if (!stored) { console.error('[resourceSnapshot] character doc missing', row.id, row.name); fail('conflict'); }
+      contentDigest = await digest(stored.content);
+      regexes = (characterFields(stored.content).extensions?.regex_scripts ?? []).map(regexFromSource);
+    } else {
+      contentDigest = revision;
+      // 当前角色的正则随快照提供；读取同时为随后的变量快照预热文档缓存。
+      if (row.id === currentCharacter) {
+        const stored = await context.characterDocument(row.id);
+        if (stored) regexes = (characterFields(stored.content).extensions?.regex_scripts ?? []).map(regexFromSource);
+      }
+    }
+    characters.push({...row, regexes, contentDigest});
+    characterVersions.push([row.id, row.name, contentDigest, row.avatarPath]);
   }
   const metadata = {session, global, selection, bindings, personaCatalog, currentPersona, currentCharacter,
-    characters: characters.map(row => [row.id, row.name, digest(row.document)])};
+    characters: characterVersions};
   const revisionToken = digest(metadata);
   if (args.revisionToken === revisionToken) return {unchanged: true, revisionToken};
   const globalBooks = await context.call('resources.list', {kind: 'worldbook', scope: 'global'});
@@ -80,21 +106,33 @@ async function resourceSnapshot(context, args) {
     .filter((row, index, rows) => rows.findIndex(item => item.id === row.id) === index);
   const result = {revisionToken, catalog: {session, global}, selection, bindings: null,
     presets: [], worldbooks: [], regexes: [], globalRegexes: [],
-    characters, currentCharacter: currentCharacter.id,
+    characters, currentCharacter,
     personas: personaCatalog.items.map(personaDto), persona: personaDto(currentPersona),
     personaRevision: personaCatalog.revision, defaultPersonaId: personaCatalog.defaultPersonaId,
     currentPresetId: null};
   for (const row of session.resources) {
+    if (row.kind === 'worldbook') {
+      result.worldbooks.push({id: row.id, name: row.name,
+        expected: {id: row.id, revision: row.revision, catalogRevision: session.catalogRevision, scope: 'session'}});
+      continue;
+    }
     const document = await context.document('resources.get', {kind: row.kind, id: row.id, scope: 'session'});
-    if (!document || document.catalogRevision !== session.catalogRevision || document.content.revision !== row.revision) fail('conflict');
+    if (!document || document.catalogRevision !== session.catalogRevision || document.content.revision !== row.revision) {
+      console.error('[resourceSnapshot] session resource mismatch', row.kind, row.id,
+        document?.catalogRevision, session.catalogRevision, document?.content?.revision, row.revision);
+      fail('conflict');
+    }
     const expected = resourceExpected(document);
     if (row.kind === 'preset') result.presets.push({...presetDto(document), expected});
-    else if (row.kind === 'worldbook') result.worldbooks.push({id: row.id, name: row.name, entries: worldbookDto(document), expected});
     else if (row.kind === 'regex') result.regexes.push({...regexDto(document), expected});
   }
   for (const row of global.resources.filter(item => item.kind === 'regex')) {
     const document = await context.document('resources.get', {kind: 'regex', id: row.id, scope: 'global'});
-    if (!document || document.catalogRevision !== global.catalogRevision || document.content.revision !== row.revision) fail('conflict');
+    if (!document || document.catalogRevision !== global.catalogRevision || document.content.revision !== row.revision) {
+      console.error('[resourceSnapshot] global regex mismatch', row.id,
+        document?.catalogRevision, global.catalogRevision, document?.content?.revision, row.revision);
+      fail('conflict');
+    }
     if (document.content.scriptType === 'global') result.globalRegexes.push({...regexDto(document), expected: resourceExpected(document)});
   }
   const active = await context.document('resources.currentPreset');
@@ -103,12 +141,16 @@ async function resourceSnapshot(context, args) {
     result.currentPreset = {...presetDto(active), expected: resourceExpected(active)};
   } else result.currentPreset = null;
   result.bindings = bindingNames(bindings, selection, allBooks);
-  for (const row of characters) row.dto.worldbook = result.bindings.characters[row.id]?.primary ??
-    (row.id === currentCharacter.id ? result.bindings.primary : null);
   const after = await context.document('resources.selection');
   const afterGlobal = await context.call('resources.catalog', {scope: 'global'});
   const afterPersona = await context.document('personas.catalog');
-  if (!same(selection, after) || !same(global, afterGlobal) || afterPersona.revision !== personaCatalog.revision) fail('conflict');
+  // sessionRevision 随任意消息写入推进，与资源视图无关；比较稳定字段即可。
+  const stableSelection = value => { const copy = clone(value); delete copy.sessionRevision; return copy; };
+  if (!same(stableSelection(selection), stableSelection(after)) || !same(global, afterGlobal) || afterPersona.revision !== personaCatalog.revision) {
+    console.error('[resourceSnapshot] final revision check diff selection=' + !same(stableSelection(selection), stableSelection(after)) +
+      ' global=' + !same(global, afterGlobal) + ' persona=' + (afterPersona.revision !== personaCatalog.revision));
+    fail('conflict');
+  }
   context.check();
   return result;
 }
@@ -120,7 +162,14 @@ async function resourceWrite(context, kind, args, mode) {
   if (!existing && mode === 'update') fail('not_found');
   if (name === 'in_use' && !existing) fail('not_found');
   let content;
-  if (existing) assertExpected(existing, args.expected);
+  if (existing) {
+    try { assertExpected(existing, args.expected); } catch (error) {
+      if (error?.code === 'conflict') console.error('[TavernHelper cas] pre name=' + name + ' scope=' + scope +
+        ' expected=' + JSON.stringify(args.expected) + ' existing=' + JSON.stringify({id: existing.content.id,
+          revision: existing.content.revision, catalogRevision: existing.catalogRevision, scope: existing.scope}));
+      throw error;
+    }
+  }
   if (kind === 'preset') content = presetInput(object(args.preset ?? {}), existing?.content);
   else content = {entries: worldbookInput(array(args.entries ?? []), existing?.content)};
   if (!existing) {
@@ -130,9 +179,16 @@ async function resourceWrite(context, kind, args, mode) {
       expectedCatalogRevision: catalog.catalogRevision});
     return {created: true};
   }
-  await context.document('resources.update', {kind, scope, id: existing.content.id,
-    contentBytes: documentBytes(content), expectedRevision: args.expected.revision,
-    expectedCatalogRevision: args.expected.catalogRevision});
+  try {
+    await context.document('resources.update', {kind, scope, id: existing.content.id,
+      contentBytes: documentBytes(content), expectedRevision: args.expected.revision,
+      expectedCatalogRevision: args.expected.catalogRevision});
+  } catch (error) {
+    if (error?.code === 'conflict') console.error('[TavernHelper cas] update name=' + name + ' scope=' + scope +
+      ' id=' + existing.content.id + ' expectedRevision=' + args.expected.revision +
+      ' expectedCatalogRevision=' + args.expected.catalogRevision + ' existingCatalogRevision=' + existing.catalogRevision);
+    throw error;
+  }
   return {created: false};
 }
 async function deleteResource(context, kind, args) {
@@ -297,7 +353,6 @@ async function regexOperation(context, args, write) {
 
 export async function resourceOperation(context, envelope, method, args) {
   context.check();
-  boundedResourceDocument(args);
   let value;
   switch (method) {
     case 'resource.snapshot': value = await resourceSnapshot(context, args); break;
@@ -342,7 +397,7 @@ export async function resourceOperation(context, envelope, method, args) {
     default: return resourceOtherOperation(context, envelope, method, args);
   }
   context.check();
-  return {handled: true, value: boundedResourceDocument(value ?? null)};
+  return {handled: true, value: value ?? null};
 }
 
 async function resourceOtherOperation(context, envelope, method, args) {
@@ -390,7 +445,7 @@ async function resourceOtherOperation(context, envelope, method, args) {
     default: return resourcePersonaOperation(context, method, args);
   }
   context.check();
-  return {handled: true, value: boundedResourceDocument(value ?? null)};
+  return {handled: true, value: value ?? null};
 }
 
 async function resourcePersonaOperation(context, method, args) {
@@ -423,5 +478,5 @@ async function resourcePersonaOperation(context, method, args) {
     default: return {handled: false};
   }
   context.check();
-  return {handled: true, value: boundedResourceDocument(value ?? null)};
+  return {handled: true, value: value ?? null};
 }

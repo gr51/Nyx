@@ -59,7 +59,7 @@ export function createScopedVariables() {
   const check = context => { context.check(); if (closed) fail('stale_context'); };
   const read = async context => {
     check(context);
-    const document = await context.document('characters.documents.read', {idOrName: 'current'});
+    const document = await context.characterDocument('current');
     const scripts = flatten(document?.content ? helperEntry(document.content)?.trees ?? [] : []);
     const entries = [];
     for (const script of scripts) {
@@ -126,7 +126,7 @@ export function createScopedVariables() {
       check(context);
       return {ok: true, replay: receipt.replay === true, scopeRevision: integer(receipt.revision)};
     }
-    const document = await context.document('characters.documents.read', {idOrName: 'current'});
+    const document = await context.characterDocument('current');
     if (!document?.content) fail('not_found');
     const settings = helperEntry(document.content), inventory = flatten(settings?.trees ?? []);
     const script = inventory.find(entry => entry.id === id);
@@ -150,6 +150,7 @@ export function createScopedVariables() {
       receipts: [...scope.receipts.slice(-(maxReceipts - 1)), {key, requestDigest, valuesDigest, expectedRevision: expected}]};
     await context.document('characters.documents.replace', {characterId: document.characterId,
       contentBytes: documentBytes(next), expectedBytes: documentBytes(document.content), expectedSessionRevision: expectedRevision});
+    context.invalidateCharacterDocuments();
     check(context);
     return {ok: true, replay: false, scopeRevision: expected + 1};
   };

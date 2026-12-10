@@ -10,46 +10,35 @@ function helperSettings(document, optional = false) {
   const extension = extensions == null ? null : object(extensions).tavern_helper;
   if (extension == null && optional) return null;
   if (Array.isArray(extension)) {
-    const pairs = extension.filter(item => Array.isArray(item) && item.length === 2 && item[0] === 'scripts');
-    if (pairs.length === 0 && optional) return null;
-    if (pairs.length !== 1) fail('invalid');
-    return {trees: pairs[0][1], write(value) { pairs[0][1] = value; }};
+    const pair = extension.find(item => Array.isArray(item) && item.length === 2 && item[0] === 'scripts');
+    if (!pair && optional) return null;
+    if (!pair) fail('invalid');
+    if (!Array.isArray(pair[1])) pair[1] = [];
+    return {trees: pair[1], write(value) { pair[1] = value; }};
   }
   object(extension);
+  if (!Array.isArray(extension.scripts)) extension.scripts = [];
   return {trees: extension.scripts, write(value) { extension.scripts = value; }};
 }
 function inventory(trees) {
-  if (!Array.isArray(trees)) fail('invalid');
   const ids = new Set(), scripts = [];
   const read = (entry, folder) => {
-    object(entry); text(entry.id, 128, false); text(entry.name, 65536);
-    if (ids.size >= 256 || ids.has(entry.id) || typeof entry.enabled !== 'boolean') fail('invalid');
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        typeof entry.id !== 'string' || !entry.id || ids.has(entry.id)) return;
     ids.add(entry.id);
     if (entry.type === 'folder' && !folder) {
-      if (!Array.isArray(entry.scripts)) fail('invalid');
-      entry.scripts.forEach(child => read(child, entry));
-    } else if (entry.type === 'script') {
-      text(entry.content, 16 * 1024 * 1024);
-      if (entry.info != null) text(entry.info, 65536);
-      if (entry.data != null) object(entry.data);
-      if (entry.export_with != null) {
-        object(entry.export_with);
-        if (typeof entry.export_with.data !== 'boolean' || typeof entry.export_with.button !== 'boolean') fail('invalid');
-      }
-      if (entry.button != null) {
-        object(entry.button);
-        if (typeof entry.button.enabled !== 'boolean' || !Array.isArray(entry.button.buttons) || entry.button.buttons.length > 64) fail('invalid');
-        for (const button of entry.button.buttons) {
-          object(button); text(button.name, 256, false);
-          if (typeof button.visible !== 'boolean') fail('invalid');
-        }
-      }
-      scripts.push({entry, enabled: entry.enabled && (folder?.enabled ?? true)});
-    } else fail('unsupported');
+      if (Array.isArray(entry.scripts)) entry.scripts.forEach(child => read(child, entry));
+      return;
+    }
+    if (entry.type !== 'script' || typeof entry.content !== 'string') return;
+    scripts.push({entry, enabled: entry.enabled !== false && (folder?.enabled !== false)});
   };
-  trees.forEach(entry => read(entry, null));
+  if (Array.isArray(trees)) trees.forEach(entry => read(entry, null));
   return scripts;
 }
+
+// 顶层 import/export 只能按 ES 模块执行；其余按经典脚本保留非严格模式语义。
+const moduleSource = source => /^\s*(?:import|export)\b/m.test(source);
 
 export function backgroundScripts(document) {
   if (!document) return [];
@@ -62,6 +51,7 @@ export function backgroundScripts(document) {
       id: entry.id,
       sourceBytes: encoder.encode(entry.content),
       initialData: entry.data ?? {},
+      module: moduleSource(entry.content),
     }));
 }
 

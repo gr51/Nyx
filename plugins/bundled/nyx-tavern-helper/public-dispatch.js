@@ -5,30 +5,11 @@ import {createTransfers} from './transfer.js';
 import {createPresetVariables} from './preset-variables.js';
 import {helperEntry, flatten} from './script-documents.js';
 import {createScopedVariables, prepareScriptVariables} from './scoped-variables.js';
+import {createCharacterDocuments} from './character-documents.js';
 
 const maxDocument = 16 * 1024 * 1024;
-function validateDocument(value) {
-  let nodes = 0;
-  const active = new Set();
-  const walk = (entry, depth) => {
-    if (++nodes > 1000000 || depth > 64) fail('limit');
-    if (entry == null || typeof entry === 'string' || typeof entry === 'boolean') return;
-    if (typeof entry === 'number') { if (!Number.isFinite(entry)) fail('invalid'); return; }
-    if (!entry || typeof entry !== 'object' || active.has(entry)) fail('invalid');
-    active.add(entry);
-    if (Array.isArray(entry)) entry.forEach(item => walk(item, depth + 1));
-    else for (const [key, item] of Object.entries(entry)) {
-      if (['__proto__', 'prototype', 'constructor'].includes(key)) fail('invalid');
-      walk(item, depth + 1);
-    }
-    active.delete(entry);
-  };
-  walk(value, 0);
-  if (new TextEncoder().encode(JSON.stringify(value)).length > maxDocument) fail('limit');
-  return value;
-}
 async function scriptsSnapshot(context) {
-  const document = await context.document('characters.documents.read', {idOrName: 'current'});
+  const document = await context.characterDocument('current');
   const settings = document?.content ? helperEntry(document.content) : null;
   const trees = settings?.trees ?? [];
   return {scriptTrees: {character: trees}, scripts: flatten(trees)};
@@ -36,7 +17,7 @@ async function scriptsSnapshot(context) {
 async function replaceScripts(context, envelope, method, args) {
   const sourceId = envelope.backgroundScriptId;
   if (typeof sourceId !== 'string' || !sourceId) fail('not_found');
-  const document = await context.document('characters.documents.read', {idOrName: 'current'});
+  const document = await context.characterDocument('current');
   if (!document?.content) fail('not_found');
   const before = helperEntry(document.content), inventory = flatten(before?.trees ?? []);
   if (!inventory.some(item => item.id === sourceId)) fail('not_found');
@@ -45,7 +26,7 @@ async function replaceScripts(context, envelope, method, args) {
     keys(args, ['type', 'expected', 'trees']);
     if (args.type !== 'character') fail('unavailable');
     if (JSON.stringify(args.expected) !== JSON.stringify(before.trees)) fail('conflict');
-    flatten(args.trees); settings.write(validateDocument(args.trees));
+    flatten(args.trees); settings.write(args.trees);
   } else {
     keys(args, ['expected', 'buttons']);
     const current = inventory.find(item => item.id === sourceId);
@@ -60,10 +41,11 @@ async function replaceScripts(context, envelope, method, args) {
   }
   await prepareScriptVariables(document.characterId, before?.trees ?? [], settings.trees);
   await context.document('characters.documents.replace', {characterId: document.characterId,
-    contentBytes: documentBytes(validateDocument(next)), expectedBytes: documentBytes(document.content)});
+    contentBytes: documentBytes(next), expectedBytes: documentBytes(document.content)});
+  context.invalidateCharacterDocuments();
   return {ok: true};
 }
-export async function preloadHelper(nyx, isCurrent = () => true, presetVariables = createPresetVariables(), scopedVariables = createScopedVariables()) {
+export async function preloadHelper(nyx, isCurrent = () => true, presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments()) {
   const check = () => { if (!isCurrent()) fail('stale_context'); };
   const context = {check, call: async (operation, args = {}) => { check(); const value = await nyx.call(operation, args); check(); return value; },
     document: async (operation, args = {}) => {
@@ -73,6 +55,8 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
       }
       return value;
     }};
+  context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
+  context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
   const snapshot = await context.document('conversation.snapshot');
   const resources = await resourceOperation(context, {}, 'resource.snapshot', {});
   if (!resources.handled) fail('unavailable');
@@ -81,9 +65,9 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
   const preset = await presetVariables.snapshot(context, snapshot);
   const current = await scopedVariables.snapshot(context, preset);
   check();
-  return validateDocument({...current, resources: resources.value, providers, packages});
+  return {...current, resources: resources.value, providers, packages};
 }
-function requestContext(request, signal, isLive) {
+function requestContext(request, signal, isLive, characterDocuments) {
   if (typeof request.call !== 'function') fail('unavailable');
   const check = () => { if (!isLive() || signal?.aborted) fail('stale_context'); };
   const call = (operation, args = {}) => {
@@ -97,10 +81,13 @@ function requestContext(request, signal, isLive) {
     Object.defineProperty(result, 'cancel', {value: cancel});
     return result;
   };
-  return {check, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
+  const context = {check, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
+  context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
+  context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
+  return context;
 }
 export function createPublicDispatcher(isLive) {
-  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables();
+  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments();
   const snapshot = async context => scopedVariables.snapshot(context, await presetVariables.snapshot(context));
   let pending = 0, closed = false;
   const current = () => !closed && isLive();
@@ -111,7 +98,7 @@ export function createPublicDispatcher(isLive) {
         keys(args, []); return snapshot(context);
       case 'state.commit': {
         keys(args, ['expectedRevision', 'operationId', 'change']);
-        const change = validateDocument(object(args.change));
+        const change = object(args.change);
         let receipt;
         if (change.type === 'variables.replace' && change.scope === 'preset') receipt = await presetVariables.commit(context, args);
         else if (change.type === 'variables.replace' && ['script', 'extension'].includes(change.scope)) receipt = await scopedVariables.commit(context, args);
@@ -134,6 +121,11 @@ export function createPublicDispatcher(isLive) {
         return Object.freeze({userText: text(turn.userText), generationMode: turn.generationMode,
           messageCount: integer(turn.messageCount)});
       }
+      case 'chat.selectSwipe':
+        keys(args, ['messageId', 'swipeIndex']);
+        await call('chat.selectSwipe', {messageId: text(args.messageId, 256, false),
+          swipeIndex: integer(args.swipeIndex, 0, 4095)});
+        return null;
       case 'resources.replaceCollection': {
         keys(args, ['kind', 'scope', 'items', 'expectedCatalogRevision']);
         if (args.kind !== 'regex' || args.scope !== 'global' || !Array.isArray(args.items) || args.items.length > 128) fail('invalid');
@@ -191,8 +183,9 @@ export function createPublicDispatcher(isLive) {
           // 缺少公开连接和多模态 owner 时拒绝，不能把调用方明确选项静默丢弃。
           if (input.connection || input.image != null) fail('unavailable');
           const raw = {...input}; delete raw.presetRevision;
+          // stream 是调用方的增量展示要求；宿主原始生成按完整结果返回，
+          // 由调用方在完成后一次性渲染，不能因此拒绝整次生成。
           const operation = args.detailed ? 'generation.requestRawDetailed' : 'generation.requestRaw';
-          if (args.stream) fail('unavailable');
           task = call(operation, {request: raw});
         } else fail('invalid');
         generations.set(key, task);
@@ -215,7 +208,7 @@ export function createPublicDispatcher(isLive) {
     if (pending >= 12) fail('busy');
     pending++;
     try {
-      const context = requestContext(request, signal, current), envelope = object(request.message);
+      const context = requestContext(request, signal, current, characterDocuments), envelope = object(request.message);
       if (envelope.method !== 'sandbox.message') fail('invalid');
       const payload = keys(object(object(envelope.params).message), ['method', 'params']);
       const method = text(payload.method, 128, false), args = object(payload.params ?? {});
@@ -225,7 +218,7 @@ export function createPublicDispatcher(isLive) {
   };
   return {handle: handler,
     preload(nyx, isCurrent = () => true) {
-      return preloadHelper(nyx, () => current() && isCurrent(), presetVariables, scopedVariables);
+      return preloadHelper(nyx, () => current() && isCurrent(), presetVariables, scopedVariables, characterDocuments);
     },
     dispose() {
       if (closed) return;

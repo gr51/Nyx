@@ -1,5 +1,5 @@
 // 注册可在应用导入入口调用的酒馆角色卡、聊天和资源解析器。
-import {decodeJson, catalog, label, isObject} from './values.js';
+import {decodeJson, catalog, label, isObject, limits} from './values.js';
 import {importPreset} from './preset.js';
 import {importWorldbook} from './worldbook.js';
 import {importRegex} from './regex.js';
@@ -59,8 +59,11 @@ export async function activate({sdk}) {
     id: 'st-character', label: '酒馆角色卡', priority: 0,
     callback: async ({bytes}) => {
       try {
-        return await importCharacter(bytes);
-      } catch (_) {
+        const result = await importCharacter(bytes);
+        if (!result) console.warn('[nyx-tavern-format] character import skipped', bytes?.length, limits.inputBytes);
+        return result;
+      } catch (error) {
+        console.warn('[nyx-tavern-format] character import failed', error && error.message);
         return null;
       }
     },

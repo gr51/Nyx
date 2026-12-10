@@ -59,7 +59,7 @@ function normalize(entry, index, settings, skipped) {
   const position = lookup(positions, placement.type);
   const text = entry.content;
   if (!position) return skip('unsupported_position');
-  if (typeof text !== 'string' || !text.trim() || text.length > 65536) return skip('invalid_content');
+  if (typeof text !== 'string' || !text.trim()) return skip('invalid_content');
   const outletName = placement.outletName ?? entry.outletName ?? extra.outletName ?? '';
   if (position === 'outlet' && (typeof outletName !== 'string' || !outletName.length)) return skip('missing_outlet_name');
   const secondary = strategy.keys_secondary ?? {};

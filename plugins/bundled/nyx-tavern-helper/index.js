@@ -1,4 +1,4 @@
-// 启用酒馆助手公开运行时；完整同步镜像在请求租约内预载，脚本通过字节通道返回。
+// 启用酒馆助手公开运行时；初始化数据与桥接源码独立通过公开字节通道返回。
 import {createPublicDispatcher} from './public-dispatch.js';
 import {buildHelperBridge} from './runtime-bridge.js';
 import {fail} from './protocol.js';
@@ -50,7 +50,10 @@ export async function activate({sdk: nyx, root}) {
       },
       onMessage(request, signal) {
         check(request);
-        return dispatch.handle(request, signal);
+        return dispatch.handle(request, signal).catch(error => {
+          console.error('[nyx-plugin] dispatch failed', request?.message?.params?.message?.method, error?.code, error?.message, error?.stack);
+          throw error;
+        });
       },
       onStaticClick({source, ...request}) {
         check(request);
@@ -66,28 +69,34 @@ export async function activate({sdk: nyx, root}) {
       attach(request) { check(request); attachedCardId = request.cardId; },
       rewrite: rewriteTexts,
       async buildSurface(request, guard, signal, scopedCall) {
-        check(request);
-        if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
-        const current = () => { guard(); check(request); return !signal?.aborted; };
-        const scopedSdk = {call: scopedCall};
-        const seed = await dispatch.preload(scopedSdk, current);
-        const documentBytes = await scopedCall('characters.documents.read', {idOrName: request.cardId});
-        if (!current()) fail('stale_context');
-        let document = documentBytes;
-        if (documentBytes instanceof Uint8Array || Array.isArray(documentBytes)) {
-          try { document = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(documentBytes))); }
-          catch (_) { fail('invalid_response'); }
+        try {
+          check(request);
+          if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
+          const current = () => { guard(); check(request); return !signal?.aborted; };
+          const scopedSdk = {call: scopedCall};
+          const seed = await dispatch.preload(scopedSdk, current);
+          const documentBytes = await scopedCall('characters.documents.read', {idOrName: request.cardId});
+          if (!current()) fail('stale_context');
+          let document = documentBytes;
+          if (documentBytes instanceof Uint8Array || Array.isArray(documentBytes)) {
+            try { document = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(documentBytes))); }
+            catch (_) { fail('invalid_response'); }
+          }
+          const source = buildHelperBridge();
+          if (!current()) fail('stale_context');
+          return {
+            type: 'scriptSandbox', protocol: request.protocol, html: '',
+            useConversationDocuments: true,
+            staticFallback: true,
+            bridgeScriptBytes: new TextEncoder().encode(source),
+            initialDataBytes: new TextEncoder().encode(JSON.stringify(seed)),
+            externalResourcesEnabled: true,
+            backgroundScripts: backgroundScripts(document?.content ?? document),
+          };
+        } catch (error) {
+          console.error('[nyx-plugin] surface failed', error?.code, error?.message, error?.stack);
+          throw error;
         }
-        const source = buildHelperBridge(seed);
-        if (!current()) fail('stale_context');
-        return {
-          type: 'scriptSandbox', protocol: request.protocol, html: '',
-          useConversationDocuments: true,
-          staticFallback: true,
-          bridgeScriptBytes: new TextEncoder().encode(source),
-          externalResourcesEnabled: true,
-          backgroundScripts: backgroundScripts(document),
-        };
       },
     };
     await step('card');

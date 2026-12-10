@@ -2,31 +2,6 @@
 import {fail, own, object, keys, text, integer, documentBytes} from './protocol.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
-export function boundedResourceDocument(value) {
-  let nodes = 0, units = 0;
-  const active = new Set();
-  const visit = (item, depth) => {
-    if (++nodes > 1000000 || depth > 64) fail('limit');
-    if (item === null || typeof item === 'boolean') return;
-    if (typeof item === 'string') { units += item.length; if (units > 16 * 1024 * 1024) fail('limit'); return; }
-    if (typeof item === 'number') {
-      if (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item)) fail('invalid');
-      return;
-    }
-    if (!item || typeof item !== 'object' || active.has(item) ||
-        !Array.isArray(item) && ![Object.prototype, null].includes(Object.getPrototypeOf(item))) fail('invalid');
-    active.add(item);
-    try {
-      if (Array.isArray(item)) { if (item.length > 1000000) fail('limit'); for (const child of item) visit(child, depth + 1); }
-      else for (const [key, child] of Object.entries(item)) {
-        if (!key || ['__proto__', 'prototype', 'constructor'].includes(key)) fail('invalid');
-        visit(key, depth + 1); visit(child, depth + 1);
-      }
-    } finally { active.delete(item); }
-  };
-  visit(value, 0);
-  return value;
-}
 const bool = value => { if (typeof value !== 'boolean') fail('invalid'); return value; };
 const choice = (value, values) => { if (!values.includes(value)) fail('invalid'); return value; };
 const list = (value, max = 1000) => { if (!Array.isArray(value) || value.length > max) fail('invalid'); return value; };
@@ -265,7 +240,10 @@ export function presetDto(document) {
   const projection = source ? sourceProjection(root, source) : null;
   const settings = {};
   for (const key of settingNames) if (root && own(root, sourceSettings[key] ?? key)) settings[key] = copy(root[sourceSettings[key] ?? key]);
-  if (typeof settings.character_name_prefix === 'number') settings.character_name_prefix = ['none', 'default', 'content', 'completion'][settings.character_name_prefix];
+  if (typeof settings.character_name_prefix === 'number') {
+    const prefix = ['none', 'default', 'content', 'completion'][settings.character_name_prefix];
+    if (prefix === undefined) delete settings.character_name_prefix; else settings.character_name_prefix = prefix;
+  }
   for (const [sourceName, target] of Object.entries(samplingNames)) {
     const value = {...raw.sampling, ...raw.samplingExtra}[sourceName];
     if (value != null) settings[target] = copy(value);
@@ -610,7 +588,11 @@ export async function resourceByName(context, kind, name, scope = 'session', req
   text(name, 256, false);
   const rows = await context.call('resources.list', {kind, scope});
   const exact = rows.filter(item => item.id === name), matches = exact.length ? exact : rows.filter(item => item.name === name);
-  if (matches.length > 1) fail('conflict');
+  if (matches.length > 1) {
+    console.error('[TavernHelper cas] duplicate kind=' + kind + ' name=' + name + ' scope=' + scope +
+      ' ids=' + JSON.stringify(matches.map(item => item.id)));
+    fail('conflict');
+  }
   if (!matches.length) { if (required) fail('not_found'); return null; }
   const document = await context.document('resources.get', {kind, id: matches[0].id, scope});
   if (!document && required) fail('not_found');

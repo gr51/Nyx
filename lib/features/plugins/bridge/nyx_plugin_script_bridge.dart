@@ -2,10 +2,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data' show BytesBuilder;
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/services.dart';
 
 import 'package:nyx/core/platform/bounded_raster_image.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_script_lease.dart'
+    show compatibilityScriptErrorCodes;
+import 'package:nyx/features/chat_resources/data/services/bounded_resource_json.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -48,8 +53,9 @@ final class NyxPluginScriptBridge {
 
   static const _maxPending = 64;
   static const _maxCallbacks = 128;
-  static const _maxBytes = 240 * 1024;
-  static const _maxUnits = 262144;
+  // 本地文档与快照按一次性结果返回；上限只用于挡住异常超大负载，不参与分页。
+  static const _maxBytes = 16 * 1024 * 1024;
+  static const _maxUnits = 16 * 1024 * 1024;
   final NyxPluginHostContext _host;
   final Future<bool> Function(Map<String, Object?>) _publishEvent;
   final bool Function()? _documentIsCurrent;
@@ -86,6 +92,9 @@ final class NyxPluginScriptBridge {
       final args = _json(arguments, input: true) as Map<String, Object?>;
       // 控制消息必须能在普通请求占满配额时完成回调和取消任务。
       if (operation == 'callbacks.complete') return _completeCallback(args);
+      if (operation == 'bytes.open') {
+        debugPrint('NyxImportTrace bytes.open length=${args['length']}');
+      }
       if (operation.startsWith('bytes.')) {
         return _json(_bytes.dispatch(operation, args));
       }
@@ -96,12 +105,40 @@ final class NyxPluginScriptBridge {
       }
       final leaseId = _nullableString(args, 'callbackLeaseId');
       final lease = leaseId == null ? null : _callbackCalls[leaseId];
-      bool current() =>
-          _current &&
-          (leaseId == null ||
-              lease != null &&
-                  identical(_callbackCalls[leaseId], lease) &&
-                  lease.isRequestCurrent?.call() == true);
+      if (kDebugMode && (operation == 'tasks.start' || leaseId != null)) {
+        debugPrint(
+          'NyxImportTrace invoke op=$operation id=${args['id']} '
+          'target=${args['operation']} lease=$leaseId '
+          'present=${leaseId != null && _callbackCalls.containsKey(leaseId)}',
+        );
+      }
+      bool current() {
+        final bridge = _current;
+        final present =
+            leaseId == null || (lease != null && _callbackCalls.containsKey(leaseId));
+        final same = lease == null || identical(_callbackCalls[leaseId], lease);
+        final leased =
+            leaseId == null ||
+            (same && lease!.isRequestCurrent?.call() == true);
+        final ok = bridge && present && same && leased;
+        if (!ok && kDebugMode) {
+          final trace = StackTrace.current
+              .toString()
+              .split('\n')
+              .take(7)
+              .join(' | ');
+          debugPrint(
+            'NyxImportTrace current false bridge=${identityHashCode(this)} '
+            'op=$operation id=${args['id']} target=${args['operation']} '
+            'lease=$leaseId '
+            'bridgeCurrent=$bridge '
+            'present=$present same=$same leased=$leased '
+            'host=${_host.isCurrent} doc=${_documentIsCurrent?.call()} '
+            'trace=$trace',
+          );
+        }
+        return ok;
+      }
       if (!current()) throw _failure('stale_context');
       args.remove('callbackLeaseId');
       if (_pending >= _maxPending) throw _failure('pending_limit');
@@ -256,7 +293,9 @@ final class NyxPluginScriptBridge {
           return _toolOperation(operation, args);
         }
         if (operation.startsWith('plugins.')) return _peers(operation, args);
-        if (operation.startsWith('sharedDocuments.')) return _sharedDocuments(operation, args);
+        if (operation.startsWith('sharedDocuments.')) {
+          return _sharedDocuments(operation, args);
+        }
         if (operation.startsWith('records.')) return _records(operation, args);
         if (operation.startsWith('macros.')) return _macros(operation, args);
         if (operation.startsWith('extensions.')) {
@@ -343,8 +382,15 @@ final class NyxPluginScriptBridge {
         }, zoneValues: {_scriptTaskZone: task}),
       ).then(
         (value) => _finishTask(id, task, value: value),
-        onError: (Object error, StackTrace _) =>
-            _finishTask(id, task, error: error),
+        onError: (Object error, StackTrace stack) {
+          if (kDebugMode) {
+            debugPrint(
+              'NyxImportTrace task fail id=$id error=$error '
+              'stack=${stack.toString().split('\n').take(8).join(' | ')}',
+            );
+          }
+          _finishTask(id, task, error: error);
+        },
       ),
     );
     return {'id': id};
@@ -391,6 +437,9 @@ final class NyxPluginScriptBridge {
     task.cancellation.cancel();
     for (final entry in _callbackCalls.entries.toList()) {
       if (!identical(entry.value.task, task)) continue;
+      debugPrint(
+        'NyxImportTrace callback cancel-task id=${entry.key} task=$id',
+      );
       _callbackCalls.remove(entry.key);
       entry.value.timer?.cancel();
       if (!entry.value.result.isCompleted) {
@@ -467,8 +516,14 @@ final class NyxPluginScriptBridge {
       isRequestCurrent: isRequestCurrent,
     );
     _callbackCalls[id] = pending;
+    debugPrint(
+      'NyxImportTrace callback create bridge=${identityHashCode(this)} id=$id '
+      'callbackId=$callbackId revoked=${revoked != null} '
+      'scoped=${isRequestCurrent != null} task=${pending.task != null}',
+    );
     pending.timer = Timer(timeout, () {
       if (_callbackCalls.remove(id) == pending && !pending.result.isCompleted) {
+        debugPrint('NyxImportTrace callback timeout id=$id');
         pending.result.completeError(_failure('callback_timeout'));
         _sendQuiet({'type': 'callback.cancel', 'id': id});
       }
@@ -477,6 +532,10 @@ final class NyxPluginScriptBridge {
       unawaited(
         revoked.then((_) {
           if (!identical(_callbackCalls[id], pending)) return;
+          debugPrint(
+            'NyxImportTrace callback cancelled id=$id callbackId=$callbackId '
+            'done=${pending.result.isCompleted}',
+          );
           _callbackCalls.remove(id);
           pending.timer?.cancel();
           if (!pending.result.isCompleted) {
@@ -498,6 +557,10 @@ final class NyxPluginScriptBridge {
       }, isPending: () => identical(_callbackCalls[id], pending)).catchError((
         Object error,
       ) {
+        debugPrint(
+          'NyxImportTrace callback send failed bridge=${identityHashCode(this)} '
+          'id=$id error=$error',
+        );
         if (_callbackCalls.remove(id) == pending &&
             !pending.result.isCompleted) {
           pending.timer?.cancel();
@@ -511,7 +574,9 @@ final class NyxPluginScriptBridge {
       return value;
     } finally {
       pending.timer?.cancel();
-      _callbackCalls.remove(id);
+      if (_callbackCalls.remove(id) != null) {
+        debugPrint('NyxImportTrace callback finish bridge=${identityHashCode(this)} id=$id');
+      }
     }
   }
 
@@ -519,6 +584,10 @@ final class NyxPluginScriptBridge {
     _check();
     final id = _string(args, 'id');
     final ok = _boolean(args, 'ok');
+    debugPrint(
+      'NyxImportTrace callback complete bridge=${identityHashCode(this)} '
+      'id=$id ok=$ok present=${_callbackCalls.containsKey(id)}',
+    );
     final pending = _callbackCalls.remove(id);
     if (pending == null) throw _failure('callback_revoked');
     pending.timer?.cancel();
@@ -533,7 +602,15 @@ final class NyxPluginScriptBridge {
         pending.result.completeError(_sanitize(error));
       }
     } else {
-      pending.result.completeError(_failure('callback_failed'));
+      debugPrint('NyxImportTrace callback reply id=$id error=${args['error']}');
+      // 插件业务错误码属于固定词表时按原身份结束，沙箱层据此执行冲突重试等语义。
+      final raw = args['error'];
+      final value = raw is Map ? raw['code'] : raw;
+      pending.result.completeError(
+        value is String && compatibilityScriptErrorCodes.contains(value)
+            ? StateError(value)
+            : _failure('callback_failed'),
+      );
     }
     _check();
     return null;
@@ -549,6 +626,10 @@ final class NyxPluginScriptBridge {
       _callbacks.remove(callback);
       for (final entry in _callbackCalls.entries.toList()) {
         if (entry.value.callbackId != callback) continue;
+        debugPrint(
+          'NyxImportTrace callback release-registration id=${entry.key} '
+          'callback=$callback',
+        );
         _callbackCalls.remove(entry.key);
         entry.value.timer?.cancel();
         if (!entry.value.result.isCompleted) {

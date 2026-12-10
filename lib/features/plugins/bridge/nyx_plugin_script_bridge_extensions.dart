@@ -201,12 +201,19 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
         final item = _ScriptCardRuntime(
           id,
           _scriptProtocols(args),
-          (request, data) => _callback(
-            callbackId,
-            data,
-            revoked: request.revoked,
-            isRequestCurrent: request.isCurrent,
-          ),
+          (request, data) {
+            debugPrint(
+              'NyxImportTrace card callback callbackId=$callbackId '
+              'phase=${data['phase']}',
+            );
+            return _callback(
+              callbackId,
+              data,
+              revoked: request.revoked,
+              isRequestCurrent: request.isCurrent,
+              timeout: const Duration(minutes: 2),
+            );
+          },
           renderSurface: _boolean(args, 'renderSurface', false),
         );
         install = () => _host.extensions.registerCardRuntime(
@@ -220,6 +227,11 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           _scriptProtocols(args),
           (request, arguments) {
             final staticDocument = arguments['phase'] == 'staticDocument';
+            debugPrint(
+              'NyxImportTrace sandbox callback callbackId=$callbackId '
+              'phase=${arguments['phase']} '
+              'method=${((arguments['message'] as Map?)?['params'] as Map?)?['message']?['method']}',
+            );
             return _callback(
               callbackId,
               {
@@ -278,6 +290,10 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       if (callback != null) _callbacks.remove(callback);
       rethrow;
     }
+    debugPrint(
+      'NyxImportTrace registration bridge=${identityHashCode(this)} key=$key '
+      'callback=$callback',
+    );
     _releaseRegistration(key);
     _registrations[key] = [?callback];
     final registrationId = ++_sequence;
@@ -359,6 +375,7 @@ NyxRenderedContent _scriptContent(Object? value) {
         ),
         staticFallback: _boolean(data, 'staticFallback', false),
         bridgeScript: _scriptBridgeSource(data),
+        initialDataJson: _scriptInitialDataJson(data),
         externalResourcesEnabled: _boolean(
           data,
           'externalResourcesEnabled',
@@ -372,6 +389,7 @@ NyxRenderedContent _scriptContent(Object? value) {
                 id: _scriptIdentifier(_map(raw), 'id'),
                 source: _scriptBackgroundSource(_map(raw)),
                 initialData: _optionalMap(_map(raw), 'initialData'),
+                module: _boolean(_map(raw), 'module', false),
               ),
           ],
           _ => throw _failure('invalid_arguments'),
@@ -392,6 +410,41 @@ String _scriptBridgeSource(Map<String, Object?> data) {
     throw _failure('response_too_large');
   }
   return utf8.decode(bytes);
+}
+
+String _scriptInitialDataJson(Map<String, Object?> data) {
+  if (!data.containsKey('initialDataBytes') &&
+      !data.containsKey('initialDataJson')) {
+    return '{}';
+  }
+  if (data.containsKey('initialDataBytes') &&
+      data.containsKey('initialDataJson')) {
+    throw _failure('invalid_arguments');
+  }
+  try {
+    final source = data.containsKey('initialDataBytes')
+        ? utf8.decode(_scriptBytes(data['initialDataBytes']))
+        : _string(data, 'initialDataJson');
+    for (var index = 0; index < source.length; index++) {
+      final unit = source.codeUnitAt(index);
+      if (unit >= 0xd800 && unit <= 0xdbff) {
+        if (index + 1 >= source.length ||
+            source.codeUnitAt(index + 1) < 0xdc00 ||
+            source.codeUnitAt(index + 1) > 0xdfff) {
+          throw _failure('invalid_arguments');
+        }
+        index++;
+      } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+        throw _failure('invalid_arguments');
+      }
+    }
+    if (jsonDecode(source) is! Map) {
+      throw _failure('invalid_arguments');
+    }
+    return source;
+  } on FormatException {
+    throw _failure('invalid_arguments');
+  }
 }
 
 String _scriptBackgroundSource(Map<String, Object?> script) {
@@ -500,7 +553,11 @@ final class _ScriptImporter implements NyxImporter {
 
   @override
   Future<NyxImportResult?> tryImport(String fileName, List<int> bytes) async {
+    debugPrint('NyxImportTrace callback $pluginId/$id input=${bytes.length}');
     final result = await callback({'fileName': fileName, 'bytes': bytes});
+    debugPrint(
+      'NyxImportTrace callback $pluginId/$id result=${result?.runtimeType}',
+    );
     if (result == null) return null;
     final fields = _map(result);
     final catalog = fields['catalog'];
@@ -534,7 +591,10 @@ final class _ScriptImporter implements NyxImporter {
             ),
       character: characterBytes == null
           ? null
-          : await Isolate.run(() => decodeNyxCharacterImport(characterBytes)),
+          : await Isolate.run(
+              () => decodeNyxCharacterImport(characterBytes),
+              debugName: 'plugin-character-import',
+            ),
       resources: [
         if (snapshot != null)
           for (final kind in ResourceKind.values) ...snapshot.resources(kind),
@@ -609,11 +669,7 @@ final class _ScriptCardRuntime
       'stage': stage,
       'texts': [
         for (final item in texts)
-          {
-            'text': item.text,
-            'placement': item.placement,
-            'depth': item.depth,
-          },
+          {'text': item.text, 'placement': item.placement, 'depth': item.depth},
       ],
     });
     return _scriptStrings(result);
@@ -624,7 +680,6 @@ final class _ScriptCardRuntime
     NyxCardRuntimeRequest request,
   ) async {
     if (!renderSurface) return null;
-    _request = request;
     final result = await callback(request, {
       'phase': 'surface',
       'cardId': request.cardId,

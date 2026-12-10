@@ -6,7 +6,7 @@ final class NyxPluginCharacterDocument {
   NyxPluginCharacterDocument({
     required this.characterId,
     required Map<String, Object?> content,
-  }) : content = _resourceMap(content);
+  }) : content = _resourceMap(content, maxBytes: null);
 
   final String characterId;
   final Map<String, Object?> content;
@@ -33,6 +33,15 @@ abstract interface class NyxPluginCharacterDocumentPorts {
     required Map<String, Object?> expected,
     Uint8List? portrait,
   });
+}
+
+/// 可选的版本化读取：调用方带回上次取得的修订，正文未变化时不重复传输。
+abstract interface class NyxPluginCharacterDocumentRevisionPorts {
+  Future<Map<String, Object?>> readCharacterDocumentVersioned(
+    NyxPluginAccess access,
+    String idOrName,
+    String? revision,
+  );
 }
 
 /// 提供当前角色的只读展示投影，变量读取权限与会话租约由宿主复核。
@@ -64,6 +73,23 @@ final class NyxPluginCharacterDocuments {
   Future<NyxPluginCharacterDocument?> read([String idOrName = 'current']) =>
       _access._call(() => _owner.readCharacterDocument(_access, idOrName));
 
+  /// 修订一致时只返回 {unchanged: true, revision}，正文变化时附带完整文档。
+  Future<Map<String, Object?>> readVersioned(
+    String idOrName, {
+    String? revision,
+  }) {
+    final owner = _ports;
+    if (owner is! NyxPluginCharacterDocumentRevisionPorts) {
+      throw UnsupportedError('宿主未提供角色文档版本读取');
+    }
+    return _access._call(
+      () async => _resourceMap(
+        await (owner as NyxPluginCharacterDocumentRevisionPorts)
+            .readCharacterDocumentVersioned(_access, idOrName, revision),
+      ),
+    );
+  }
+
   /// 返回当前角色 ID、会话 revision 与已完成条件、模板和格式化的 statusHud。
   /// 展示投影独立于可写 content，不参与完整角色文档的 CAS。
   Future<Map<String, Object?>> presentation() {
@@ -89,9 +115,11 @@ final class NyxPluginCharacterDocuments {
     _access._check();
     _requireActiveAccess(_access);
     // 在进入异步宿主前冻结完整 CAS 输入，不能让排队期间的可变对象改变待写稿。
-    final next = _resourceMap(content);
-    final before = _resourceMap(expected);
-    final portraitSnapshot = portrait == null ? null : Uint8List.fromList(portrait);
+    final next = _resourceMap(content, maxBytes: null);
+    final before = _resourceMap(expected, maxBytes: null);
+    final portraitSnapshot = portrait == null
+        ? null
+        : Uint8List.fromList(portrait);
     Future<Map<String, Object?>> write() => _access._call(
       () => _owner.replaceCharacterDocument(
         _access,
@@ -102,7 +130,8 @@ final class NyxPluginCharacterDocuments {
       ),
     );
     if (expectedSessionRevision == null) return write();
-    if (expectedSessionRevision < 0 || expectedSessionRevision >= 9007199254740991) {
+    if (expectedSessionRevision < 0 ||
+        expectedSessionRevision >= 9007199254740991) {
       throw ArgumentError('会话修订无效');
     }
     final revisions = _ports;
@@ -110,7 +139,9 @@ final class NyxPluginCharacterDocuments {
       throw UnsupportedError('宿主未提供会话修订检查');
     }
     return _access.runWithCurrentCheck(() {
-      if ((revisions as NyxPluginConversationRevisionPorts).readConversationRevision(_access) != expectedSessionRevision) {
+      if ((revisions as NyxPluginConversationRevisionPorts)
+              .readConversationRevision(_access) !=
+          expectedSessionRevision) {
         throw StateError('conflict');
       }
     }, write);

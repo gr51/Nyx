@@ -73,6 +73,8 @@ final class LocalCharacterRepository
   static const _portraitFileName = characterOfflinePortraitName;
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   static final _createdId = RegExp(r'^[0-9a-f]{32}$');
+  // 目录列举与插件文档读取会反复解码同一张卡；按文档和头像的文件状态复用已解析结果。
+  static final _readCardCache = <String, _CardCacheEntry>{};
   static final _publicDataCache = <String, _PublicDataCacheEntry>{};
 
   /// Backup publication replaces files outside this repository's write path.
@@ -444,6 +446,31 @@ final class LocalCharacterRepository
       return null;
     } on DocumentTooLargeException {
       return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<({int length, int modifiedMicros})?> readCardDocumentStat(
+    String characterId,
+  ) async {
+    if (!_validId(characterId)) return null;
+    try {
+      final root = await _root();
+      final directory = Directory.fromUri(root.uri.resolve('$characterId/'));
+      if (await _type(directory) != FileSystemEntityType.directory ||
+          (await _removalState(directory))?.single == 49) {
+        return null;
+      }
+      final stat = await _document(directory).stat();
+      if (stat.type != FileSystemEntityType.file) return null;
+      return (
+        length: stat.size,
+        modifiedMicros: stat.modified.microsecondsSinceEpoch,
+      );
     } on FileSystemException {
       return null;
     } on FormatException {
@@ -1785,8 +1812,47 @@ final class LocalCharacterRepository
   }
 
   Future<CharacterCard> _readCard(Directory directory, String id) async {
+    final document = _document(directory);
+    final stat = await document.stat();
+    final portrait = _portrait(directory);
+    final portraitType = await FileSystemEntity.type(
+      portrait.path,
+      followLinks: false,
+    );
+    final portraitStat = portraitType == FileSystemEntityType.file
+        ? await portrait.stat()
+        : null;
+    final key = directory.path;
+    final cached = _readCardCache[key];
+    if (cached != null &&
+        stat.type == FileSystemEntityType.file &&
+        cached.length == stat.size &&
+        cached.modifiedMicros == stat.modified.microsecondsSinceEpoch &&
+        cached.portraitType == portraitType &&
+        cached.portraitLength == portraitStat?.size &&
+        cached.portraitModifiedMicros ==
+            portraitStat?.modified.microsecondsSinceEpoch) {
+      return cached.card;
+    }
     final bytes = await _readRequiredSource(directory);
-    return _withPortrait(decodeCharacterDocument(bytes, id: id), directory);
+    final card = await _withPortrait(
+      decodeCharacterDocument(bytes, id: id),
+      directory,
+    );
+    if (stat.type == FileSystemEntityType.file) {
+      if (_readCardCache.length >= 64) {
+        _readCardCache.remove(_readCardCache.keys.first);
+      }
+      _readCardCache[key] = _CardCacheEntry(
+        length: stat.size,
+        modifiedMicros: stat.modified.microsecondsSinceEpoch,
+        portraitType: portraitType,
+        portraitLength: portraitStat?.size,
+        portraitModifiedMicros: portraitStat?.modified.microsecondsSinceEpoch,
+        card: card,
+      );
+    }
+    return card;
   }
 
   Future<CharacterCard> _withPortrait(
@@ -1807,6 +1873,24 @@ final class LocalCharacterRepository
 
   File _portrait(Directory directory) =>
       File.fromUri(directory.uri.resolve(_portraitFileName));
+}
+
+final class _CardCacheEntry {
+  const _CardCacheEntry({
+    required this.length,
+    required this.modifiedMicros,
+    required this.portraitType,
+    required this.portraitLength,
+    required this.portraitModifiedMicros,
+    required this.card,
+  });
+
+  final int length;
+  final int modifiedMicros;
+  final FileSystemEntityType portraitType;
+  final int? portraitLength;
+  final int? portraitModifiedMicros;
+  final CharacterCard card;
 }
 
 final class _PublicDataCacheEntry {

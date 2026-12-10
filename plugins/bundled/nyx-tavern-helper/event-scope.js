@@ -85,16 +85,48 @@ MAIN_API_CHANGED WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_D
   const current = name => scope.globals.get(name)?.at(-1);
   const validGlobal = name => typeof name === 'string' && /^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/.test(name) &&
     !['__proto__', 'prototype', 'constructor', 'window', 'document', 'parent', 'top', 'self', 'NyxSandbox', 'TavernHelper'].includes(name);
+  const mark = getter => { try { Object.defineProperty(getter, '__nyxScope', {value: true}); } catch (_) {} return getter; };
+  // 作者脚本直接写父页（window.parent.Mvu）时不经过 initializeGlobal，读取时回落到真实全局。
+  const parentGlobal = name => {
+    try {
+      if (parent === window) return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(parent, name);
+      return descriptor?.get?.__nyxScope === true ? undefined : parent[name];
+    } catch (_) { return undefined; }
+  };
+  const writeGlobal = (name, value) => {
+    const entries = scope.globals.get(name) ?? [];
+    const prior = entries.findIndex(entry => entry.owner === owner);
+    if (prior >= 0) entries.splice(prior, 1);
+    entries.push({owner, value});
+    scope.globals.set(name, entries);
+  };
   const bind = (target, name, shared) => {
     const bindings = shared ? scope.bindings : localBindings;
     if (bindings.has(name)) return;
-    if (name in target) {
+    const descriptor = (() => { try { return Object.getOwnPropertyDescriptor(target, name); } catch (_) { return null; } })();
+    if ((descriptor ? descriptor.get?.__nyxScope !== true : name in target)) {
       if (['_', 'Vue', 'z', 'YAML'].includes(name)) return;
       fail('conflict');
     }
-    const getter = () => shared || !closed ? current(name)?.value : undefined;
-    Object.defineProperty(target, name, {get: getter, configurable: true, enumerable: true});
+    const getter = mark(() => shared || !closed ? current(name)?.value : undefined);
+    // 作者脚本会在 initializeGlobal 之后直接给全局赋值（严格模式下 getter-only 会抛 TypeError）。
+    const setter = value => { if (!shared && closed) return; writeGlobal(name, value); };
+    Object.defineProperty(target, name, {get: getter, set: setter, configurable: true, enumerable: true});
     bindings.set(name, {target, getter});
+  };
+  const exposeGlobal = name => {
+    if (localBindings.has(name)) return;
+    let descriptor; try { descriptor = Object.getOwnPropertyDescriptor(window, name); } catch (_) {}
+    if (descriptor && descriptor.get?.__nyxScope !== true) return;
+    const getter = mark(() => {
+      if (closed) return undefined;
+      const entry = current(name);
+      return entry ? entry.value : parentGlobal(name);
+    });
+    Object.defineProperty(window, name, {get: getter, set: value => { if (!closed) writeGlobal(name, value); },
+      configurable: true, enumerable: true});
+    localBindings.set(name, {target: window, getter});
   };
   const api = {
     tavern_events, iframe_events,
@@ -129,20 +161,28 @@ MAIN_API_CHANGED WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_D
     },
     async waitGlobalInitialized(name, timeoutMs) {
       check(); if (!validGlobal(name) || timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) fail('invalid');
-      bind(window, name, false);
-      if (current(name)) return;
-      if ([...scope.waiters.values()].reduce((sum, rows) => sum + rows.size, 0) >= 128) fail('limit');
-      await new Promise((resolve, reject) => {
-        let timer;
-        const rows = scope.waiters.get(name) ?? new Set();
-        const cleanup = () => { rows.delete(ready); cancels.delete(cancel); clearTimeout(timer); if (!rows.size) scope.waiters.delete(name); };
-        const ready = () => { cleanup(); resolve(); };
-        const cancel = () => { cleanup(); reject(Object.assign(new Error('stale_context'), {code: 'stale_context'})); };
-        rows.add(ready); scope.waiters.set(name, rows); cancels.add(cancel);
-        if (timeoutMs !== undefined) timer = setTimeout(() => {
-          cleanup(); reject(Object.assign(new Error('timeout'), {code: 'timeout'}));
-        }, Math.min(2147483647, timeoutMs));
-      });
+      if (current(name) === undefined && parentGlobal(name) === undefined) {
+        if ([...scope.waiters.values()].reduce((sum, rows) => sum + rows.size, 0) >= 128) fail('limit');
+        await new Promise((resolve, reject) => {
+          let timer, listener;
+          const rows = scope.waiters.get(name) ?? new Set();
+          const cleanup = () => {
+            rows.delete(ready); cancels.delete(cancel); clearTimeout(timer);
+            try { listener?.stop(); } catch (_) {}
+            if (!rows.size) scope.waiters.delete(name);
+          };
+          const ready = () => { cleanup(); resolve(); };
+          const cancel = () => { cleanup(); reject(Object.assign(new Error('stale_context'), {code: 'stale_context'})); };
+          rows.add(ready); scope.waiters.set(name, rows); cancels.add(cancel);
+          // 作者脚本直接写父页全局后派发 global_<name>_initialized，与 initializeGlobal 使用同一完成信号。
+          try { listener = add([`global_${name}_initialized`, ready]); } catch (_) {}
+          if (timeoutMs !== undefined) timer = setTimeout(() => {
+            cleanup(); reject(Object.assign(new Error('timeout'), {code: 'timeout'}));
+          }, Math.min(2147483647, timeoutMs));
+        });
+      }
+      // 本帧后续读取 Mvu 等全局时优先取共享表，未注册的直接回落到父页全局。
+      if (current(name) !== undefined) bind(window, name, false); else exposeGlobal(name);
       check();
     },
   };

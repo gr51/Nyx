@@ -1,4 +1,4 @@
-// 在预载资源镜像上实现同步酒馆读取，写入通过公共请求与 CAS 串行持久化。
+// 同步目录与正则保留轻量镜像，异步正文按需读取，写入通过公共请求与 CAS 串行持久化。
 export function createResourceApi({request, readSnapshot, updateSnapshot, check, fail, clone, commitSettings, onError}) {
   let closed = false, fault = null, tail = Promise.resolve(), optimistic = 0;
   const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
@@ -27,6 +27,22 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     return value;
   };
   const book = name => resolve(resources().worldbooks, name);
+  const readBook = async name => {
+    localCheck();
+    const current = book(name);
+    const value = record(await request('worldbook.get', {name: current.id, scope: current.expected.scope}));
+    localCheck();
+    return value;
+  };
+  const readCharacter = async name => {
+    localCheck();
+    const current = character(name);
+    const value = record(await request('character.get', {name: current.id}));
+    localCheck();
+    const state = resources();
+    return {...current, ...value, dto: {...record(value.dto), worldbook: state.bindings.characters[current.id]?.primary ??
+      (current.id === state.currentCharacter ? state.bindings.primary : null)}};
+  };
   const character = (name = 'current', required = true) => {
     const state = resources();
     const target = name === 'current' ? state.currentCharacter : name;
@@ -45,24 +61,48 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     if (stamp == null || stamp === optimistic) put(next);
     return next;
   };
-  const enqueue = (work, rollback = null) => {
-    localCheck();
-    const task = tail.then(async () => { localCheck(); return work(); });
-    tail = task.then(() => undefined, error => {
+  const enqueue = (work, rollback = null, label = '') => {
+    check(); if (closed) fail('closed');
+    const task = tail.then(async () => {
+      check(); if (closed) fail('closed');
+      // 新写入按最新镜像重试；最近一次失败由 flush 或读取方感知，不再永久阻断队列。
+      fault = null;
+      return work();
+    });
+    tail = task.then(() => { fault = null; }, error => {
       if (rollback) {
         try { put(rollback); } catch (_) { /* 已撤销的 surface 不再接收镜像。 */ }
       }
       fault = error;
+      console.error('[TavernHelper resource-write] ' + label + ' code=' + (error?.code ?? '') +
+        ' message=' + (error?.message ?? String(error)));
       if (typeof onError === 'function') { try { onError(error); } catch (_) { /* 故障仍由 flush 暴露。 */ } }
     });
     task.catch(() => {});
     return task;
   };
   const write = (method, args, project = value => value) => enqueue(async () => {
-    const result = await request(method, args);
-    await refresh();
+    // 会话目录修订随每次写入推进；参数在队列内生成，CAS 使用执行时的最新镜像。
+    const resolveArgs = () => typeof args === 'function' ? args() : args;
+    const send = async () => request(method, await resolveArgs());
+    let result;
+    for (let attempt = 1; ; attempt++) {
+      try { result = await send(); break; } catch (error) {
+        if (error?.code !== 'conflict' && error?.code !== 'resource_conflict') throw error;
+        // 并发写入推进了目录修订；刷新镜像并重建 expected，直到收敛或达到重试上限。
+        console.error('[TavernHelper resource-write] ' + method + ' code=' + (error?.code ?? '') +
+          ' attempt=' + attempt);
+        if (attempt >= 3) throw error;
+        try { await refresh(); } catch (_) { /* 刷新失败仍按原冲突重试。 */ }
+      }
+    }
+    // 写入已经提交；镜像刷新失败交给周期快照重试，不能把成功的写入记为失败。
+    try { await refresh(); } catch (error) {
+      console.error('[TavernHelper resource-refresh] ' + method + ' code=' + (error?.code ?? '') +
+        ' message=' + (error?.message ?? String(error)));
+    }
     return project(result);
-  });
+  }, null, method);
   const merge = (base, patch) => {
     if (Array.isArray(patch) || !patch || typeof patch !== 'object') return clone(patch);
     record(patch);
@@ -75,17 +115,23 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   };
   const presetWrite = (method, name, dto = {}, option = {}) => {
     options(option); nameOf(name); record(dto);
-    const current = preset(name, false), state = resources();
-    if (method === 'preset.create' && (name === 'in_use' || current)) return Promise.resolve(false);
-    return write(method, {name, preset: clone(dto), ...(current ? {expected: current.expected} :
-      {expectedCatalogRevision: state.catalog.session.catalogRevision})}, value => value.created);
+    if (method === 'preset.create' && (name === 'in_use' || preset(name, false))) return Promise.resolve(false);
+    return write(method, () => {
+      const current = preset(name, false), state = resources();
+      return {name, preset: clone(dto), ...(current ? {expected: current.expected} :
+        {expectedCatalogRevision: state.catalog.session.catalogRevision})};
+    }, value => value.created);
   };
   const worldbookWrite = (method, name, entries = [], option = {}) => {
     options(option); nameOf(name); array(entries);
-    const state = resources(), current = resolve(state.worldbooks, name, [], false);
-    if (current && method === 'worldbook.create') return Promise.resolve(false);
-    return write(method, {name, entries: clone(entries), ...(current ? {expected: current.expected} :
-      {expectedCatalogRevision: state.catalog.session.catalogRevision})}, value => value.created);
+    if (method === 'worldbook.create' && resolve(resources().worldbooks, name, [], false)) return Promise.resolve(false);
+    return write(method, async () => {
+      const state = resources(), current = resolve(state.worldbooks, name, [], false);
+      // 断言凭证来自宿主当前正文；镜像可能落后于其他写入。
+      const fresh = current ? await readBook(current.id) : null;
+      return {name, entries: clone(entries), ...(fresh ? {expected: fresh.expected} :
+        {expectedCatalogRevision: state.catalog.session.catalogRevision})};
+    }, value => value.created);
   };
   const normalizeAvatar = dto => {
     if (!own(dto, 'avatar')) return dto;
@@ -107,17 +153,22 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     }
     return {...dto, avatar: `data:${mime};base64,${btoa(binary)}`};
   };
-  const characterWrite = (method, name, dto = {}, option = {}) => {
+  const characterWrite = async (method, name, dto = {}, option = {}) => {
     options(option); nameOf(name); record(dto);
-    const current = character(name, false);
-    if (method === 'character.create' && (name === 'current' || current)) return Promise.resolve(false);
-    return write(method, {name: current?.id ?? name, character: clone(normalizeAvatar(dto)), ...(current ? {expected: current.expected} : {})}, value => value.created);
+    if (method === 'character.create' && (name === 'current' || character(name, false))) return false;
+    return write(method, async () => {
+      const listed = character(name, false);
+      const current = listed ? await readCharacter(listed.id) : null;
+      return {name: current?.id ?? name, character: clone(normalizeAvatar(dto)), ...(current ? {expected: current.expected} : {})};
+    }, value => value.created);
   };
   const personaWrite = (method, name, dto = {}, option = {}) => {
     options(option); nameOf(name); record(dto);
-    const current = persona(name, false), state = resources();
-    if (method === 'persona.create' && (name === 'current' || current)) return Promise.resolve(false);
-    return write(method, {name: current?.id ?? name, persona: clone(normalizeAvatar(dto)), expectedRevision: state.personaRevision}, value => value.created);
+    if (method === 'persona.create' && (name === 'current' || persona(name, false))) return Promise.resolve(false);
+    return write(method, () => {
+      const current = persona(name, false);
+      return {name: current?.id ?? name, persona: clone(normalizeAvatar(dto)), expectedRevision: resources().personaRevision};
+    }, value => value.created);
   };
   const currentChat = chat => { if (chat !== 'current') fail('unavailable'); };
   const normalIds = ['main', 'nsfw', 'jailbreak', 'enhanceDefinitions'];
@@ -154,28 +205,27 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     async updatePresetWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
       const current = clone(preset(name)), next = record(await updater(strip(current)));
-      await write('preset.replace', {name, preset: clone(next), expected: current.expected});
+      await write('preset.replace', () => ({name, preset: clone(next), expected: clone(preset(name)).expected}));
       return api.getPreset(name);
     },
     async setPreset(name, patch, option = {}) {
       options(option); const current = clone(preset(name)), next = merge(strip(current), record(patch));
-      await write('preset.replace', {name, preset: next, expected: current.expected});
+      await write('preset.replace', () => ({name, preset: next, expected: clone(preset(name)).expected}));
       return api.getPreset(name);
     },
     deletePreset(name) {
       if (name === 'in_use') fail('invalid');
       const current = preset(name, false);
-      return current ? write('preset.delete', {name: current.id, expected: current.expected}) : Promise.resolve(false);
+      return current ? write('preset.delete', () => ({name: current.id, expected: preset(current.id, false)?.expected ?? current.expected})) : Promise.resolve(false);
     },
     renamePreset(name, nextName) {
       nameOf(nextName); if (name === 'in_use' || nextName === 'in_use') return Promise.resolve(false);
       const current = preset(name, false);
-      return current ? write('preset.rename', {name: current.id, newName: nextName, expected: current.expected}) : Promise.resolve(false);
+      return current ? write('preset.rename', () => ({name: current.id, newName: nextName, expected: preset(current.id, false)?.expected ?? current.expected})) : Promise.resolve(false);
     },
     setDefaultPreset(name = null) {
-      const state = resources();
       if (name != null) nameOf(name);
-      return write('preset.default', {name, expectedCatalogRevision: state.catalog.global.catalogRevision});
+      return write('preset.default', () => ({name, expectedCatalogRevision: resources().catalog.global.catalogRevision}));
     },
     isPresetNormalPrompt: prompt => promptKind(prompt, 'normal'),
     isPresetSystemPrompt: prompt => promptKind(prompt, 'system'),
@@ -194,17 +244,19 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     },
     rebindGlobalWorldbooks(names) {
       array(names, 128); names.forEach(nameOf);
-      return write('worldbook.bindGlobal', {names: clone(names), expectedCatalogRevision: resources().catalog.global.catalogRevision}, () => undefined);
+      return write('worldbook.bindGlobal', () => ({names: clone(names),
+        expectedCatalogRevision: resources().catalog.global.catalogRevision}), () => undefined);
     },
     rebindCharWorldbooks(name, bindings) {
       const target = character(name), values = record(bindings); array(values.additional, 128).forEach(nameOf);
       if (values.primary != null) nameOf(values.primary);
-      return write('worldbook.bindCharacter', {character: target.id, primary: values.primary, names: clone(values.additional),
-        expectedCatalogRevision: resources().catalog.global.catalogRevision}, () => undefined);
+      return write('worldbook.bindCharacter', () => ({character: target.id, primary: values.primary, names: clone(values.additional),
+        expectedCatalogRevision: resources().catalog.global.catalogRevision}), () => undefined);
     },
     rebindChatWorldbook(chat = 'current', name) {
       currentChat(chat); if (name != null) nameOf(name);
-      return write('worldbook.bindChat', {name: name ?? null, expectedSessionRevision: resources().selection.sessionRevision}, () => undefined);
+      return write('worldbook.bindChat', () => ({name: name ?? null,
+        expectedSessionRevision: resources().selection.sessionRevision}), () => undefined);
     },
     async getOrCreateChatWorldbook(chat = 'current', name) {
       currentChat(chat);
@@ -215,56 +267,66 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
       await api.rebindChatWorldbook(chat, target);
       return target;
     },
-    getWorldbook: async name => clone(book(name).entries),
+    getWorldbook: async name => clone((await readBook(name)).entries),
     createWorldbook: (name, entries = []) => worldbookWrite('worldbook.create', name, entries),
     createOrReplaceWorldbook: (name, entries = [], option = {}) => worldbookWrite('worldbook.upsert', name, entries, option),
     replaceWorldbook: async (name, entries, option = {}) => { await worldbookWrite('worldbook.replace', name, entries, option); },
     async updateWorldbookWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
-      const current = clone(book(name)), entries = array(await updater(clone(current.entries)));
-      await write('worldbook.replace', {name, entries: clone(entries), expected: current.expected});
-      return clone(book(name).entries);
+      const current = await readBook(name), entries = array(await updater(clone(current.entries)));
+      await write('worldbook.replace', async () => ({name, entries: clone(entries), expected: (await readBook(name)).expected}));
+      return api.getWorldbook(name);
     },
     deleteWorldbook(name) {
       const current = resolve(resources().worldbooks, name, [], false);
-      return current ? write('worldbook.delete', {name: current.id, expected: current.expected}) : Promise.resolve(false);
+      return current ? write('worldbook.delete', () => ({name: current.id,
+        expected: resolve(resources().worldbooks, name, [], false)?.expected ?? current.expected})) : Promise.resolve(false);
     },
     async createWorldbookEntries(name, entries, option = {}) {
       options(option); array(entries);
-      const current = clone(book(name)), reserved = new Set(current.entries.map(row => row.uid));
+      const current = await readBook(name), reserved = new Set(current.entries.map(row => row.uid));
       let next = 0;
       const added = entries.map(row => {
         record(row); while (reserved.has(next)) next++;
         const uid = next++; reserved.add(uid); return {...clone(row), uid};
       });
-      await write('worldbook.replace', {name, entries: [...current.entries, ...added], expected: current.expected});
-      const worldbook = clone(book(name).entries), ids = new Set(added.map(row => row.uid));
+      await write('worldbook.replace', async () => {
+        const fresh = await readBook(name);
+        return {name, entries: [...fresh.entries, ...added], expected: fresh.expected};
+      });
+      const worldbook = await api.getWorldbook(name), ids = new Set(added.map(row => row.uid));
       return {worldbook, new_entries: worldbook.filter(row => ids.has(row.uid))};
     },
     async deleteWorldbookEntries(name, predicate, option = {}) {
       options(option); if (typeof predicate !== 'function') fail('invalid');
-      const current = clone(book(name)), kept = [], removed = [];
+      const current = await readBook(name), kept = [], removed = [];
       for (const entry of current.entries) {
         const decision = predicate(clone(entry));
         if (typeof decision !== 'boolean') fail('invalid');
         (decision ? removed : kept).push(entry);
       }
-      if (removed.length) await write('worldbook.replace', {name, entries: kept, expected: current.expected});
-      return {worldbook: clone(book(name).entries), deleted_entries: removed};
+      if (removed.length) await write('worldbook.replace', async () => {
+        const fresh = await readBook(name);
+        return {name, entries: kept.map(entry => fresh.entries.find(row => row.uid === entry.uid) ?? entry), expected: fresh.expected};
+      });
+      return {worldbook: await api.getWorldbook(name), deleted_entries: removed};
     },
     getCharacterNames: () => resources().characters.map(row => row.name),
     getCharacterIds: () => resources().characters.map(row => row.id),
     getCurrentCharacterName: () => character('current', false)?.name ?? null,
     getCurrentCharacterId: () => character('current', false)?.id ?? null,
-    getCharAvatarPath: (name = 'current') => character(name, false)?.dto?.avatar_path ?? null,
-    getCharacter: (name = 'current') => clone(character(name).dto),
+    getCharAvatarPath: (name = 'current') => character(name, false)?.avatarPath ?? null,
+    getCharacter: async (name = 'current') => clone((await readCharacter(name)).dto),
     createCharacter: (name, dto = {}) => characterWrite('character.create', name, dto),
     createOrReplaceCharacter: (name, dto = {}, option = {}) => characterWrite('character.upsert', name, dto, option),
     replaceCharacter: async (name, dto, option = {}) => { await characterWrite('character.update', name, dto, option); },
     async updateCharacterWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
-      const current = clone(character(name)), next = record(await updater(clone(current.dto)));
-      await write('character.update', {name: current.id, character: clone(normalizeAvatar(next)), expected: current.expected});
+      const current = await readCharacter(name), next = record(await updater(clone(current.dto)));
+      await write('character.update', async () => {
+        const fresh = await readCharacter(current.id);
+        return {name: fresh.id, character: clone(normalizeAvatar(next)), expected: fresh.expected};
+      });
       return api.getCharacter(current.id);
     },
     deleteCharacter(name, option = {}) {
@@ -284,17 +346,20 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     replacePersona: async (name, dto, option = {}) => { await personaWrite('persona.update', name, dto, option); },
     async updatePersonaWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
-      const current = clone(persona(name)), revision = resources().personaRevision, next = record(await updater(clone(current)));
-      await write('persona.update', {name: current.id, persona: clone(normalizeAvatar(next)), expectedRevision: revision});
+      const current = clone(persona(name)), next = record(await updater(clone(current)));
+      await write('persona.update', () => ({name: current.id, persona: clone(normalizeAvatar(next)),
+        expectedRevision: resources().personaRevision}));
       return api.getPersona(current.id);
     },
     deletePersona(name) {
-      const state = resources(), current = persona(name, false);
-      return current ? write('persona.delete', {name: current.id, expectedRevision: state.personaRevision}) : Promise.resolve(false);
+      const current = persona(name, false);
+      return current ? write('persona.delete', () => ({name: current.id,
+        expectedRevision: resources().personaRevision})) : Promise.resolve(false);
     },
     setDefaultPersona(name = null) {
-      const state = resources(), current = name == null ? null : persona(name);
-      return write('persona.default', {name: current?.id ?? null, expectedRevision: state.personaRevision}, () => undefined);
+      const current = name == null ? null : persona(name);
+      return write('persona.default', () => ({name: current?.id ?? null,
+        expectedRevision: resources().personaRevision}), () => undefined);
     },
   };
   const sourceRegex = raw => {
@@ -317,8 +382,8 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
       expected: {catalogRevision: resources().catalog.global.catalogRevision}, option: {type}};
     if (type === 'character') {
       const current = character(option.name ?? 'current');
-      return {type, legacy, items: clone(current.dto.extensions?.regex_scripts ?? []).map(sourceRegex),
-        expected: clone(current.expected), option: {type, name: current.id}};
+      return {type, legacy, items: clone(current.regexes ?? []),
+        expected: null, option: {type, name: current.id}};
     }
     const current = preset(option.name ?? 'in_use');
     return {type, legacy, items: clone(current.extensions?.regex_scripts ?? []).map(sourceRegex),
@@ -338,15 +403,28 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     if (target.legacy) result = result.map(row => ({...row, scope: target.type === 'character' ? 'character' : 'global'}));
     return result;
   };
+  const writableRegexTarget = async option => {
+    const target = regexTarget(option);
+    if (target.type !== 'character') return target;
+    const remote = record(await request('regex.get', {option: target.option}));
+    localCheck();
+    return {...target, items: clone(array(remote.regexes, 128)), expected: clone(record(remote.expected))};
+  };
   api.replaceTavernRegexes = async (regexes, option = {type: 'global'}) => {
-    array(regexes, 128); const target = regexTarget(option);
-    await write('regex.replace', {option: target.option, regexes: clone(regexes), expected: target.expected});
+    array(regexes, 128); await writableRegexTarget(option);
+    await write('regex.replace', async () => {
+      const target = await writableRegexTarget(option);
+      return {option: target.option, regexes: clone(regexes), expected: target.expected};
+    });
   };
   api.updateTavernRegexesWith = async (updater, option = {type: 'global'}) => {
     if (typeof updater !== 'function') fail('invalid');
-    const target = regexTarget(option);
+    const target = await writableRegexTarget(option);
     const next = array(await updater(clone(target.items)), 128);
-    await write('regex.replace', {option: target.option, regexes: clone(next), expected: target.expected});
+    await write('regex.replace', async () => {
+      const fresh = await writableRegexTarget(option);
+      return {option: fresh.option, regexes: clone(next), expected: fresh.expected};
+    });
     return api.getTavernRegexes(option);
   };
   const toLore = (entry, index) => ({uid: entry.uid, display_index: index, comment: entry.name, enabled: entry.enabled,
@@ -396,7 +474,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     }
     return next;
   };
-  const loreEntries = name => clone(book(name).entries).map(toLore);
+  const loreEntries = async name => (await api.getWorldbook(name)).map(toLore);
   api.getLorebooks = api.getWorldbookNames;
   api.createLorebook = name => api.createWorldbook(name);
   api.deleteLorebook = api.deleteWorldbook;
@@ -411,29 +489,35 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   api.setChatLorebook = name => api.rebindChatWorldbook('current', name);
   api.getOrCreateChatLorebook = name => api.getOrCreateChatWorldbook('current', name);
   api.getLorebookEntries = async (name, option = {}) => {
-    record(option); let result = loreEntries(name);
+    record(option); let result = await loreEntries(name);
     if (option.filter != null && option.filter !== 'none') {
       record(option.filter); result = result.filter(row => Object.entries(option.filter).every(([key, value]) => JSON.stringify(row[key]) === JSON.stringify(value)));
     }
     return result;
   };
   api.replaceLorebookEntries = async (name, values) => {
-    const current = clone(book(name)); array(values);
+    const current = await readBook(name); array(values);
     const entries = values.map(value => fromLore(value, current.entries.find(row => row.uid === value.uid)));
-    await write('worldbook.replace', {name, entries, expected: current.expected});
+    await write('worldbook.replace', async () => ({name, entries, expected: (await readBook(name)).expected}));
   };
   api.updateLorebookEntriesWith = async (name, updater) => {
     if (typeof updater !== 'function') fail('invalid');
-    const current = clone(book(name)), values = array(await updater(current.entries.map(toLore)));
-    await write('worldbook.replace', {name, entries: values.map(value => fromLore(value, current.entries.find(row => row.uid === value.uid))), expected: current.expected});
+    const current = await readBook(name), values = array(await updater(current.entries.map(toLore)));
+    await write('worldbook.replace', async () => {
+      const fresh = await readBook(name);
+      return {name, entries: values.map(value => fromLore(value, fresh.entries.find(row => row.uid === value.uid) ?? current.entries.find(row => row.uid === value.uid))), expected: fresh.expected};
+    });
     return loreEntries(name);
   };
   api.updatelorebookEntriesWith = api.updateLorebookEntriesWith;
   api.setLorebookEntries = async (name, values) => {
-    const current = clone(book(name)); array(values);
+    const current = await readBook(name); array(values);
     const patches = new Map(values.map(value => [value.uid, value]));
     if (patches.size !== values.length || values.some(value => !current.entries.some(row => row.uid === value.uid))) fail('not_found');
-    await write('worldbook.replace', {name, entries: current.entries.map(row => patches.has(row.uid) ? fromLore(patches.get(row.uid), row) : row), expected: current.expected});
+    await write('worldbook.replace', async () => {
+      const fresh = await readBook(name);
+      return {name, entries: fresh.entries.map(row => patches.has(row.uid) ? fromLore(patches.get(row.uid), row) : row), expected: fresh.expected};
+    });
     return loreEntries(name);
   };
   api.createLorebookEntries = async (name, values) => {
@@ -502,7 +586,9 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     'character.worldbook': {reason: 'requires_cross_owner_atomic_commit', use: 'rebindCharWorldbooks'},
   });
   return {api, missingContracts,
-    async flush() { await tail; if (fault) throw fault; localCheck(); },
+    // 写入失败由调用方的 Promise 承担；flush 只把故障交给最近一次生成前的刷新，
+    // 交付一次后清除，避免单次失败永久阻断后续生成。
+    async flush() { await tail; const error = fault; fault = null; localCheck(); if (error) throw error; },
     dispose() { closed = true; },
   };
 }

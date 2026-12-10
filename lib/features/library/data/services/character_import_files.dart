@@ -2,7 +2,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute, kDebugMode;
+import 'package:flutter/foundation.dart' show compute, debugPrint, kDebugMode;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/core/platform/local_documents.dart';
@@ -27,10 +27,12 @@ final class CharacterImportFiles {
     final LocalFile? file;
     final debugFile = await _debugPendingImport();
     try {
-      file = (debugFile ?? await _pickFile(
-        extensions: const ['png', 'json', 'charx', 'nyxcard', 'zip'],
-        maxBytes: null,
-      ));
+      file =
+          (debugFile ??
+          await _pickFile(
+            extensions: const ['png', 'json', 'charx', 'nyxcard', 'zip'],
+            maxBytes: null,
+          ));
     } on LocalDocumentTooLarge {
       throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
     } on Exception {
@@ -48,12 +50,23 @@ final class CharacterImportFiles {
     } on CharacterImportException catch (error) {
       if (error.issue != CharacterImportIssue.unsupported) rethrow;
       Object? importerFailure;
-      final resolved = await NyxImporterRegistry.instance.resolveWithLease(
+      final registry = NyxImporterRegistry.instance;
+      await registry.applicationReady?.call();
+      debugPrint(
+        'NyxImportTrace input=${file.bytes.length} importers=${registry.importers.map((item) => item.id).join(',')}',
+      );
+      final resolved = await registry.resolveWithLease(
         file.name,
         file.bytes,
         accepts: (result) => result.character != null,
-        onError: (failure) => importerFailure ??= failure,
+        onError: (failure) {
+          debugPrint(
+            'NyxImportTrace importer error=${failure.runtimeType} code=${failure is PlatformException ? failure.code : '-'}',
+          );
+          importerFailure ??= failure;
+        },
       );
+      debugPrint('NyxImportTrace resolved=${resolved != null}');
       if (resolved == null) {
         if (importerFailure case final CharacterImportException failure) {
           throw failure;
@@ -99,7 +112,9 @@ final class CharacterImportFiles {
     final bytes = await _read(['png', 'jpg', 'jpeg', 'webp', 'gif']);
     if (bytes == null) return null;
     if (characterExpressionImageExtension(bytes) == null) {
-      throw const CharacterImportException(CharacterImportIssue.invalidPortrait);
+      throw const CharacterImportException(
+        CharacterImportIssue.invalidPortrait,
+      );
     }
     return bytes;
   }

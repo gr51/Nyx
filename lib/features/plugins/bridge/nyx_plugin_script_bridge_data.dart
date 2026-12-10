@@ -154,12 +154,15 @@ extension _ScriptData on NyxPluginScriptBridge {
           return null;
         });
       case 'chat.countTokens':
-        if (a.keys.any((key) => key != 'text')) {
+        if (a.keys.any((key) => key != 'text' && key != 'textBytes') ||
+            a.containsKey('text') == a.containsKey('textBytes')) {
           throw _failure('invalid_arguments');
         }
-        final value = _string(a, 'text');
-        if (value.length > 65536) throw _failure('invalid_arguments');
-        return _host.tokens.count(value);
+        return _host.tokens.count(
+          a.containsKey('textBytes')
+              ? utf8.decode(_scriptBytes(a['textBytes']))
+              : _string(a, 'text'),
+        );
       case 'chat.turn':
         if (a.isNotEmpty) throw _failure('invalid_arguments');
         final turn = await _host.chat.turn();
@@ -236,10 +239,15 @@ extension _ScriptData on NyxPluginScriptBridge {
         await _host.prompt.set(_string(a, 'key'), _nullableString(a, 'text'));
         return null;
       case 'prompt.inject':
+        if (a.containsKey('content') == a.containsKey('contentBytes')) {
+          throw _failure('invalid_arguments');
+        }
         await _host.prompt.inject(
           NyxPromptInjection(
             key: _string(a, 'key'),
-            content: _string(a, 'content'),
+            content: a.containsKey('contentBytes')
+                ? utf8.decode(_scriptBytes(a['contentBytes']))
+                : _string(a, 'content'),
             role: _nullableString(a, 'role') ?? 'system',
             position: NyxPromptPosition.values.byName(
               _nullableString(a, 'position') ?? 'beforePrompt',

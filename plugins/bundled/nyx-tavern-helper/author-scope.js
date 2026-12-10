@@ -103,7 +103,16 @@ WORLDINFO_ENTRIES_LOADED WORLDINFO_SCAN_DONE MEDIA_ATTACHMENT_DELETED`.split(/\s
     if (bound.has(name)) return;
     if (name in target) fail('unsupported');
     const getter = () => (shared || !closed) ? currentGlobal(name)?.value : undefined;
-    Object.defineProperty(target, name, {configurable: true, enumerable: true, get: getter});
+    // 作者脚本会在 initializeGlobal 之后直接给全局赋值（严格模式下 getter-only 会抛 TypeError）。
+    const setter = value => {
+      if (!shared && closed) return;
+      const entries = scope.globals.get(name) ?? [];
+      const prior = entries.findIndex(entry => entry.owner === owner);
+      if (prior >= 0) entries.splice(prior, 1);
+      entries.push({owner, value});
+      scope.globals.set(name, entries);
+    };
+    Object.defineProperty(target, name, {configurable: true, enumerable: true, get: getter, set: setter});
     bound.set(name, {target, name, getter});
   }
   function initializeGlobal(name, value) {

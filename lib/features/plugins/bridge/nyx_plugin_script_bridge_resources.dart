@@ -164,6 +164,13 @@ extension _ScriptResources on NyxPluginScriptBridge {
         );
         _check();
         return _encodeResourceDocument(document?.toJson());
+      case 'characters.documents.readVersioned':
+        final document = await _host.characters.documents.readVersioned(
+          _nullableString(args, 'idOrName') ?? 'current',
+          revision: _nullableString(args, 'revision'),
+        );
+        _check();
+        return _encodeResourceDocument(document);
       case 'characters.documents.presentation':
         if (args.isNotEmpty) throw _failure('invalid_arguments');
         final presentation = await _host.characters.documents.presentation();
@@ -185,7 +192,8 @@ extension _ScriptResources on NyxPluginScriptBridge {
             expected: expected,
             portrait: portrait,
             expectedSessionRevision: args.containsKey('expectedSessionRevision')
-                ? _resourceRevision(args, 'expectedSessionRevision') : null,
+                ? _resourceRevision(args, 'expectedSessionRevision')
+                : null,
           ),
         );
       default:
@@ -220,7 +228,6 @@ int _resourceRevision(Map<String, Object?> args, String key) {
 List<Map<String, Object?>> _decodeResourceItems(Map<String, Object?> args) {
   final bytes = args['itemsBytes'];
   if (bytes is! List ||
-      bytes.length > _ScriptByteTransfers.maxFileBytes ||
       bytes.any((item) => item is! int || item < 0 || item > 255)) {
     throw _failure('invalid_arguments');
   }
@@ -252,11 +259,23 @@ Map<String, Object?> _decodeResourceContent(
   }
   final value = args[key];
   if (value is! List ||
-      value.length > _ScriptByteTransfers.maxFileBytes ||
       value.any((item) => item is! int || item < 0 || item > 255)) {
     throw _failure('invalid_arguments');
   }
-  return _map(ResourceCatalogMapper.decodeJson(value.cast<int>()));
+  // 角色卡文档是任意外部 JSON，嵌套深度可超过资源目录的 8 层；
+  // 仍复用有界扫描拒绝重复键与非有限数值，但不套用目录的深度上限。
+  try {
+    final decoded = decodeBoundedResourceJson(
+      utf8.decode(value.cast<int>()),
+      maxDepth: 64,
+    );
+    if (decoded is! Map<String, dynamic>) throw const FormatException();
+    return decoded.cast<String, Object?>();
+  } on ResourceJsonLimit {
+    throw _failure('invalid_arguments');
+  } on FormatException {
+    throw _failure('invalid_arguments');
+  }
 }
 
 Uint8List? _decodeImageBytes(
@@ -265,20 +284,20 @@ Uint8List? _decodeImageBytes(
   required String base64Key,
   required bool required,
 }) {
+  const maxImageBytes = 64 * 1024 * 1024;
   final hasBytes = args.containsKey(bytesKey) && args[bytesKey] != null;
   final hasBase64 = args.containsKey(base64Key) && args[base64Key] != null;
   if (hasBytes && hasBase64) throw _failure('invalid_arguments');
   if (hasBytes) {
     final bytes = _scriptBytes(args[bytesKey]);
-    if (bytes.isEmpty || bytes.length > _ScriptByteTransfers.maxFileBytes) {
+    if (bytes.isEmpty || bytes.length > maxImageBytes) {
       throw _failure('invalid_arguments');
     }
     return Uint8List.fromList(bytes);
   }
   if (hasBase64) {
     final raw = _string(args, base64Key).trim();
-    const maxEncodedLength =
-        ((_ScriptByteTransfers.maxFileBytes + 2) ~/ 3) * 4 + 64;
+    const maxEncodedLength = ((maxImageBytes + 2) ~/ 3) * 4 + 64;
     if (raw.isEmpty || raw.length > maxEncodedLength) {
       throw _failure('invalid_arguments');
     }
@@ -297,7 +316,7 @@ Uint8List? _decodeImageBytes(
     } on FormatException {
       throw _failure('invalid_arguments');
     }
-    if (decoded.isEmpty || decoded.length > _ScriptByteTransfers.maxFileBytes) {
+    if (decoded.isEmpty || decoded.length > maxImageBytes) {
       throw _failure('invalid_arguments');
     }
     return decoded;

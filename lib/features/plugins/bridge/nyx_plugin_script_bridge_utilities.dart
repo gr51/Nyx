@@ -38,7 +38,17 @@ extension _ScriptUtilityOperations on NyxPluginScriptBridge {
   Future<Object?> _macros(String operation, Map<String, Object?> args) async {
     switch (operation) {
       case 'macros.expand':
-        return _host.macros.expand(_string(args, 'text'));
+        if (args.keys.any((key) => key != 'text' && key != 'textBytes') ||
+            args.containsKey('text') == args.containsKey('textBytes')) {
+          throw _failure('invalid_arguments');
+        }
+        final expanded = await _host.macros.expand(
+          args.containsKey('textBytes')
+              ? utf8.decode(_scriptBytes(args['textBytes']))
+              : _string(args, 'text'),
+        );
+        final bytes = utf8.encode(expanded);
+        return bytes.length > 64 * 1024 ? _bytes.encode(bytes) : expanded;
       case 'macros.unregister':
         final id = _string(args, 'id');
         final key = 'macro/$id';

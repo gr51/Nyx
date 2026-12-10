@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/script_sandbox/android_sandbox_view.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
@@ -68,6 +67,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   bool _visible = true;
   bool _failed = false;
   double _height = 180;
+  bool _interactiveScroll = false;
 
   bool get _current =>
       mounted &&
@@ -92,6 +92,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     final registry = widget.registry;
     _changes = widget.registry.changes.listen((_) {
       if (!mounted || !identical(widget.registry, registry)) return;
+      if (kDebugMode) debugPrint('[NyxPluginSandbox] registry change current=${widget.isCurrent()} conn=${_connection?.isCurrent}');
       if (!widget.isCurrent()) {
         _release();
         setState(() {});
@@ -158,6 +159,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   }
 
   void _release() {
+    if (kDebugMode) debugPrint('[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}');
     _epoch++;
     _cancelStaticBatch();
     _connection?.close();
@@ -170,9 +172,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   }
 
   void _prepare() {
+    if (kDebugMode) debugPrint('[NyxPluginSandbox] prepare visible=$_visible current=${widget.isCurrent()} static=${widget.staticMode}');
     _release();
     _setFailed(false);
     _height = 180;
+    _interactiveScroll = false;
     if (!_visible ||
         !widget.isCurrent() ||
         kIsWeb ||
@@ -210,6 +214,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         externalResourcesEnabled: document.externalResourcesEnabled,
         isCurrent: current,
         buildBridgeScript: () => _bridge(document.bridgeScript),
+        initialDataJson: document.initialDataJson,
         enabledScriptMethods: const {'sandbox.message'},
         backgroundScriptSet: SandboxBackgroundScriptSet([
           ...?widget.conversationScripts?.scripts,
@@ -218,6 +223,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
               id: script.id,
               content: script.source,
               initialData: script.initialData,
+              module: script.module,
             ),
         ]),
         isBackgroundScriptsVisible: current,
@@ -232,10 +238,20 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
                 'messageIndex': frame.messageIndex,
                 'selection': frame.selection,
               },
-              isCurrent: () =>
-                  current() &&
-                  lease.isCurrent() &&
-                  (widget.isFrameCurrent?.call(frame) ?? true),
+              isCurrent: () {
+                final surface = current();
+                final leased = lease.isCurrent();
+                final frameCurrent = widget.isFrameCurrent?.call(frame) ?? true;
+                if (kDebugMode && !(surface && leased && frameCurrent)) {
+                  debugPrint(
+                    '[NyxPluginSandbox] request stale surface=$surface '
+                    'lease=$leased frame=$frameCurrent epoch=$_epoch '
+                    'live=$_current connected=${_connection?.isCurrent} '
+                    'msg=${frame.messageId}/${frame.messageIndex}',
+                  );
+                }
+                return surface && leased && frameCurrent;
+              },
               revoked: lease.ended.then<void>((_) {}),
             ),
         onBackgroundScriptRequest: (script, method, params, lease) =>
@@ -394,11 +410,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         final original = _originalStaticFrame(action.frame);
         if (!current() || original == null) return;
         widget.onAction?.call(
-          SandboxAction(
-            frame: original,
-            kind: action.kind,
-            text: action.text,
-          ),
+          SandboxAction(frame: original, kind: action.kind, text: action.text),
         );
       },
       resolveStaticClickHandler: (frame, source, isCurrent) {
@@ -473,6 +485,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   const context = Object.freeze($identity);
   Object.defineProperty(window, 'NyxSandbox', {value: Object.freeze({
     context,
+    initialData: window.__nyxSandboxInitialData ?? {},
     request(message, options) {
       return transport.request('sandbox.message', {message}, options);
     }
@@ -489,8 +502,16 @@ $source
     final height = heights == null || heights.isEmpty
         ? _height
         : heights.fold<double>(0, (sum, value) => sum + value);
+    // 卡内有可滚动容器时把纵向拖动交给平台视图，否则手势会先被聊天列表吞掉。
+    final interactiveScroll =
+        surface?.documents.any((item) => item.interactiveScroll) ?? false;
+    if (kDebugMode) {
+      debugPrint('[NyxPluginSandbox] changed state=${surface?.state.value} docs=${surface?.documents.length} '
+          'heights=${surface?.documents.map((d) => d.height).toList()} height=$height scroll=$interactiveScroll');
+    }
     setState(() {
       _height = height.clamp(40, 8192).toDouble();
+      _interactiveScroll = interactiveScroll;
       _setFailed(surface?.state.value == SandboxSurfaceState.failed);
     });
   }
@@ -547,12 +568,7 @@ $source
       width: double.infinity,
       child: AndroidSandboxView(
         key: ValueKey((_owner, epoch)),
-        gestureRecognizers: {
-          Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-          Factory<HorizontalDragGestureRecognizer>(
-            () => HorizontalDragGestureRecognizer(),
-          ),
-        },
+        interactiveScroll: _interactiveScroll,
         onHostCreated: (host) => unawaited(_attach(host, epoch)),
       ),
     );
