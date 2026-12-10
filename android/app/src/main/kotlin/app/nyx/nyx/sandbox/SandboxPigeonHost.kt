@@ -9,15 +9,19 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.File
+import java.nio.charset.CharacterCodingException
 
 /** 复用兼容面既有 WebView 业务逻辑，不复制或模拟处理器。 */
 internal class SandboxPigeonHost(
     private val messenger: BinaryMessenger,
     private val suffix: String,
     private val dispatchCommand: (String, Map<String, Any?>, MethodChannel.Result) -> Unit,
+    cacheDirectory: File,
     private val completeScript: (WebHostScriptReplyMessage) -> Boolean,
     private val cancelScript: (WebHostScriptCancellationRequest) -> Boolean,
-) : NyxWebHostControlApi {
+) : NyxWebHostControlApi, NyxSandboxInitialDataApi {
+    private val initialData = SandboxInitialDataStore(cacheDirectory)
     private val main = Handler(Looper.getMainLooper())
     private var sink: PigeonEventSink<WebHostEventMessage>? = null
     private val deliveredRequests = mutableMapOf<String, WebHostScriptCancellationRequest>()
@@ -30,12 +34,49 @@ internal class SandboxPigeonHost(
         }
     }, suffix)
 
-    fun register() = NyxWebHostControlApi.setUp(messenger, this, suffix)
+    fun register() {
+        NyxWebHostControlApi.setUp(messenger, this, suffix)
+        NyxSandboxInitialDataApi.setUp(messenger, this, suffix)
+    }
 
     fun unregister() {
+        initialData.close()
         NyxWebHostControlApi.setUp(messenger, null, suffix)
+        NyxSandboxInitialDataApi.setUp(messenger, null, suffix)
         events.setStreamHandler(null)
         runOnMain { clearDeliveredRequests() }
+    }
+
+    override fun begin(scope: WebHostScopeMessage, handle: String, totalBytes: Long,
+        callback: (Result<WebHostCommandResult>) -> Unit) =
+        dataCommand(scope, callback) { initialData.begin(scope, handle, totalBytes) }
+
+    override fun append(scope: WebHostScopeMessage, handle: String, offset: Long, bytes: ByteArray,
+        callback: (Result<WebHostCommandResult>) -> Unit) =
+        dataCommand(scope, callback) { initialData.append(scope, handle, offset, bytes) }
+
+    override fun commit(scope: WebHostScopeMessage, handle: String,
+        callback: (Result<WebHostCommandResult>) -> Unit) =
+        dataCommand(scope, callback) { initialData.commit(scope, handle) }
+
+    override fun abort(scope: WebHostScopeMessage, handle: String,
+        callback: (Result<WebHostCommandResult>) -> Unit) =
+        dataCommand(scope, callback) { initialData.abort(scope, handle) }
+
+    private fun dataCommand(scope: WebHostScopeMessage, callback: (Result<WebHostCommandResult>) -> Unit,
+        action: () -> Unit) {
+        val result = try {
+            action()
+            WebHostCommandResult(scope, WebHostCommandOutcome.ACCEPTED)
+        } catch (error: Exception) {
+            val code = when (error) {
+                is SandboxRejection -> failureCode(error.code)
+                is CharacterCodingException -> WebHostFailureCode.INVALID_INPUT
+                else -> WebHostFailureCode.FAILED
+            }
+            WebHostCommandResult(scope, WebHostCommandOutcome.FAILED, WebHostFailureMessage(code))
+        }
+        callback(Result.success(result))
     }
 
     private fun runOnMain(action: () -> Unit) {
@@ -129,12 +170,30 @@ internal class SandboxPigeonHost(
     }
 
     override fun start(request: WebHostStartRequest, callback: (Result<WebHostCommandResult>) -> Unit) {
+        val args = try { startArguments(request) } catch (error: Exception) {
+            request.initialDataHandle?.let { runCatching { initialData.abort(request.scope, it) } }
+            failure(request.scope, callback,
+                if (error is SandboxRejection) failureCode(error.code) else WebHostFailureCode.INVALID_INPUT)
+            return
+        }
+        // 认领与原生 start 在同一个主线程任务中完成，stop 不能在两者之间撤销后又复活旧数据。
+        invoke("start", args, request.scope, { result ->
+            if (result.getOrNull()?.outcome != WebHostCommandOutcome.ACCEPTED) {
+                request.initialDataHandle?.let { runCatching { initialData.abort(request.scope, it) } }
+            }
+            callback(result)
+        }, beforeDispatch = {
+            initialData.take(request.scope, request.initialDataHandle).also { args["initialDataSource"] = it }
+        })
+    }
+
+    private fun startArguments(request: WebHostStartRequest): MutableMap<String, Any?> {
         val scriptsEnabled = request.bridgeScript != null
         val backgroundScripts = if (request.backgroundScriptProtocol == null) {
             request.backgroundScripts.map { it.content }
         } else {
             request.backgroundScripts.map { script -> mapOf(
-                "id" to script.id, "content" to script.content,
+                "id" to script.id, "content" to script.content, "module" to script.module,
                 "initialData" to try {
                     val parsed = JSONTokener(script.initialDataJson).nextValue()
                     require(parsed is JSONObject)
@@ -144,6 +203,7 @@ internal class SandboxPigeonHost(
                 },
             ) }
         }
+        rejectUnless(scriptsEnabled || request.initialDataHandle == null)
         val args = linkedMapOf<String, Any?>(
             "sessionId" to request.scope.sessionId, "epoch" to request.scope.epoch,
             "generation" to request.scope.generation,
@@ -167,11 +227,18 @@ internal class SandboxPigeonHost(
         }
         request.backgroundScriptProtocol?.let { args[SandboxBackgroundScripts.PROTOCOL] = it }
         request.backgroundScriptsRevision?.let { args[SandboxBackgroundScripts.REVISION] = it }
-        invoke("start", args, request.scope, callback)
+        return args
     }
 
-    override fun stop(scope: WebHostScopeMessage, callback: (Result<WebHostCommandResult>) -> Unit) =
+    override fun stop(scope: WebHostScopeMessage, callback: (Result<WebHostCommandResult>) -> Unit) {
+        try {
+            initialData.stop(scope)
+        } catch (error: SandboxRejection) {
+            failure(scope, callback, failureCode(error.code))
+            return
+        }
         invoke("stop", scopeArgs(scope), scope, callback)
+    }
 
     override fun syncProjection(request: WebHostProjectionRequest, callback: (Result<WebHostCommandResult>) -> Unit) =
         invoke("syncProjection", scopeArgs(request.scope) + mapOf("revision" to request.revision,
@@ -264,11 +331,14 @@ internal class SandboxPigeonHost(
     }
 
     private fun invoke(method: String, args: Map<String, Any?>, scope: WebHostScopeMessage,
-        callback: (Result<WebHostCommandResult>) -> Unit) {
+        callback: (Result<WebHostCommandResult>) -> Unit,
+        beforeDispatch: (() -> SandboxInitialDataSource)? = null) {
         val once = java.util.concurrent.atomic.AtomicBoolean()
+        var candidate: SandboxInitialDataSource? = null
         val result = object : MethodChannel.Result {
             override fun success(value: Any?) {
                 if (!once.compareAndSet(false, true)) return
+                if (method == "start" && value != true) candidate?.close()
                 val outcome = when (value) {
                     true, "applied" -> WebHostCommandOutcome.ACCEPTED
                     "deferred" -> WebHostCommandOutcome.DEFERRED
@@ -289,16 +359,25 @@ internal class SandboxPigeonHost(
             override fun notImplemented() = failOnce(WebHostFailureCode.UNAVAILABLE)
 
             private fun failOnce(code: WebHostFailureCode) {
-                if (once.compareAndSet(false, true)) failure(scope, callback, code)
+                if (once.compareAndSet(false, true)) {
+                    candidate?.close()
+                    failure(scope, callback, code)
+                }
             }
         }
-        main.post {
-            if (method == "scriptRequest" && !publish("scriptRequest", args)) {
-                if (once.compareAndSet(false, true)) failure(scope, callback, WebHostFailureCode.UNAVAILABLE)
-                return@post
+        val queued = main.post {
+            try {
+                candidate = beforeDispatch?.invoke()
+                if (method == "scriptRequest" && !publish("scriptRequest", args)) {
+                    result.error("unavailable", null, null)
+                    return@post
+                }
+                dispatchCommand(method, args, result)
+            } catch (error: Exception) {
+                result.error(if (error is SandboxRejection) error.code else "failed", null, null)
             }
-            dispatchCommand(method, args, result)
         }
+        if (!queued) result.error("unavailable", null, null)
     }
 
     private fun scopeArgs(scope: WebHostScopeMessage) = mapOf<String, Any?>("sessionId" to scope.sessionId,

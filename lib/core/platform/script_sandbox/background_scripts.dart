@@ -19,6 +19,7 @@ final class SandboxBackgroundScript {
     required String id,
     required String content,
     Map<String, Object?> initialData = const {},
+    bool module = false,
   }) {
     if (id.isEmpty || _scriptId.matchAsPrefix(id)?.end != id.length) {
       throw const SandboxException(SandboxIssue.invalidInput);
@@ -37,6 +38,7 @@ final class SandboxBackgroundScript {
       data,
       contentBytes,
       dataBytes,
+      module,
     );
   }
 
@@ -46,6 +48,7 @@ final class SandboxBackgroundScript {
     this.initialData,
     this._contentBytes,
     this._dataBytes,
+    this.module,
   );
 
   final String id;
@@ -53,11 +56,13 @@ final class SandboxBackgroundScript {
   final Map<String, Object?> initialData;
   final int _contentBytes;
   final int _dataBytes;
+  final bool module;
 
   Map<String, Object?> _toPlatform() => {
     'id': id,
     'content': content,
     'initialData': initialData,
+    if (module) 'module': true,
   };
 }
 

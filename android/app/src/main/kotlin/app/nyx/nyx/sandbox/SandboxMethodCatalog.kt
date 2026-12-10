@@ -25,6 +25,7 @@ internal object SandboxMethodCatalog {
         "chat.messages.get",
         "chat.messages.rotate",
         "chat.messages.set",
+        "chat.readMessages",
         "chat.rotate",
         "chat.set",
         "commands.execute",

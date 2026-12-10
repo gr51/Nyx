@@ -1,6 +1,7 @@
 // 创建 Android 卡片平台视图，并将 Pigeon 控制与事件适配为 Dart 宿主端口。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -14,6 +15,7 @@ import '../generated/web_host.g.dart' as web_host;
 import '../web_host_port.dart';
 import 'background_scripts.dart';
 import 'sandbox_assets.dart';
+import 'sandbox_initial_data.dart';
 import 'sandbox_projection.dart';
 import 'sandbox_script_lease.dart';
 import 'sandbox_visible_bounds.dart';
@@ -23,20 +25,23 @@ const sandboxSurfaceViewType = 'app.nyx/sandbox_surface';
 class AndroidSandboxView extends StatefulWidget {
   const AndroidSandboxView({
     super.key,
-    required this.gestureRecognizers,
+    this.interactiveScroll = false,
     required this.onHostCreated,
   });
 
-  final Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers;
+  /// 帧内存在滚动容器时由卡文档接管指针序列，避免竖向拖动先被聊天列表消费。
+  final bool interactiveScroll;
   final ValueChanged<WebHostPort> onHostCreated;
 
   @override
-  State<AndroidSandboxView> createState() =>
-      _AndroidSandboxViewState();
+  State<AndroidSandboxView> createState() => _AndroidSandboxViewState();
 }
 
 class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   AndroidSandboxWebHost? _host;
+  late final ValueNotifier<bool> _interactiveScroll = ValueNotifier(
+    widget.interactiveScroll,
+  );
   Timer? _boundsTimer;
   Rect? _lastBounds;
   WebHostInstance? _lastBoundsInstance;
@@ -48,6 +53,15 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   void initState() {
     super.initState();
     _startBoundsSampling();
+  }
+
+  @override
+  void didUpdateWidget(AndroidSandboxView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // PlatformViewLink 只创建一次表面，识别器更新要经平台视图自身的通道下发。
+    if (oldWidget.interactiveScroll != widget.interactiveScroll) {
+      _interactiveScroll.value = widget.interactiveScroll;
+    }
   }
 
   void _startBoundsSampling() {
@@ -118,16 +132,29 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   void dispose() {
     _stopBoundsSampling();
     _host = null;
+    _interactiveScroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => PlatformViewLink(
     viewType: sandboxSurfaceViewType,
-    surfaceFactory: (context, controller) => AndroidViewSurface(
-      controller: controller as AndroidViewController,
-      gestureRecognizers: widget.gestureRecognizers,
-      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+    surfaceFactory: (context, controller) => ValueListenableBuilder<bool>(
+      valueListenable: _interactiveScroll,
+      builder: (context, interactiveScroll, _) => AndroidViewSurface(
+        controller: controller as AndroidViewController,
+        gestureRecognizers: {
+          Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+          Factory<HorizontalDragGestureRecognizer>(
+            () => HorizontalDragGestureRecognizer(),
+          ),
+          // 帧内存在滚动容器时由卡文档接管全部指针序列；只声明拖动识别器会让
+          // 原生滚动收到缺少按下阶段的事件而无法滚动。
+          if (interactiveScroll)
+            Factory<EagerGestureRecognizer>(() => EagerGestureRecognizer()),
+        },
+        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      ),
     ),
     onCreatePlatformView: (params) {
       final controller =
@@ -163,11 +190,18 @@ final class AndroidSandboxWebHost
   AndroidSandboxWebHost(int viewId)
     : _viewId = viewId,
       _bindingName = '$viewId',
+      _initialData = web_host.NyxSandboxInitialDataApi(
+        messageChannelSuffix: '$viewId',
+      ),
       _control = web_host.NyxWebHostControlApi(messageChannelSuffix: '$viewId');
 
   final int _viewId;
   final String _bindingName;
   final web_host.NyxWebHostControlApi _control;
+  final web_host.NyxSandboxInitialDataApi _initialData;
+  static final _handleRandom = Random.secure();
+  final _startingScopes = <WebHostScope>{};
+  final _stoppedScopes = <WebHostScope>{};
 
   AndroidWebHostAdapter? _sharedAdapter;
   WebHostInstance? _sharedInstance;
@@ -794,6 +828,7 @@ final class AndroidSandboxWebHost
     required SandboxAssets assets,
     required bool externalResourcesEnabled,
     String? bridgeScript,
+    String initialDataJson = '{}',
     Set<String>? enabledScriptMethods,
     SandboxBackgroundScriptSet? backgroundScriptSet,
     List<String> backgroundScripts = const [],
@@ -801,79 +836,106 @@ final class AndroidSandboxWebHost
     final instance = sharedInstance(scope);
     if (instance.scope != scope ||
         _sharedInstance != instance ||
-        _sharedAdapter?.owns(instance) != true) {
+        _sharedAdapter?.owns(instance) != true ||
+        _stoppedScopes.contains(scope) ||
+        !_startingScopes.add(scope)) {
       return false;
     }
     final adapter = _sharedAdapter!;
-    adapter.publishLifecycle(WebHostLifecycleState.loading);
-    await _attachEvents();
-    final startScripts =
-        backgroundScriptSet?.scripts ??
-        [
-          for (var index = 0; index < backgroundScripts.length; index++)
-            SandboxBackgroundScript(
-              id: 'legacy-$index',
-              content: backgroundScripts[index],
-            ),
-        ];
+    bool current() =>
+        _sharedInstance == instance &&
+        adapter.owns(instance) &&
+        !_closed &&
+        !_stoppedScopes.contains(scope);
+    final handle = bridgeScript == null
+        ? null
+        : List.generate(
+            16,
+            (_) => _handleRandom.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
+    var started = false;
     try {
-      final result = await _control.start(
-        web_host.WebHostStartRequest(
-          scope: _scopeMessage(scope),
-          frames: [
-            for (final frame in projection.frames)
-              web_host.WebHostFrameMessage(
-                id: frame.messageId,
-                document: frame.document,
-                selection: frame.selection,
-                variablesJson: frame.variablesJson,
-                messageIndex: frame.messageIndex,
+      adapter.publishLifecycle(WebHostLifecycleState.loading);
+      await _attachEvents();
+      final startScripts =
+          backgroundScriptSet?.scripts ??
+          [
+            for (var index = 0; index < backgroundScripts.length; index++)
+              SandboxBackgroundScript(
+                id: 'legacy-$index',
+                content: backgroundScripts[index],
+                module: true,
               ),
-          ],
-          assets: [
-            for (final entry in assets.files.entries)
-              web_host.WebHostAssetMessage(path: entry.key, bytes: entry.value),
-          ],
-          aliases: assets.aliases,
-          scriptAssets: [
-            for (final entry in assets.scriptManifest.entries)
-              web_host.WebHostScriptAssetMessage(
-                name: entry.name,
-                mime: entry.mime,
-                version: entry.version,
-                licenseId: entry.licenseId,
-                sha256: entry.sha256Hex,
-                bytes: entry.bytes,
-                aliases: entry.aliases,
-              ),
-          ],
-          externalResourcesEnabled: externalResourcesEnabled,
-          enabledScriptMethods:
-              enabledScriptMethods?.toList(growable: false) ?? const [],
-          backgroundScripts: [
-            for (final script in startScripts)
-              web_host.WebHostBackgroundScriptMessage(
-                id: script.id,
-                content: script.content,
-                initialDataJson: jsonEncode(script.initialData),
-              ),
-          ],
-          bridgeScript: bridgeScript,
-          backgroundScriptProtocol: backgroundScriptSet == null ? null : 1,
-          backgroundScriptsRevision: backgroundScriptSet == null ? null : 1,
-          forwardStaticClickHandlers:
-              bridgeScript == null && projection.forwardStaticClickHandlers,
-        ),
-      );
+          ];
+      if (handle != null) {
+        await _stageInitialData(scope, handle, initialDataJson, current);
+      }
+      if (!current()) throw const WebHostException('stale');
+      final result = await _control
+          .start(
+            web_host.WebHostStartRequest(
+              scope: _scopeMessage(scope),
+              frames: [
+                for (final frame in projection.frames)
+                  web_host.WebHostFrameMessage(
+                    id: frame.messageId,
+                    document: frame.document,
+                    selection: frame.selection,
+                    variablesJson: frame.variablesJson,
+                    messageIndex: frame.messageIndex,
+                  ),
+              ],
+              assets: [
+                for (final entry in assets.files.entries)
+                  web_host.WebHostAssetMessage(
+                    path: entry.key,
+                    bytes: entry.value,
+                  ),
+              ],
+              aliases: assets.aliases,
+              scriptAssets: [
+                for (final entry in assets.scriptManifest.entries)
+                  web_host.WebHostScriptAssetMessage(
+                    name: entry.name,
+                    mime: entry.mime,
+                    version: entry.version,
+                    licenseId: entry.licenseId,
+                    sha256: entry.sha256Hex,
+                    bytes: entry.bytes,
+                    aliases: entry.aliases,
+                  ),
+              ],
+              externalResourcesEnabled: externalResourcesEnabled,
+              enabledScriptMethods:
+                  enabledScriptMethods?.toList(growable: false) ?? const [],
+              backgroundScripts: [
+                for (final script in startScripts)
+                  web_host.WebHostBackgroundScriptMessage(
+                    id: script.id,
+                    content: script.content,
+                    initialDataJson: jsonEncode(script.initialData),
+                    module: script.module,
+                  ),
+              ],
+              bridgeScript: bridgeScript,
+              initialDataHandle: handle,
+              backgroundScriptProtocol: backgroundScriptSet == null ? null : 1,
+              backgroundScriptsRevision: backgroundScriptSet == null ? null : 1,
+              forwardStaticClickHandlers:
+                  bridgeScript == null && projection.forwardStaticClickHandlers,
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
       if (!_matches(scope, result)) throw const WebHostException('stale');
       final accepted = await _accepted(scope, Future.value(result));
-      if (_sharedInstance != instance) return false;
+      if (!current()) return false;
       if (!accepted) {
         adapter.publishLifecycle(
           WebHostLifecycleState.failed,
           failure: const WebHostFailure('failed'),
         );
       }
+      started = accepted;
       return accepted;
     } on WebHostException catch (error) {
       if (_sharedInstance == instance) {
@@ -901,11 +963,76 @@ final class AndroidSandboxWebHost
         );
       }
       throw error;
+    } on FormatException {
+      throw const WebHostException('invalid_input');
+    } finally {
+      _startingScopes.remove(scope);
+      if (!started) {
+        _stoppedScopes.add(scope);
+        try {
+          await _control
+              .stop(_scopeMessage(scope))
+              .timeout(const Duration(seconds: 15));
+        } on Object {
+          // 关闭实例会同步撤销原生资源及尚未提交的文件。
+        }
+      }
+      if (handle != null) {
+        // 成功 start 已认领文件；abort 只回收尚未认领或中途失败的传输。
+        try {
+          await _initialData
+              .abort(_scopeMessage(scope), handle)
+              .timeout(const Duration(seconds: 15));
+        } on Object {
+          // 平台实例已释放时，原生 unregister 负责清理相同 scope 的文件。
+        }
+      }
     }
+  }
+
+  Future<void> _stageInitialData(
+    WebHostScope scope,
+    String handle,
+    String source,
+    bool Function() current,
+  ) async {
+    final totalBytes = sandboxInitialDataByteLength(source);
+    final message = _scopeMessage(scope);
+    void check() {
+      if (!current()) throw const WebHostException('stale');
+    }
+
+    Future<void> accept(Future<web_host.WebHostCommandResult> command) async {
+      if (!await _accepted(scope, command)) {
+        throw const WebHostException('unavailable');
+      }
+      check();
+    }
+
+    check();
+    await accept(
+      _initialData
+          .begin(message, handle, totalBytes)
+          .timeout(const Duration(seconds: 30)),
+    );
+    var offset = 0;
+    for (final chunk in sandboxInitialDataChunks(source)) {
+      check();
+      await accept(
+        _initialData
+            .append(message, handle, offset, chunk)
+            .timeout(const Duration(seconds: 30)),
+      );
+      offset += chunk.length;
+    }
+    if (offset != totalBytes) throw const WebHostException('invalid_input');
+    check();
+    await accept(_initialData.commit(message, handle));
   }
 
   @override
   Future<void> stop(WebHostScope scope) async {
+    _stoppedScopes.add(scope);
     final instance = _sharedInstance;
     if (instance?.scope != scope) return;
     final adapter = _sharedAdapter;

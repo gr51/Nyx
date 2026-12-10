@@ -528,6 +528,7 @@ class WebHostBackgroundScriptMessage {
     required this.id,
     required this.content,
     required this.initialDataJson,
+    this.module = false,
   });
 
   String id;
@@ -536,11 +537,15 @@ class WebHostBackgroundScriptMessage {
 
   String initialDataJson;
 
+  /// 作者脚本按 ES 模块执行；否则按经典脚本执行。由插件判断脚本类别。
+  bool module;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
       content,
       initialDataJson,
+      module,
     ];
   }
 
@@ -553,6 +558,7 @@ class WebHostBackgroundScriptMessage {
       id: result[0]! as String,
       content: result[1]! as String,
       initialDataJson: result[2]! as String,
+      module: result[3]! as bool,
     );
   }
 
@@ -565,7 +571,7 @@ class WebHostBackgroundScriptMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(id, other.id) && _deepEquals(content, other.content) && _deepEquals(initialDataJson, other.initialDataJson);
+    return _deepEquals(id, other.id) && _deepEquals(content, other.content) && _deepEquals(initialDataJson, other.initialDataJson) && _deepEquals(module, other.module);
   }
 
   @override
@@ -574,7 +580,7 @@ class WebHostBackgroundScriptMessage {
 
   @override
   String toString() {
-    return 'WebHostBackgroundScriptMessage(id: $id, content: $content, initialDataJson: $initialDataJson)';
+    return 'WebHostBackgroundScriptMessage(id: $id, content: $content, initialDataJson: $initialDataJson, module: $module)';
   }
 }
 
@@ -595,6 +601,7 @@ class WebHostStartRequest {
     this.backgroundScriptProtocol,
     this.backgroundScriptsRevision,
     this.forwardStaticClickHandlers,
+    this.initialDataHandle,
   });
 
   WebHostScopeMessage scope;
@@ -621,6 +628,9 @@ class WebHostStartRequest {
 
   bool? forwardStaticClickHandlers;
 
+  /// 同 scope 已提交的初始化数据句柄；null 安装空对象，句柄不包含文件路径。
+  String? initialDataHandle;
+
   List<Object?> _toList() {
     return <Object?>[
       scope,
@@ -635,6 +645,7 @@ class WebHostStartRequest {
       backgroundScriptProtocol,
       backgroundScriptsRevision,
       forwardStaticClickHandlers,
+      initialDataHandle,
     ];
   }
 
@@ -656,6 +667,7 @@ class WebHostStartRequest {
       backgroundScriptProtocol: result[9] as int?,
       backgroundScriptsRevision: result[10] as int?,
       forwardStaticClickHandlers: result[11] as bool?,
+      initialDataHandle: result[12] as String?,
     );
   }
 
@@ -668,7 +680,7 @@ class WebHostStartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(scope, other.scope) && _deepEquals(frames, other.frames) && _deepEquals(assets, other.assets) && _deepEquals(aliases, other.aliases) && _deepEquals(scriptAssets, other.scriptAssets) && _deepEquals(externalResourcesEnabled, other.externalResourcesEnabled) && _deepEquals(enabledScriptMethods, other.enabledScriptMethods) && _deepEquals(backgroundScripts, other.backgroundScripts) && _deepEquals(bridgeScript, other.bridgeScript) && _deepEquals(backgroundScriptProtocol, other.backgroundScriptProtocol) && _deepEquals(backgroundScriptsRevision, other.backgroundScriptsRevision) && _deepEquals(forwardStaticClickHandlers, other.forwardStaticClickHandlers);
+    return _deepEquals(scope, other.scope) && _deepEquals(frames, other.frames) && _deepEquals(assets, other.assets) && _deepEquals(aliases, other.aliases) && _deepEquals(scriptAssets, other.scriptAssets) && _deepEquals(externalResourcesEnabled, other.externalResourcesEnabled) && _deepEquals(enabledScriptMethods, other.enabledScriptMethods) && _deepEquals(backgroundScripts, other.backgroundScripts) && _deepEquals(bridgeScript, other.bridgeScript) && _deepEquals(backgroundScriptProtocol, other.backgroundScriptProtocol) && _deepEquals(backgroundScriptsRevision, other.backgroundScriptsRevision) && _deepEquals(forwardStaticClickHandlers, other.forwardStaticClickHandlers) && _deepEquals(initialDataHandle, other.initialDataHandle);
   }
 
   @override
@@ -677,7 +689,7 @@ class WebHostStartRequest {
 
   @override
   String toString() {
-    return 'WebHostStartRequest(scope: $scope, frames: $frames, assets: $assets, aliases: $aliases, scriptAssets: $scriptAssets, externalResourcesEnabled: $externalResourcesEnabled, enabledScriptMethods: $enabledScriptMethods, backgroundScripts: $backgroundScripts, bridgeScript: $bridgeScript, backgroundScriptProtocol: $backgroundScriptProtocol, backgroundScriptsRevision: $backgroundScriptsRevision, forwardStaticClickHandlers: $forwardStaticClickHandlers)';
+    return 'WebHostStartRequest(scope: $scope, frames: $frames, assets: $assets, aliases: $aliases, scriptAssets: $scriptAssets, externalResourcesEnabled: $externalResourcesEnabled, enabledScriptMethods: $enabledScriptMethods, backgroundScripts: $backgroundScripts, bridgeScript: $bridgeScript, backgroundScriptProtocol: $backgroundScriptProtocol, backgroundScriptsRevision: $backgroundScriptsRevision, forwardStaticClickHandlers: $forwardStaticClickHandlers, initialDataHandle: $initialDataHandle)';
   }
 }
 
@@ -1481,6 +1493,99 @@ class _PigeonCodec extends StandardMessageCodec {
 }
 
 const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
+
+/// 每个视图私有的初始化数据文件；分块大小只限制单次通道消息，不限制总文档。
+/// 所有操作精确绑定 scope、handle；commit 完成严格 UTF-8/JSON 对象校验后才可 start。
+class NyxSandboxInitialDataApi {
+  /// Constructor for [NyxSandboxInitialDataApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NyxSandboxInitialDataApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<WebHostCommandResult> begin(WebHostScopeMessage scope, String handle, int totalBytes) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.begin$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, handle, totalBytes]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+
+  Future<WebHostCommandResult> append(WebHostScopeMessage scope, String handle, int offset, Uint8List bytes) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.append$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, handle, offset, bytes]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+
+  Future<WebHostCommandResult> commit(WebHostScopeMessage scope, String handle) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.commit$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, handle]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+
+  /// 中止未认领传输；已由资源实例持有的文件由该实例关闭时释放。
+  Future<WebHostCommandResult> abort(WebHostScopeMessage scope, String handle) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.abort$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, handle]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+}
 
 /// 每个绑定只使用一个订阅。先订阅再启动；无接收者时拒绝新脚本请求。
 /// 退订或替换订阅时撤销其在途租约；旧挂载的事件不得投递给新挂载。

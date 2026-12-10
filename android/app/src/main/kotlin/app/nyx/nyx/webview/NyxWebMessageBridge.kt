@@ -256,7 +256,7 @@ internal class NyxWebMessageBridge private constructor(
     }
 
     companion object {
-        private const val MAX_BYTES = 256 * 1024
+        private const val MAX_BYTES = 16 * 1024 * 1024
         private const val MAX_DEPTH = 24
         private const val MAX_NODES = 8192
         private const val MAX_PENDING = 32

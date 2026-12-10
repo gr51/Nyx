@@ -30,12 +30,12 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 private const val maxGenerationText = 1024 * 1024
-private const val maxHostMessageBytes = 8 * 1024 * 1024
+private const val maxHostMessageBytes = 32 * 1024 * 1024
 private const val hostChunkUnits = 16 * 1024
 private const val storageDeadlineMillis = 29_000L
-private const val maxSdkResultUnits = 262144
-// 留出共享桥信封开销，保持其原有 256 KiB 完整回执预算不变。
-private const val maxSdkResultBytes = 240 * 1024
+private const val maxSdkResultUnits = 16 * 1024 * 1024
+// 本地文档走一次性回执；预算只挡住异常超大负载。
+private const val maxSdkResultBytes = 16 * 1024 * 1024
 // 分块读写大角色卡二进制会连续触发数百次顺序 RPC，避免触发 64/s 静默限流。
 private const val maxPluginMessagesPerSecond = 1024
 private const val maxPluginJsonDepth = 64
@@ -287,9 +287,10 @@ internal class LocalPluginRuntime(
                     sessionId == r.sessionId && epoch == r.epoch && generation == r.generation
             },
             onRequest = { request, reply ->
-                val isBytesWrite = request.params.optString("method") == "sdk" &&
-                    request.params.optString("operation") == "bytes.write"
-                val maxParamsBytes = if (isBytesWrite) maxSdkResultBytes else 65536
+                // sdk 承载卡脚本文档与插件之间的完整往返（含世界书、资源与回调结果），
+                // 与 SDK 结果上限保持同一个 16MB 帧额度；其余控制消息维持短消息上限。
+                val isSdk = request.params.optString("method") == "sdk"
+                val maxParamsBytes = if (isSdk) maxSdkResultBytes else 65536
                 if (current(r) && r.isDocumentReady() && request.sourceOrigin == r.origin &&
                     request.method == "plugin.request" && r.matchesDocument(request.params) &&
                     request.params.toString().toByteArray(Charsets.UTF_8).size <= maxParamsBytes) {

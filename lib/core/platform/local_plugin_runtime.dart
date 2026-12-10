@@ -7,8 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
 import 'takeover_debug.dart';
-import 'script_sandbox/android_sandbox_view.dart'
-    show sandboxSurfaceViewType;
+import 'script_sandbox/android_sandbox_view.dart' show sandboxSurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
 import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
@@ -17,7 +16,8 @@ import 'plugin_generation_request.dart';
 const localPluginViewType = sandboxSurfaceViewType;
 const localPluginCreationParams = <String, Object?>{'kind': 'plugin'};
 const localPluginCreationParamsCodec = StandardMessageCodec();
-const localPluginMaxContextUnits = 262144;
+// 本地文档与快照一次读写；上限只挡住异常超大负载，不参与分页。
+const localPluginMaxContextUnits = 16 * 1024 * 1024;
 const localPluginCapabilities = {
   'ui.render',
   'storage.local',
@@ -358,6 +358,9 @@ class LocalPluginRuntime
   }
 
   void _failRun(int run, String reason) {
+    debugPrint(
+      'NyxImportTrace runtime ${configuration.instanceId} failed=$reason',
+    );
     if (!_live(run)) return;
     final hostRun = _hostRun!;
     _terminateRun(
@@ -583,10 +586,10 @@ class LocalPluginRuntime
       } else {
         if (kDebugMode) {
           unawaited(
-            writeTakeoverDebug(
-              {'status': status, 'detail': m.toString()},
-              name: 'nyx-runtime-debug.json',
-            ),
+            writeTakeoverDebug({
+              'status': status,
+              'detail': m.toString(),
+            }, name: 'nyx-runtime-debug.json'),
           );
         }
         _failRun(
@@ -929,9 +932,8 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
       throw PlatformException(code: 'stale_or_denied');
     }
     _pending++;
-    return Future<Object?>.sync(() => _receive!(method, arguments)).whenComplete(
-      () => _pending--,
-    );
+    return Future<Object?>.sync(() => _receive!(method, arguments))
+        .whenComplete(() => _pending--);
   }
 
   @override

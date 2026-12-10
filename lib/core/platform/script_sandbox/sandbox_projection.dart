@@ -196,12 +196,37 @@ class SandboxProjection {
   }
 
   bool sameAs(SandboxProjection other) =>
+      renderDepth == other.renderDepth &&
       forwardStaticClickHandlers == other.forwardStaticClickHandlers &&
+      messages.length == other.messages.length &&
+      List.generate(messages.length, (index) => index).every(
+        (index) => _sameMessage(messages[index], other.messages[index]),
+      ) &&
       frames.length == other.frames.length &&
       List.generate(
         frames.length,
         (index) => index,
       ).every((index) => frames[index].sameAs(other.frames[index]));
+
+  bool _sameMessage(SandboxMessage left, SandboxMessage right) {
+    if (left.id != right.id ||
+        left.text != right.text ||
+        left.selection != right.selection ||
+        left.messageIndex != right.messageIndex ||
+        left.variablesJson != right.variablesJson) {
+      return false;
+    }
+    final leftDocuments = left.documents;
+    final rightDocuments = right.documents;
+    if (leftDocuments == null || rightDocuments == null) {
+      return leftDocuments == null && rightDocuments == null;
+    }
+    return leftDocuments.length == rightDocuments.length &&
+        List.generate(
+          leftDocuments.length,
+          (index) => index,
+        ).every((index) => leftDocuments[index] == rightDocuments[index]);
+  }
 }
 
 int _boundedMessageBytes(String text) {

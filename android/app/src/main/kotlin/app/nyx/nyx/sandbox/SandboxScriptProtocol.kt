@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object SandboxScriptProtocol {
-    const val MAX_BYTES = 256 * 1024
+    const val MAX_BYTES = 16 * 1024 * 1024
     const val MAX_PENDING = 16
     const val TIMEOUT_MS = 30000L
     const val BRIDGE_REQUEST = "script.request"

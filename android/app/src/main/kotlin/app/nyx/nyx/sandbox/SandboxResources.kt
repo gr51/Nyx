@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import app.nyx.nyx.webview.NyxWebAssetRouter
 import app.nyx.nyx.webview.NyxWebResourceCache
+import app.nyx.nyx.webview.WebHostScopeMessage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FilterInputStream
@@ -46,6 +47,7 @@ internal class SandboxResources(
     val origin: String
     val page: String
     private var bridgeScript: String
+    private var initialDataSource: SandboxInitialDataSource?
     private var documents: List<SandboxDocument>
     private var files: Map<String, ByteArray>
     private var aliases: Map<String, String>
@@ -61,6 +63,9 @@ internal class SandboxResources(
 
     private class DocumentRoute(val url: String, val document: SandboxDocument) {
         val unloaded = AtomicBoolean(true)
+        val initialDataPermit = AtomicBoolean(true)
+        val initialDataUrl = "$url/${UUID.randomUUID()}/initial-data.js"
+        var initialDataServed = false
     }
     private val routes = mutableMapOf<String, DocumentRoute>()
     var revision = 1L
@@ -76,7 +81,7 @@ internal class SandboxResources(
         rejectUnless(input.keys.containsAll(required) && input.keys.all {
             it in required || it in setOf(
                 "scriptsEnabled", "externalResourcesEnabled", "forwardStaticClickHandlers",
-                "bridgeScript", "initialState", "scriptAssets", "backgroundScripts", "enabledMethods",
+                "bridgeScript", "initialDataSource", "initialState", "scriptAssets", "backgroundScripts", "enabledMethods",
                 SandboxBackgroundScripts.PROTOCOL, SandboxBackgroundScripts.REVISION,
             )
         })
@@ -122,6 +127,12 @@ internal class SandboxResources(
         epoch = compatibilityInteger(input["epoch"], 0)
         generation = compatibilityInteger(input["generation"], 1)
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
+        val dataScope = WebHostScopeMessage(sessionId, epoch, generation)
+        initialDataSource = if (input.containsKey("initialDataSource")) {
+            (input["initialDataSource"] as? SandboxInitialDataSource)?.also {
+                rejectUnless(it.scope == dataScope, "stale")
+            } ?: throw SandboxRejection("invalid_input")
+        } else SandboxInitialDataSource(dataScope, null)
         documents = compatibilityDocuments(input["frames"])
         documents.forEach { routes[it.id] = DocumentRoute(nextUrl(it.id), it) }
         val rawFiles = input["files"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
@@ -238,7 +249,10 @@ internal class SandboxResources(
         bridgeScript = next
     }
     @Synchronized fun revokeFrame(id: String) {
-        if (routes.remove(id) != null) revokeScriptReads()
+        routes.remove(id)?.let {
+            it.initialDataPermit.set(false)
+            revokeScriptReads()
+        }
     }
 
     private fun revokeScriptReads() {
@@ -276,7 +290,10 @@ internal class SandboxResources(
     @Synchronized fun rebuildFrame(id: String): JSONObject {
         val document = documents.firstOrNull { it.id == id } ?: throw SandboxRejection("invalid_input")
         val route = DocumentRoute(nextUrl(id), document)
-        if (routes.put(id, route) != null) revokeScriptReads()
+        routes.put(id, route)?.let {
+            it.initialDataPermit.set(false)
+            revokeScriptReads()
+        }
         return document.descriptor(route.url)
     }
 
@@ -285,12 +302,16 @@ internal class SandboxResources(
         rejectUnless(!closed && nextRevision > revision)
         val next = compatibilityDocuments(raw)
         val retained = next.map { it.id }.toSet()
+        routes.filterKeys { it !in retained }.values.forEach { it.initialDataPermit.set(false) }
         routes.keys.retainAll(retained)
         val kept = keptInLogicalOrder(next)
         var revoked = false
         for (document in next) {
             if (document.id !in kept) {
-                if (routes.put(document.id, DocumentRoute(nextUrl(document.id), document)) != null) revoked = true
+                routes.put(document.id, DocumentRoute(nextUrl(document.id), document))?.let {
+                    it.initialDataPermit.set(false)
+                    revoked = true
+                }
             }
         }
         // 修订号推进后，已打开的脚本流必须立即停止读取，即使 iframe 内容未变化。
@@ -334,7 +355,11 @@ internal class SandboxResources(
             "$ASSET_ORIGIN/assets/nyx/document-v1.css" else JSONObject.NULL)
 
     @Synchronized fun activateBackground() = if (!closed && backgroundRequested) {
-        background.activate(origin, offlineLibraries.mapValues { (_, url) -> scripts.getValue(url).bytes })
+        background.activate(
+            origin,
+            offlineLibraries.mapValues { (_, url) -> scripts.getValue(url).bytes },
+            initialDataSource ?: throw SandboxRejection("closed"),
+        )
     } else JSONArray()
 
     @Synchronized fun backgroundDescriptors() = background.descriptors()
@@ -389,6 +414,13 @@ internal class SandboxResources(
             document.bootstrap(origin).toByteArray(Charsets.UTF_8)
         } else {
             if (!document.bootstrapServed) return denied()
+            if (url == document.dataUrl) {
+                if (document.dataServed) return denied()
+                val data = runCatching { document.dataModule() }.getOrNull() ?: return denied()
+                document.dataServed = true
+                return response(SCRIPT_MIME, revocableScriptStream(data, document.permit),
+                    document.csp(externalResourcesEnabled))
+            }
             when (url) {
                 document.transportUrl -> document.transport(scope).toByteArray(Charsets.UTF_8)
                 document.bridgeUrl -> bridgeScript.toByteArray(Charsets.UTF_8)
@@ -431,17 +463,33 @@ internal class SandboxResources(
             val route = routes.values.firstOrNull { it.url == url }
             if (route != null && route.unloaded.compareAndSet(true, false)) {
                 val moduleUrls = backgroundScripts.indices.map { "${route.url}$BACKGROUND_SUFFIX$it.mjs" }
+                val initialDataUrl = route.initialDataUrl
                 val html = if (scriptsEnabled) compatibilityScriptDocument(
                     route.document, route.url, bridgeScript,
                     if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
-                    moduleUrls, offlineLibraries, scope = scope,
+                    moduleUrls, offlineLibraries, scope = scope, initialDataUrl = initialDataUrl,
                 ) else route.document.html
                 return response("text/html", html.toByteArray(Charsets.UTF_8),
-                    documentPolicy(moduleUrls, reviewedVue = "Vue" in offlineLibraries))
+                    documentPolicy(moduleUrls + if (scriptsEnabled) listOf(initialDataUrl) else emptyList(),
+                        reviewedVue = "Vue" in offlineLibraries))
             }
             val destination = request.requestHeaders.entries
                 .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
             val scriptRequest = scriptsEnabled && !request.isRedirect && (destination == null || destination == "script")
+            if (url.startsWith("$origin/frame/") && url.endsWith("/initial-data.js")) {
+                val initialDataRoute = routes.values.firstOrNull { it.initialDataUrl == url } ?: return denied()
+                if (!scriptRequest || initialDataRoute.unloaded.get() || initialDataRoute.initialDataServed ||
+                    request.requestHeaders.keys.any {
+                        it.equals("Cookie", true) || it.equals("Authorization", true)
+                    }) return denied()
+                val data = runCatching { initialDataSource?.open() }.getOrNull() ?: return denied()
+                initialDataRoute.initialDataServed = true
+                return response(
+                    SCRIPT_MIME,
+                    revocableScriptStream(data, initialDataRoute.initialDataPermit),
+                    documentPolicy(),
+                )
+            }
             // 和文档位于相同目录以保留相对导入基址；只向已加载的当前文档提供登记的模块。
             if (url.startsWith("$origin/frame/") && url.endsWith(".mjs")) {
                 val base = url.substringBeforeLast(BACKGROUND_SUFFIX, "")
@@ -521,6 +569,7 @@ internal class SandboxResources(
         sharedAssetRouter.revoke()
         scriptCacheOwner?.let(sharedResourceCache::revoke)
         scriptCacheOwner = null
+        routes.values.forEach { it.initialDataPermit.set(false) }
         routes.clear()
         documents = emptyList()
         files = emptyMap()
@@ -529,6 +578,8 @@ internal class SandboxResources(
         offlineLibraries = emptyMap()
         scriptReadPermit.set(false)
         bridgeScript = ""
+        initialDataSource?.close()
+        initialDataSource = null
     }
 
     private val commonPolicy = "default-src 'none'; connect-src 'none'; worker-src 'none'; " +
@@ -549,8 +600,8 @@ internal class SandboxResources(
         val eval = if (scriptsEnabled && reviewedVue) " 'unsafe-eval'" else ""
         val blob = if (scriptsEnabled && externalResourcesEnabled) " blob:" else ""
         val script = (listOf(inline) + scripts.keys + moduleUrls).joinToString(" ") + eval + blob + net
-        // 脚本帧与兼容父页同源，作者可按酒馆习惯访问 window.parent；导航、弹窗、表单仍受沙箱限制。
-        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin allow-modals" else "allow-same-origin"
+        // 脚本帧与兼容父页同源，作者可按酒馆习惯访问 window.parent；表单提交按酒馆运行时放行。
+        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin allow-modals allow-forms" else "allow-same-origin"
         val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
@@ -563,7 +614,10 @@ internal class SandboxResources(
 
     // WebResourceRequest 没有发起 iframe 的身份；任一文档被撤销时，保守地中止全部未读完的脚本响应。
     private fun revocableScriptStream(bytes: ByteArray, permit: AtomicBoolean): InputStream =
-        object : FilterInputStream(bytes.inputStream()) {
+        revocableScriptStream(bytes.inputStream(), permit)
+
+    private fun revocableScriptStream(input: InputStream, permit: AtomicBoolean): InputStream =
+        object : FilterInputStream(input) {
             private fun checkPermit() {
                 if (!permit.get()) throw IOException("Sandbox script response revoked")
             }
@@ -638,6 +692,11 @@ internal class SandboxResources(
         private val reviewedLibraries = mapOf(
             "_" to ("vendor/lodash-4.18.1.js" to
                 "6b241bbceb019f0139a6a8ef201e8485702de6eb56553d71315a27c81cf9ee0e"),
+            // 酒馆脚本按浏览器全局使用 jQuery；同一审核字节同时满足两个全局名。
+            "\$" to ("vendor/jquery-3.7.1.js" to
+                "8659d34a5a8b6dbd88a87fb4e22401851c65f5dc93fbadca1b2d207901e035c5"),
+            "jQuery" to ("vendor/jquery-3.7.1.js" to
+                "8659d34a5a8b6dbd88a87fb4e22401851c65f5dc93fbadca1b2d207901e035c5"),
             "Vue" to ("vendor/vue/3.5.13/vue.esm-browser.prod.js" to
                 "e28585ba6e1f47ab53e4784ccef9d7522437f58391b3dce7ddddce2532d6955e"),
             // 全局 z 跟随上游 JS-Slash-Runner 的 Zod 4；Zod 3 的精确 URL 仍保留。

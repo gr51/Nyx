@@ -48,10 +48,7 @@ typedef WebHostEventHandler = Future<Object?> Function(WebHostEvent event);
 
 /// 既有码值构造保持可用；恢复信息不携带原生异常或敏感上下文。
 final class WebHostException implements Exception {
-  const WebHostException(
-    this.code, {
-    this.recovery = WebHostRecovery.none,
-  });
+  const WebHostException(this.code, {this.recovery = WebHostRecovery.none});
 
   WebHostException.fromFailure(WebHostFailure failure)
     : code = failure.code,
@@ -75,12 +72,14 @@ abstract interface class WebHostPort {
 
   /// 返回是否接受启动；渲染就绪由同一 [scope] 的状态事件通知。
   /// [enabledScriptMethods] 由可信调用方提供，只限制传输，不代替业务授权。
+  /// [initialDataJson] 是一次性 JSON 对象，通过独立资源在作者脚本之前安装。
   Future<bool> start(
     WebHostScope scope, {
     required SandboxProjection projection,
     required SandboxAssets assets,
     required bool externalResourcesEnabled,
     String? bridgeScript,
+    String initialDataJson = '{}',
     Set<String>? enabledScriptMethods,
     SandboxBackgroundScriptSet? backgroundScriptSet,
     List<String> backgroundScripts = const [],
@@ -106,7 +105,10 @@ abstract interface class WebHostPort {
     bool active,
   );
 
-  Future<bool> dispatchScriptEvent(WebHostScope scope, WebHostScriptDelivery event);
+  Future<bool> dispatchScriptEvent(
+    WebHostScope scope,
+    WebHostScriptDelivery event,
+  );
 
   Future<bool> changeFrame(
     WebHostScope scope,

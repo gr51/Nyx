@@ -11,18 +11,20 @@ internal fun compatibilityScriptDocument(
     backgroundModuleUrls: List<String> = emptyList(),
     offlineLibraries: Map<String, String> = emptyMap(),
     scope: Map<String, Any>,
+    initialDataUrl: String,
 ): String {
     val prelude = compatibilityScriptPrelude(document.messageIndex, documentUrl, offlineLibraries, scope)
     fun script(source: String) = "<script>" +
         source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
     val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    // 前导和助手桥都是宿主生成的经典脚本，必须在解析第一段作者脚本前同步安装。
-    val prefix = injectedClassicScript(prelude) + injectedClassicScript(bridgeScript) + link
+    // 数据使用解析阻塞的独立资源；前导、初始化数据与桥依次完成后才解析作者脚本。
+    val prefix = injectedClassicScript(prelude) + "<script src='$initialDataUrl'></script>" +
+        injectedClassicScript(bridgeScript) + link
     // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
     val html = document.html.trim()
     val at = compatibilityHeadInsertionIndex(html)
     val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
-    // 后台模块使用独立响应加载，源码不经过 HTML script tokenizer。
+    // 后台脚本使用独立响应加载，源码不经过 HTML script tokenizer。
     val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
     val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
     if (offlineLibraries.isEmpty()) return content

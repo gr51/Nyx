@@ -620,7 +620,9 @@ data class WebHostScriptAssetMessage (
 data class WebHostBackgroundScriptMessage (
   val id: String,
   val content: String,
-  val initialDataJson: String
+  val initialDataJson: String,
+  /** 作者脚本按 ES 模块执行；否则按经典脚本执行。由插件判断脚本类别。 */
+  val module: Boolean
 )
  {
   companion object {
@@ -628,7 +630,8 @@ data class WebHostBackgroundScriptMessage (
       val id = pigeonVar_list[0] as String
       val content = pigeonVar_list[1] as String
       val initialDataJson = pigeonVar_list[2] as String
-      return WebHostBackgroundScriptMessage(id, content, initialDataJson)
+      val module = pigeonVar_list[3] as Boolean
+      return WebHostBackgroundScriptMessage(id, content, initialDataJson, module)
     }
   }
   fun toList(): List<Any?> {
@@ -636,6 +639,7 @@ data class WebHostBackgroundScriptMessage (
       id,
       content,
       initialDataJson,
+      module,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -646,7 +650,7 @@ data class WebHostBackgroundScriptMessage (
       return true
     }
     val other = other as WebHostBackgroundScriptMessage
-    return WebHostApiPigeonUtils.deepEquals(this.id, other.id) && WebHostApiPigeonUtils.deepEquals(this.content, other.content) && WebHostApiPigeonUtils.deepEquals(this.initialDataJson, other.initialDataJson)
+    return WebHostApiPigeonUtils.deepEquals(this.id, other.id) && WebHostApiPigeonUtils.deepEquals(this.content, other.content) && WebHostApiPigeonUtils.deepEquals(this.initialDataJson, other.initialDataJson) && WebHostApiPigeonUtils.deepEquals(this.module, other.module)
   }
 
   override fun hashCode(): Int {
@@ -654,10 +658,11 @@ data class WebHostBackgroundScriptMessage (
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.id)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.content)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.initialDataJson)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.module)
     return result
   }
   override fun toString(): String {
-    return "WebHostBackgroundScriptMessage(id=$id, content=$content, initialDataJson=$initialDataJson)"
+    return "WebHostBackgroundScriptMessage(id=$id, content=$content, initialDataJson=$initialDataJson, module=$module)"
   }
 }
 
@@ -680,7 +685,9 @@ data class WebHostStartRequest (
   val bridgeScript: String? = null,
   val backgroundScriptProtocol: Long? = null,
   val backgroundScriptsRevision: Long? = null,
-  val forwardStaticClickHandlers: Boolean? = null
+  val forwardStaticClickHandlers: Boolean? = null,
+  /** 同 scope 已提交的初始化数据句柄；null 安装空对象，句柄不包含文件路径。 */
+  val initialDataHandle: String? = null
 )
  {
   companion object {
@@ -697,7 +704,8 @@ data class WebHostStartRequest (
       val backgroundScriptProtocol = pigeonVar_list[9] as Long?
       val backgroundScriptsRevision = pigeonVar_list[10] as Long?
       val forwardStaticClickHandlers = pigeonVar_list[11] as Boolean?
-      return WebHostStartRequest(scope, frames, assets, aliases, scriptAssets, externalResourcesEnabled, enabledScriptMethods, backgroundScripts, bridgeScript, backgroundScriptProtocol, backgroundScriptsRevision, forwardStaticClickHandlers)
+      val initialDataHandle = pigeonVar_list[12] as String?
+      return WebHostStartRequest(scope, frames, assets, aliases, scriptAssets, externalResourcesEnabled, enabledScriptMethods, backgroundScripts, bridgeScript, backgroundScriptProtocol, backgroundScriptsRevision, forwardStaticClickHandlers, initialDataHandle)
     }
   }
   fun toList(): List<Any?> {
@@ -714,6 +722,7 @@ data class WebHostStartRequest (
       backgroundScriptProtocol,
       backgroundScriptsRevision,
       forwardStaticClickHandlers,
+      initialDataHandle,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -724,7 +733,7 @@ data class WebHostStartRequest (
       return true
     }
     val other = other as WebHostStartRequest
-    return WebHostApiPigeonUtils.deepEquals(this.scope, other.scope) && WebHostApiPigeonUtils.deepEquals(this.frames, other.frames) && WebHostApiPigeonUtils.deepEquals(this.assets, other.assets) && WebHostApiPigeonUtils.deepEquals(this.aliases, other.aliases) && WebHostApiPigeonUtils.deepEquals(this.scriptAssets, other.scriptAssets) && WebHostApiPigeonUtils.deepEquals(this.externalResourcesEnabled, other.externalResourcesEnabled) && WebHostApiPigeonUtils.deepEquals(this.enabledScriptMethods, other.enabledScriptMethods) && WebHostApiPigeonUtils.deepEquals(this.backgroundScripts, other.backgroundScripts) && WebHostApiPigeonUtils.deepEquals(this.bridgeScript, other.bridgeScript) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptProtocol, other.backgroundScriptProtocol) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptsRevision, other.backgroundScriptsRevision) && WebHostApiPigeonUtils.deepEquals(this.forwardStaticClickHandlers, other.forwardStaticClickHandlers)
+    return WebHostApiPigeonUtils.deepEquals(this.scope, other.scope) && WebHostApiPigeonUtils.deepEquals(this.frames, other.frames) && WebHostApiPigeonUtils.deepEquals(this.assets, other.assets) && WebHostApiPigeonUtils.deepEquals(this.aliases, other.aliases) && WebHostApiPigeonUtils.deepEquals(this.scriptAssets, other.scriptAssets) && WebHostApiPigeonUtils.deepEquals(this.externalResourcesEnabled, other.externalResourcesEnabled) && WebHostApiPigeonUtils.deepEquals(this.enabledScriptMethods, other.enabledScriptMethods) && WebHostApiPigeonUtils.deepEquals(this.backgroundScripts, other.backgroundScripts) && WebHostApiPigeonUtils.deepEquals(this.bridgeScript, other.bridgeScript) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptProtocol, other.backgroundScriptProtocol) && WebHostApiPigeonUtils.deepEquals(this.backgroundScriptsRevision, other.backgroundScriptsRevision) && WebHostApiPigeonUtils.deepEquals(this.forwardStaticClickHandlers, other.forwardStaticClickHandlers) && WebHostApiPigeonUtils.deepEquals(this.initialDataHandle, other.initialDataHandle)
   }
 
   override fun hashCode(): Int {
@@ -741,10 +750,11 @@ data class WebHostStartRequest (
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.backgroundScriptProtocol)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.backgroundScriptsRevision)
     result = 31 * result + WebHostApiPigeonUtils.deepHash(this.forwardStaticClickHandlers)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.initialDataHandle)
     return result
   }
   override fun toString(): String {
-    return "WebHostStartRequest(scope=$scope, frames=$frames, assets=$assets, aliases=$aliases, scriptAssets=$scriptAssets, externalResourcesEnabled=$externalResourcesEnabled, enabledScriptMethods=$enabledScriptMethods, backgroundScripts=$backgroundScripts, bridgeScript=$bridgeScript, backgroundScriptProtocol=$backgroundScriptProtocol, backgroundScriptsRevision=$backgroundScriptsRevision, forwardStaticClickHandlers=$forwardStaticClickHandlers)"
+    return "WebHostStartRequest(scope=$scope, frames=$frames, assets=$assets, aliases=$aliases, scriptAssets=$scriptAssets, externalResourcesEnabled=$externalResourcesEnabled, enabledScriptMethods=$enabledScriptMethods, backgroundScripts=$backgroundScripts, bridgeScript=$bridgeScript, backgroundScriptProtocol=$backgroundScriptProtocol, backgroundScriptsRevision=$backgroundScriptsRevision, forwardStaticClickHandlers=$forwardStaticClickHandlers, initialDataHandle=$initialDataHandle)"
   }
 }
 
@@ -1531,6 +1541,119 @@ private open class WebHostApiPigeonCodec : StandardMessageCodec() {
 val WebHostApiPigeonMethodCodec = StandardMethodCodec(WebHostApiPigeonCodec())
 
 
+/**
+ * 每个视图私有的初始化数据文件；分块大小只限制单次通道消息，不限制总文档。
+ * 所有操作精确绑定 scope、handle；commit 完成严格 UTF-8/JSON 对象校验后才可 start。
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NyxSandboxInitialDataApi {
+  fun begin(scope: WebHostScopeMessage, handle: String, totalBytes: Long, callback: (Result<WebHostCommandResult>) -> Unit)
+  fun append(scope: WebHostScopeMessage, handle: String, offset: Long, bytes: ByteArray, callback: (Result<WebHostCommandResult>) -> Unit)
+  fun commit(scope: WebHostScopeMessage, handle: String, callback: (Result<WebHostCommandResult>) -> Unit)
+  /** 中止未认领传输；已由资源实例持有的文件由该实例关闭时释放。 */
+  fun abort(scope: WebHostScopeMessage, handle: String, callback: (Result<WebHostCommandResult>) -> Unit)
+
+  companion object {
+    /** The codec used by NyxSandboxInitialDataApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      WebHostApiPigeonCodec()
+    }
+    /** Sets up an instance of `NyxSandboxInitialDataApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NyxSandboxInitialDataApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      val taskQueue = binaryMessenger.makeBackgroundTaskQueue()
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.begin$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as WebHostScopeMessage
+            val handleArg = args[1] as String
+            val totalBytesArg = args[2] as Long
+            api.begin(scopeArg, handleArg, totalBytesArg) { result: Result<WebHostCommandResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(WebHostApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(WebHostApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.append$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as WebHostScopeMessage
+            val handleArg = args[1] as String
+            val offsetArg = args[2] as Long
+            val bytesArg = args[3] as ByteArray
+            api.append(scopeArg, handleArg, offsetArg, bytesArg) { result: Result<WebHostCommandResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(WebHostApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(WebHostApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.commit$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as WebHostScopeMessage
+            val handleArg = args[1] as String
+            api.commit(scopeArg, handleArg) { result: Result<WebHostCommandResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(WebHostApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(WebHostApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxSandboxInitialDataApi.abort$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeArg = args[0] as WebHostScopeMessage
+            val handleArg = args[1] as String
+            api.abort(scopeArg, handleArg) { result: Result<WebHostCommandResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(WebHostApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(WebHostApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
 
 private class WebHostApiPigeonStreamHandler<T>(
     val wrapper: WebHostApiPigeonEventChannelWrapper<T>

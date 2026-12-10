@@ -115,7 +115,7 @@ internal class SandboxScriptRelay(
             finish(lease.requestId, null, reason, reason)
             return true
         }
-        rejectUnless(++windowCount <= 32 && pending.size < SandboxScriptProtocol.MAX_PENDING, "busy")
+        rejectUnless(++windowCount <= 1024 && pending.size < SandboxScriptProtocol.MAX_PENDING, "busy")
         val method = body.get("method") as? String ?: throw SandboxRejection("invalid_input")
         val params = body.get("params") as? JSONObject ?: throw SandboxRejection("invalid_input")
         rejectUnless(method in enabledMethods, "unavailable")
@@ -252,7 +252,8 @@ internal class SandboxScriptRelay(
         val error = when (reply.outcome) {
             app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> null
             app.nyx.nyx.webview.WebHostReplyOutcome.CANCELLED -> "cancelled"
-            app.nyx.nyx.webview.WebHostReplyOutcome.FAILED -> reply.failure?.code?.name?.lowercase() ?: "host_failure"
+            app.nyx.nyx.webview.WebHostReplyOutcome.FAILED ->
+                reply.failure?.code?.let(::failureCodeName) ?: "host_failure"
         }
         finish(identity.requestId, result, error, if (reply.outcome == app.nyx.nyx.webview.WebHostReplyOutcome.CANCELLED) "cancelled" else null)
         return true
@@ -281,5 +282,24 @@ internal class SandboxScriptRelay(
         if (closed) return
         closed = true
         revoke("closed")
+    }
+
+    // Pigeon 枚举名是 camelCase，直接 lowerCase 会得到 invalidinput 一类协议外错误码。
+    private fun failureCodeName(code: app.nyx.nyx.webview.WebHostFailureCode): String = when (code) {
+        app.nyx.nyx.webview.WebHostFailureCode.UNAVAILABLE -> "unavailable"
+        app.nyx.nyx.webview.WebHostFailureCode.BUSY -> "busy"
+        app.nyx.nyx.webview.WebHostFailureCode.STALE -> "stale"
+        app.nyx.nyx.webview.WebHostFailureCode.INVALID_INPUT -> "invalid_input"
+        app.nyx.nyx.webview.WebHostFailureCode.INPUT_TOO_LARGE -> "input_too_large"
+        app.nyx.nyx.webview.WebHostFailureCode.FORBIDDEN -> "forbidden"
+        app.nyx.nyx.webview.WebHostFailureCode.LIMIT -> "limit"
+        app.nyx.nyx.webview.WebHostFailureCode.TIMEOUT -> "timeout"
+        app.nyx.nyx.webview.WebHostFailureCode.CLOSED -> "closed"
+        app.nyx.nyx.webview.WebHostFailureCode.FAILED -> "failed"
+        app.nyx.nyx.webview.WebHostFailureCode.RENDERER_GONE -> "renderer_gone"
+        app.nyx.nyx.webview.WebHostFailureCode.NOT_FOUND -> "not_found"
+        app.nyx.nyx.webview.WebHostFailureCode.CONFLICT -> "conflict"
+        app.nyx.nyx.webview.WebHostFailureCode.SAVE_FAILED -> "save_failed"
+        app.nyx.nyx.webview.WebHostFailureCode.DENIED -> "denied"
     }
 }

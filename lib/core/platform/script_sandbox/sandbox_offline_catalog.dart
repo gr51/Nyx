@@ -16,6 +16,19 @@ const _sandboxBundle = 'assets/script_sandbox';
 // 别名仅登记摘要相同的完整 ESM 路径，不将打包产物冒充 CDN 原始响应。
 const _bundledScripts = [
   (
+    // 官方 npm 3.7.1 的 UMD 构建经最小包装提供默认导出；选择器、事件与 ajax 行为保持原实现。
+    name: 'vendor/jquery-3.7.1.js',
+    version: '3.7.1',
+    size: 87748,
+    sha256: '8659d34a5a8b6dbd88a87fb4e22401851c65f5dc93fbadca1b2d207901e035c5',
+    licenseId: 'MIT',
+    license: 'LICENSE.jquery-3.7.1.txt',
+    licenseSize: 1097,
+    licenseSha256:
+        'd4db9ebe6f29f5168eac45ad713f055623ac5d0dcd5ba92da23d650ae012020d',
+    aliases: <String>[],
+  ),
+  (
     // 官方 npm lodash 经固定 esbuild 0.25.5 打包；default 导出保留可调用的链式 API。
     name: 'vendor/lodash-4.18.1.js',
     version: '4.18.1',

@@ -18,10 +18,7 @@ export 'android_sandbox_view.dart' show sandboxSurfaceViewType;
 export 'background_scripts.dart'
     show SandboxBackgroundScript, SandboxBackgroundScriptSet;
 export 'sandbox_script_lease.dart'
-    show
-        SandboxScriptIdentity,
-        SandboxScriptLease,
-        SandboxScriptRevocation;
+    show SandboxScriptIdentity, SandboxScriptLease, SandboxScriptRevocation;
 
 enum SandboxSurfaceState { detached, loading, ready, failed, disposed }
 
@@ -132,6 +129,7 @@ class SandboxSurface {
     this.onAction,
     this.resolveStaticClickHandler,
     this.buildBridgeScript,
+    this.initialDataJson = '{}',
     this.readScriptState,
     this.onScriptRequest,
     this.onLeasedScriptRequest,
@@ -150,9 +148,7 @@ class SandboxSurface {
        enabledScriptMethods = Set.unmodifiable({
          if (onLeasedScriptRequest != null || onScriptRequest != null)
            for (final method in enabledScriptMethods)
-             if (SandboxMethodCatalog.androidTransportMethods.contains(
-               method,
-             ))
+             if (SandboxMethodCatalog.androidTransportMethods.contains(method))
                method,
        }) {
     if (!isCompatibilityIdentifier(sessionId) ||
@@ -177,6 +173,9 @@ class SandboxSurface {
   /// 插件可把静态文档的点击属性解释成待确认的回复文本。
   final SandboxStaticClickHandler? resolveStaticClickHandler;
   final String Function()? buildBridgeScript;
+
+  /// 一次性初始化 JSON；通过独立数据资源在作者脚本之前安装。
+  final String initialDataJson;
   final Map<String, Object?> Function()? readScriptState;
   final SandboxScriptRequest? onScriptRequest;
   final SandboxLeasedScriptRequest? onLeasedScriptRequest;
@@ -238,8 +237,8 @@ class SandboxSurface {
   ValueListenable<int> get diagnosticRevision => _diagnosticRevision;
   ValueListenable<int> get backgroundStatusRevision =>
       _backgroundStatusRevision;
-  Map<String, SandboxBackgroundScriptStatus>
-  get backgroundScriptStatuses => Map.unmodifiable(_backgroundStatuses);
+  Map<String, SandboxBackgroundScriptStatus> get backgroundScriptStatuses =>
+      Map.unmodifiable(_backgroundStatuses);
   List<SandboxDocumentStatus> documents = const [];
   SandboxIssue? failure;
   WebHostPort? _host;
@@ -256,8 +255,7 @@ class SandboxSurface {
   bool _starting = false;
 
   bool get _current => !_disposed && _host != null && isCurrent();
-  bool get _ready =>
-      _current && _state.value == SandboxSurfaceState.ready;
+  bool get _ready => _current && _state.value == SandboxSurfaceState.ready;
   bool get _canAttach =>
       !_disposed && _host == null && !_starting && isCurrent();
   WebHostScope get _scope =>
@@ -345,10 +343,7 @@ class SandboxSurface {
       try {
         if (!scriptProjection.sameAs(projection)) {
           for (final id in _scriptFrames.keys) {
-            _scriptLeases.revokeAll(
-              SandboxScriptRevocation.stale,
-              frameId: id,
-            );
+            _scriptLeases.revokeAll(SandboxScriptRevocation.stale, frameId: id);
           }
         }
       } on SandboxException catch (error) {
@@ -457,9 +452,7 @@ class SandboxSurface {
             if (encoded == _sentScriptState) break;
             if (encoded.length > 1024 * 1024 ||
                 utf8.encode(encoded).length > 1024 * 1024) {
-              throw const SandboxException(
-                SandboxIssue.inputTooLarge,
-              );
+              throw const SandboxException(SandboxIssue.inputTooLarge);
             }
             final acceptedByHost = await host
                 .syncScriptState(
@@ -584,28 +577,26 @@ class SandboxSurface {
       }
       final bridgeScript = _scriptsEnabled ? _bridgeSource() : null;
       if (!live()) return false;
-      final accepted = await host
-          .start(
-            scope,
-            projection: projection,
-            assets: assets,
-            externalResourcesEnabled: externalResourcesEnabled,
-            bridgeScript: bridgeScript,
-            enabledScriptMethods: bridgeScript == null
-                ? null
-                : enabledScriptMethods,
-            backgroundScriptSet: scriptSet,
-            backgroundScripts: backgroundScripts,
-          )
-          .timeout(const Duration(seconds: 15));
+      // 初始化数据按块回执控制进度；启动超时由平台适配器在传输完成后单独计算。
+      final accepted = await host.start(
+        scope,
+        projection: projection,
+        assets: assets,
+        externalResourcesEnabled: externalResourcesEnabled,
+        bridgeScript: bridgeScript,
+        initialDataJson: _scriptsEnabled ? initialDataJson : '{}',
+        enabledScriptMethods: bridgeScript == null
+            ? null
+            : enabledScriptMethods,
+        backgroundScriptSet: scriptSet,
+        backgroundScripts: backgroundScripts,
+      );
       if (!live()) {
         if (accepted) unawaited(host.stop(scope).catchError((Object _) {}));
         return false;
       }
       if (!accepted) _fail(SandboxIssue.failed);
-      return accepted &&
-          live() &&
-          _state.value != SandboxSurfaceState.failed;
+      return accepted && live() && _state.value != SandboxSurfaceState.failed;
     } on SandboxException catch (error) {
       if (_current && generation == _generation) _fail(error.issue);
       return false;
@@ -958,21 +949,40 @@ class SandboxSurface {
       leaseId: identity.documentLeaseId,
     );
     try {
+      bool leaseCurrent() {
+        final ready =
+            _state.value == SandboxSurfaceState.ready ||
+            _state.value == SandboxSurfaceState.loading;
+        final gateSame = identical(_scriptFrames[identity.frameId], gate);
+        final admits = gate.admits(document);
+        final same = projection.sameAs(_projection);
+        final ok =
+            _current &&
+            (sharedLease == null || sharedLease.isCurrent()) &&
+            identity.generation == _generation &&
+            identity.revision == _revision &&
+            ready &&
+            gateSame &&
+            admits &&
+            same;
+        if (kDebugMode && !ok) {
+          debugPrint(
+            '[SandboxSurface] script lease stale current=$_current '
+            'gen=${identity.generation == _generation} '
+            'rev=${identity.revision == _revision} ready=$ready '
+            'gate=$gateSame admits=$admits same=$same '
+            'frame=${identity.frameId} state=${_state.value}',
+          );
+        }
+        return ok;
+      }
+
       return await _scriptLeases.run(
         identity,
         remainingTimeout: remainingTimeoutMs is int
             ? Duration(milliseconds: remainingTimeoutMs)
             : null,
-        isCurrent: () =>
-            _current &&
-            (sharedLease == null || sharedLease.isCurrent()) &&
-            identity.generation == _generation &&
-            identity.revision == _revision &&
-            (_state.value == SandboxSurfaceState.ready ||
-                _state.value == SandboxSurfaceState.loading) &&
-            identical(_scriptFrames[identity.frameId], gate) &&
-            gate.admits(document) &&
-            projection.sameAs(_projection),
+        isCurrent: leaseCurrent,
         dispatch: (lease) {
           gate.document ??= document;
           final callback = onLeasedScriptRequest;
@@ -1056,16 +1066,32 @@ class SandboxSurface {
       );
     }
     try {
+      bool leaseCurrent() {
+        final visible = isBackgroundScriptsVisible();
+        final gateSame = identical(_backgroundFrames[identity.frameId]?.gate, gate);
+        final admits = gate.admits(document);
+        final ok =
+            _ready &&
+            _backgroundScriptsActiveWanted &&
+            visible &&
+            (sharedLease == null || sharedLease.isCurrent()) &&
+            gateSame &&
+            admits;
+        if (kDebugMode && !ok) {
+          debugPrint(
+            '[SandboxSurface] background lease stale ready=$_ready '
+            'wanted=$_backgroundScriptsActiveWanted visible=$visible '
+            'gate=$gateSame admits=$admits '
+            'frame=${identity.frameId} state=${_state.value}',
+          );
+        }
+        return ok;
+      }
+
       return await _scriptLeases.run(
         identity,
         remainingTimeout: Duration(milliseconds: timeout),
-        isCurrent: () =>
-            _ready &&
-            _backgroundScriptsActiveWanted &&
-            isBackgroundScriptsVisible() &&
-            (sharedLease == null || sharedLease.isCurrent()) &&
-            identical(_backgroundFrames[identity.frameId]?.gate, gate) &&
-            gate.admits(document),
+        isCurrent: leaseCurrent,
         dispatch: (lease) {
           gate.document ??= document;
           return callback(script, method, _normalizePlatformMap(params), lease);
@@ -1215,12 +1241,16 @@ class SandboxSurface {
     }
     if (value['kind'] == 'clickHandler') {
       final resolver = resolveStaticClickHandler;
-      if (_scriptsEnabled || !sent.forwardStaticClickHandlers || resolver == null) {
+      if (_scriptsEnabled ||
+          !sent.forwardStaticClickHandlers ||
+          resolver == null) {
         return;
       }
       final source = compatibilityStaticClickSource(value['text']);
       if (source == null) return;
-      final frame = sent.frames.where((frame) => frame.messageId == value['id']).firstOrNull;
+      final frame = sent.frames
+          .where((frame) => frame.messageId == value['id'])
+          .firstOrNull;
       if (frame == null) return;
       final generation = _generation;
       final revision = _sentRevision;

@@ -43,7 +43,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxSandboxMessages : null;
   // 同源卡帧可读取父页全局；宿主只在闭包内保留桥对象，原生侧仍逐条核对会话、文档、mount 与方法。
   try { delete window.NyxSandboxMessages; } catch (_) {}
-  const nativeReplies = new Map(), nativeMaxBytes = 262144;
+  const nativeReplies = new Map(), nativeMaxBytes = 16 * 1024 * 1024;
   const nativeFits = raw => typeof raw === 'string' && raw.length <= nativeMaxBytes &&
     new TextEncoder().encode(raw).length <= nativeMaxBytes;
   const nativeForget = requestId => nativeReplies.delete(requestId);
@@ -591,8 +591,8 @@ ${compatibilityCardActions}
     }
     slot.mount = ++mountSequence;
     const frame = document.createElement('iframe');
-    // 脚本帧与兼容父页同源（作者可访问 window.parent）；仍禁止导航顶层、弹窗、表单与下载。
-    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts allow-same-origin allow-modals' : 'allow-same-origin');
+    // 脚本帧与兼容父页同源（作者可访问 window.parent）；卡片前端普遍用 form 提交驱动业务，放行表单。
+    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts allow-same-origin allow-modals allow-forms' : 'allow-same-origin');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');

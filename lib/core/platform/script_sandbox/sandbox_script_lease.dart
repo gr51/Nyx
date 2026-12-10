@@ -3,6 +3,21 @@ import 'dart:async';
 
 const compatibilityScriptMaxTimeout = Duration(seconds: 30);
 
+/// 沙箱调用可以透传给作者脚本的通用错误码；其余异常统一收敛为 unavailable。
+const compatibilityScriptErrorCodes = {
+  'busy',
+  'conflict',
+  'denied',
+  'invalid',
+  'limit',
+  'revoked',
+  'save_failed',
+  'stale',
+  'storage_needs_reset',
+  'unavailable',
+  'not_found',
+};
+
 enum SandboxScriptRevocation {
   cancelled,
   timeout,
@@ -148,19 +163,7 @@ final class SandboxScriptLeaseRegistry {
 
   static const _capacity = 16;
   // 只透传固定通用错误码，绝不把异常文本、路径或正文带回脚本。
-  static const _hostErrorCodes = {
-    'busy',
-    'conflict',
-    'denied',
-    'invalid',
-    'limit',
-    'revoked',
-    'save_failed',
-    'stale',
-    'storage_needs_reset',
-    'unavailable',
-    'not_found',
-  };
+  static const _hostErrorCodes = compatibilityScriptErrorCodes;
   final SandboxScriptWorkBudget _budget;
   final Duration Function() _now;
   final _active = <int, _ScriptJob>{};

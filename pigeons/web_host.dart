@@ -150,11 +150,15 @@ class WebHostBackgroundScriptMessage {
     required this.id,
     required this.content,
     required this.initialDataJson,
+    this.module = false,
   });
 
   String id;
   String content;
   String initialDataJson;
+
+  /// 作者脚本按 ES 模块执行；否则按经典脚本执行。由插件判断脚本类别。
+  bool module;
 }
 
 /// 不接收 JS 指定的 origin 规则；虚拟源、帧委托及 profile 隔离由原生决定。
@@ -174,6 +178,7 @@ class WebHostStartRequest {
     this.backgroundScriptProtocol,
     this.backgroundScriptsRevision,
     this.forwardStaticClickHandlers,
+    this.initialDataHandle,
   });
 
   WebHostScopeMessage scope;
@@ -188,6 +193,39 @@ class WebHostStartRequest {
   int? backgroundScriptProtocol;
   int? backgroundScriptsRevision;
   bool? forwardStaticClickHandlers;
+
+  /// 同 scope 已提交的初始化数据句柄；null 安装空对象，句柄不包含文件路径。
+  String? initialDataHandle;
+}
+
+/// 每个视图私有的初始化数据文件；分块大小只限制单次通道消息，不限制总文档。
+/// 所有操作精确绑定 scope、handle；commit 完成严格 UTF-8/JSON 对象校验后才可 start。
+@HostApi()
+abstract class NyxSandboxInitialDataApi {
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult begin(
+    WebHostScopeMessage scope,
+    String handle,
+    int totalBytes,
+  );
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult append(
+    WebHostScopeMessage scope,
+    String handle,
+    int offset,
+    Uint8List bytes,
+  );
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult commit(WebHostScopeMessage scope, String handle);
+
+  /// 中止未认领传输；已由资源实例持有的文件由该实例关闭时释放。
+  @asyncCallback
+  WebHostCommandResult abort(WebHostScopeMessage scope, String handle);
 }
 
 class WebHostCapabilitiesMessage {

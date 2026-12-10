@@ -39,6 +39,8 @@ flutter:
     - assets/tokenizers/LICENSE
     - assets/brand/nyx_static_icon.png
     - assets/stage/nyx_stage_default.jpg
+    - assets/script_sandbox/vendor/jquery-3.7.1.js
+    - assets/script_sandbox/vendor/LICENSE.jquery-3.7.1.txt
     - assets/script_sandbox/vendor/vue/3.5.13/vue.esm-browser.prod.js
     - assets/script_sandbox/vendor/vue/3.5.13/LICENSE
     - assets/script_sandbox/vendor/lodash-4.18.1.js

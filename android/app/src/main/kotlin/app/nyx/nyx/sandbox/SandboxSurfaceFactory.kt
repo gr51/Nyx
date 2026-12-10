@@ -127,7 +127,7 @@ private class SandboxPlatformView(
     instanceSuffix: String,
 ) : PlatformView {
     private val pigeonHost = SandboxPigeonHost(
-        messenger, instanceSuffix, ::dispatchCommand,
+        messenger, instanceSuffix, ::dispatchCommand, context.cacheDir,
         completeScript = { scriptRelay?.completeFromPigeon(it) == true },
         cancelScript = { scriptRelay?.cancelFromPigeon(it) == true },
     )
@@ -612,6 +612,7 @@ private class SandboxPlatformView(
         val bridgeResult = NyxWebMessageBridge.install(
             view, "NyxSandboxMessages", current.sessionId, current.epoch, current.generation,
             setOf(current.origin), setOf("host.ready", "script.request", "script.cancel"),
+            maxPerSecond = 1024,
             isSessionCurrent = { id, epoch, generation -> hostCurrent() &&
                 current.sessionId == id && current.epoch == epoch && current.generation == generation },
             onRequest = { request, reply ->

@@ -7,17 +7,20 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolean) {
-    private class Script(val id: String, val bytes: ByteArray, val initialData: String)
+    private class Script(val id: String, val bytes: ByteArray, val initialData: String, val module: Boolean)
 
     internal class Document(
         val id: String, val revision: Long, val url: String, val nonce: String,
         val bytes: ByteArray, val initialData: String, val mount: Long,
+        private val initialDataSource: SandboxInitialDataSource,
         private val libraries: Map<String, ByteArray> = emptyMap(),
+        private val module: Boolean = false,
     ) {
         val bootstrapUrl = "$url/boot.mjs"
         val moduleUrl = "$url/source.mjs"
         val transportUrl = "$url/transport.mjs"
         val bridgeUrl = "$url/runtime.mjs"
+        val dataUrl = "$url/data.mjs"
         // 通道帧名与脚本外部 id 分开，不能与消息帧碰撞。
         val runtimeId = "background-" + url.substringAfterLast('/')
         fun matchesRequest(id: String, address: String, version: Long) =
@@ -28,16 +31,18 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         private val libraryUrls = libraries.keys.associateWith { "$url/libraries/$it.mjs" }
         fun library(url: String): ByteArray? = libraryUrls.entries.firstOrNull { it.value == url }
             ?.key?.let(libraries::get)
+        fun dataModule() = initialDataSource.open()
         val permit = AtomicBoolean(true)
         var documentServed = false
         var bootstrapServed = false
+        var dataServed = false
         var moduleServed = false
         private var terminal = false
 
         fun finishStartup(state: String): Boolean {
             if (terminal || !permit.get()) return false
             val reachedPhase = when (state) {
-                "ready" -> moduleServed
+                "ready" -> moduleServed && dataServed
                 "failed" -> bootstrapServed
                 "timeout" -> true // 文档请求也可能没有到达资源拦截器。
                 else -> false
@@ -54,12 +59,16 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         fun html() = "<!doctype html><meta charset='utf-8'><script type='module' src='$bootstrapUrl'></script>"
         fun csp(externalResourcesEnabled: Boolean): String {
             // 模块依赖和 fetch 共用本次会话的外链授权；实际请求仍由资源路由逐次校验。
-            val localScripts = (listOf(bootstrapUrl, moduleUrl, transportUrl, bridgeUrl) + libraryUrls.values).joinToString(" ")
+            val localScripts = (listOf(bootstrapUrl, moduleUrl, transportUrl, bridgeUrl, dataUrl) + libraryUrls.values).joinToString(" ")
             val scripts = if (externalResourcesEnabled) "$localScripts https:" else localScripts
             val connect = if (externalResourcesEnabled) "https:" else "'none'"
+            val media = if (externalResourcesEnabled) "https: data: blob:" else "data: blob:"
+            val fonts = if (externalResourcesEnabled) "https: data:" else "data:"
+            // 后台脚本自行构建状态栏等节点，内联样式与本地图片是酒馆运行时的常规输出。
             return "default-src 'none'; script-src $scripts; connect-src $connect; worker-src 'none'; " +
+                "style-src 'unsafe-inline'; img-src $media; font-src $fonts; media-src $media; " +
                 "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
-                "sandbox allow-scripts allow-same-origin allow-modals; webrtc 'block'"
+                "sandbox allow-scripts allow-same-origin allow-modals allow-forms; webrtc 'block'"
         }
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
@@ -79,6 +88,8 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
               Object.defineProperty(window, '__nyxBackgroundInitialData', {
                 value:freeze(JSON.parse(${sandboxQuote(initialData)})), configurable:false, writable:false
               });
+              // 初始化文件先于所有运行时模块完成加载；不把完整数据拼入 bootstrap。
+              await import(${sandboxQuote(dataUrl)});
               // 只加载可信调用方提供的运行时；语义由插件脚本定义，平台只安装通用传输。
               const libraries = JSON.parse(${sandboxQuote(JSONObject(libraryUrls).toString())});
               const loaded = Object.create(null);
@@ -88,7 +99,15 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
               Object.defineProperty(window, '__nyxPreloadedOfflineModules', {value:Object.freeze(loaded), configurable:true});
               await import(${sandboxQuote(transportUrl)});
               await import(${sandboxQuote(bridgeUrl)});
-              await import(${sandboxQuote(moduleUrl)});
+              // 脚本类别由插件声明：ES 模块按模块加载，其余用经典脚本保留非严格模式语义。
+              await new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                if ($module) script.type = 'module';
+                script.src = ${sandboxQuote(moduleUrl)};
+                script.onload = () => resolve();
+                script.onerror = () => reject(new Error('background script load failed'));
+                document.head.appendChild(script);
+              });
             } catch (error) {
               // 保留启动失败的原因；原生宿主仅在调试构建输出截断正文，不输出作者脚本。
               console.error('Nyx background startup failed: ' + String(error));
@@ -116,7 +135,7 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
             val ids = mutableSetOf<String>()
             scripts = entries.map { raw ->
                 val entry = raw as? Map<*, *> ?: throw SandboxRejection("invalid_input")
-                rejectUnless(entry.keys == setOf("id", "content", "initialData"))
+                rejectUnless(entry.keys.all { it in setOf("id", "content", "initialData", "module") })
                 val id = entry["id"] as? String ?: throw SandboxRejection("invalid_input")
                 rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id))
                 val content = entry["content"] as? String ?: throw SandboxRejection("invalid_input")
@@ -128,7 +147,7 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
                 val encoded = initialData(data)
                 dataBytes += encoded.toByteArray(Charsets.UTF_8).size
                 rejectUnless(dataBytes <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
-                Script(id, bytes, encoded)
+                Script(id, bytes, encoded, entry["module"] == true)
             }
         } else {
             revision = 0L
@@ -136,13 +155,17 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         }
     }
 
-    fun activate(origin: String, libraries: Map<String, ByteArray> = emptyMap()): JSONArray {
+    fun activate(
+        origin: String,
+        libraries: Map<String, ByteArray> = emptyMap(),
+        initialDataSource: SandboxInitialDataSource,
+    ): JSONArray {
         check(documents.isEmpty())
         val mount = ++mountSerial
         return JSONArray().apply {
             for (script in scripts) {
                 val document = Document(script.id, revision, "$origin/background/${UUID.randomUUID()}",
-                    UUID.randomUUID().toString(), script.bytes, script.initialData, mount, libraries)
+                    UUID.randomUUID().toString(), script.bytes, script.initialData, mount, initialDataSource, libraries, script.module)
                 documents[document.id] = document
                 put(document.descriptor())
             }
@@ -154,7 +177,8 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
     }
 
     fun resolve(url: String): Document? = documents.values.firstOrNull {
-        it.permit.get() && (url == it.url || url == it.bootstrapUrl || url == it.moduleUrl || url == it.transportUrl || url == it.bridgeUrl || it.library(url) != null)
+        it.permit.get() && (url == it.url || url == it.bootstrapUrl || url == it.moduleUrl ||
+            url == it.transportUrl || url == it.bridgeUrl || url == it.dataUrl || it.library(url) != null)
     }
 
     fun requestDocument(id: String, url: String, revision: Long): Document? =
@@ -261,8 +285,8 @@ internal val compatibilityBackgroundHost = """
     for (const entry of args.frames) {
       const frame = document.createElement('iframe');
       frame.hidden = true;
-      // 与卡帧一致：后台脚本可访问兼容父页，仍不能导航顶层、弹窗或提交表单。
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-modals');
+      // 与卡帧一致：后台脚本可访问兼容父页，表单与弹窗按酒馆运行时的常规能力放行。
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-modals allow-forms');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');

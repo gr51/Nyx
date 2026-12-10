@@ -28,7 +28,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
       sessionId: cfg.sessionId, epoch: cfg.epoch, generation: cfg.generationId,
       requestId, method: 'plugin.request', params
     });
-    if (packet.length > 65536 || new TextEncoder().encode(packet).length > 65536)
+    if (packet.length > 16 * 1024 * 1024 || new TextEncoder().encode(packet).length > 16 * 1024 * 1024)
       throw new Error('request_too_large');
     const request = {id: fields.id, timer: null};
     wireRequests.set(requestId, request);
