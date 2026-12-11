@@ -6,6 +6,7 @@ import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/worldbook_entry.dart';
+import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/preset_rules.dart';
 import 'resource_catalog_mapper.dart';
 
@@ -77,6 +78,29 @@ abstract final class NyxDefaultResources {
       return updated;
     }
     return null;
+  }
+
+  /// 启动期优先通过轻量元数据判断是否需要注入默认资源，避免为只读检查加载整库世界书载荷。
+  static Future<ResourceCatalogSnapshot?> seedIfEmptyInRepository(
+    ResourceCatalogRepository repository,
+  ) async {
+    if (repository is ResourceCatalogQueryRepository) {
+      final meta = await (repository as ResourceCatalogQueryRepository)
+          .loadMeta();
+      final isEmpty = meta.summaries.isEmpty;
+      final hasNewDefault = meta
+          .summariesFor(ResourceKind.preset)
+          .any((preset) => preset.id == defaultPresetId);
+      final usingLegacyDefault = meta.defaultPresetId == legacyDefaultPresetId;
+      if (!isEmpty && (hasNewDefault || !usingLegacyDefault)) {
+        return null;
+      }
+    }
+    return seedIfEmpty(
+      repository.load,
+      repository.append,
+      repository.setDefaultPreset,
+    );
   }
 
   static Preset _starterPreset() {

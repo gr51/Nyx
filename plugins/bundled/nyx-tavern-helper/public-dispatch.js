@@ -108,7 +108,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
   let resourceDirty = false;
   let buttonEventSerial = 0;
   const buttonEvents = [];
-  const cacheWindowMs = 800;
+  const cacheWindowMs = 4000;
   const invalidateStateCache = () => {
     cachedState = null; cachedStateAt = 0;
     stateDirty = true;
@@ -224,9 +224,15 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         return snapshot(context, false, args.signature ?? null, args.buttonEventSerial ?? null);
       case 'resource.snapshot': {
         const token = args?.revisionToken;
-        if (!resourceDirty && cachedResource && cachedResource.token === token) {
-          context.check();
-          return cachedResource.value;
+        if (!resourceDirty && cachedResource) {
+          if (token != null && cachedResource.token === token) {
+            context.check();
+            return cachedResource.unchangedValue;
+          }
+          if (token == null && cachedResource.fullValue != null) {
+            context.check();
+            return cachedResource.fullValue;
+          }
         }
         if (inflightResourceSnapshot && inflightResourceSnapshot.token === token) {
           const value = await inflightResourceSnapshot.promise;
@@ -237,9 +243,11 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         entry.promise = resourceOperation(context, envelope, method, args).then(result => {
           if (!result.handled) fail('unavailable');
           const nextToken = result.value?.revisionToken ?? token;
+          const isUnchanged = result.value?.unchanged === true;
           cachedResource = {
             token: nextToken,
-            value: {unchanged: true, revisionToken: nextToken},
+            unchangedValue: {unchanged: true, revisionToken: nextToken},
+            fullValue: isUnchanged ? (cachedResource?.token === nextToken ? cachedResource.fullValue : null) : result.value,
           };
           cachedResourceAt = Date.now();
           resourceDirty = false;
@@ -250,8 +258,9 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
       }
       case 'state.commit': {
         keys(args, ['expectedRevision', 'operationId', 'change']);
-        invalidateReadCaches();
         const change = object(args.change);
+        if (change.scope === 'preset') invalidateReadCaches();
+        else invalidateStateCache();
         let receipt;
         if (change.type === 'variables.replace' && change.scope === 'preset') receipt = await presetVariables.commit(context, args);
         else if (change.type === 'variables.replace' && ['script', 'extension'].includes(change.scope)) receipt = await scopedVariables.commit(context, args);
@@ -432,7 +441,11 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
           cachedState = stateSeed;
           cachedStateAt = Date.now();
           if (resources?.revisionToken != null) {
-            cachedResource = {token: resources.revisionToken, value: {unchanged: true, revisionToken: resources.revisionToken}};
+            cachedResource = {
+              token: resources.revisionToken,
+              unchangedValue: {unchanged: true, revisionToken: resources.revisionToken},
+              fullValue: resources,
+            };
             cachedResourceAt = Date.now();
           }
           return {...seed, buttonEventSerial, buttonEvents: buttonEvents.slice()};

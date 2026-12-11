@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -14,14 +15,6 @@ import 'catalog_json.dart';
 import 'resource_catalog_file_store.dart';
 import 'resource_catalog_mapper.dart';
 import 'resource_catalog_work.dart';
-
-typedef ResourceItemSummary = ({
-  String id,
-  ResourceKind kind,
-  String name,
-  int revision,
-  int position,
-});
 
 typedef _RawMetaRow = ({
   int version,
@@ -70,7 +63,16 @@ final class ResourceCatalogSqliteStore {
 
   static void _setupDatabase(sqlite.Database database) {
     database.execute('PRAGMA busy_timeout = 5000');
-    database.execute('PRAGMA journal_mode = WAL');
+    final mode = database
+        .select('PRAGMA journal_mode')
+        .single
+        .values
+        .first
+        ?.toString()
+        .toLowerCase();
+    if (mode != 'wal') {
+      database.execute('PRAGMA journal_mode = WAL');
+    }
     database.execute('PRAGMA synchronous = NORMAL');
   }
 
@@ -88,6 +90,11 @@ final class ResourceCatalogSqliteStore {
       for (final future in entries) {
         try {
           final db = await future;
+          try {
+            await db.customSelect('PRAGMA wal_checkpoint(TRUNCATE)').get();
+          } catch (_) {
+            // Best-effort WAL truncate before closing.
+          }
           await db.close();
         } catch (_) {
           // Best-effort close on teardown/restore invalidation.
@@ -253,9 +260,27 @@ final class ResourceCatalogSqliteStore {
     }
 
     final sw = Stopwatch()..start();
+    final filePath = File.fromUri(directory.uri.resolve(fileName)).path;
+    final result = await Isolate.run(
+      () => _readAndDecodeSnapshotFile(filePath),
+      debugName: 'resource-catalog-load',
+    );
+    final snapshot = result?.snapshot ?? ResourceCatalogSnapshot();
+    debugPrint(
+      '[ResourceCatalogSqlite] load revision=${snapshot.revision} '
+      'items=${result?.itemCount ?? 0} in ${sw.elapsedMilliseconds}ms',
+    );
+    return snapshot;
+  }
+
+  /// Reads catalog metadata and lightweight item summaries without reading
+  /// item JSON payloads.
+  Future<ResourceCatalogMeta> loadMeta(Directory directory) async {
+    await _migrateLegacyJsonIfNeeded(directory);
+    if (!await _hasSqliteFile(directory)) return ResourceCatalogMeta();
     final db = await _open(directory);
-    final (_RawMetaRow? meta, List<({String kind, String payload})> items) =
-        await db.transaction(() async {
+    final (_RawMetaRow? meta, List<ResourceItemSummary> summaries) = await db
+        .transaction(() async {
           final metaRows = await db
               .customSelect(
                 'SELECT version, revision, default_preset_id, '
@@ -264,7 +289,7 @@ final class ResourceCatalogSqliteStore {
               )
               .get();
           if (metaRows.isEmpty) {
-            return (null, const <({String kind, String payload})>[]);
+            return (null, const <ResourceItemSummary>[]);
           }
           final row = metaRows.single;
           final metaRow = (
@@ -278,32 +303,24 @@ final class ResourceCatalogSqliteStore {
           );
           final itemRows = await db
               .customSelect(
-                'SELECT kind, payload FROM catalog_items '
+                'SELECT id, kind, name, revision, position FROM catalog_items '
                 'ORDER BY kind ASC, position ASC',
               )
               .get();
-          final rawItems = [
+          final items = [
             for (final item in itemRows)
               (
-                kind: item.read<String>('kind'),
-                payload: item.read<String>('payload'),
+                id: item.read<String>('id'),
+                kind: _kindFromDb(item.read<String>('kind')),
+                name: item.read<String>('name'),
+                revision: item.read<int>('revision'),
+                position: item.read<int>('position'),
               ),
           ];
-          return (metaRow, rawItems);
+          return (metaRow, items);
         });
-
-    if (meta == null) return ResourceCatalogSnapshot();
-
-    final totalBytes = items.fold<int>(
-      0,
-      (sum, item) => sum + item.payload.length,
-    );
-    final snapshot = await _decodeSnapshotFromRows(meta, items, totalBytes);
-    debugPrint(
-      '[ResourceCatalogSqlite] load revision=${snapshot.revision} '
-      'items=${items.length} in ${sw.elapsedMilliseconds}ms',
-    );
-    return snapshot;
+    if (meta == null) return ResourceCatalogMeta();
+    return _decodeMetaRow(meta, summaries);
   }
 
   /// Queries lightweight metadata rows without reading item JSON payloads.
@@ -340,6 +357,32 @@ final class ResourceCatalogSqliteStore {
     ];
   }
 
+  /// Reads and decodes all items of a single [kind] without touching other
+  /// kinds' payloads.
+  Future<List<CatalogResource>> loadByKind(
+    Directory directory,
+    ResourceKind kind,
+  ) async {
+    await _migrateLegacyJsonIfNeeded(directory);
+    if (!await _hasSqliteFile(directory)) return const [];
+    final db = await _open(directory);
+    final rows = await db
+        .customSelect(
+          'SELECT payload FROM catalog_items WHERE kind = ? '
+          'ORDER BY position ASC',
+          variables: [Variable.withString(_kindToDb(kind))],
+        )
+        .get();
+    if (rows.isEmpty) return const [];
+    final payloads = [for (final row in rows) row.read<String>('payload')];
+    final totalBytes = payloads.fold<int>(0, (sum, item) => sum + item.length);
+    return runResourceCatalogWork(totalBytes, () {
+      return [
+        for (final payload in payloads) _decodeSingleItem(kind, payload),
+      ];
+    });
+  }
+
   /// Reads and decodes a single catalog resource by primary key without
   /// touching any other rows.
   Future<CatalogResource?> readItem(Directory directory, String id) async {
@@ -359,6 +402,59 @@ final class ResourceCatalogSqliteStore {
       payload.length,
       () => _decodeSingleItem(kind, payload),
     );
+  }
+
+  /// Reads and decodes only the requested catalog resources by primary keys in
+  /// one decode pass, preserving caller ID order for found items.
+  Future<List<CatalogResource>> readItems(
+    Directory directory,
+    Iterable<String> ids,
+  ) async {
+    final requested = <String>[];
+    final seen = <String>{};
+    for (final id in ids) {
+      if (seen.add(id)) requested.add(id);
+    }
+    if (requested.isEmpty) return const [];
+    await _migrateLegacyJsonIfNeeded(directory);
+    if (!await _hasSqliteFile(directory)) return const [];
+    final db = await _open(directory);
+    final fetched = <({String id, String kind, String payload})>[];
+    const chunkSize = 400;
+    for (var offset = 0; offset < requested.length; offset += chunkSize) {
+      final end = offset + chunkSize < requested.length
+          ? offset + chunkSize
+          : requested.length;
+      final chunk = requested.sublist(offset, end);
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      final rows = await db
+          .customSelect(
+            'SELECT id, kind, payload FROM catalog_items '
+            'WHERE id IN ($placeholders)',
+            variables: [for (final id in chunk) Variable.withString(id)],
+          )
+          .get();
+      for (final row in rows) {
+        fetched.add((
+          id: row.read<String>('id'),
+          kind: row.read<String>('kind'),
+          payload: row.read<String>('payload'),
+        ));
+      }
+    }
+    if (fetched.isEmpty) return const [];
+    final totalBytes = fetched.fold<int>(
+      0,
+      (sum, row) => sum + row.payload.length,
+    );
+    return runResourceCatalogWork(totalBytes, () {
+      final byId = <String, CatalogResource>{};
+      for (final row in fetched) {
+        final kind = _kindFromDb(row.kind);
+        byId[row.id] = _decodeSingleItem(kind, row.payload);
+      }
+      return [for (final id in requested) ?byId[id]];
+    });
   }
 
   /// Persists only the diff between [current] and [next] plus the metadata row
@@ -480,69 +576,13 @@ final class ResourceCatalogSqliteStore {
     }
 
     final sw = Stopwatch()..start();
-    final db = sqlite.sqlite3.open(file.path);
-    try {
-      db.execute('PRAGMA busy_timeout = 5000');
-      db.execute('BEGIN');
-      try {
-        final tables = db.select(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' "
-          "AND name = 'catalog_meta' LIMIT 1",
-        );
-        if (tables.isEmpty) {
-          db.execute('COMMIT');
-          return null;
-        }
-        final metaRows = db.select(
-          'SELECT version, revision, default_preset_id, '
-          'default_worldbook_ids, character_worldbook_bindings '
-          'FROM catalog_meta WHERE id = 1 LIMIT 1',
-        );
-        if (metaRows.isEmpty) {
-          db.execute('COMMIT');
-          return ResourceCatalogSnapshot();
-        }
-        final row = metaRows.single;
-        final meta = (
-          version: row['version'] as int,
-          revision: row['revision'] as int,
-          defaultPresetId: row['default_preset_id'] as String?,
-          defaultWorldbookIdsJson: row['default_worldbook_ids'] as String,
-          characterBindingsJson: row['character_worldbook_bindings'] as String,
-        );
-        final itemRows = db.select(
-          'SELECT kind, payload FROM catalog_items '
-          'ORDER BY kind ASC, position ASC',
-        );
-        final items = [
-          for (final item in itemRows)
-            (
-              kind: item['kind'] as String,
-              payload: item['payload'] as String,
-            ),
-        ];
-        db.execute('COMMIT');
-        final totalBytes = items.fold<int>(
-          0,
-          (sum, item) => sum + item.payload.length,
-        );
-        final snapshot = await _decodeSnapshotFromRows(meta, items, totalBytes);
-        debugPrint(
-          '[ResourceCatalogSqlite] export-read revision=${snapshot.revision} '
-          'items=${items.length} in ${sw.elapsedMilliseconds}ms',
-        );
-        return snapshot;
-      } catch (_) {
-        try {
-          db.execute('ROLLBACK');
-        } catch (_) {
-          // Ignore rollback failure when propagating original error.
-        }
-        rethrow;
-      }
-    } finally {
-      db.close();
-    }
+    final result = _readAndDecodeSnapshotFile(file.path);
+    if (result == null) return null;
+    debugPrint(
+      '[ResourceCatalogSqlite] export-read revision=${result.snapshot.revision} '
+      'items=${result.itemCount} in ${sw.elapsedMilliseconds}ms',
+    );
+    return result.snapshot;
   }
 
   static Future<void> _insertMeta(
@@ -690,11 +730,102 @@ CatalogResource _decodeSingleItem(ResourceKind kind, String payload) {
   }
 }
 
-Future<ResourceCatalogSnapshot> _decodeSnapshotFromRows(
+ResourceCatalogMeta _decodeMetaRow(
+  _RawMetaRow meta,
+  List<ResourceItemSummary> summaries,
+) {
+  try {
+    if (meta.version < 1 || meta.version > ResourceCatalogMapper.version) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.unsupported);
+    }
+    final defaultWorldbookIds = jsonStrings(
+      {'ids': jsonDecode(meta.defaultWorldbookIdsJson)},
+      'ids',
+    );
+    final characterBindings = ResourceCatalogMapper.decodeCharacterBindings(
+      jsonDecode(meta.characterBindingsJson),
+    );
+    return ResourceCatalogMeta(
+      revision: meta.revision,
+      defaultPresetId: meta.defaultPresetId,
+      defaultWorldbookIds: defaultWorldbookIds,
+      characterWorldbookBindings: characterBindings,
+      summaries: summaries,
+    );
+  } on ResourceCatalogException catch (error) {
+    if (error.issue == ResourceCatalogIssue.invalid) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
+    }
+    rethrow;
+  } catch (_) {
+    throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
+  }
+}
+
+({ResourceCatalogSnapshot snapshot, int itemCount})? _readAndDecodeSnapshotFile(
+  String filePath,
+) {
+  final db = sqlite.sqlite3.open(filePath);
+  try {
+    db.execute('PRAGMA busy_timeout = 5000');
+    db.execute('BEGIN');
+    try {
+      final tables = db.select(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'catalog_meta' LIMIT 1",
+      );
+      if (tables.isEmpty) {
+        db.execute('COMMIT');
+        return null;
+      }
+      final metaRows = db.select(
+        'SELECT version, revision, default_preset_id, '
+        'default_worldbook_ids, character_worldbook_bindings '
+        'FROM catalog_meta WHERE id = 1 LIMIT 1',
+      );
+      if (metaRows.isEmpty) {
+        db.execute('COMMIT');
+        return (snapshot: ResourceCatalogSnapshot(), itemCount: 0);
+      }
+      final row = metaRows.single;
+      final meta = (
+        version: row['version'] as int,
+        revision: row['revision'] as int,
+        defaultPresetId: row['default_preset_id'] as String?,
+        defaultWorldbookIdsJson: row['default_worldbook_ids'] as String,
+        characterBindingsJson: row['character_worldbook_bindings'] as String,
+      );
+      final itemRows = db.select(
+        'SELECT kind, payload FROM catalog_items '
+        'ORDER BY kind ASC, position ASC',
+      );
+      final items = [
+        for (final item in itemRows)
+          (
+            kind: item['kind'] as String,
+            payload: item['payload'] as String,
+          ),
+      ];
+      db.execute('COMMIT');
+      final snapshot = _decodeSnapshotFromRowsSync(meta, items);
+      return (snapshot: snapshot, itemCount: items.length);
+    } catch (_) {
+      try {
+        db.execute('ROLLBACK');
+      } catch (_) {
+        // Ignore rollback failure when propagating original error.
+      }
+      rethrow;
+    }
+  } finally {
+    db.close();
+  }
+}
+
+ResourceCatalogSnapshot _decodeSnapshotFromRowsSync(
   _RawMetaRow meta,
   List<({String kind, String payload})> items,
-  int totalBytes,
-) => runResourceCatalogWork(totalBytes, () {
+) {
   try {
     if (meta.version < 1 || meta.version > ResourceCatalogMapper.version) {
       throw const ResourceCatalogException(ResourceCatalogIssue.unsupported);
@@ -749,4 +880,4 @@ Future<ResourceCatalogSnapshot> _decodeSnapshotFromRows(
   } catch (_) {
     throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
   }
-});
+}

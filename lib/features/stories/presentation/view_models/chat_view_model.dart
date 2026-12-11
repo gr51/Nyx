@@ -3735,14 +3735,26 @@ final class ChatViewModel extends ChangeNotifier
         (!character.hasEmbeddedScripts && !character.isLibraryManaged)) {
       return const [];
     }
+    final Object repo = repository;
+    final query = repo is ResourceCatalogQueryRepository ? repo : null;
     try {
-      var catalog = await repository.read();
-      var scoped = [
-        for (final rule in catalog.regexRules)
+      List<RegexRule> filterScoped(Iterable<RegexRule> rules) => [
+        for (final rule in rules)
           if (rule.scriptType == RegexScriptType.scoped &&
               characterRegexRuleIndex(character.id, rule.id) != null)
             rule,
       ];
+      Future<List<RegexRule>> loadRegexRules() async {
+        if (query != null) {
+          return (await query.loadByKind(
+            ResourceKind.regex,
+          )).whereType<RegexRule>().toList(growable: false);
+        }
+        return (await repository.read()).regexRules;
+      }
+
+      var regexRules = await loadRegexRules();
+      var scoped = filterScoped(regexRules);
       // 早期导入因整批校验失败漏掉角色正则时，从角色源文档补收编正则子集。
       final sourceRepo = _characters is CharacterSourceDocumentRepository
           ? _characters as CharacterSourceDocumentRepository
@@ -3760,36 +3772,41 @@ final class ChatViewModel extends ChangeNotifier
                 .toList(growable: false);
             if (rulesToAdopt.isNotEmpty) {
               for (var attempt = 0; attempt < 3; attempt++) {
-                final current = await repository.load();
-                final existingIds = {
-                  for (final kind in ResourceKind.values)
-                    for (final item in current.resources(kind)) item.id,
-                };
+                final int expectedRevision;
+                final Set<String> existingIds;
+                if (query != null) {
+                  final meta = await query.loadMeta();
+                  expectedRevision = meta.revision;
+                  existingIds = {for (final item in meta.summaries) item.id};
+                } else {
+                  final current = await repository.load();
+                  expectedRevision = current.revision;
+                  existingIds = {
+                    for (final kind in ResourceKind.values)
+                      for (final item in current.resources(kind)) item.id,
+                  };
+                }
                 final missing = [
                   for (final rule in rulesToAdopt)
                     if (!existingIds.contains(rule.id)) rule,
                 ];
                 if (missing.isEmpty) {
-                  catalog = current;
+                  regexRules = await loadRegexRules();
                   break;
                 }
                 try {
-                  catalog = await repository.appendGuarded(
+                  final updated = await repository.appendGuarded(
                     missing,
-                    expectedRevision: current.revision,
+                    expectedRevision: expectedRevision,
                     checkCurrent: () {},
                   );
+                  regexRules = updated.regexRules;
                   break;
                 } on ResourceCatalogException catch (failure) {
                   if (failure.issue != ResourceCatalogIssue.conflict) break;
                 }
               }
-              scoped = [
-                for (final rule in catalog.regexRules)
-                  if (rule.scriptType == RegexScriptType.scoped &&
-                      characterRegexRuleIndex(character.id, rule.id) != null)
-                    rule,
-              ];
+              scoped = filterScoped(regexRules);
             }
           } catch (_) {
             // 非原生卡或无法解析附带资源时跳过补收编。
@@ -3801,19 +3818,15 @@ final class ChatViewModel extends ChangeNotifier
       for (final rule in scoped) {
         if (!shouldRestoreScopedRegexEnabled(rule)) continue;
         try {
-          catalog = await repository.update(rule.copyWith(enabled: true));
+          final updated = await repository.update(rule.copyWith(enabled: true));
+          regexRules = updated.regexRules;
           repaired = true;
         } catch (_) {
           // 单条修复失败不阻塞其余规则。
         }
       }
       if (repaired) {
-        scoped = [
-          for (final rule in catalog.regexRules)
-            if (rule.scriptType == RegexScriptType.scoped &&
-                characterRegexRuleIndex(character.id, rule.id) != null)
-              rule,
-        ];
+        scoped = filterScoped(regexRules);
       }
       final ordered =
           [

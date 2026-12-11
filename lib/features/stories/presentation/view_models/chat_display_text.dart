@@ -275,7 +275,17 @@ final class ChatDisplayText extends ChangeNotifier {
     }
     final read = ++_reads;
     try {
-      final catalog = await _resources!.read();
+      final resources = _resources!;
+      final ResourceCatalogSnapshot catalog;
+      if (resources is ResourceCatalogQueryRepository) {
+        final rules = (await (resources as ResourceCatalogQueryRepository)
+                .loadByKind(ResourceKind.regex))
+            .whereType<RegexRule>()
+            .toList(growable: false);
+        catalog = ResourceCatalogSnapshot(regexRules: rules);
+      } else {
+        catalog = await resources.read();
+      }
       if (_disposed || read != _reads) return;
       _catalog = catalog;
     } on ResourceCatalogException {

@@ -19,7 +19,8 @@ import '../services/resource_catalog_sqlite_store.dart';
 import '../services/resource_catalog_work.dart';
 import '../services/worldbook_mapper.dart';
 
-final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
+final class LocalResourceCatalogRepository extends ResourceCatalogRepository
+    implements ResourceCatalogQueryRepository {
   LocalResourceCatalogRepository({
     this._directoryProvider = getApplicationDocumentsDirectory,
     this._fileStore = const ResourceCatalogFileStore(),
@@ -90,6 +91,65 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
 
   @override
   Future<ResourceCatalogSnapshot> load() => _load();
+
+  Future<ResourceCatalogSnapshot?> _cachedIfFresh(Directory directory) async {
+    final cached = _cache[_cacheKey(directory)];
+    if (cached == null) return null;
+    final dbRevision = await _sqliteStore.readRevision(directory);
+    return dbRevision == cached.revision ? cached : null;
+  }
+
+  @override
+  Future<ResourceCatalogMeta> loadMeta() => _run((directory) async {
+    final cached = await _cachedIfFresh(directory);
+    if (cached != null) return ResourceCatalogMeta.fromSnapshot(cached);
+    return _sqliteStore.loadMeta(directory);
+  }, ResourceCatalogIssue.load);
+
+  @override
+  Future<List<CatalogResource>> loadByKind(ResourceKind kind) =>
+      _run((directory) async {
+        final cached = await _cachedIfFresh(directory);
+        if (cached != null) {
+          return List<CatalogResource>.of(cached.resources(kind));
+        }
+        return _sqliteStore.loadByKind(directory, kind);
+      }, ResourceCatalogIssue.load);
+
+  @override
+  Future<CatalogResource?> loadItem(String id) => _run((directory) async {
+    final cached = await _cachedIfFresh(directory);
+    if (cached != null) {
+      for (final kind in ResourceKind.values) {
+        for (final item in cached.resources(kind)) {
+          if (item.id == id) return item;
+        }
+      }
+      return null;
+    }
+    return _sqliteStore.readItem(directory, id);
+  }, ResourceCatalogIssue.load);
+
+  @override
+  Future<List<CatalogResource>> loadItems(Iterable<String> ids) {
+    final requested = List<String>.unmodifiable(ids);
+    return _run((directory) async {
+      if (requested.isEmpty) return const [];
+      final cached = await _cachedIfFresh(directory);
+      if (cached != null) {
+        final byId = <String, CatalogResource>{
+          for (final kind in ResourceKind.values)
+            for (final item in cached.resources(kind)) item.id: item,
+        };
+        final seen = <String>{};
+        return [
+          for (final id in requested)
+            if (seen.add(id)) ?byId[id],
+        ];
+      }
+      return _sqliteStore.readItems(directory, requested);
+    }, ResourceCatalogIssue.load);
+  }
 
   @override
   Future<ResourceCatalogSnapshot> loadForCharacter({

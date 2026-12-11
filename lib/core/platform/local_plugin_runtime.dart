@@ -11,6 +11,7 @@ import 'script_sandbox/android_sandbox_view.dart' show sandboxSurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
 import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
+import 'quickjs_ng/quickjs_local_plugin_runtime.dart';
 
 /// 插件与卡片共用同一宿主平台视图类型，创建参数 kind 选择插件实现。
 const localPluginViewType = sandboxSurfaceViewType;
@@ -44,6 +45,51 @@ final localPluginAssetPath = RegExp(
 final _pluginDocumentLeasePattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
 );
+
+/// 需保留在 WebView 的能力集合（含 UI 渲染、沙箱、卡片运行时与格式编解码扩展）。
+const _quickJsExcludedCapabilities = <String>{
+  'ui.render',
+  'script.sandbox',
+  'card.runtime',
+  'format.import',
+  'format.export',
+};
+
+/// 尚未在 QuickJS-NG 无头垫片中提供的浏览器专属全局对象。
+final _webViewOnlyGlobalsPattern = RegExp(
+  r'\b(?:DOMParser|DecompressionStream|CompressionStream|Blob|FileReader|'
+  r'XMLHttpRequest|WebSocket|Worker|requestAnimationFrame|customElements|'
+  r'HTMLElement|localStorage|sessionStorage|document|window)\b',
+);
+
+/// 通用无头能力判定：纯逻辑/钩子插件路由至 QuickJS-NG，不硬编码任何领域插件 ID。
+bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    return false;
+  }
+  if (!configuration.capabilities.contains('sdk.invoke')) {
+    return false;
+  }
+  if (configuration.css.isNotEmpty) {
+    return false;
+  }
+  for (final excluded in _quickJsExcludedCapabilities) {
+    if (configuration.capabilities.contains(excluded)) {
+      return false;
+    }
+  }
+  for (final bytes in configuration.files.values) {
+    try {
+      final text = utf8.decode(bytes, allowMalformed: false);
+      if (_webViewOnlyGlobalsPattern.hasMatch(text)) {
+        return false;
+      }
+    } on FormatException {
+      // 非 UTF-8 二进制资源不参与源码扫描。
+    }
+  }
+  return true;
+}
 
 class PluginRuntimeConfiguration {
   PluginRuntimeConfiguration({
@@ -149,6 +195,8 @@ class LocalPluginRuntime
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
   _PluginHostBinding? _channel;
+  QuickJsLocalPluginRuntime? _quickJs;
+  bool _forceWebView = false;
   // 执行标识不取决于 AndroidView；热重启后也不复用仍在原生释放中的绑定。
   static int _nextRuntimeId = 0;
   final String runtimeId =
@@ -165,6 +213,9 @@ class LocalPluginRuntime
   int? _eventRun;
   int? _drainingRun;
 
+  /// 当前运行实例是否托管在 QuickJS-NG 无头引擎中。
+  bool get usesQuickJs => _quickJs != null;
+
   WebHostInstance _instanceFor(int run) => (
     scope: (
       sessionId: configuration.sessionId,
@@ -176,7 +227,9 @@ class LocalPluginRuntime
 
   bool _ownsRun(_PluginHostRun hostRun) =>
       identical(_hostRun, hostRun) &&
-      identical(_channel, hostRun.channel) &&
+      (hostRun.quickJs != null
+          ? identical(_quickJs, hostRun.quickJs)
+          : identical(_channel, hostRun.channel)) &&
       currentInstance == hostRun.instance;
 
   // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
@@ -203,10 +256,15 @@ class LocalPluginRuntime
   }
 
   // 原生按完整 scope 停止；异步完成只归属捕获的旧 run，不再写运行时状态。
-  Future<void> _stopNative(_PluginHostRun hostRun) =>
-      hostRun.stopping ??= hostRun.channel.host.stop(
-        jsonEncode(configuration._scope(hostRun.instance.scope.generation)),
-      );
+  Future<void> _stopNative(_PluginHostRun hostRun) {
+    final quickJs = hostRun.quickJs;
+    if (quickJs != null) {
+      return hostRun.stopping ??= quickJs.dispose();
+    }
+    return hostRun.stopping ??= hostRun.channel!.host.stop(
+      jsonEncode(configuration._scope(hostRun.instance.scope.generation)),
+    );
+  }
 
   @override
   void setLifecycleHandler(
@@ -374,6 +432,7 @@ class LocalPluginRuntime
   Map<String, Object?>? get surfaceCreationParams =>
       _allocated &&
           !_disposed &&
+          _channel != null &&
           configuration.capabilities.contains('ui.render')
       ? {...localPluginCreationParams, 'runtimeId': _channel!._suffix}
       : null;
@@ -385,6 +444,165 @@ class LocalPluginRuntime
   }
 
   Future<void> _startExecution() async {
+    if (!_forceWebView && isHeadlessQuickJsEligible(configuration)) {
+      await _startQuickJsExecution();
+      return;
+    }
+    await _startWebViewExecution();
+  }
+
+  Future<void> _startQuickJsExecution() async {
+    if (_disposed || !isCurrent()) return;
+    final previous = _hostRun;
+    if (previous != null) {
+      _terminateRun(previous, lifecycle: WebHostLifecycleState.disposed);
+      previous.adapter.close();
+      if (!identical(_hostRun, previous) || _disposed || !isCurrent()) return;
+    }
+
+    final run = ++_run;
+    _documentRevoked = false;
+    _eventRun = null;
+    _clearEvents();
+    failure = null;
+    _state.value = PluginRuntimeState.loading;
+
+    late final QuickJsLocalPluginRuntime quickJs;
+    Map<String, Object?> snapshot = const {};
+    Map<String, String> initialState = configuration.initialState;
+    try {
+      final stateReader = readState;
+      if (configuration.capabilities.contains('storage.local') &&
+          stateReader != null) {
+        initialState = await stateReader().timeout(const Duration(seconds: 15));
+      }
+      if (_disposed || _run != run || !isCurrent()) return;
+      if (configuration.capabilities.contains('chat.read')) {
+        snapshot = readContext?.call() ?? const {};
+      }
+      if (_disposed || _run != run || !isCurrent()) return;
+    } on Exception {
+      if (!_disposed && _run == run && isCurrent()) {
+        failure = 'start_failed';
+        _state.value = PluginRuntimeState.failed;
+      }
+      return;
+    }
+
+    quickJs = QuickJsLocalPluginRuntime(
+      instanceId: configuration.instanceId,
+      entry: configuration.entry,
+      files: configuration.files,
+      capabilities: configuration.capabilities,
+      contextSnapshot: snapshot,
+      initialState: initialState,
+      isCurrent: () => _live(run),
+      onStorage: (operation, key, value, current) => onStorage(
+        PluginStorageRequest._(configuration, operation, key, value, current),
+      ),
+      onSdk: onSdk == null
+          ? null
+          : (operation, arguments, current) => onSdk!(
+              PluginSdkRequest(
+                operation: operation,
+                arguments: arguments,
+                isDocumentCurrent: current,
+              ),
+            ),
+      onGeneration: onGeneration == null
+          ? null
+          : (spec, current, cancelled, publishDelta) => onGeneration!(
+              PluginGenerationRequest(
+                spec: spec,
+                isCurrent: current,
+                cancelled: cancelled,
+                publishDelta: publishDelta,
+              ),
+            ),
+      onReady: (leaseId) => _onQuickJsReady(run, leaseId),
+      onFailed: (reason) => _failRun(run, reason),
+      maxContextUnits: localPluginMaxContextUnits,
+    );
+
+    final hostRun = _PluginHostRun(_instanceFor(run), quickJs: quickJs);
+    _quickJs = quickJs;
+    _hostRun = hostRun;
+    _documentLeaseId = quickJs.documentLeaseId;
+    final adapter = hostRun.adapter = _createAdapter(hostRun);
+    if (!_live(run)) {
+      _quickJs = null;
+      _hostRun = null;
+      _documentLeaseId = null;
+      adapter.close();
+      unawaited(quickJs.dispose().catchError((Object _) {}));
+      return;
+    }
+    _eventRun = run;
+    adapter.publishLifecycle(WebHostLifecycleState.loading);
+
+    try {
+      await quickJs.start();
+    } on QuickJsLibraryUnavailableException catch (error) {
+      debugPrint(
+        '[nyx-qjs] library unavailable for ${configuration.instanceId} '
+        '(${error.message}), falling back to WebView',
+      );
+      await _fallbackToWebViewFromQuickJs(run, hostRun, quickJs);
+    } on Object catch (error) {
+      if (!quickJs.hasInvokedSdk && _live(run)) {
+        debugPrint(
+          '[nyx-qjs] startup failed before SDK call for '
+          '${configuration.instanceId} ($error), falling back to WebView',
+        );
+        await _fallbackToWebViewFromQuickJs(run, hostRun, quickJs);
+      } else if (_live(run)) {
+        debugPrint(
+          '[nyx-qjs] startup failed after SDK call for '
+          '${configuration.instanceId}: $error',
+        );
+        _failRun(run, 'start_failed');
+      }
+    } finally {
+      if (_run == run && !_live(run)) _clearEvents();
+    }
+  }
+
+  Future<void> _fallbackToWebViewFromQuickJs(
+    int run,
+    _PluginHostRun hostRun,
+    QuickJsLocalPluginRuntime quickJs,
+  ) async {
+    unawaited(quickJs.dispose().catchError((Object _) {}));
+    if (_disposed || !identical(_hostRun, hostRun) || _run != run) return;
+    hostRun.terminal = WebHostLifecycleState.disposed;
+    hostRun.adapter.close();
+    _quickJs = null;
+    _hostRun = null;
+    _documentLeaseId = null;
+    _eventRun = null;
+    _forceWebView = true;
+    if (!isCurrent()) return;
+    await _startWebViewExecution();
+  }
+
+  void _onQuickJsReady(int run, String documentLeaseId) {
+    final hostRun = _hostRun;
+    if (!_live(run) ||
+        hostRun == null ||
+        !_pluginDocumentLeasePattern.hasMatch(documentLeaseId) ||
+        !hostRun.adapter.observeDocument(
+          _pluginDocumentIdentity(hostRun.instance, documentLeaseId),
+        )) {
+      return;
+    }
+    _documentLeaseId = documentLeaseId;
+    _state.value = PluginRuntimeState.ready;
+    if (!_live(run)) return;
+    hostRun.adapter.publishLifecycle(WebHostLifecycleState.ready);
+    unawaited(_drainEvents(run));
+  }
+
+  Future<void> _startWebViewExecution() async {
     final channel = _PluginHostBinding('$runtimeId-${++_allocationAttempt}');
     _channel = channel;
     channel.listen(_receive);
@@ -412,9 +630,17 @@ class LocalPluginRuntime
     }
   }
 
-  /// 在同一执行绑定内替换 WebView；旧 run 的异步结果立即失效。
+  /// 在同一执行绑定内替换 WebView 或重建无头运行时；旧 run 的异步结果立即失效。
   Future<void> reload() async {
     if (_disposed || !isCurrent()) return;
+    if (_quickJs != null ||
+        (!_allocated &&
+            !_forceWebView &&
+            isHeadlessQuickJsEligible(configuration))) {
+      _starting = null;
+      await _startQuickJsExecution();
+      return;
+    }
     if (!_allocated) {
       _starting = null;
       await start();
@@ -444,7 +670,7 @@ class LocalPluginRuntime
       }
     }
     final run = ++_run;
-    final hostRun = _PluginHostRun(_instanceFor(run), channel);
+    final hostRun = _PluginHostRun(_instanceFor(run), channel: channel);
     _hostRun = hostRun;
     _documentRevoked = false;
     final adapter = hostRun.adapter = _createAdapter(hostRun);
@@ -734,6 +960,13 @@ class LocalPluginRuntime
   /// SDK 回调在 activate 阶段也可回传；原生仍验证完整文档租约与作用域。
   Future<bool> publishSdk(Map<String, Object?> payload) async {
     final run = _run;
+    final quickJs = _quickJs;
+    if (quickJs != null) {
+      if (!_live(run) || !configuration.capabilities.contains('sdk.invoke')) {
+        return false;
+      }
+      return quickJs.publishSdk(payload);
+    }
     final channel = _channel;
     final lease = _documentLeaseId;
     if (channel == null ||
@@ -807,7 +1040,13 @@ class LocalPluginRuntime
       _failRun(run, 'event_overflow');
       return false;
     }
-    final event = _PluginPendingEvent(encoded, isDraft: isDraft);
+    final frozenPayload = Map<String, Object?>.unmodifiable(payload);
+    final event = _PluginPendingEvent(
+      name: name,
+      payload: frozenPayload,
+      encoded: encoded,
+      isDraft: isDraft,
+    );
     _events.add(event);
     _eventUnits += encoded.length;
     unawaited(_drainEvents(run));
@@ -826,9 +1065,16 @@ class LocalPluginRuntime
           _state.value == PluginRuntimeState.ready &&
           _events.isNotEmpty) {
         final event = _events.first;
-        await _channel!.host
-            .event(event.encoded)
-            .timeout(const Duration(seconds: 10));
+        final quickJs = _quickJs;
+        if (quickJs != null) {
+          await quickJs
+              .publishEvent(event.name, event.payload)
+              .timeout(const Duration(seconds: 10));
+        } else {
+          await _channel!.host
+              .event(event.encoded)
+              .timeout(const Duration(seconds: 10));
+        }
         if (!_live(run)) return;
         _events.removeAt(0);
         _eventUnits -= event.encoded.length;
@@ -844,8 +1090,9 @@ class LocalPluginRuntime
 
   void _releaseExecution() {
     final channel = _channel;
+    final quickJs = _quickJs;
     final hostRun = _hostRun;
-    if (channel == null && hostRun == null) {
+    if (channel == null && quickJs == null && hostRun == null) {
       _revokeDocument();
       return;
     }
@@ -854,16 +1101,25 @@ class LocalPluginRuntime
     } else {
       _revokeDocument();
     }
-    if (!identical(_channel, channel) || !identical(_hostRun, hostRun)) {
+    if (!identical(_channel, channel) ||
+        !identical(_quickJs, quickJs) ||
+        !identical(_hostRun, hostRun)) {
       return;
     }
     _run++;
     _channel = null;
+    _quickJs = null;
     _allocated = false;
     _hostRun = null;
     channel?.close();
+    if (quickJs != null && hostRun == null) {
+      unawaited(quickJs.dispose().catchError((Object _) {}));
+    }
     hostRun?.adapter.close();
-    if (!_disposed && _channel == null && _hostRun == null) {
+    if (!_disposed &&
+        _channel == null &&
+        _quickJs == null &&
+        _hostRun == null) {
       _state.value = PluginRuntimeState.detached;
     }
   }
@@ -879,10 +1135,11 @@ class LocalPluginRuntime
 
 // 每次挂载独占终态和原生停止 Future，换代后的回执只引用旧资源。
 final class _PluginHostRun {
-  _PluginHostRun(this.instance, this.channel);
+  _PluginHostRun(this.instance, {this.channel, this.quickJs});
 
   final WebHostInstance instance;
-  final _PluginHostBinding channel;
+  final _PluginHostBinding? channel;
+  final QuickJsLocalPluginRuntime? quickJs;
   late final AndroidWebHostAdapter adapter;
   WebHostLifecycleState? terminal;
   Future<void>? stopping;
@@ -962,7 +1219,14 @@ final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
 
 // 队列项只保留已冻结的当前 run 协议，不携带可变会话对象。
 final class _PluginPendingEvent {
-  _PluginPendingEvent(this.encoded, {required this.isDraft});
+  _PluginPendingEvent({
+    required this.name,
+    required this.payload,
+    required this.encoded,
+    required this.isDraft,
+  });
+  final String name;
+  final Map<String, Object?> payload;
   final String encoded;
   final bool isDraft;
   final result = Completer<bool>();

@@ -70,7 +70,7 @@ extension _ScriptResources on NyxPluginScriptBridge {
           scope: _resourceScope(args),
         );
         _check();
-        return _encodeResourceDocument(document?.toJson());
+        return _encodeResourceDocumentAsync(document?.toJson());
       case 'resources.getMany':
         final kind = _resourceKind(args);
         final scope = _resourceScope(args);
@@ -89,7 +89,8 @@ extension _ScriptResources on NyxPluginScriptBridge {
       case 'resources.create':
         final kind = _resourceKind(args), scope = _resourceScope(args);
         final revision = _resourceRevision(args, 'expectedCatalogRevision');
-        final content = _decodeResourceContent(args);
+        final content = await _decodeResourceContentAsync(args);
+        _check();
         final document = await resources.create(
           kind,
           content,
@@ -97,7 +98,7 @@ extension _ScriptResources on NyxPluginScriptBridge {
           expectedCatalogRevision: revision,
         );
         _check();
-        return _encodeResourceDocument(document.toJson());
+        return _encodeResourceDocumentAsync(document.toJson());
       case 'resources.update':
         final kind = _resourceKind(args), scope = _resourceScope(args);
         final id = _string(args, 'id');
@@ -109,7 +110,8 @@ extension _ScriptResources on NyxPluginScriptBridge {
         final sessionRevision = args.containsKey('expectedSessionRevision')
             ? _resourceRevision(args, 'expectedSessionRevision')
             : null;
-        final content = _decodeResourceContent(args);
+        final content = await _decodeResourceContentAsync(args);
+        _check();
         final document = await resources.update(
           kind,
           id,
@@ -120,7 +122,7 @@ extension _ScriptResources on NyxPluginScriptBridge {
           expectedSessionRevision: sessionRevision,
         );
         _check();
-        return _encodeResourceDocument(document.toJson());
+        return _encodeResourceDocumentAsync(document.toJson());
       case 'resources.replaceCollection':
         const fields = {
           'kind',
@@ -307,6 +309,52 @@ List<Map<String, Object?>> _decodeResourceItems(Map<String, Object?> args) {
     throw _failure('invalid_arguments');
   }
   return [for (final item in decoded) Map<String, Object?>.of(_map(item))];
+}
+
+Future<Map<String, Object?>> _decodeResourceContentAsync(
+  Map<String, Object?> args, {
+  String key = 'contentBytes',
+}) async {
+  if (args.containsKey(key) && args.containsKey('content')) {
+    throw _failure('invalid_arguments');
+  }
+  if (key == 'contentBytes' && args.containsKey('content')) {
+    return _map(args['content']);
+  }
+  final value = args[key];
+  if (value is! List) throw _failure('invalid_arguments');
+  if (value.length < 32 * 1024) {
+    return _decodeResourceContent(args, key: key);
+  }
+  final Uint8List bytes;
+  if (value is Uint8List) {
+    bytes = value;
+  } else {
+    final list = Uint8List(value.length);
+    for (var i = 0; i < value.length; i++) {
+      final item = value[i];
+      if (item is! int || item < 0 || item > 255) {
+        throw _failure('invalid_arguments');
+      }
+      list[i] = item;
+    }
+    bytes = list;
+  }
+  try {
+    final decoded = await Isolate.run(() {
+      final parsed = decodeBoundedResourceJson(
+        utf8.decode(bytes),
+        maxDepth: 64,
+      );
+      if (parsed is! Map<String, dynamic>) throw const FormatException();
+      return parsed.cast<String, Object?>();
+    });
+    return decoded;
+  } on ResourceJsonLimit {
+    throw _failure('invalid_arguments');
+  } on FormatException {
+    throw _failure('invalid_arguments');
+  }
 }
 
 Map<String, Object?> _decodeResourceContent(

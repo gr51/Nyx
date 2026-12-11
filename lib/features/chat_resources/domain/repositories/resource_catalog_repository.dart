@@ -19,6 +19,85 @@ final class ResourceCatalogException implements Exception {
   final ResourceCatalogIssue issue;
 }
 
+typedef ResourceItemSummary = ({
+  String id,
+  ResourceKind kind,
+  String name,
+  int revision,
+  int position,
+});
+
+/// Lightweight catalog metadata and item summaries without item JSON payloads.
+final class ResourceCatalogMeta {
+  ResourceCatalogMeta({
+    this.revision = 0,
+    this.defaultPresetId,
+    List<String> defaultWorldbookIds = const [],
+    Map<String, CharacterWorldbookBinding> characterWorldbookBindings =
+        const {},
+    List<ResourceItemSummary> summaries = const [],
+  }) : defaultWorldbookIds = List.unmodifiable(defaultWorldbookIds),
+       characterWorldbookBindings = Map.unmodifiable(
+         characterWorldbookBindings,
+       ),
+       summaries = List.unmodifiable(summaries);
+
+  factory ResourceCatalogMeta.fromSnapshot(ResourceCatalogSnapshot snapshot) {
+    final summaries = <ResourceItemSummary>[];
+    for (final kind in ResourceKind.values) {
+      final list = snapshot.resources(kind);
+      for (var i = 0; i < list.length; i++) {
+        final item = list[i];
+        summaries.add((
+          id: item.id,
+          kind: item.kind,
+          name: item.name,
+          revision: item.revision,
+          position: i,
+        ));
+      }
+    }
+    return ResourceCatalogMeta(
+      revision: snapshot.revision,
+      defaultPresetId: snapshot.defaultPresetId,
+      defaultWorldbookIds: snapshot.defaultWorldbookIds,
+      characterWorldbookBindings: snapshot.characterWorldbookBindings,
+      summaries: summaries,
+    );
+  }
+
+  final int revision;
+  final String? defaultPresetId;
+  final List<String> defaultWorldbookIds;
+  final Map<String, CharacterWorldbookBinding> characterWorldbookBindings;
+  final List<ResourceItemSummary> summaries;
+
+  List<ResourceItemSummary> summariesFor(ResourceKind kind) => [
+    for (final item in summaries)
+      if (item.kind == kind) item,
+  ];
+
+  CharacterWorldbookBinding worldbookBindingForCharacter(
+    String? characterId, {
+    String? legacyPrimaryId,
+  }) =>
+      characterWorldbookBindings[characterId] ??
+      CharacterWorldbookBinding(primaryId: legacyPrimaryId);
+}
+
+/// Optional lightweight read interface implemented by SQLite-backed
+/// repositories so callers can query metadata or specific resources without
+/// hydrating the full catalog snapshot.
+abstract interface class ResourceCatalogQueryRepository {
+  Future<ResourceCatalogMeta> loadMeta();
+
+  Future<List<CatalogResource>> loadByKind(ResourceKind kind);
+
+  Future<CatalogResource?> loadItem(String id);
+
+  Future<List<CatalogResource>> loadItems(Iterable<String> ids);
+}
+
 abstract class ResourceCatalogRepository {
   final _changes = StreamController<void>.broadcast();
 

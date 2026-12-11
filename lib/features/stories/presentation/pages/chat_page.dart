@@ -980,12 +980,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _loadPresetNames() async {
     try {
-      final catalog = await widget.resourceRepository!.load();
-      if (!mounted) return;
-      setState(() {
-        _presetNames = {
+      final repository = widget.resourceRepository!;
+      final Map<String, String> names;
+      if (repository is ResourceCatalogQueryRepository) {
+        final meta = await (repository as ResourceCatalogQueryRepository)
+            .loadMeta();
+        names = {
+          for (final preset in meta.summariesFor(ResourceKind.preset))
+            preset.id: preset.name,
+        };
+      } else {
+        final catalog = await repository.load();
+        names = {
           for (final preset in catalog.presets) preset.id: preset.name,
         };
+      }
+      if (!mounted) return;
+      setState(() {
+        _presetNames = names;
       });
     } catch (_) {
       // 读取失败时侧栏回退为“已指定”。

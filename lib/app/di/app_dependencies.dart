@@ -520,11 +520,7 @@ final class AppDependencies {
     _initialResourceSeed ??= () async {
       if (_repositories.seedDefaults) {
         try {
-          await NyxDefaultResources.seedIfEmpty(
-            resources.load,
-            resources.append,
-            resources.setDefaultPreset,
-          );
+          await NyxDefaultResources.seedIfEmptyInRepository(resources);
         } on Object {
           // 默认资源初始化失败不影响启动。
         }
