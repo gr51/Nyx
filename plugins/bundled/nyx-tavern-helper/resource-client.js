@@ -26,7 +26,24 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     if (!value && required) fail('not_found');
     return value;
   };
-  const book = name => resolve(resources().worldbooks, name);
+  const book = (name, required = true) => {
+    nameOf(name);
+    const state = resources(), items = state.worldbooks;
+    const exact = items.filter(item => item.id === name);
+    const matches = exact.length ? exact : items.filter(item => item.name === name);
+    if (matches.length > 1) {
+      const preferred = Array.isArray(state.bindings?.preferredIds) ? state.bindings.preferredIds : [];
+      for (const id of preferred) {
+        const bound = matches.find(item => item.id === id);
+        if (bound) return bound;
+      }
+      const sessionOnly = matches.filter(item => item.expected?.scope === 'session');
+      if (sessionOnly.length === 1) return sessionOnly[0];
+      fail('conflict');
+    }
+    if (!matches.length && required) fail('not_found');
+    return matches[0] ?? null;
+  };
   const readBook = async name => {
     localCheck();
     const current = book(name);
@@ -132,12 +149,12 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   };
   const worldbookWrite = (method, name, entries = [], option = {}) => {
     options(option); nameOf(name); array(entries);
-    if (method === 'worldbook.create' && resolve(resources().worldbooks, name, [], false)) return Promise.resolve(false);
+    if (method === 'worldbook.create' && book(name, false)) return Promise.resolve(false);
     return write(method, async () => {
-      const state = resources(), current = resolve(state.worldbooks, name, [], false);
+      const state = resources(), current = book(name, false);
       // 断言凭证来自宿主当前正文；镜像可能落后于其他写入。
       const fresh = current ? await readBook(current.id) : null;
-      return {name, entries: clone(entries), ...(fresh ? {expected: fresh.expected} :
+      return {name: fresh?.id ?? current?.id ?? name, entries: clone(entries), ...(fresh ? {expected: fresh.expected} :
         {expectedCatalogRevision: state.catalog.session.catalogRevision})};
     }, value => value.created);
   };
@@ -271,7 +288,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
       const current = api.getChatWorldbookName(chat);
       if (current != null) return current;
       const target = name ?? `Chat ${Date.now()}`;
-      if (!resolve(resources().worldbooks, target, [], false)) await api.createWorldbook(target);
+      if (!book(target, false)) await api.createWorldbook(target);
       await api.rebindChatWorldbook(chat, target);
       return target;
     },
@@ -282,13 +299,16 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     async updateWorldbookWith(name, updater, option = {}) {
       options(option); if (typeof updater !== 'function') fail('invalid');
       const current = await readBook(name), entries = array(await updater(clone(current.entries)));
-      await write('worldbook.replace', async () => ({name, entries: clone(entries), expected: (await readBook(name)).expected}));
-      return api.getWorldbook(name);
+      await write('worldbook.replace', async () => {
+        const fresh = await readBook(current.id);
+        return {name: fresh.id, entries: clone(entries), expected: fresh.expected};
+      });
+      return api.getWorldbook(current.id);
     },
     deleteWorldbook(name) {
-      const current = resolve(resources().worldbooks, name, [], false);
+      const current = book(name, false);
       return current ? write('worldbook.delete', () => ({name: current.id,
-        expected: resolve(resources().worldbooks, name, [], false)?.expected ?? current.expected})) : Promise.resolve(false);
+        expected: book(current.id, false)?.expected ?? current.expected})) : Promise.resolve(false);
     },
     async createWorldbookEntries(name, entries, option = {}) {
       options(option); array(entries);
@@ -299,10 +319,10 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
         const uid = next++; reserved.add(uid); return {...clone(row), uid};
       });
       await write('worldbook.replace', async () => {
-        const fresh = await readBook(name);
-        return {name, entries: [...fresh.entries, ...added], expected: fresh.expected};
+        const fresh = await readBook(current.id);
+        return {name: fresh.id, entries: [...fresh.entries, ...added], expected: fresh.expected};
       });
-      const worldbook = await api.getWorldbook(name), ids = new Set(added.map(row => row.uid));
+      const worldbook = await api.getWorldbook(current.id), ids = new Set(added.map(row => row.uid));
       return {worldbook, new_entries: worldbook.filter(row => ids.has(row.uid))};
     },
     async deleteWorldbookEntries(name, predicate, option = {}) {
@@ -314,10 +334,10 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
         (decision ? removed : kept).push(entry);
       }
       if (removed.length) await write('worldbook.replace', async () => {
-        const fresh = await readBook(name);
-        return {name, entries: kept.map(entry => fresh.entries.find(row => row.uid === entry.uid) ?? entry), expected: fresh.expected};
+        const fresh = await readBook(current.id);
+        return {name: fresh.id, entries: kept.map(entry => fresh.entries.find(row => row.uid === entry.uid) ?? entry), expected: fresh.expected};
       });
-      return {worldbook: await api.getWorldbook(name), deleted_entries: removed};
+      return {worldbook: await api.getWorldbook(current.id), deleted_entries: removed};
     },
     getCharacterNames: () => resources().characters.map(row => row.name),
     getCharacterIds: () => resources().characters.map(row => row.id),
@@ -447,8 +467,8 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     group_weight: entry.extra?.groupWeight ?? 100, sticky: entry.effect.sticky, cooldown: entry.effect.cooldown, delay: entry.effect.delay});
   const fromLore = (value, baseline) => {
     record(value);
-    const allowed = ['uid', 'display_index', 'comment', 'enabled', 'type', 'position', 'depth', 'order', 'probability',
-      'keys', 'logic', 'filters', 'scan_depth', 'case_sensitive', 'match_whole_words', 'use_group_scoring',
+    const allowed = ['uid', 'display_index', 'comment', 'enabled', 'disable', 'type', 'constant', 'position', 'depth', 'order', 'probability',
+      'keys', 'key', 'logic', 'filters', 'keysecondary', 'scan_depth', 'case_sensitive', 'match_whole_words', 'use_group_scoring',
       'automation_id', 'exclude_recursion', 'prevent_recursion', 'delay_until_recursion', 'content', 'group',
       'group_prioritized', 'group_weight', 'sticky', 'cooldown', 'delay'];
     if (Object.keys(value).some(key => !allowed.includes(key))) fail('invalid');
@@ -456,14 +476,26 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     for (const [source, target] of Object.entries({uid: 'uid', comment: 'name', content: 'content', enabled: 'enabled', probability: 'probability'})) {
       if (own(value, source)) next[target] = clone(value[source]);
     }
+    if (!own(value, 'enabled') && own(value, 'disable')) next.enabled = !value.disable;
     const nested = (parent, field, key, convert = item => item) => {
       if (own(value, key)) { next[parent] ??= {}; next[parent][field] = convert(value[key]); }
     };
-    nested('strategy', 'type', 'type'); nested('strategy', 'keys', 'keys'); nested('strategy', 'scan_depth', 'scan_depth');
-    if (own(value, 'logic') || own(value, 'filters')) {
+    nested('strategy', 'type', 'type');
+    if (!own(value, 'type') && own(value, 'constant')) {
+      next.strategy ??= {};
+      next.strategy.type = value.constant ? 'constant' : 'selective';
+    }
+    nested('strategy', 'keys', 'keys');
+    if (!own(value, 'keys') && own(value, 'key')) {
+      next.strategy ??= {};
+      next.strategy.keys = clone(value.key);
+    }
+    nested('strategy', 'scan_depth', 'scan_depth');
+    if (own(value, 'logic') || own(value, 'filters') || own(value, 'keysecondary')) {
       next.strategy ??= {}; next.strategy.keys_secondary ??= {};
       if (own(value, 'logic')) next.strategy.keys_secondary.logic = value.logic;
       if (own(value, 'filters')) next.strategy.keys_secondary.keys = clone(value.filters);
+      else if (own(value, 'keysecondary')) next.strategy.keys_secondary.keys = clone(value.keysecondary);
     }
     if (own(value, 'position')) {
       next.position ??= {};
@@ -506,16 +538,19 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   api.replaceLorebookEntries = async (name, values) => {
     const current = await readBook(name); array(values);
     const entries = values.map(value => fromLore(value, current.entries.find(row => row.uid === value.uid)));
-    await write('worldbook.replace', async () => ({name, entries, expected: (await readBook(name)).expected}));
+    await write('worldbook.replace', async () => {
+      const fresh = await readBook(current.id);
+      return {name: fresh.id, entries, expected: fresh.expected};
+    });
   };
   api.updateLorebookEntriesWith = async (name, updater) => {
     if (typeof updater !== 'function') fail('invalid');
     const current = await readBook(name), values = array(await updater(current.entries.map(toLore)));
     await write('worldbook.replace', async () => {
-      const fresh = await readBook(name);
-      return {name, entries: values.map(value => fromLore(value, fresh.entries.find(row => row.uid === value.uid) ?? current.entries.find(row => row.uid === value.uid))), expected: fresh.expected};
+      const fresh = await readBook(current.id);
+      return {name: fresh.id, entries: values.map(value => fromLore(value, fresh.entries.find(row => row.uid === value.uid) ?? current.entries.find(row => row.uid === value.uid))), expected: fresh.expected};
     });
-    return loreEntries(name);
+    return loreEntries(current.id);
   };
   api.updatelorebookEntriesWith = api.updateLorebookEntriesWith;
   api.setLorebookEntries = async (name, values) => {
@@ -523,10 +558,10 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     const patches = new Map(values.map(value => [value.uid, value]));
     if (patches.size !== values.length || values.some(value => !current.entries.some(row => row.uid === value.uid))) fail('not_found');
     await write('worldbook.replace', async () => {
-      const fresh = await readBook(name);
-      return {name, entries: fresh.entries.map(row => patches.has(row.uid) ? fromLore(patches.get(row.uid), row) : row), expected: fresh.expected};
+      const fresh = await readBook(current.id);
+      return {name: fresh.id, entries: fresh.entries.map(row => patches.has(row.uid) ? fromLore(patches.get(row.uid), row) : row), expected: fresh.expected};
     });
-    return loreEntries(name);
+    return loreEntries(current.id);
   };
   api.createLorebookEntries = async (name, values) => {
     const result = await api.createWorldbookEntries(name, array(values).map(value => fromLore(value)));

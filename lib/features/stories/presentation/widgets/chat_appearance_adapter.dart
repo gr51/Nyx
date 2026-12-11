@@ -8,8 +8,9 @@ import '../../domain/models/chat_appearance_overrides.dart';
 abstract final class ChatAppearanceAdapter {
   static NyxAppearance resolve(
     ChatAppearanceOverrides? overrides,
-    NyxAppearance defaults,
-  ) => (
+    NyxAppearance defaults, {
+    NyxLayoutMode? layoutOverride,
+  }) => (
     mode: switch (overrides?.mode) {
       null => defaults.mode,
       ChatAppearanceMode.system => ThemeMode.system,
@@ -26,12 +27,14 @@ abstract final class ChatAppearanceAdapter {
       ChatDarkPreset.darkStar => NyxTheme.darkStar,
       ChatDarkPreset.indigoMist => NyxTheme.indigoMist,
     },
-    layout: switch (overrides?.layout) {
-      null => defaults.layout,
-      ChatAppearanceLayout.bubble => NyxLayoutMode.bubble,
-      ChatAppearanceLayout.novel => NyxLayoutMode.novel,
-      ChatAppearanceLayout.galgame => NyxLayoutMode.galgame,
-    },
+    layout:
+        layoutOverride ??
+        switch (overrides?.layout) {
+          null => defaults.layout,
+          ChatAppearanceLayout.bubble => NyxLayoutMode.bubble,
+          ChatAppearanceLayout.novel => NyxLayoutMode.novel,
+          ChatAppearanceLayout.galgame => NyxLayoutMode.galgame,
+        },
     readingSize: overrides?.readingSize ?? defaults.readingSize,
     background: overrides?.background ?? defaults.background,
     backgroundDim: overrides?.backgroundDim ?? defaults.backgroundDim,

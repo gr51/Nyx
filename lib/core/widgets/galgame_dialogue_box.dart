@@ -175,7 +175,7 @@ class GalgameDialogueBox extends StatelessWidget {
                                 );
                               }
                               if (actions.isEmpty) return footer!;
-                              if (barConstraints.maxWidth < 300) {
+                              if (barConstraints.maxWidth < 420) {
                                 return Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
@@ -194,7 +194,12 @@ class GalgameDialogueBox extends StatelessWidget {
                                 spacing: 6,
                                 children: [
                                   Expanded(child: footer!),
-                                  actionGroup,
+                                  Flexible(
+                                    child: Align(
+                                      alignment: AlignmentDirectional.centerEnd,
+                                      child: actionGroup,
+                                    ),
+                                  ),
                                 ],
                               );
                             },

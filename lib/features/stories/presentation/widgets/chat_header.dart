@@ -184,7 +184,9 @@ class ChatHeader extends StatelessWidget {
             Divider(
               height: 1,
               thickness: 0.5,
-              color: colors.outlineVariant.withValues(alpha: 0.28),
+              color: (nyx?.border ?? colors.outlineVariant).withValues(
+                alpha: 0.55,
+              ),
             ),
         ],
       ),

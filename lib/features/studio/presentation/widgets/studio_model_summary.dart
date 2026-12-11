@@ -29,14 +29,18 @@ class StudioModelSummary extends StatelessWidget {
         : isReady
         ? modelLabel!
         : '点击管理模型与路由';
+    final isDark = theme.brightness == Brightness.dark;
     final action = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: needsSetup ? nyx.accent : nyx.surface,
-        borderRadius: BorderRadius.circular(999),
+        color: needsSetup ? nyx.accent : nyx.surfaceAlt,
+        borderRadius: BorderRadius.circular(10),
         border: needsSetup
             ? null
-            : Border.all(color: nyx.border.withValues(alpha: 0.55), width: 0.6),
+            : Border.all(
+                color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+                width: 0.6,
+              ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -58,118 +62,135 @@ class StudioModelSummary extends StatelessWidget {
       ),
     );
 
-    return Material(
-      color: needsSetup ? nyx.accent.withValues(alpha: 0.08) : nyx.surfaceAlt,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: const Key('studio-model'),
-        onTap: onOpenModelSettings,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: needsSetup
-                  ? nyx.accent.withValues(alpha: 0.35)
-                  : nyx.border.withValues(alpha: 0.65),
-              width: 0.8,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+      ),
+      child: Material(
+        color: needsSetup ? nyx.accent.withValues(alpha: 0.08) : nyx.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('studio-model'),
+          onTap: onOpenModelSettings,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: needsSetup
+                    ? nyx.accent.withValues(alpha: 0.35)
+                    : nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+                width: 0.75,
+              ),
             ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final scaler = MediaQuery.textScalerOf(context);
-              final titleWidth =
-                  4 * scaler.scale(theme.textTheme.titleSmall?.fontSize ?? 15) +
-                  15;
-              final actionWidth =
-                  3 * scaler.scale(theme.textTheme.labelSmall?.fontSize ?? 11) +
-                  38;
-              final compact =
-                  constraints.maxWidth < 44 + 28 + titleWidth + actionWidth;
-              return Row(
-                crossAxisAlignment: compact
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.center,
-                spacing: 14,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: needsSetup
-                          ? nyx.accent.withValues(alpha: 0.14)
-                          : nyx.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scaler = MediaQuery.textScalerOf(context);
+                final titleWidth =
+                    4 * scaler.scale(theme.textTheme.titleSmall?.fontSize ?? 15) +
+                    15;
+                final actionWidth =
+                    3 * scaler.scale(theme.textTheme.labelSmall?.fontSize ?? 11) +
+                    38;
+                final compact =
+                    constraints.maxWidth < 44 + 28 + titleWidth + actionWidth;
+                return Row(
+                  crossAxisAlignment: compact
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
+                  spacing: 13,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
                         color: needsSetup
-                            ? nyx.accent.withValues(alpha: 0.28)
-                            : nyx.border.withValues(alpha: 0.5),
-                        width: 0.6,
+                            ? nyx.accent.withValues(alpha: 0.14)
+                            : nyx.surfaceAlt,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: needsSetup
+                              ? nyx.accent.withValues(alpha: 0.28)
+                              : nyx.border.withValues(alpha: 0.45),
+                          width: 0.6,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.memory_rounded,
+                        size: 20,
+                        color: needsSetup ? nyx.accent : nyx.text,
                       ),
                     ),
-                    child: Icon(
-                      Icons.memory_rounded,
-                      size: 22,
-                      color: needsSetup ? nyx.accent : nyx.text,
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 3,
-                      children: [
-                        Row(
-                          spacing: 8,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '模型配置',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 3,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 7,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '模型配置',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (configured != null)
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: needsSetup
-                                      ? nyx.accent
-                                      : NyxBasePalette.successFor(
-                                          nyx.brightness,
-                                        ),
+                              if (configured != null)
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: needsSetup
+                                        ? nyx.accent
+                                        : NyxBasePalette.successFor(
+                                            nyx.brightness,
+                                          ),
+                                  ),
                                 ),
-                              ),
-                          ],
-                        ),
-                        Text(
-                          statusText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: needsSetup ? nyx.accent : nyx.muted,
-                            fontWeight: needsSetup ? FontWeight.w600 : null,
+                            ],
                           ),
-                        ),
-                        if (compact)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: action,
+                          Text(
+                            statusText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: needsSetup ? nyx.accent : nyx.muted,
+                              fontWeight: needsSetup ? FontWeight.w600 : null,
                             ),
                           ),
-                      ],
+                          if (compact)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: action,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (!compact) action,
-                ],
-              );
-            },
+                    if (!compact) action,
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

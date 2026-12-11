@@ -42,13 +42,14 @@ class StudioModuleNavigation extends StatelessWidget {
             (constraints.maxWidth - gap * (columns - 1)) / columns;
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         // 统一所有工坊模块卡片高度，避免有无副标题时块大小参差不齐。
-        final tileHeight = (92.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
+        final tileHeight = (104.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
+        final wideRowHeight = (64.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (groupIndex, section) in groups.indexed) ...[
-              if (groupIndex > 0) const SizedBox(height: 20),
+              if (groupIndex > 0) const SizedBox(height: 22),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
                 child: Semantics(
@@ -67,12 +68,21 @@ class StudioModuleNavigation extends StatelessWidget {
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  for (final module in section.items)
-                    SizedBox(
-                      width: tileWidth,
-                      height: tileHeight,
-                      child: _StudioBentoCard(module: module),
-                    ),
+                  for (final (index, module) in section.items.indexed)
+                    if (columns == 2 &&
+                        section.items.length.isOdd &&
+                        index == section.items.length - 1)
+                      SizedBox(
+                        width: constraints.maxWidth,
+                        height: wideRowHeight,
+                        child: _StudioBentoCard(module: module, wide: true),
+                      )
+                    else
+                      SizedBox(
+                        width: tileWidth,
+                        height: tileHeight,
+                        child: _StudioBentoCard(module: module),
+                      ),
                 ],
               ),
             ],
@@ -84,82 +94,139 @@ class StudioModuleNavigation extends StatelessWidget {
 }
 
 class _StudioBentoCard extends StatelessWidget {
-  const _StudioBentoCard({required this.module});
+  const _StudioBentoCard({required this.module, this.wide = false});
 
   final StudioModuleTile module;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final isDark = theme.brightness == Brightness.dark;
     final hasValue = module.value != null && module.value!.isNotEmpty;
-
-    return Material(
-      color: nyx.surface,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: ValueKey<String>(module.title),
-        onTap: module.onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: nyx.border.withValues(alpha: 0.55),
-              width: 0.7,
+    final iconWell = module.icon != null
+        ? Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: nyx.surfaceAlt,
+              borderRadius: BorderRadius.circular(10),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (module.icon != null)
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: nyx.surfaceAlt,
-                        borderRadius: BorderRadius.circular(8),
+            child: Icon(module.icon, size: 17, color: nyx.text),
+          )
+        : const SizedBox.shrink();
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.035),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Material(
+        color: nyx.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey<String>(module.title),
+          onTap: module.onTap,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: wide ? 12 : 13,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+                width: 0.75,
+              ),
+            ),
+            child: wide
+                ? Row(
+                    spacing: 12,
+                    children: [
+                      iconWell,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              module.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (hasValue)
+                              Text(
+                                module.value!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                      child: Icon(module.icon, size: 16, color: nyx.text),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  Icon(
-                    Icons.arrow_outward_rounded,
-                    size: 14,
-                    color: nyx.muted.withValues(alpha: 0.7),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: nyx.muted.withValues(alpha: 0.55),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          iconWell,
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: nyx.muted.withValues(alpha: 0.45),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            module.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            hasValue ? module.value! : ' ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: hasValue ? nyx.muted : Colors.transparent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 2,
-                children: [
-                  Text(
-                    module.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    hasValue ? module.value! : ' ',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: hasValue ? nyx.muted : Colors.transparent,
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ),
         ),
       ),

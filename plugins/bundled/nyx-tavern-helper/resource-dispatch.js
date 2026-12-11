@@ -44,11 +44,17 @@ function bindingNames(bindings, selection, worldbooks) {
   const byId = new Map(worldbooks.map(book => [book.id, book.name]));
   const name = id => (id == null ? null : (byId.get(id) ?? null));
   const names = ids => (Array.isArray(ids) ? ids.map(name).filter(Boolean) : []);
+  const preferredIds = [];
+  const pushId = id => { if (typeof id === 'string' && id && !preferredIds.includes(id)) preferredIds.push(id); };
+  pushId(selection.characterWorldbookId);
+  for (const id of selection.characterAdditionalWorldbookIds ?? []) pushId(id);
+  for (const id of selection.worldbookIds ?? []) pushId(id);
+  for (const id of bindings.defaultWorldbookIds ?? []) pushId(id);
   return {catalogRevision: bindings.catalogRevision, global: names(bindings.defaultWorldbookIds),
     characters: Object.fromEntries(Object.entries(bindings.characterWorldbookBindings ?? {}).map(([id, value]) =>
       [id, {primary: name(value?.primaryId), additional: names(value?.additionalIds)}])),
     primary: name(selection.characterWorldbookId), additional: names(selection.characterAdditionalWorldbookIds),
-    chat: names(selection.worldbookIds)};
+    chat: names(selection.worldbookIds), preferredIds};
 }
 async function resourceSnapshot(context, args) {
   keys(args, ['revisionToken']);

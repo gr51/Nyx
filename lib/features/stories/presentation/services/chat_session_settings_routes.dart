@@ -1,6 +1,7 @@
 // 绑定当前会话身份的设置导航，不打开工坊的全局配置或资产编辑页。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -288,6 +289,7 @@ abstract final class ChatSessionSettingsRoutes {
     required BuildContext context,
     required ChatViewModel model,
     required NyxAppearance defaults,
+    String? galgameDisabledReason,
   }) async {
     final token = model.captureSettings();
     if (token == null) return;
@@ -302,14 +304,22 @@ abstract final class ChatSessionSettingsRoutes {
               );
             }
             final overrides = model.currentSession!.appearanceOverrides;
+            final layoutOverride =
+                galgameDisabledReason?.trim().isNotEmpty == true &&
+                    ChatAppearanceAdapter.resolve(overrides, defaults).layout ==
+                        NyxLayoutMode.galgame
+                ? NyxLayoutMode.bubble
+                : null;
             return ChatAppearanceScope(
               overrides: overrides,
               defaults: defaults,
+              layoutOverride: layoutOverride,
               child: ChatAppearancePage(
                 overrides: overrides,
                 defaults: defaults,
                 onChanged: (value) => model.setAppearance(token, value),
                 enabled: model.canChangeAppearance,
+                galgameDisabledReason: galgameDisabledReason,
                 onBackgroundChanged: (selection) async {
                   if (!model.isSettingsCurrent(token)) return false;
                   final current =

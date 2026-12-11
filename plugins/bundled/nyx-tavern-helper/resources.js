@@ -588,13 +588,33 @@ export async function resourceByName(context, kind, name, scope = 'session', req
   text(name, 256, false);
   const rows = await context.call('resources.list', {kind, scope});
   const exact = rows.filter(item => item.id === name), matches = exact.length ? exact : rows.filter(item => item.name === name);
+  let chosen = matches[0] ?? null;
   if (matches.length > 1) {
-    console.error('[TavernHelper cas] duplicate kind=' + kind + ' name=' + name + ' scope=' + scope +
-      ' ids=' + JSON.stringify(matches.map(item => item.id)));
-    fail('conflict');
+    chosen = null;
+    if (kind === 'worldbook') {
+      const [selection, bindings] = await Promise.all([
+        context.document('resources.selection').catch(() => null),
+        context.document('resources.bindings').catch(() => null),
+      ]);
+      const preferred = [];
+      const pushId = id => { if (typeof id === 'string' && id && !preferred.includes(id)) preferred.push(id); };
+      pushId(selection?.characterWorldbookId);
+      for (const id of selection?.characterAdditionalWorldbookIds ?? []) pushId(id);
+      for (const id of selection?.worldbookIds ?? []) pushId(id);
+      for (const id of bindings?.defaultWorldbookIds ?? []) pushId(id);
+      for (const id of preferred) {
+        const hit = matches.find(item => item.id === id);
+        if (hit) { chosen = hit; break; }
+      }
+    }
+    if (!chosen) {
+      console.error('[TavernHelper cas] duplicate kind=' + kind + ' name=' + name + ' scope=' + scope +
+        ' ids=' + JSON.stringify(matches.map(item => item.id)));
+      fail('conflict');
+    }
   }
-  if (!matches.length) { if (required) fail('not_found'); return null; }
-  const document = await context.document('resources.get', {kind, id: matches[0].id, scope});
+  if (!chosen) { if (required) fail('not_found'); return null; }
+  const document = await context.document('resources.get', {kind, id: chosen.id, scope});
   if (!document && required) fail('not_found');
   return document;
 }

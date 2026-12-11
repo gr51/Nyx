@@ -4,8 +4,8 @@ import {bounded, fail, integer, keys, object, text} from './protocol.js';
 export function createTransfers() {
   const reads = new Map(), writes = new Map();
   let sequence = 0, closed = false;
-  // 响应经 _peerJson（response 限额 512K 码元）与原生通道回传，单块取 240k 字符以大幅减少分页往返。
-  const chunkSize = 240000;
+  // 响应经 _peerJson（response 限额 512K 码元 / 1 MiB UTF-8）与原生通道回传，单块取 180k 字符以兼顾中文转义与低分页往返。
+  const chunkSize = 180000;
   const release = (map, handle) => { map.delete(handle); };
   const prune = () => {
     const now = Date.now();
@@ -85,7 +85,7 @@ export function createTransfers() {
 export function createTransferClient(transport, check, fail) {
   // 请求从沙箱发往原生受 SandboxScriptDocument 256 KiB UTF-8 上限约束，单块控制在 48k 字符（含 JSON 转义与中文仍远低于 256 KiB）。
   const requestChunkSize = 48000;
-  const responseChunkSize = 16000;
+  const responseChunkSize = 180000;
   const raw = async (method, params) => {
     check(); const value = await transport.request({method, params}); check(); return value;
   };

@@ -38,6 +38,7 @@ Object? _peerJson(Object? value, {bool response = false}) {
     response ? 'response_too_large' : 'invalid_arguments',
   );
   final maxUnits = response ? 512 * 1024 : 65536;
+  final maxBytes = response ? 1024 * 1024 : 128 * 1024;
   Object? copy(Object? item, int depth) {
     if (++nodes > 8192 || depth > 32) invalid();
     if (item is String) {
@@ -63,7 +64,7 @@ Object? _peerJson(Object? value, {bool response = false}) {
         final key = entry.key;
         if (key is! String) invalid();
         units += key.length;
-        if (units > 65536) invalid();
+        if (units > maxUnits) invalid();
         result[key] = copy(entry.value, depth + 1);
       }
       return Map<String, Object?>.unmodifiable(result);
@@ -72,7 +73,7 @@ Object? _peerJson(Object? value, {bool response = false}) {
   }
 
   final result = copy(value, 0);
-  if (utf8.encode(jsonEncode(result)).length > 128 * 1024) invalid();
+  if (utf8.encode(jsonEncode(result)).length > maxBytes) invalid();
   return result;
 }
 

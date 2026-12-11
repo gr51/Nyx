@@ -158,6 +158,17 @@ Object? _decodeAndProjectCharacterDocument(
   return projected;
 }
 
+/// 在独立 Isolate 中序列化完整角色文档与期望快照，避免闭包捕获宿主实例或阻塞主线程。
+Future<(Uint8List, Uint8List)> _encodeCharacterReplacePairAsync(
+  Map<String, Object?> content,
+  Map<String, Object?> expected,
+) => Isolate.run(
+  () => (
+    Uint8List.fromList(utf8.encode(jsonEncode(content))),
+    Uint8List.fromList(utf8.encode(jsonEncode(expected))),
+  ),
+);
+
 /// 按应用注入的目录或入口启动插件，业务端口不构造或识别具体插件。
 final class ChatNativePluginHost
     implements
@@ -1865,11 +1876,13 @@ final class ChatNativePluginHost
         ? null
         : await BoundedRasterImage.normalize(portrait);
     _check(access);
+    final encoded = await _encodeCharacterReplacePairAsync(content, expected);
+    _check(access);
     final saved = await (repository as CharacterDocumentRepository)
         .replaceCardDocument(
           id,
-          Uint8List.fromList(utf8.encode(jsonEncode(content))),
-          expected: Uint8List.fromList(utf8.encode(jsonEncode(expected))),
+          encoded.$1,
+          expected: encoded.$2,
           portrait: normalizedPortrait,
           isCurrent: () {
             _check(access);

@@ -963,6 +963,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  String? _galgameDisabledReason(ChatSession? session) =>
+      hasActiveCardSurfaceRuntime(session, _nativePluginHost)
+      ? chatCardSurfaceGalgameDisabledReason
+      : null;
+
+  NyxLayoutMode? _effectiveLayoutOverride(
+    ChatSession? session,
+    NyxAppearance defaults,
+  ) {
+    if (!hasActiveCardSurfaceRuntime(session, _nativePluginHost)) return null;
+    final resolved = ChatAppearanceAdapter.resolve(
+      session?.appearanceOverrides,
+      defaults,
+    ).layout;
+    return resolved == NyxLayoutMode.galgame ? NyxLayoutMode.bubble : null;
+  }
+
   void _openSessionAppearance() {
     final model = _model;
     if (model == null) {
@@ -974,6 +991,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         context: context,
         model: model,
         defaults: _appearanceDefaults,
+        galgameDisabledReason: _galgameDisabledReason(model.currentSession),
       ),
     );
   }
@@ -2005,9 +2023,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (model == null) return _buildChat(context);
     // 卡片脚本在可见卡片面内按需运行，普通聊天不再拉起额外的隐藏 WebView。
     // 通用内核协议保留，但没有真实消费者时不为空握手维持第二个 renderer。
+    final defaults = _appearanceDefaults;
+    final session = model.currentSession;
     return ChatAppearanceScope(
-      overrides: model.currentSession?.appearanceOverrides,
-      defaults: _appearanceDefaults,
+      overrides: session?.appearanceOverrides,
+      defaults: defaults,
+      layoutOverride: _effectiveLayoutOverride(session, defaults),
       child: Builder(
         builder: (context) {
           _interactionContext = context;

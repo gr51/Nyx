@@ -763,25 +763,25 @@ final class LocalCharacterRepository
         if (source == null) {
           throw const CharacterSaveException(CharacterSaveIssue.unavailable);
         }
-        // 完整公开投影在同一角色锁内比较；私有状态以当前存储原文为准。
-        final current = projectCharacterPublicDocument(
-          source,
-          characterId: characterId,
-        );
-        if (!sameCharacterPublicDocument(before, current)) {
-          throw const CharacterSaveException(CharacterSaveIssue.conflict);
-        }
-        final next = replaceCharacterPublicDocument(
-          source,
-          snapshot,
-          characterId: characterId,
-          currentPublicDocument: current,
-        );
-        // 此入口只发布正文和可选头像，不让已托管的整份素材侧车失去声明。
-        // 改掉仍有侧车字节的资源声明会令全部素材不可读，必须在提交前拒绝。
+        // 完整公开投影在同一角色锁内比较；大文档移至后台 Isolate 避免阻塞 UI 主线程。
         final offlineAssets = await _offlineAssetStorage(directory).read();
-        if (offlineAssets != null) {
-          CharacterOfflineAssetDocument.decode(offlineAssets, next);
+        final Uint8List next;
+        if (source.length >= 64 * 1024 || snapshot.length >= 64 * 1024) {
+          next = await _prepareReplacedCardDocumentAsync(
+            source: source,
+            before: before,
+            snapshot: snapshot,
+            characterId: characterId,
+            offlineAssets: offlineAssets,
+          );
+        } else {
+          next = _prepareReplacedCardDocument(
+            source: source,
+            before: before,
+            snapshot: snapshot,
+            characterId: characterId,
+            offlineAssets: offlineAssets,
+          );
         }
         final decoded = await _decodeCharacterDocumentAsync(next, characterId);
         final card = image == null
@@ -791,6 +791,10 @@ final class LocalCharacterRepository
           await _storage(directory)
               .replace(expected: source, next: next, isCurrent: isCurrent);
           _publicDataCache.remove(directory.path);
+          _publicDocumentCache.remove(directory.path);
+          _projectedDocumentCache.removeWhere(
+            (key, _) => key.startsWith('${directory.path}#'),
+          );
         } else {
           // 沿用编辑器的头像发布顺序：先暂存，正文 CAS 成功后替换托管头像。
           // 取消或冲突均发生在正文发布前，不会改动原头像。
@@ -807,6 +811,10 @@ final class LocalCharacterRepository
             await _storage(directory)
                 .replace(expected: source, next: next, isCurrent: isCurrent);
             _publicDataCache.remove(directory.path);
+            _publicDocumentCache.remove(directory.path);
+            _projectedDocumentCache.removeWhere(
+              (key, _) => key.startsWith('${directory.path}#'),
+            );
             await pending.rename(_portrait(directory).path);
           } finally {
             if (await _type(staging) == FileSystemEntityType.directory) {
@@ -2203,6 +2211,48 @@ Future<Map<String, Object?>?> _projectPublicAndFieldsAsync(
   String characterId,
   List<String> fields,
 ) => Isolate.run(() => _projectPublicAndFields(source, characterId, fields));
+
+Uint8List _prepareReplacedCardDocument({
+  required Uint8List source,
+  required Uint8List before,
+  required Uint8List snapshot,
+  required String characterId,
+  required Uint8List? offlineAssets,
+}) {
+  final current = projectCharacterPublicDocument(
+    source,
+    characterId: characterId,
+  );
+  if (!sameCharacterPublicDocument(before, current)) {
+    throw const CharacterSaveException(CharacterSaveIssue.conflict);
+  }
+  final next = replaceCharacterPublicDocument(
+    source,
+    snapshot,
+    characterId: characterId,
+    currentPublicDocument: current,
+  );
+  if (offlineAssets != null) {
+    CharacterOfflineAssetDocument.decode(offlineAssets, next);
+  }
+  return next;
+}
+
+Future<Uint8List> _prepareReplacedCardDocumentAsync({
+  required Uint8List source,
+  required Uint8List before,
+  required Uint8List snapshot,
+  required String characterId,
+  required Uint8List? offlineAssets,
+}) => Isolate.run(
+  () => _prepareReplacedCardDocument(
+    source: source,
+    before: before,
+    snapshot: snapshot,
+    characterId: characterId,
+    offlineAssets: offlineAssets,
+  ),
+);
 
 final class _VariableSnapshotCacheEntry {
   const _VariableSnapshotCacheEntry({

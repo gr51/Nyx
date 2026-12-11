@@ -215,15 +215,23 @@ extension _ScriptResources on NyxPluginScriptBridge {
         _check();
         return _encodeResourceDocument(presentation);
       case 'characters.documents.replace':
-        final content = _decodeResourceContent(args, key: 'contentBytes');
-        final expected = _decodeResourceContent(args, key: 'expectedBytes');
+        final content = await _decodeResourceContentAsync(
+          args,
+          key: 'contentBytes',
+        );
+        _check();
+        final expected = await _decodeResourceContentAsync(
+          args,
+          key: 'expectedBytes',
+        );
+        _check();
         final portrait = _decodeImageBytes(
           args,
           bytesKey: 'portraitBytes',
           base64Key: 'portraitBase64',
           required: false,
         );
-        return _encodeResourceDocument(
+        return _encodeResourceDocumentAsync(
           await _host.characters.documents.replace(
             _string(args, 'characterId'),
             content,
@@ -232,6 +240,7 @@ extension _ScriptResources on NyxPluginScriptBridge {
             expectedSessionRevision: args.containsKey('expectedSessionRevision')
                 ? _resourceRevision(args, 'expectedSessionRevision')
                 : null,
+            alreadyIsolated: true,
           ),
         );
       default:

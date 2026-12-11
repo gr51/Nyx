@@ -8,10 +8,12 @@ class ReadingLayoutSelector extends StatelessWidget {
     super.key,
     this.compact = false,
     this.onChanged,
+    this.galgameDisabledReason,
   });
 
   final bool compact;
   final ValueChanged<NyxLayoutMode>? onChanged;
+  final String? galgameDisabledReason;
 
   static double horizontalWidth(BuildContext context, {required bool compact}) {
     final textSize = MediaQuery.textScalerOf(context).scale(12);
@@ -21,52 +23,98 @@ class ReadingLayoutSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final duration = NyxMotion.duration(context, NyxMotion.short);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final vertical =
-            constraints.maxWidth < horizontalWidth(context, compact: compact);
-        final items = [
-          for (final mode in NyxLayoutMode.values)
-            _LayoutOption(
-              label: switch (mode) {
-                NyxLayoutMode.bubble => compact ? '气泡' : '气泡模式',
-                NyxLayoutMode.novel => compact ? '小说' : '小说模式',
-                NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
-              },
-              compact: compact,
-              selected: nyx.layoutMode == mode,
-              duration: duration,
-              onTap: onChanged == null ? null : () => onChanged!(mode),
-            ),
-        ];
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: nyx.border.withValues(alpha: 0.85),
-              width: 0.8,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: vertical
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 3,
-                    children: items,
-                  )
-                : Row(
-                    spacing: 3,
-                    children: [
-                      for (final item in items) Expanded(child: item),
-                    ],
+    final disabledReason = galgameDisabledReason?.trim();
+    final hasDisabledReason = disabledReason != null && disabledReason.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final vertical =
+                constraints.maxWidth < horizontalWidth(context, compact: compact);
+            final items = [
+              for (final mode in NyxLayoutMode.values)
+                _LayoutOption(
+                  label: switch (mode) {
+                    NyxLayoutMode.bubble => compact ? '气泡' : '气泡模式',
+                    NyxLayoutMode.novel => compact ? '小说' : '小说模式',
+                    NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
+                  },
+                  compact: compact,
+                  selected:
+                      nyx.layoutMode == mode &&
+                      !(mode == NyxLayoutMode.galgame && hasDisabledReason),
+                  disabled: mode == NyxLayoutMode.galgame && hasDisabledReason,
+                  disabledReason: mode == NyxLayoutMode.galgame
+                      ? disabledReason
+                      : null,
+                  duration: duration,
+                  onTap:
+                      onChanged == null ||
+                          (mode == NyxLayoutMode.galgame && hasDisabledReason)
+                      ? null
+                      : () => onChanged!(mode),
+                ),
+            ];
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: nyx.border.withValues(alpha: 0.85),
+                  width: 0.8,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: vertical
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 3,
+                        children: items,
+                      )
+                    : Row(
+                        spacing: 3,
+                        children: [
+                          for (final item in items) Expanded(child: item),
+                        ],
+                      ),
+              ),
+            );
+          },
+        ),
+        if (hasDisabledReason)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 2, right: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 5,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: nyx.muted,
                   ),
+                ),
+                Expanded(
+                  child: Text(
+                    disabledReason,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: nyx.muted,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
-      },
+      ],
     );
   }
 }
@@ -76,6 +124,8 @@ class _LayoutOption extends StatelessWidget {
     required this.label,
     required this.compact,
     required this.selected,
+    required this.disabled,
+    required this.disabledReason,
     required this.duration,
     required this.onTap,
   });
@@ -83,6 +133,8 @@ class _LayoutOption extends StatelessWidget {
   final String label;
   final bool compact;
   final bool selected;
+  final bool disabled;
+  final String? disabledReason;
   final Duration duration;
   final VoidCallback? onTap;
 
@@ -90,9 +142,11 @@ class _LayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final theme = Theme.of(context);
-    return Semantics(
+    final option = Semantics(
       button: true,
+      enabled: !disabled && onTap != null,
       selected: selected,
+      hint: disabledReason,
       child: AnimatedContainer(
         duration: duration,
         curve: NyxMotion.curve,
@@ -122,7 +176,8 @@ class _LayoutOption extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onTap,
+            onTap: disabled ? null : onTap,
+            mouseCursor: disabled ? SystemMouseCursors.forbidden : null,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: compact ? 40 : 44),
               child: Padding(
@@ -136,7 +191,11 @@ class _LayoutOption extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontSize: 12,
-                      color: selected ? nyx.text : nyx.muted,
+                      color: disabled
+                          ? nyx.muted.withValues(alpha: 0.42)
+                          : selected
+                          ? nyx.text
+                          : nyx.muted,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
@@ -147,5 +206,9 @@ class _LayoutOption extends StatelessWidget {
         ),
       ),
     );
+    if (disabled && disabledReason != null) {
+      return Tooltip(message: disabledReason!, child: option);
+    }
+    return option;
   }
 }

@@ -83,6 +83,7 @@ class ChatComposer extends StatefulWidget {
     this.inputEnabled = true,
     this.editor,
     this.onExpand,
+    this.showResizeGrip = false,
   });
 
   final VoidCallback onOpenActions;
@@ -96,6 +97,7 @@ class ChatComposer extends StatefulWidget {
   final bool inputEnabled;
   final Widget? editor;
   final VoidCallback? onExpand;
+  final bool showResizeGrip;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -230,18 +232,19 @@ class _ChatComposerState extends State<ChatComposer> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ChatResizeGrip(
-                value: editorHeight,
-                currentHeight: () => _editorKey.currentContext?.size?.height,
-                label: '调整输入框高度',
-                minimum: 38,
-                maximumFraction: 0.42,
-                onChanged: (height) => setState(() {
-                  // 拖回默认单行高度区间时清空固定高度，使输入区回到自适应居中排版，避免光标停在顶部。
-                  _editorHeight = height <= 48 ? null : height;
-                }),
-                onReset: () => setState(() => _editorHeight = null),
-              ),
+              if (widget.showResizeGrip)
+                ChatResizeGrip(
+                  value: editorHeight,
+                  currentHeight: () => _editorKey.currentContext?.size?.height,
+                  label: '调整输入框高度',
+                  minimum: 38,
+                  maximumFraction: 0.42,
+                  onChanged: (height) => setState(() {
+                    // 拖回默认单行高度区间时清空固定高度，使输入区回到自适应居中排版，避免光标停在顶部。
+                    _editorHeight = height <= 48 ? null : height;
+                  }),
+                  onReset: () => setState(() => _editorHeight = null),
+                ),
               const PluginSlotHost(slot: PluginSlotId.composerSuggestions),
               const ChatDraftImageStrip(),
               if (toolbar)
@@ -274,26 +277,26 @@ class _ChatComposerState extends State<ChatComposer> {
                   curve: NyxMotion.curve,
                   decoration: BoxDecoration(
                     color: floating ? editorColor : null,
-                    borderRadius: BorderRadius.circular(floating ? 26 : 12),
+                    borderRadius: BorderRadius.circular(floating ? 24 : 14),
                     border: Border.all(
                       color: _focused
                           ? nyx.accent.withValues(alpha: 0.78)
                           : floating
-                          ? nyx.border.withValues(alpha: isDark ? 0.65 : 0.72)
+                          ? nyx.border.withValues(alpha: isDark ? 0.65 : 0.68)
                           : Colors.transparent,
-                      width: _focused ? 1.3 : 0.75,
+                      width: _focused ? 1.25 : 0.75,
                     ),
                     boxShadow: floating
                         ? [
                             BoxShadow(
                               color: _focused
                                   ? colors.primary.withValues(
-                                      alpha: isDark ? 0.16 : 0.10,
+                                      alpha: isDark ? 0.16 : 0.09,
                                     )
                                   : Colors.black.withValues(
-                                      alpha: isDark ? 0.20 : 0.06,
+                                      alpha: isDark ? 0.18 : 0.045,
                                     ),
-                              blurRadius: _focused ? 16 : 12,
+                              blurRadius: _focused ? 14 : 10,
                               spreadRadius: _focused ? 0.5 : 0,
                               offset: Offset(0, _focused ? 3 : 2),
                             ),

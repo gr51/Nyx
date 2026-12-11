@@ -557,68 +557,100 @@ class _QuickGridTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final isDark = theme.brightness == Brightness.dark;
     final enabled = onTap != null;
     final accent = highlight ? nyx.accent : nyx.text;
-    return Material(
-      key: tileKey,
-      color: nyx.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(13),
-        side: BorderSide(
-          color: highlight
-              ? nyx.accent.withValues(alpha: 0.45)
-              : nyx.border.withValues(alpha: 0.65),
-          width: 0.75,
-        ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 5,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: enabled ? accent : theme.disabledColor,
-                  ),
-                  const Spacer(),
-                  if (highlight)
+      child: Material(
+        key: tileKey,
+        color: nyx.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: highlight
+                ? nyx.accent.withValues(alpha: 0.45)
+                : nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+            width: 0.75,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Row(
+                  children: [
                     Container(
-                      width: 6,
-                      height: 6,
+                      width: 28,
+                      height: 28,
                       decoration: BoxDecoration(
-                        color: nyx.accent,
-                        shape: BoxShape.circle,
+                        color: highlight
+                            ? nyx.accent.withValues(alpha: 0.12)
+                            : nyx.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: 16,
+                        color: enabled ? accent : theme.disabledColor,
                       ),
                     ),
-                ],
-              ),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: enabled ? nyx.text : theme.disabledColor,
+                    const Spacer(),
+                    if (highlight)
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: nyx.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: enabled ? nyx.muted : theme.disabledColor,
-                  fontSize: 11,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 2,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: enabled ? nyx.text : theme.disabledColor,
+                      ),
+                    ),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: enabled ? nyx.muted : theme.disabledColor,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -652,10 +684,10 @@ class _DrawerFooterAction extends StatelessWidget {
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         side: BorderSide(
-          color: nyx.border.withValues(alpha: 0.75),
+          color: nyx.border.withValues(alpha: 0.65),
           width: 0.75,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         textStyle: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w500,
         ),
@@ -687,21 +719,35 @@ class _DrawerCardGroup extends StatelessWidget {
       }
       items.add(child);
     }
-    return Material(
-      color: nyx.surface,
-      shape: RoundedRectangleBorder(
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.72),
-          width: 0.75,
-        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: items,
+      child: Material(
+        color: nyx.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+            width: 0.75,
+          ),
+        ),
+        elevation: 0,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: items,
+        ),
       ),
     );
   }

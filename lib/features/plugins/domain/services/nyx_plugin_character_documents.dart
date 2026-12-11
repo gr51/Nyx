@@ -128,12 +128,17 @@ final class NyxPluginCharacterDocuments {
     required Map<String, Object?> expected,
     List<int>? portrait,
     int? expectedSessionRevision,
+    bool alreadyIsolated = false,
   }) {
     _access._check();
     _requireActiveAccess(_access);
-    // 在进入异步宿主前冻结完整 CAS 输入，不能让排队期间的可变对象改变待写稿。
-    final next = _resourceMap(content, maxBytes: null);
-    final before = _resourceMap(expected, maxBytes: null);
+    // 在进入异步宿主前冻结完整 CAS 输入；若调用方刚在独立 Isolate 解码且无外部共享引用，则跳过主线程二次深拷贝。
+    final next = alreadyIsolated
+        ? content
+        : _resourceMap(content, maxBytes: null);
+    final before = alreadyIsolated
+        ? expected
+        : _resourceMap(expected, maxBytes: null);
     final portraitSnapshot = portrait == null
         ? null
         : Uint8List.fromList(portrait);

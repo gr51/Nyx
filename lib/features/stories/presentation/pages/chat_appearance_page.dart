@@ -29,6 +29,7 @@ class ChatAppearancePage extends StatefulWidget {
     required this.defaults,
     required this.onChanged,
     this.enabled = true,
+    this.galgameDisabledReason,
     this.onBackgroundChanged,
     this.saveStatus,
   });
@@ -37,6 +38,7 @@ class ChatAppearancePage extends StatefulWidget {
   final NyxAppearance defaults;
   final ValueChanged<ChatAppearanceOverrides?> onChanged;
   final bool enabled;
+  final String? galgameDisabledReason;
   final Future<bool> Function(BackgroundImageSelection?)? onBackgroundChanged;
   final Widget? saveStatus;
 
@@ -50,6 +52,16 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
   ChatAppearanceOverrides get _base =>
       widget.overrides ?? const ChatAppearanceOverrides.empty();
 
+  NyxLayoutMode? get _layoutOverride {
+    final reason = widget.galgameDisabledReason?.trim();
+    if (reason == null || reason.isEmpty) return null;
+    final resolved = ChatAppearanceAdapter.resolve(
+      widget.overrides,
+      widget.defaults,
+    ).layout;
+    return resolved == NyxLayoutMode.galgame ? NyxLayoutMode.bubble : null;
+  }
+
   void _update(ChatAppearanceOverrides? next) {
     if (widget.enabled) widget.onChanged(next);
   }
@@ -58,6 +70,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
   Widget build(BuildContext context) => ChatAppearanceScope(
     overrides: widget.overrides,
     defaults: widget.defaults,
+    layoutOverride: _layoutOverride,
     child: Builder(builder: _buildPage),
   );
 
@@ -116,11 +129,22 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
               ),
               decoration: BoxDecoration(
                 color: nyx.surface,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: nyx.border.withValues(alpha: 0.65),
-                  width: 0.7,
+                  color: nyx.border.withValues(
+                    alpha: theme.brightness == Brightness.dark ? 0.65 : 0.6,
+                  ),
+                  width: 0.75,
                 ),
+                boxShadow: theme.brightness == Brightness.dark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: nyx.text.withValues(alpha: 0.03),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
               ),
               child: SwitchListTile(
                 key: const Key('chat-appearance-session-only'),
@@ -196,9 +220,17 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
         ),
         ReadingLayoutSelector(
           compact: false,
+          galgameDisabledReason: widget.galgameDisabledReason,
           onChanged: widget.enabled
-              ? (layout) =>
-                    _update(ChatAppearanceAdapter.setLayout(widget.overrides, layout))
+              ? (layout) {
+                  if (layout == NyxLayoutMode.galgame &&
+                      widget.galgameDisabledReason?.trim().isNotEmpty == true) {
+                    return;
+                  }
+                  _update(
+                    ChatAppearanceAdapter.setLayout(widget.overrides, layout),
+                  );
+                }
               : null,
         ),
       ],

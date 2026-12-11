@@ -19,11 +19,13 @@ class ChatAppearanceScope extends StatefulWidget {
     required this.overrides,
     required this.defaults,
     required this.child,
+    this.layoutOverride,
   });
 
   final ChatAppearanceOverrides? overrides;
   final NyxAppearance defaults;
   final Widget child;
+  final NyxLayoutMode? layoutOverride;
 
   static ChatAppearanceOverrides? overridesOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<_ChatAppearanceSelection>()
@@ -36,6 +38,7 @@ class ChatAppearanceScope extends StatefulWidget {
 class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
   ChatAppearanceOverrides? _overrides;
   NyxAppearance? _defaults;
+  NyxLayoutMode? _layoutOverride;
   Brightness? _brightness;
   ComposerAppearance? _composer;
   bool? _smoothPriority;
@@ -46,6 +49,7 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
     final appearance = ChatAppearanceAdapter.resolve(
       widget.overrides,
       widget.defaults,
+      layoutOverride: widget.layoutOverride,
     );
     final brightness = ChatAppearanceAdapter.brightnessFor(
       appearance.mode,
@@ -63,11 +67,13 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
     if (_theme == null ||
         _overrides != widget.overrides ||
         _defaults != widget.defaults ||
+        _layoutOverride != widget.layoutOverride ||
         _brightness != brightness ||
         _composer != composer ||
         _smoothPriority != smoothPriority) {
       _overrides = widget.overrides;
       _defaults = widget.defaults;
+      _layoutOverride = widget.layoutOverride;
       _brightness = brightness;
       _composer = composer;
       _smoothPriority = smoothPriority;

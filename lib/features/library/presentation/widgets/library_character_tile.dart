@@ -63,123 +63,145 @@ class LibraryCharacterTile extends StatelessWidget {
         (Icons.bookmark_outline_rounded, card.characterVersion.trim()),
     ];
 
-    return Material(
-      color: nyx.surface,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => onSelect(card),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 96),
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 4, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: nyx.border.withValues(alpha: 0.55),
-              width: 0.7,
-            ),
-          ),
-          child: Row(
-            spacing: 12,
-            children: [
-              CharacterPortrait(
-                name: card.name,
-                width: 62,
-                height: 74,
-                radius: 12,
-                showZoomIcon: false,
-                image: path == null ? null : localImageProvider(path),
+    final isDark = theme.brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.035),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Material(
+        color: nyx.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onSelect(card),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 102),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 6, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+                width: 0.75,
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      card.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15.5,
-                      ),
-                    ),
-                    if (previewText.isNotEmpty)
+            ),
+            child: Row(
+              spacing: 13,
+              children: [
+                CharacterPortrait(
+                  name: card.name,
+                  width: 64,
+                  height: 80,
+                  radius: 10,
+                  showZoomIcon: false,
+                  image: path == null ? null : localImageProvider(path),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 5,
+                    children: [
                       Text(
-                        previewText,
-                        maxLines: 2,
+                        card.name,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: small?.copyWith(height: 1.35),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                          letterSpacing: -0.1,
+                        ),
                       ),
-                    if (meta.isNotEmpty || visibleTags.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (final (icon, text) in meta)
-                            _Meta(
-                              icon: icon,
-                              text: text,
-                              style: small?.copyWith(fontSize: 11.5),
-                              color: nyx.muted,
-                            ),
-                          for (final tag in visibleTags.take(3))
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
+                      if (previewText.isNotEmpty)
+                        Text(
+                          previewText,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: small?.copyWith(height: 1.38, fontSize: 12.5),
+                        ),
+                      if (meta.isNotEmpty || visibleTags.isNotEmpty)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (final (icon, text) in meta)
+                              _Meta(
+                                icon: icon,
+                                text: text,
+                                style: small?.copyWith(fontSize: 11.5),
+                                color: nyx.muted,
                               ),
-                              decoration: BoxDecoration(
-                                color: nyx.surfaceAlt,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                tag,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: nyx.muted,
-                                  fontSize: 10.5,
+                            for (final tag in visibleTags.take(3))
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: nyx.surfaceAlt.withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: nyx.border.withValues(alpha: 0.45),
+                                    width: 0.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  tag,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: nyx.muted,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
+                      isSelected: isFavorite,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onFavorite,
+                      icon: Icon(
+                        Icons.star_outline_rounded,
+                        size: 19,
+                        color: nyx.muted.withValues(alpha: 0.85),
                       ),
+                      selectedIcon: Icon(
+                        Icons.star_rounded,
+                        size: 19,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    _TileMenu(
+                      card: card,
+                      onEditTags: onEditTags,
+                      onEdit: exportEnabled ? onEdit : null,
+                      onExport: onExport == null || !exportEnabled
+                          ? null
+                          : () => onExport!(card),
+                      onRemove: onRemove,
+                      exportLabel: chooseExportFormat ? '导出' : '导出为 JSON',
+                      exporting: exporting,
+                    ),
                   ],
                 ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
-                    isSelected: isFavorite,
-                    onPressed: onFavorite,
-                    icon: Icon(
-                      Icons.star_outline_rounded,
-                      size: 20,
-                      color: nyx.muted,
-                    ),
-                    selectedIcon: Icon(
-                      Icons.star_rounded,
-                      size: 20,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  _TileMenu(
-                    card: card,
-                    onEditTags: onEditTags,
-                    onEdit: exportEnabled ? onEdit : null,
-                    onExport: onExport == null || !exportEnabled
-                        ? null
-                        : () => onExport!(card),
-                    onRemove: onRemove,
-                    exportLabel: chooseExportFormat ? '导出' : '导出为 JSON',
-                    exporting: exporting,
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

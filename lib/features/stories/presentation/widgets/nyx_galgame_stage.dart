@@ -387,7 +387,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
       fit: StackFit.expand,
       children: [
         GalgameScene(
-          topInset: _hidden ? 0 : kToolbarHeight,
+          topInset: _hidden || (widget.immersive && !widget.headerVisible)
+              ? 0
+              : kToolbarHeight,
           softenEdges: !_hidden,
           sprite: widget.sprite,
           backdrop: AppearanceBackdrop(
@@ -827,25 +829,29 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                               () => _replyEditorHeight = height,
                                             ),
                                           ),
-                                          SingleChildScrollView(
-                                            primary: false,
-                                            reverse: true,
-                                            child: GalgameReplyInput(
-                                              controller: widget.draft,
-                                              editor: widget.draftEditor,
-                                              editorHeight: replyEditorHeight,
-                                              editorKey: _replyEditorKey,
-                                              onExpand: widget.onExpandDraft,
-                                              onOpenActions:
-                                                  widget.onOpenActions,
-                                              inputEnabled: widget.inputEnabled,
-                                              focusNode: _replyFocus,
-                                              onSubmit: widget.onSubmit == null
-                                                  ? null
-                                                  : _submitReply,
-                                              onSend: widget.onSend == null
-                                                  ? null
-                                                  : _sendReply,
+                                          Flexible(
+                                            child: SingleChildScrollView(
+                                              primary: false,
+                                              reverse: true,
+                                              child: GalgameReplyInput(
+                                                controller: widget.draft,
+                                                editor: widget.draftEditor,
+                                                editorHeight: replyEditorHeight,
+                                                editorKey: _replyEditorKey,
+                                                onExpand: widget.onExpandDraft,
+                                                onOpenActions:
+                                                    widget.onOpenActions,
+                                                inputEnabled:
+                                                    widget.inputEnabled,
+                                                focusNode: _replyFocus,
+                                                onSubmit:
+                                                    widget.onSubmit == null
+                                                    ? null
+                                                    : _submitReply,
+                                                onSend: widget.onSend == null
+                                                    ? null
+                                                    : _sendReply,
+                                              ),
                                             ),
                                           ),
                                         ],

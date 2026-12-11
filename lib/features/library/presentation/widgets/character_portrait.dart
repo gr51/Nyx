@@ -21,17 +21,52 @@ class CharacterPortrait extends StatelessWidget {
   final bool showZoomIcon;
   final bool canOpen;
 
+  static const _fallbackTintsLight = <(Color, Color, Color)>[
+    (Color(0xFFECEFF4), Color(0xFFDCE3EE), Color(0xFF3B4A62)),
+    (Color(0xFFF2EDF5), Color(0xFFE3D8EB), Color(0xFF564066)),
+    (Color(0xFFEDF3F0), Color(0xFFD9E6DF), Color(0xFF355447)),
+    (Color(0xFFF5EFE8), Color(0xFFE8DDD0), Color(0xFF614B35)),
+    (Color(0xFFEDF1F5), Color(0xFFDCE4ED), Color(0xFF3A4E63)),
+    (Color(0xFFF4ECEE), Color(0xFFE7D8DC), Color(0xFF633E47)),
+  ];
+
+  static const _fallbackTintsDark = <(Color, Color, Color)>[
+    (Color(0xFF232833), Color(0xFF1A1E27), Color(0xFFC2CEE0)),
+    (Color(0xFF2A2433), Color(0xFF1F1A26), Color(0xFFD0C1E0)),
+    (Color(0xFF202B27), Color(0xFF18211E), Color(0xFFBAD6CA)),
+    (Color(0xFF2E2822), Color(0xFF231E19), Color(0xFFDCCAB6)),
+    (Color(0xFF212933), Color(0xFF192028), Color(0xFFBDD0E3)),
+    (Color(0xFF2E2327), Color(0xFF231A1D), Color(0xFFDDC2CA)),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final provider = image;
-    final fallback = ColoredBox(
-      color: colors.secondaryContainer,
+    final palette = isDark ? _fallbackTintsDark : _fallbackTintsLight;
+    final hash = name.codeUnits.fold<int>(0, (acc, unit) => (acc * 31 + unit) & 0x7fffffff);
+    final (topColor, bottomColor, initialColor) = palette[hash % palette.length];
+    final initialFontSize = (width * 0.36).clamp(13.0, 28.0);
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [topColor, bottomColor],
+        ),
+      ),
       child: Center(
         child: ExcludeSemantics(
           child: Text(
             portraitInitial(name),
-            style: TextStyle(color: colors.onSecondaryContainer),
+            style: TextStyle(
+              color: initialColor,
+              fontSize: initialFontSize,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
           ),
         ),
       ),
@@ -40,56 +75,75 @@ class CharacterPortrait extends StatelessWidget {
       width: width,
       height: height,
       child: Material(
-        color: colors.secondaryContainer,
+        color: topColor,
         borderRadius: BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
-        child: provider == null
-            ? fallback
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image(
-                    image: ResizeImage(
-                      provider,
-                      width: (width * MediaQuery.devicePixelRatioOf(context))
-                          .ceil(),
-                      allowUpscaling: false,
-                    ),
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.6),
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, _, _) => fallback,
-                  ),
-                  if (canOpen && showZoomIcon)
-                    const Align(
-                      alignment: AlignmentDirectional.bottomEnd,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(color: Colors.black54),
-                        child: Padding(
-                          padding: EdgeInsets.all(3),
-                          child: Icon(
-                            Icons.zoom_in_rounded,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (canOpen)
-                    Material(
-                      type: MaterialType.transparency,
-                      child: Tooltip(
-                        message: '查看$name的原图',
-                        child: Semantics(
-                          button: true,
-                          child: InkWell(
-                            onTap: () => _viewPortrait(context, provider),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            fallback,
+            if (provider != null)
+              Image(
+                image: ResizeImage(
+                  provider,
+                  width: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                  allowUpscaling: false,
+                ),
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.6),
+                excludeFromSemantics: true,
+                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded) return child;
+                  return AnimatedOpacity(
+                    opacity: frame == null ? 0.0 : 1.0,
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    child: child,
+                  );
+                },
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  border: Border.all(
+                    color: colors.onSurface.withValues(alpha: isDark ? 0.1 : 0.07),
+                    width: 0.75,
+                  ),
+                ),
+              ),
+            ),
+            if (provider != null && canOpen && showZoomIcon)
+              const Align(
+                alignment: AlignmentDirectional.bottomEnd,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: Colors.black54),
+                  child: Padding(
+                    padding: EdgeInsets.all(3),
+                    child: Icon(
+                      Icons.zoom_in_rounded,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            if (provider != null && canOpen)
+              Material(
+                type: MaterialType.transparency,
+                child: Tooltip(
+                  message: '查看$name的原图',
+                  child: Semantics(
+                    button: true,
+                    child: InkWell(
+                      onTap: () => _viewPortrait(context, provider),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -28,11 +28,29 @@ internal object SandboxScriptProtocol {
         return script
     }
 
-    // Android 的 JSONStringer 会额外转义普通斜线。按 JSON 转义单元匹配，避免误改字面反斜线。
-    private val jsonEscape = Regex("""\\.""")
+    // Android 的 JSONStringer 会额外转义普通斜线。按 JSON 转义单元线性扫描，避免 Regex 分配与主线程卡顿。
     fun encode(value: Any): String {
         val encoded = if (value is String) JSONObject.quote(value) else value.toString()
-        return jsonEscape.replace(encoded) { if (it.value == "\\/") "/" else it.value }
+        if (encoded.indexOf("\\/") < 0) return encoded
+        val out = StringBuilder(encoded.length)
+        var i = 0
+        val n = encoded.length
+        while (i < n) {
+            val c = encoded[i]
+            if (c == '\\' && i + 1 < n) {
+                val next = encoded[i + 1]
+                if (next == '/') {
+                    out.append('/')
+                } else {
+                    out.append('\\').append(next)
+                }
+                i += 2
+            } else {
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
     }
 
     // 两侧先约束节点/深度再编码，拒绝循环、非有限数及非字符串 map 键。

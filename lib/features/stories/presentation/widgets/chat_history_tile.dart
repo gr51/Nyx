@@ -49,16 +49,33 @@ class ChatHistoryTile extends StatelessWidget {
       title,
       if (preview.isNotEmpty) preview,
     ].join('\n');
-    return Material(
-      color: selected ? nyx.surface : Colors.transparent,
-      shape: RoundedRectangleBorder(
+    final isDark = theme.brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        side: selected
-            ? BorderSide(color: nyx.border, width: 0.9)
-            : BorderSide.none,
+        boxShadow: selected && !isDark
+            ? [
+                BoxShadow(
+                  color: nyx.text.withValues(alpha: 0.035),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
+      child: Material(
+        color: selected ? nyx.surface : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: selected
+              ? BorderSide(
+                  color: nyx.border.withValues(alpha: isDark ? 0.75 : 0.7),
+                  width: 0.75,
+                )
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -150,10 +167,10 @@ class ChatHistoryTile extends StatelessWidget {
                                 height: 40,
                                 child: Center(
                                   child: Icon(
-                                    Icons.check_circle_outline,
+                                    Icons.check_circle_rounded,
                                     color: accent,
                                     semanticLabel: '当前对话',
-                                    size: 17,
+                                    size: 16,
                                   ),
                                 ),
                               ),
@@ -182,6 +199,7 @@ class ChatHistoryTile extends StatelessWidget {
             ),
         ],
       ),
+    ),
     );
   }
 }

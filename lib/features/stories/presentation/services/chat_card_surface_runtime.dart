@@ -140,6 +140,21 @@ NyxCardRuntimeRequest chatCardRuntimeRequest(ChatSession session) {
   );
 }
 
+/// 当当前会话由卡片表面或脚本运行时接管时，视觉小说外观不可用的原因提示。
+const chatCardSurfaceGalgameDisabledReason = '当前角色卡使用自定义界面或脚本渲染，暂不支持视觉小说模式';
+
+/// 当前会话是否存在已激活的自定义卡片表面/脚本运行时接管。
+bool hasActiveCardSurfaceRuntime(
+  ChatSession? session,
+  ChatNativePluginHost? host,
+) {
+  if (session == null || host == null || !host.isCurrent) return false;
+  final runtime = host.registry
+      .cardRuntimeFor(chatCardRuntimeRequest(session))
+      ?.runtime;
+  return runtime is NyxCardRuntimeSurface || runtime is ChatNativeCardRuntime;
+}
+
 /// 仅按声明的协议匹配，未知协议不转交给无关插件。
 ChatCardSurfaceRuntime? resolveChatCardSurface(
   Iterable<ChatCardSurfaceRuntime> runtimes,

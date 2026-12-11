@@ -41,6 +41,7 @@ class ChatResizeGrip extends StatefulWidget {
 class _ChatResizeGripState extends State<ChatResizeGrip> {
   double? _startHeight;
   double _dragDistance = 0;
+  bool _dragging = false;
 
   double get _height =>
       widget.currentHeight?.call() ?? widget.value ?? widget.minimum;
@@ -48,6 +49,7 @@ class _ChatResizeGripState extends State<ChatResizeGrip> {
   void _start() {
     _startHeight = _height;
     _dragDistance = 0;
+    if (!_dragging) setState(() => _dragging = true);
   }
 
   void _resize(double height) {
@@ -65,6 +67,7 @@ class _ChatResizeGripState extends State<ChatResizeGrip> {
   void _end() {
     _startHeight = null;
     _dragDistance = 0;
+    if (_dragging) setState(() => _dragging = false);
   }
 
   @override
@@ -99,13 +102,17 @@ class _ChatResizeGripState extends State<ChatResizeGrip> {
             onLongPressEnd: (_) => _end(),
             onLongPressCancel: _end,
             child: SizedBox(
-              height: 24,
+              height: 14,
               child: Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  curve: Curves.easeOut,
+                  width: _dragging ? 36 : 26,
+                  height: _dragging ? 3.5 : 2.5,
                   decoration: BoxDecoration(
-                    color: colors.onSurfaceVariant.withValues(alpha: 0.48),
+                    color: colors.onSurfaceVariant.withValues(
+                      alpha: _dragging ? 0.55 : 0.16,
+                    ),
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
