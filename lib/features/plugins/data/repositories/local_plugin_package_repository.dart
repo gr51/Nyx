@@ -127,7 +127,9 @@ final class LocalPluginPackageRepository extends ChangeNotifier
     if (_initialized) return;
     final overrides = await _preferences.loadOverrides(isCurrent: current);
     final processed = await _bootstrap.readProcessed(state, isCurrent: current);
-    var installed = await _storage.listInstalled();
+    final initialSnapshot = await _storage.readInstallationSnapshot();
+    var installed = initialSnapshot.installed;
+    var publishedAny = false;
     var changed = false;
     for (final entry in _bundledCatalog.entries) {
       _check(current);
@@ -142,6 +144,7 @@ final class LocalPluginPackageRepository extends ChangeNotifier
           isCurrent: current,
         );
         installed = [...installed, installation];
+        publishedAny = true;
       } else if (existing.source == PluginSource.appProvided &&
           entry.previousDigests.contains(existing.digest)) {
         final installation = await _storage.publish(
@@ -155,13 +158,18 @@ final class LocalPluginPackageRepository extends ChangeNotifier
           for (final item in installed)
             if (item.manifest.id == entry.id) installation else item,
         ];
+        publishedAny = true;
       }
       if (processed.add(entry.id)) changed = true;
     }
     if (changed) {
       await _bootstrap.writeProcessed(state, processed, isCurrent: current);
     }
-    await _refreshSnapshot(current, overrides: overrides);
+    await _refreshSnapshot(
+      current,
+      overrides: overrides,
+      snapshot: publishedAny ? null : initialSnapshot,
+    );
     _initialized = true;
   }
 
@@ -494,12 +502,18 @@ final class LocalPluginPackageRepository extends ChangeNotifier
   Future<void> _refreshSnapshot(
     bool Function() current, {
     Map<String, bool>? overrides,
+    ({
+      List<PluginInstallation> installed,
+      Map<String, Map<String, PluginInstallation>> retained,
+    })?
+    snapshot,
   }) async {
     final nextOverrides = overrides ??
         await _preferences.loadOverrides(isCurrent: current);
-    final snapshot = await _storage.readInstallationSnapshot();
+    final loadedSnapshot =
+        snapshot ?? await _storage.readInstallationSnapshot();
     _check(current);
-    final sortedInstalled = [...snapshot.installed]
+    final sortedInstalled = [...loadedSnapshot.installed]
       ..sort(
         (a, b) => _comparePluginOrder(
           a.manifest.id,
@@ -510,13 +524,13 @@ final class LocalPluginPackageRepository extends ChangeNotifier
       );
     if (_sameJson(nextOverrides, _overrides) &&
         _sameInstallations(sortedInstalled, _installed) &&
-        _sameRetained(snapshot.retained, _retained)) {
+        _sameRetained(loadedSnapshot.retained, _retained)) {
       return;
     }
     _overrides = nextOverrides;
     _installed = List.unmodifiable(sortedInstalled);
     _retained = Map.unmodifiable({
-      for (final entry in snapshot.retained.entries)
+      for (final entry in loadedSnapshot.retained.entries)
         entry.key: Map<String, PluginInstallation>.unmodifiable(entry.value),
     });
     if (!_disposed) notifyListeners();

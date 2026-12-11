@@ -153,7 +153,7 @@ final class PluginPackageStorage {
       final id = _basename(idEntity.path);
       if (id == '.lock') continue;
       if (_isStaging(id)) {
-        await _treeBytes(idEntity);
+        if (maxBytes != null) await _treeBytes(idEntity);
         continue;
       }
       if (!PluginManifestCodec.validId(id)) _fail('storage', '插件目录含未知条目');
@@ -166,7 +166,7 @@ final class PluginPackageStorage {
         final digest = _basename(versionEntity.path);
         if (digest == PluginVersionIndex.filename) continue;
         if (_isStaging(digest)) {
-          await _treeBytes(versionEntity);
+          if (maxBytes != null) await _treeBytes(versionEntity);
           continue;
         }
         if (!PluginManifestCodec.validDigest(digest)) {
@@ -174,7 +174,7 @@ final class PluginPackageStorage {
         }
         final version = Directory(versionEntity.path);
         await _directory(version, create: false);
-        await _treeBytes(versionEntity);
+        if (maxBytes != null) await _treeBytes(versionEntity);
         // 进程退出时可能留下尚未发布或等待清理的版本。
         if (index != null && !index.retained.contains(digest)) continue;
         if (index == null) unindexedVersions += 1;
@@ -184,8 +184,18 @@ final class PluginPackageStorage {
             receipt.installation.digest != digest) {
           _fail('storage', '插件安装记录身份不匹配');
         }
-        for (final path in receipt.hashes.keys) {
-          await _regularFile(File('${versionEntity.path}/$path'));
+        // 版本目录已做过规范路径边界校验，目录内文件只需按 followLinks: false 拒绝链接与特殊文件。
+        final paths = receipt.hashes.keys.toList(growable: false);
+        const batchSize = 8;
+        for (var start = 0; start < paths.length; start += batchSize) {
+          final slice = paths.skip(start).take(batchSize);
+          await Future.wait(
+            slice.map(
+              (path) => _regularFileInVerifiedDir(
+                File('${versionEntity.path}/$path'),
+              ),
+            ),
+          );
         }
         versions[digest] = receipt.installation;
       }
@@ -262,9 +272,25 @@ final class PluginPackageStorage {
 
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
       _readVersion(id, digest, (version, receipt) async {
+        final paths = receipt.hashes.keys.toList(growable: false);
         final result = <String, List<int>>{};
-        for (final path in receipt.hashes.keys) {
-          result[path] = await _indexedFile(version, receipt, path, null);
+        const batchSize = 8;
+        for (var start = 0; start < paths.length; start += batchSize) {
+          final slice = paths.skip(start).take(batchSize).toList(growable: false);
+          final loaded = await Future.wait(
+            slice.map(
+              (path) => _indexedFile(
+                version,
+                receipt,
+                path,
+                null,
+                verifiedDir: true,
+              ),
+            ),
+          );
+          for (var i = 0; i < slice.length; i++) {
+            result[slice[i]] = loaded[i];
+          }
         }
         return Map<String, List<int>>.unmodifiable(result);
       });
@@ -346,20 +372,33 @@ final class PluginPackageStorage {
     Directory version,
     PluginInstallationReceipt receipt,
     String path,
-    int? limit,
-  ) async {
+    int? limit, {
+    bool verifiedDir = false,
+  }) async {
     PluginManifestCodec.checkPath(path);
     final expected = receipt.hashes[path];
     if (expected == null) _fail('path', '文件不在已验证插件索引中');
-    final bytes = await _readLimited(File('${version.path}/$path'), limit);
+    final bytes = await _readLimited(
+      File('${version.path}/$path'),
+      limit,
+      verifiedDir: verifiedDir,
+    );
     if (sha256.convert(bytes).toString() != expected) {
       _fail('integrity', '插件文件已变化，请重新安装');
     }
     return bytes.asUnmodifiableView();
   }
 
-  Future<Uint8List> _readLimited(File file, int? limit) async {
-    await _regularFile(file);
+  Future<Uint8List> _readLimited(
+    File file,
+    int? limit, {
+    bool verifiedDir = false,
+  }) async {
+    if (verifiedDir) {
+      await _regularFileInVerifiedDir(file);
+    } else {
+      await _regularFile(file);
+    }
     if (limit != null && (limit < 0 || await file.length() > limit)) {
       _fail('size', '插件文件大小超限');
     }
@@ -661,6 +700,13 @@ final class PluginPackageStorage {
     }
     if (type != FileSystemEntityType.directory) _fail('link', '插件目录不允许链接或特殊文件');
     await _assertWithinSupport(directory.path);
+  }
+
+  Future<void> _regularFileInVerifiedDir(File file) async {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.file) {
+      _fail('link', '插件文件不允许链接或特殊文件');
+    }
   }
 
   Future<void> _regularFile(File file, {bool allowMissing = false}) async {
