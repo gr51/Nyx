@@ -72,9 +72,14 @@ final class ChatAppearanceOverrides {
     }
     if (bubbleMaxWidth != null &&
         (!bubbleMaxWidth!.isFinite ||
-            bubbleMaxWidth! < 160 ||
-            bubbleMaxWidth! > 560)) {
-      throw RangeError.range(bubbleMaxWidth!, 160, 560, 'bubbleMaxWidth');
+            bubbleMaxWidth! < minBubbleMaxWidth ||
+            bubbleMaxWidth! > maxBubbleMaxWidth)) {
+      throw RangeError.range(
+        bubbleMaxWidth!,
+        minBubbleMaxWidth.toInt(),
+        maxBubbleMaxWidth.toInt(),
+        'bubbleMaxWidth',
+      );
     }
     if (messageSpacing != null &&
         (!messageSpacing!.isFinite ||

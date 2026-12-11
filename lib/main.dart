@@ -1,11 +1,13 @@
-// 初始化 Flutter 与平台能力，完成备份恢复后再装配应用外壳。
+// 初始化 Flutter 与平台能力，配置全局异常采集并在备份恢复后装配应用外壳。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app/app.dart';
 import 'app/widgets/startup_recovery_gate.dart';
+import 'core/diagnostics/nyx_crash_log_store.dart';
 import 'core/platform/nyx_http_overrides.dart';
 import 'core/platform/nyx_splash_handoff.dart';
 import 'features/appearance/data/repositories/local_appearance_repository.dart';
@@ -15,8 +17,45 @@ import 'features/stories/domain/services/chat_worldbook_tokenizer_provider.dart'
 
 export 'app/app.dart' show NyxApp;
 
+void _installGlobalErrorHandlers() {
+  final previousFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    NyxCrashLogStore.instance.record(
+      'FlutterError (${details.library ?? 'framework'})',
+      details.exception,
+      details.stack,
+    );
+    if (previousFlutterError != null) {
+      previousFlutterError(details);
+    } else if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    NyxCrashLogStore.instance.record('PlatformDispatcher', error, stack);
+    return !kDebugMode;
+  };
+  if (!kDebugMode) {
+    ErrorWidget.builder = (details) {
+      NyxCrashLogStore.instance.record(
+        'ErrorWidget',
+        details.exception,
+        details.stack,
+      );
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('该区域暂时无法显示', textAlign: TextAlign.center),
+        ),
+      );
+    };
+  }
+}
+
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  _installGlobalErrorHandlers();
   final proxyReady = _initializeNetworkProxy();
   // 词表在后台隔离区加载，不阻塞首帧；就绪前计量明确退回估算。
   final tokenizerProvider = BundledTokenizerProvider(

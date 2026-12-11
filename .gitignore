@@ -56,3 +56,6 @@ app.*.map.json
 
 # 调研草稿与本地诊断产物
 /research_synthesis.md
+/native/quickjs_ng/build/
+/.tmp_*
+

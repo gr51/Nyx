@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -175,7 +176,6 @@ class _ChatComposerState extends State<ChatComposer> {
     final editorColor = _focused
         ? colors.surface
         : Color.lerp(colors.surface, colors.surfaceContainerLow, 0.35)!;
-    final borderColor = _focused ? colors.primary : colors.outline;
 
     final actionsButton = _ComposerButton(
       tooltip: '快捷动作',
@@ -234,9 +234,13 @@ class _ChatComposerState extends State<ChatComposer> {
                 value: editorHeight,
                 currentHeight: () => _editorKey.currentContext?.size?.height,
                 label: '调整输入框高度',
-                minimum: 44,
+                minimum: 38,
                 maximumFraction: 0.42,
-                onChanged: (height) => setState(() => _editorHeight = height),
+                onChanged: (height) => setState(() {
+                  // 拖回默认单行高度区间时清空固定高度，使输入区回到自适应居中排版，避免光标停在顶部。
+                  _editorHeight = height <= 48 ? null : height;
+                }),
+                onReset: () => setState(() => _editorHeight = null),
               ),
               const PluginSlotHost(slot: PluginSlotId.composerSuggestions),
               const ChatDraftImageStrip(),
@@ -272,8 +276,12 @@ class _ChatComposerState extends State<ChatComposer> {
                     color: floating ? editorColor : null,
                     borderRadius: BorderRadius.circular(floating ? 26 : 12),
                     border: Border.all(
-                      color: _focused ? borderColor : Colors.transparent,
-                      width: _focused ? 1.4 : 0.7,
+                      color: _focused
+                          ? nyx.accent.withValues(alpha: 0.78)
+                          : floating
+                          ? nyx.border.withValues(alpha: isDark ? 0.65 : 0.72)
+                          : Colors.transparent,
+                      width: _focused ? 1.3 : 0.75,
                     ),
                     boxShadow: floating
                         ? [
@@ -344,6 +352,7 @@ class _ChatComposerState extends State<ChatComposer> {
                               child: SpeechInputButton(
                                 controller: widget.controller,
                                 enabled: inputEnabled,
+                                size: 38,
                               ),
                             );
                           }
@@ -394,44 +403,55 @@ class _ChatComposerState extends State<ChatComposer> {
   Widget _buildEditor(ThemeData theme, bool inputEnabled, bool fillHeight) {
     final colors = theme.colorScheme;
     final sendKey = chatSendKeyBehavior(context, _submit, widget.controller);
+    final field = TextField(
+      controller: widget.controller,
+      enabled: inputEnabled,
+      keyboardType: TextInputType.multiline,
+      textInputAction: sendKey.action,
+      onSubmitted: sendKey.onSubmitted,
+      onEditingComplete: sendKey.onEditingComplete,
+      minLines: fillHeight ? null : 1,
+      maxLines: fillHeight ? null : 4,
+      expands: fillHeight,
+      textAlignVertical: fillHeight
+          ? TextAlignVertical.top
+          : TextAlignVertical.center,
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      decoration: InputDecoration(
+        hintText: '输入对话或 *动作*…',
+        hintStyle: theme.textTheme.bodyMedium?.copyWith(
+          color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+          fontSize: 14,
+        ),
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: fillHeight ? 10 : 8,
+        ),
+        isDense: true,
+      ),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: 14,
+        height: 1.45,
+        color: colors.onSurface,
+      ),
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: sendKey.onKeyEvent,
       child: Semantics(
         label: '消息',
-        child: TextField(
-          controller: widget.controller,
-          enabled: inputEnabled,
-          keyboardType: TextInputType.multiline,
-          textInputAction: sendKey.action,
-          onSubmitted: sendKey.onSubmitted,
-          onEditingComplete: sendKey.onEditingComplete,
-          minLines: fillHeight ? null : 1,
-          maxLines: fillHeight ? null : 4,
-          expands: fillHeight,
-          textAlignVertical: fillHeight
-              ? TextAlignVertical.top
-              : TextAlignVertical.center,
-          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-          decoration: InputDecoration(
-            hintText: '输入对话或 *动作*…',
-            hintStyle: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant.withValues(alpha: 0.78),
-            ),
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            disabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 8,
-              vertical: 6,
-            ),
-            isDense: true,
-          ),
-          style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
-        ),
+        child: fillHeight
+            ? field
+            : ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38),
+                child: Align(alignment: Alignment.centerLeft, child: field),
+              ),
       ),
     );
   }
@@ -458,11 +478,11 @@ class _ComposerButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+    constraints: const BoxConstraints.tightFor(width: 38, height: 38),
     padding: EdgeInsets.zero,
     style: IconButton.styleFrom(
-      fixedSize: const Size(36, 36),
-      minimumSize: const Size(36, 36),
+      fixedSize: const Size(38, 38),
+      minimumSize: const Size(38, 38),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       backgroundColor: background,
       foregroundColor: foreground,
@@ -544,9 +564,15 @@ class _ComposerActionButtonState extends State<_ComposerActionButton>
 
   @override
   Widget build(BuildContext context) {
+    final onPressed = widget.onPressed;
     final button = _ComposerButton(
       tooltip: widget.tooltip,
-      onPressed: widget.onPressed,
+      onPressed: onPressed == null
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              onPressed();
+            },
       background: widget.background,
       foreground: widget.foreground,
       icon: widget.canStop ? Icons.stop_rounded : Icons.arrow_upward_rounded,

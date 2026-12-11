@@ -1,13 +1,17 @@
 // 校验只读插件包，在独占虚拟源上分发宿主页、入口模块和白名单静态资源。
 package app.nyx.nyx.plugins
 
+import android.os.SystemClock
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import app.nyx.nyx.webview.NyxWebAssetRouter
 import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebResourceCache
 import org.json.JSONObject
+import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     private val assets = PluginAssetPolicy("${UUID.randomUUID()}.invalid")
@@ -36,6 +40,8 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     val methods = setOf("plugin.request")
     @Volatile private var hostCurrent: (() -> Boolean)? = null
     @Volatile private var payload: Payload? = buildPayload(config, sdk)
+    private val transfers = ConcurrentHashMap<String, TransferEntry>()
+    private val transferBytes = AtomicLong(0L)
     private val documentOwner = cache.newOwner("plugin-document-$documentLeaseId")
     // 入口、相对导入和资产准入共用同一路径前缀，避免迁移后全部子资源被旧路径策略拒绝。
     private val router = NyxWebAssetRouter(
@@ -77,13 +83,10 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
 
     private fun buildPayload(config: Map<*, *>, sdk: ByteArray?): Payload {
         val input = config["files"] as Map<*, *>
-        require(input.size in 1..256)
-        var bytes = 0L
+        require(input.isNotEmpty())
         val files = input.entries.associate { (name, data) ->
             require(name is String && PluginAssetPolicy.validPath(name))
-            require(data is ByteArray && data.size <= PluginAssetPolicy.MAX_FILE_BYTES)
-            bytes += data.size
-            require(bytes <= 16 * 1024 * 1024)
+            require(data is ByteArray)
             name to data.copyOf()
         }
         val entry = (config["entry"] as String).also {
@@ -134,14 +137,15 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
                     put("initialState", JSONObject(state).also { require(it.toString().length <= 65536) })
                 }
             },
-        ).toByteArray(Charsets.UTF_8).also { require(it.size <= PluginAssetPolicy.MAX_FILE_BYTES) }
+        ).toByteArray(Charsets.UTF_8)
         val html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
             styleLinks + "</head><body><main id=panel></main><script src='${PluginAssetPolicy.ASSET_PREFIX}boot.js'></script></body></html>"
         return Payload(files, sdk?.copyOf(), html.toByteArray(Charsets.UTF_8), boot)
     }
     private val policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
-        "font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; child-src 'none'; " +
+        "media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; " +
+        "worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; " +
+        "frame-ancestors 'none'; child-src 'none'; " +
         "sandbox allow-scripts allow-same-origin; webrtc 'block'"
 
     fun revoke() {
@@ -149,8 +153,75 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
         hostCurrent = null
         router.revoke()
         cache.revoke(documentOwner)
+        transfers.clear()
+        transferBytes.set(0L)
         // 通道回执可能仍引用旧资源对象；撤销后不再由它持有插件字节与启动数据。
         payload = null
+    }
+
+    fun registerTransfer(bytes: ByteArray): Pair<String, String>? {
+        if (!authorized() || !assets.resourceAllowed() || bytes.isEmpty() ||
+            bytes.size.toLong() > MAX_TRANSFER_TOTAL_BYTES) return null
+        val now = SystemClock.elapsedRealtime()
+        pruneExpiredTransfers(now)
+        synchronized(transfers) {
+            if (!authorized() || !assets.resourceAllowed()) return null
+            if (transfers.size >= MAX_TRANSFER_ENTRIES ||
+                transferBytes.get() + bytes.size.toLong() > MAX_TRANSFER_TOTAL_BYTES) {
+                return null
+            }
+            val token = nextTransferToken()
+            transfers[token] = TransferEntry(bytes, now + TRANSFER_TTL_MILLIS)
+            transferBytes.addAndGet(bytes.size.toLong())
+            return token to "$origin$TRANSFER_PREFIX$token"
+        }
+    }
+
+    fun readTransferChunk(token: String, offset: Int, maxBytes: Int): TransferChunk? {
+        if (!authorized() || !assets.resourceAllowed() || offset < 0 || maxBytes <= 0 ||
+            !transferTokenPattern.matches(token)) return null
+        val now = SystemClock.elapsedRealtime()
+        pruneExpiredTransfers(now)
+        val entry = transfers[token] ?: return null
+        if (entry.expiresAt <= now) {
+            if (transfers.remove(token, entry)) transferBytes.addAndGet(-entry.bytes.size.toLong())
+            return null
+        }
+        if (offset >= entry.bytes.size) return null
+        val end = minOf(entry.bytes.size, offset + maxBytes)
+        val slice = entry.bytes.copyOfRange(offset, end)
+        val done = end >= entry.bytes.size
+        if (done && transfers.remove(token, entry)) {
+            transferBytes.addAndGet(-entry.bytes.size.toLong())
+        }
+        return TransferChunk(slice, end, done)
+    }
+
+    private fun pruneExpiredTransfers(now: Long) {
+        for ((token, entry) in transfers) {
+            if (entry.expiresAt <= now && transfers.remove(token, entry)) {
+                transferBytes.addAndGet(-entry.bytes.size.toLong())
+            }
+        }
+    }
+
+    private fun serveTransfer(request: WebResourceRequest): WebResourceResponse? {
+        val uri = request.url
+        val path = uri.encodedPath ?: return null
+        if (!path.startsWith(TRANSFER_PREFIX)) return null
+        if (request.isForMainFrame || request.method != "GET" || !assets.resourceAllowed()) return denied()
+        if (uri.scheme != "https" || uri.encodedAuthority != origin.removePrefix("https://") ||
+            uri.userInfo != null || uri.port != -1 || uri.encodedQuery != null || uri.encodedFragment != null) {
+            return denied()
+        }
+        val token = path.removePrefix(TRANSFER_PREFIX)
+        if (!transferTokenPattern.matches(token)) return denied()
+        val now = SystemClock.elapsedRealtime()
+        pruneExpiredTransfers(now)
+        val entry = transfers.remove(token) ?: return denied()
+        transferBytes.addAndGet(-entry.bytes.size.toLong())
+        if (entry.expiresAt <= now) return denied()
+        return response("application/json", entry.bytes.inputStream(), entry.bytes.size)
     }
     fun startDocument(url: String) = authorized() && assets.start(url)
     fun isDocumentReady() = authorized() && assets.isReady()
@@ -182,8 +253,9 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     fun serve(request: WebResourceRequest): WebResourceResponse {
         if (!authorized() || request.isRedirect || request.requestHeaders.keys.any {
                 it.equals("Cookie", true) || it.equals("Authorization", true) ||
-                    it.equals("Proxy-Authorization", true) || it.equals("Range", true)
+                    it.equals("Proxy-Authorization", true)
             }) return denied()
+        serveTransfer(request)?.let { return it }
         val name = assets.asset(request.url.toString(), request.method, request.isForMainFrame, false)
             ?: return denied()
         val content = payload ?: return denied()
@@ -198,7 +270,7 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     }
 
     private fun response(type: String, input: java.io.InputStream, size: Int, code: Int = 200) = WebResourceResponse(
-        type, if (type.startsWith("text/")) "utf-8" else null, code, if (code == 200) "OK" else "Forbidden",
+        type, if (type.startsWith("text/") || type == "application/json") "utf-8" else null, code, if (code == 200) "OK" else "Forbidden",
         mapOf("Content-Security-Policy" to policy, "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer",
             "X-Content-Type-Options" to "nosniff", "X-DNS-Prefetch-Control" to "off",
             "X-Frame-Options" to "DENY", "Cross-Origin-Resource-Policy" to "same-origin",
@@ -207,6 +279,17 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
         input,
     )
     fun denied() = response("text/plain", byteArrayOf().inputStream(), 0, 403)
+
+    internal class TransferChunk(
+        val bytes: ByteArray,
+        val nextOffset: Int,
+        val done: Boolean,
+    )
+
+    private class TransferEntry(
+        val bytes: ByteArray,
+        val expiresAt: Long,
+    )
 
     private class Payload(
         val files: Map<String, ByteArray>,
@@ -217,13 +300,47 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
 
     companion object {
         private const val MAX_CONTEXT_UNITS = 262144
+        const val TRANSFER_PREFIX = "/_nyx-transfer/"
+        private const val MAX_TRANSFER_ENTRIES = 8
+        private const val MAX_TRANSFER_TOTAL_BYTES = 32L * 1024L * 1024L
+        private const val TRANSFER_TTL_MILLIS = 30_000L
+        private const val HEX_DIGITS = "0123456789abcdef"
+        private val transferTokenPattern = Regex("[0-9a-f]{32}")
+        private val secureRandom = SecureRandom()
+
+        private fun nextTransferToken(): String {
+            val random = ByteArray(16)
+            secureRandom.nextBytes(random)
+            return buildString(32) {
+                for (byte in random) {
+                    val unsigned = byte.toInt() and 0xff
+                    append(HEX_DIGITS[unsigned ushr 4])
+                    append(HEX_DIGITS[unsigned and 0x0f])
+                }
+            }
+        }
         // 与卡片共用进程级字节和在途预算，owner 对象仍按独立文档隔离缓存及已打开的流。
         private val cache = NyxWebResourceCache.shared
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")
         // sdk.invoke 仅表示可信宿主已接通 ABI 2 传输，具体领域权限仍由 Dart 逐次裁决。
         private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read", "chat.generate", "sdk.invoke")
-        private val mime = mapOf("js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
-            "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "webp" to "image/webp",
-            "gif" to "image/gif", "woff" to "font/woff", "woff2" to "font/woff2")
+        private val mime = mapOf(
+            "js" to "text/javascript",
+            "mjs" to "text/javascript",
+            "css" to "text/css",
+            "png" to "image/png",
+            "jpg" to "image/jpeg",
+            "jpeg" to "image/jpeg",
+            "webp" to "image/webp",
+            "gif" to "image/gif",
+            "svg" to "image/svg+xml",
+            "woff" to "font/woff",
+            "woff2" to "font/woff2",
+            "mp3" to "audio/mpeg",
+            "ogg" to "audio/ogg",
+            "wav" to "audio/wav",
+            "m4a" to "audio/mp4",
+            "webm" to "audio/webm",
+        )
     }
 }

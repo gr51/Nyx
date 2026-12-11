@@ -240,6 +240,7 @@ class SandboxSurface {
   Map<String, SandboxBackgroundScriptStatus> get backgroundScriptStatuses =>
       Map.unmodifiable(_backgroundStatuses);
   List<SandboxDocumentStatus> documents = const [];
+  double floatingDockHeight = 0;
   SandboxIssue? failure;
   WebHostPort? _host;
   WebHostInstance? _hostInstance;
@@ -771,6 +772,14 @@ class SandboxSurface {
           );
         }
         documents = List.unmodifiable(next);
+        final rawDock = value['dockHeight'];
+        floatingDockHeight =
+            rawDock is num &&
+                rawDock.isFinite &&
+                rawDock >= 0 &&
+                rawDock <= 4096
+            ? rawDock.toDouble()
+            : 0;
         _diagnosticRevision.value++;
         for (final id in reloads) {
           unawaited(rebuildFrame(id));
@@ -1467,6 +1476,7 @@ class SandboxSurface {
     _sent = null;
     _sentRevision = 0;
     documents = const [];
+    floatingDockHeight = 0;
     if (identical(_leases[_leaseOwner], this)) _leases.remove(_leaseOwner);
     if (host != null) {
       host.setEventHandler(null);

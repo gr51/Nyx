@@ -388,10 +388,16 @@ class LocalPluginRuntime
     final channel = _PluginHostBinding('$runtimeId-${++_allocationAttempt}');
     _channel = channel;
     channel.listen(_receive);
+    _state.value = PluginRuntimeState.loading;
     try {
       await channel.allocate().timeout(const Duration(seconds: 15));
       if (_disposed || !identical(_channel, channel) || !isCurrent()) {
         channel.close();
+        if (!_disposed && identical(_channel, channel)) {
+          _channel = null;
+          _starting = null;
+          _state.value = PluginRuntimeState.detached;
+        }
         return;
       }
       _allocated = true;

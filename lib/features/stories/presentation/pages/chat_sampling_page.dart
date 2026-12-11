@@ -1,7 +1,9 @@
 // 以核心三项 + 可折叠更多参数紧凑调节当前会话采样参数，不修改共享预设。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -261,28 +263,21 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
           final secondaryCustomized = _secondaryFields
               .where((f) => _draft.modes[f] != ChatSamplingMode.inherit)
               .length;
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('会话采样'),
-              actions: [
-                TextButton(
-                  onPressed: editable ? _reset : null,
-                  child: const Text('恢复沿用'),
-                ),
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: FilledButton(
-                    onPressed: editable && _draft.value != null ? _apply : null,
-                    child: const Text('应用'),
-                  ),
-                ),
-              ],
-            ),
-            body: SafeArea(
-              top: false,
-              child: FocusTraversalGroup(
-                policy: WidgetOrderTraversalPolicy(),
-                child: SingleChildScrollView(
+          return NyxPageScaffold(
+            title: '会话采样',
+            actions: [
+              NyxAppBarTextAction(
+                label: '恢复沿用',
+                onPressed: editable ? _reset : null,
+              ),
+              NyxAppBarPrimaryAction(
+                label: '应用',
+                onPressed: editable && _draft.value != null ? _apply : null,
+              ),
+            ],
+            body: FocusTraversalGroup(
+              policy: WidgetOrderTraversalPolicy(),
+              child: SingleChildScrollView(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -406,7 +401,6 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                   ),
                 ),
               ),
-            ),
           );
         },
       ),

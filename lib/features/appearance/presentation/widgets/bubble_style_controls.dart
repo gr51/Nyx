@@ -67,11 +67,14 @@ class BubbleStyleControls extends StatelessWidget {
         ),
         AppearanceSlider(
           label: '气泡最大宽度',
-          value: value.bubbleMaxWidth,
-          min: 160,
-          max: 560,
-          divisions: 40,
-          formatValue: _pixels,
+          value: value.bubbleMaxWidth.clamp(
+            minBubbleMaxWidth,
+            maxBubbleMaxWidth,
+          ),
+          min: minBubbleMaxWidth,
+          max: maxBubbleMaxWidth,
+          divisions: 52,
+          formatValue: _maxWidthLabel,
           onChanged: onMaxWidthChanged,
         ),
         AppearanceSlider(
@@ -100,4 +103,6 @@ class BubbleStyleControls extends StatelessWidget {
   }
 
   static String _pixels(double value) => '${value.round()} 像素';
+  static String _maxWidthLabel(double value) =>
+      value >= maxBubbleMaxWidth ? '自适应屏宽' : '${value.round()} 像素';
 }

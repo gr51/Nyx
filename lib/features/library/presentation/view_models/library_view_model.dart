@@ -29,6 +29,8 @@ class LibraryViewModel extends ChangeNotifier {
   bool _disposed = false;
   String? _exportingId;
   int _loadRequest = 0;
+  Future<void>? _inFlightLoad;
+  bool _reloadRequested = false;
   String _query = '';
   LibraryFilter _filter = LibraryFilter.all;
   Map<String, CharacterOrganization> _organization = const {};
@@ -236,7 +238,47 @@ class LibraryViewModel extends ChangeNotifier {
     LibraryFilter.lorebook => card.hasLorebook,
   };
 
-  Future<void> loadImported() async {
+  /// 导入或保存单张角色卡后直接增量更新列表，避免触发全库重读与重复解码。
+  void upsertImported(CharacterCard card) {
+    if (_disposed) return;
+    final next = [
+      for (final current in _imported)
+        if (current.id != card.id) current,
+      card,
+    ];
+    next.sort((first, second) {
+      final order = first.name.toLowerCase().compareTo(
+        second.name.toLowerCase(),
+      );
+      return order == 0 ? first.id.compareTo(second.id) : order;
+    });
+    _imported = List.unmodifiable(next);
+    notifyListeners();
+  }
+
+  Future<void> loadImported() {
+    final existing = _inFlightLoad;
+    if (existing != null) {
+      _reloadRequested = true;
+      return existing;
+    }
+    final future = _runLoadImportedLoop();
+    _inFlightLoad = future;
+    return future;
+  }
+
+  Future<void> _runLoadImportedLoop() async {
+    try {
+      do {
+        _reloadRequested = false;
+        await _loadImportedOnce();
+      } while (_reloadRequested && !_disposed);
+    } finally {
+      _inFlightLoad = null;
+    }
+  }
+
+  Future<void> _loadImportedOnce() async {
     final request = ++_loadRequest;
     _loading = true;
     _loadFailed = false;

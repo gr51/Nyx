@@ -10,6 +10,7 @@ import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/preset_prompt.dart';
@@ -399,26 +400,28 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                               const SizedBox(height: 8),
                               Align(
                                 alignment: AlignmentDirectional.centerStart,
-                                child: PopupMenuButton<PresetSlot>(
-                                  tooltip: '恢复缺失内置项',
-                                  onSelected: _restore,
-                                  itemBuilder: (_) => [
-                                    for (final slot in _prompts.missingSlots)
-                                      PopupMenuItem(
-                                        value: slot,
-                                        child: Text(presetSlotLabel(slot)),
-                                      ),
-                                  ],
-                                  child: AbsorbPointer(
-                                    child: TextButton.icon(
-                                      onPressed: () {},
-                                      icon: const Icon(
-                                        Icons.restore_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text('恢复缺失内置项'),
-                                    ),
+                                child: TextButton.icon(
+                                  onPressed: () async {
+                                    final slot =
+                                        await showNyxSelectSheet<PresetSlot>(
+                                          context: context,
+                                          title: '恢复缺失内置项',
+                                          options: [
+                                            for (final item
+                                                in _prompts.missingSlots)
+                                              NyxSelectOption<PresetSlot>(
+                                                value: item,
+                                                label: presetSlotLabel(item),
+                                              ),
+                                          ],
+                                        );
+                                    if (slot != null && mounted) _restore(slot);
+                                  },
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 16,
                                   ),
+                                  label: const Text('恢复缺失内置项'),
                                 ),
                               ),
                             ],

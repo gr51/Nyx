@@ -1,4 +1,4 @@
-// 仅在打开原生角色卡会话并获逐会话授权后启动其 ESM 生命周期，支持无头模式与可折叠 UI 槽位。
+// 在打开原生角色卡会话时自动启动其 ESM 生命周期，支持无头模式、可折叠/全屏 UI 槽位与随时开关。
 import 'dart:async';
 import 'dart:convert';
 
@@ -12,7 +12,6 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
-import 'package:nyx/features/plugins/presentation/widgets/plugin_session_routes.dart';
 
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/domain/models/chat_plugin_grant.dart';
@@ -58,48 +57,22 @@ final class _PreparedCardScript {
 class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   LocalPluginRuntime? _runtime;
   _PreparedCardScript? _prepared;
-  ModalRoute<dynamic>? _route;
-  PluginSessionRoutes? _sessionRoutes;
-  bool _routeCurrent = true;
   int _generation = 0;
   bool _failed = false;
-  bool _authorizing = false;
+  bool _paused = false;
   bool _expanded = true;
+  bool _fullscreen = false;
 
   bool _current(int generation) =>
       mounted &&
       _generation == generation &&
       widget.host.isCurrent &&
-      (_sessionRoutes?.isCurrent(_route) ?? (_route?.isCurrent ?? true)) &&
       widget.model.currentSession?.character.id == widget.characterId;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final route = ModalRoute.of(context);
-    final routesChanged = _bindRoutes();
-    final routeChanged = !identical(_route, route);
-    if (routeChanged) {
-      _route?.animation?.removeStatusListener(_routeChanged);
-      _route = route;
-      route?.animation?.addStatusListener(_routeChanged);
-    }
-    final current = _sessionRoutes!.isCurrent(route);
-    if (routeChanged ||
-        routesChanged ||
-        _routeCurrent != current ||
-        _generation == 0) {
-      _routeCurrent = current;
-      _restart();
-    }
-  }
-
-  bool _bindRoutes() {
-    final routes = PluginSessionRoutes.forRegistry(widget.host.registry);
-    if (identical(routes, _sessionRoutes)) return false;
-    _sessionRoutes?.removeListener(_routeStateChanged);
-    _sessionRoutes = routes..addListener(_routeStateChanged);
-    return true;
+  void initState() {
+    super.initState();
+    _restart();
   }
 
   @override
@@ -110,20 +83,12 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
         oldWidget.characterId != widget.characterId ||
         !identical(oldWidget.blueprint, widget.blueprint) ||
         !identical(oldWidget.repository, widget.repository)) {
-      _bindRoutes();
-      _routeCurrent = _sessionRoutes!.isCurrent(_route);
+      if (!identical(oldWidget.host, widget.host) ||
+          oldWidget.characterId != widget.characterId) {
+        _paused = false;
+      }
       _restart();
     }
-  }
-
-  void _routeChanged(AnimationStatus _) => _routeStateChanged();
-
-  void _routeStateChanged() {
-    if (!mounted) return;
-    final current = _sessionRoutes!.isCurrent(_route);
-    if (_routeCurrent == current) return;
-    _routeCurrent = current;
-    setState(_restart);
   }
 
   void _restart() {
@@ -132,9 +97,23 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
     _runtime = null;
     _prepared = null;
     _failed = false;
-    _authorizing = false;
+    _fullscreen = false;
     final generation = _generation;
     if (_current(generation)) unawaited(_load(generation));
+  }
+
+  Future<Map<String, Uint8List>> _loadSharedOfflineAssets() async {
+    final Object? repo = widget.repository is CharacterOfflineAssetRepository
+        ? widget.repository
+        : widget.host.characters is CharacterOfflineAssetRepository
+        ? widget.host.characters
+        : null;
+    if (repo is! CharacterOfflineAssetRepository) return const {};
+    try {
+      return await repo.loadOfflineAssets(widget.characterId);
+    } on Object {
+      return const {};
+    }
   }
 
   Future<void> _load(int generation) async {
@@ -146,6 +125,8 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       final files = await widget.repository.loadNativeScriptFiles(
         widget.characterId,
       );
+      if (!_current(generation)) return;
+      final offlineAssets = await _loadSharedOfflineAssets();
       if (!_current(generation)) return;
       // 摘要同时绑定入口/贡献清单与执行域的完整字节，既不暴露路径也不复用旧内容授权。
       final paths = files.keys.toList()..sort();
@@ -161,6 +142,20 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
             ),
           )
           .toString();
+      // 运行时共享包内根素材，消除立绘/图片在根 assets 与 native/ 之间重复存放。
+      final runtimeFiles = <String, List<int>>{...files};
+      for (final entry in offlineAssets.entries) {
+        final path = entry.key;
+        if (localPluginAssetPath.hasMatch(path) &&
+            !runtimeFiles.containsKey(path)) {
+          runtimeFiles[path] = entry.value;
+        }
+        final prefixed = 'assets/$path';
+        if (localPluginAssetPath.hasMatch(prefixed) &&
+            !runtimeFiles.containsKey(prefixed)) {
+          runtimeFiles[prefixed] = entry.value;
+        }
+      }
       final pluginId =
           'nyx-card-script-${sha256.convert(utf8.encode(widget.characterId)).toString().substring(0, 24)}';
       final release = NyxPluginRelease(
@@ -186,19 +181,34 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       );
       final prepared = _PreparedCardScript(
         script: script,
-        files: files,
+        files: Map.unmodifiable(runtimeFiles),
         release: release,
         grant: grant,
       );
       final token = widget.model.captureSettings();
       if (token == null || !_current(generation)) return;
-      final authorized = widget.model.isPluginGrantActive(token, grant);
       _expanded = script.ui.initiallyExpanded;
-      if (!authorized) {
+      if (_paused) {
         setState(() => _prepared = prepared);
         return;
       }
-      _startRuntime(generation, prepared, epoch: token.epoch);
+      var activeEpoch = token.epoch;
+      if (!widget.model.isPluginGrantActive(token, grant)) {
+        final session = widget.model.currentSession;
+        if (session != null) {
+          try {
+            await widget.model.setPluginGrants(token, [
+              ...session.pluginGrants.where((item) => item.id != grant.id),
+              grant,
+            ]);
+          } on Object {
+            // 持久化授权失败时不阻塞当前会话的原生卡脚本运行。
+          }
+          if (!_current(generation)) return;
+          activeEpoch = widget.model.captureSettings()?.epoch ?? activeEpoch;
+        }
+      }
+      _startRuntime(generation, prepared, epoch: activeEpoch);
     } catch (_) {
       if (_current(generation)) setState(() => _failed = true);
     }
@@ -253,42 +263,42 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       runtime.dispose();
       return;
     }
+    unawaited(runtime.start());
     setState(() {
       _prepared = prepared;
       _runtime = runtime;
     });
   }
 
-  Future<void> _authorizeAndStart() async {
+  void _pauseScript() {
+    _generation++;
+    _runtime?.dispose();
+    _runtime = null;
+    setState(() {
+      _paused = true;
+      _fullscreen = false;
+    });
+  }
+
+  void _resumeScript() {
     final prepared = _prepared;
+    if (prepared == null) {
+      setState(() => _paused = false);
+      _restart();
+      return;
+    }
+    _generation++;
     final generation = _generation;
-    if (prepared == null || _authorizing || !_current(generation)) return;
-    final session = widget.model.currentSession;
+    setState(() => _paused = false);
     final token = widget.model.captureSettings();
-    if (session == null || token == null) return;
-    setState(() => _authorizing = true);
-    try {
-      final saved = await widget.model.setPluginGrants(token, [
-        ...session.pluginGrants.where((item) => item.id != prepared.grant.id),
-        prepared.grant,
-      ]);
-      if (!_current(generation)) return;
-      if (saved && widget.model.isPluginGrantActive(token, prepared.grant)) {
-        _authorizing = false;
-        _startRuntime(generation, prepared, epoch: token.epoch);
-      } else {
-        setState(() => _authorizing = false);
-      }
-    } catch (_) {
-      if (_current(generation)) setState(() => _authorizing = false);
+    if (token != null && _current(generation)) {
+      _startRuntime(generation, prepared, epoch: token.epoch);
     }
   }
 
   @override
   void dispose() {
     _generation++;
-    _route?.animation?.removeStatusListener(_routeChanged);
-    _sessionRoutes?.removeListener(_routeStateChanged);
     _runtime?.dispose();
     super.dispose();
   }
@@ -313,55 +323,113 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
           },
         );
       }
-      final panel = PluginRuntimePanel(runtime: runtime, height: ui.height);
-      if (!ui.collapsible) return panel;
+      final viewportHeight = MediaQuery.sizeOf(context).height;
+      final targetHeight = _fullscreen
+          ? (viewportHeight * 0.78).clamp(64.0, 1200.0)
+          : ui.height;
+      final panel = PluginRuntimePanel(
+        runtime: runtime,
+        height: targetHeight,
+        loadingLabel: '正在加载卡片界面',
+        failedLabel: '卡片界面未能运行',
+        unreadyLabel: '卡片界面尚未就绪',
+      );
       final theme = Theme.of(context);
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.extension_outlined,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${widget.name} · 卡片脚本',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+          Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: ui.collapsible
+                        ? () => setState(() {
+                            _expanded = !_expanded;
+                            if (!_expanded) _fullscreen = false;
+                          })
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.extension_outlined,
+                            size: 16,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${widget.name} · 卡片脚本',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  Icon(
-                    _expanded
-                        ? Icons.expand_more_rounded
-                        : Icons.expand_less_rounded,
-                    size: 18,
+                ),
+                IconButton(
+                  tooltip: _fullscreen ? '退出全屏' : '展开全屏',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  onPressed: () => setState(() {
+                    _fullscreen = !_fullscreen;
+                    if (_fullscreen) _expanded = true;
+                  }),
+                  icon: Icon(
+                    _fullscreen
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    color: _fullscreen
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '关闭卡片脚本',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  onPressed: _pauseScript,
+                  icon: Icon(
+                    Icons.power_settings_new_rounded,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ],
-              ),
+                ),
+                if (ui.collapsible)
+                  IconButton(
+                    tooltip: _expanded ? '收起面板' : '展开面板',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    onPressed: () => setState(() {
+                      _expanded = !_expanded;
+                      if (!_expanded) _fullscreen = false;
+                    }),
+                    icon: Icon(
+                      _expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
             ),
           ),
-          if (_expanded) panel,
+          if (_expanded || !ui.collapsible) panel,
         ],
       );
     }
-    if (prepared != null && runtime == null && !_failed) {
+    if (prepared != null && runtime == null && _paused && !_failed) {
       final theme = Theme.of(context);
-      final perms = prepared.script.permissions;
-      final summary = perms.isEmpty
-          ? '原生卡脚本（逐会话授权后运行）'
-          : '原生卡脚本 · 权限：${perms.join('、')}';
       return ColoredBox(
         color: theme.colorScheme.surfaceContainerLow,
         child: Padding(
@@ -369,23 +437,25 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
           child: Row(
             children: [
               Icon(
-                Icons.shield_outlined,
+                Icons.extension_off_outlined,
                 size: 16,
-                color: theme.colorScheme.primary,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  summary,
-                  maxLines: 2,
+                  '${widget.name} · 卡片脚本已关闭',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               FilledButton.tonal(
-                onPressed: _authorizing ? null : _authorizeAndStart,
-                child: Text(_authorizing ? '启用中' : '启用脚本'),
+                onPressed: _resumeScript,
+                child: const Text('启用脚本'),
               ),
             ],
           ),

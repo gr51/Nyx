@@ -133,19 +133,21 @@ Map<String, dynamic> _jsonObject(Uint8List bytes) {
 void _checkRootCardDiscriminators(String text) {
   final seen = <String>{};
   var depth = 0;
-  for (var i = 0; i < text.length; i++) {
-    final char = text[i];
-    if (char == '{' || char == '[') {
+  final length = text.length;
+  for (var i = 0; i < length; i++) {
+    final code = text.codeUnitAt(i);
+    if (code == 0x7b || code == 0x5b) {
       depth++;
-    } else if (char == '}' || char == ']') {
+    } else if (code == 0x7d || code == 0x5d) {
       depth--;
-    } else if (char == '"') {
+    } else if (code == 0x22) {
       final start = i;
       var closed = false;
-      while (++i < text.length) {
-        if (text[i] == r'\') {
+      while (++i < length) {
+        final inner = text.codeUnitAt(i);
+        if (inner == 0x5c) {
           i++;
-        } else if (text[i] == '"') {
+        } else if (inner == 0x22) {
           closed = true;
           break;
         }
@@ -153,10 +155,12 @@ void _checkRootCardDiscriminators(String text) {
       if (!closed) throw const FormatException('Unclosed JSON string');
       if (depth != 1 || i - start > 256) continue;
       var next = i + 1;
-      while (next < text.length && ' \t\r\n'.contains(text[next])) {
+      while (next < length) {
+        final ws = text.codeUnitAt(next);
+        if (ws != 0x20 && ws != 0x09 && ws != 0x0d && ws != 0x0a) break;
         next++;
       }
-      if (next >= text.length || text[next] != ':') continue;
+      if (next >= length || text.codeUnitAt(next) != 0x3a) continue;
       final key = jsonDecode(text.substring(start, i + 1));
       if ((key == 'format' || key == 'spec') && !seen.add(key as String)) {
         throw const FormatException('Duplicate card discriminator');

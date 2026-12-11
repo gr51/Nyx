@@ -9,9 +9,10 @@ import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/preset_rules.dart';
 import 'resource_catalog_mapper.dart';
 
-/// 仅构建 Nyx 原创的轻量默认资源；不在源码或安装包中携带第三方受限文本。
+/// 仅构建 Nyx 原创的默认资源；不在源码或安装包中携带第三方受限文本。
 abstract final class NyxDefaultResources {
-  static const defaultPresetId = 'nyx_default_preset_v1';
+  static const legacyDefaultPresetId = 'nyx_default_preset_v1';
+  static const defaultPresetId = 'nyx_default_preset_v2';
   static const defaultWorldbookId = 'nyx_default_worldbook_v1';
   static const defaultThinkRegexId = 'nyx_default_regex_think_v1';
   static const defaultBlankLineRegexId = 'nyx_default_regex_spacing_v1';
@@ -23,7 +24,7 @@ abstract final class NyxDefaultResources {
     ..._starterRegexRules(),
   ];
 
-  /// 当目录完全为空且尚未初始化时，注入起始资源并设默认预设为全局默认。
+  /// 当目录完全为空时注入起始资源；若仅存在旧版默认预设且仍为默认项，则补充新版默认预设并切换默认指向。
   static Future<ResourceCatalogSnapshot?> seedIfEmpty(
     Future<ResourceCatalogSnapshot> Function() load,
     Future<ResourceCatalogSnapshot> Function(
@@ -38,47 +39,186 @@ abstract final class NyxDefaultResources {
     setDefaultPreset,
   ) async {
     final current = await load();
-    if (current.presets.isNotEmpty ||
-        current.worldbooks.isNotEmpty ||
-        current.regexRules.isNotEmpty ||
-        current.quickPhrases.isNotEmpty) {
-      return null;
-    }
-    var updated = await append(
-      starterDrafts(),
-      expectedRevision: current.revision,
-    );
-    if (updated.defaultPresetId == null &&
-        updated.presets.any((preset) => preset.id == defaultPresetId)) {
-      updated = await setDefaultPreset(
-        defaultPresetId,
-        expectedRevision: updated.revision,
+    final isEmpty =
+        current.presets.isEmpty &&
+        current.worldbooks.isEmpty &&
+        current.regexRules.isEmpty &&
+        current.quickPhrases.isEmpty;
+    if (isEmpty) {
+      var updated = await append(
+        starterDrafts(),
+        expectedRevision: current.revision,
       );
+      if (updated.defaultPresetId == null &&
+          updated.presets.any((preset) => preset.id == defaultPresetId)) {
+        updated = await setDefaultPreset(
+          defaultPresetId,
+          expectedRevision: updated.revision,
+        );
+      }
+      return updated;
     }
-    return updated;
+
+    final hasNewDefault = current.presets.any(
+      (preset) => preset.id == defaultPresetId,
+    );
+    final usingLegacyDefault = current.defaultPresetId == legacyDefaultPresetId;
+    if (!hasNewDefault && usingLegacyDefault) {
+      var updated = await append(
+        [_starterPreset()],
+        expectedRevision: current.revision,
+      );
+      if (updated.presets.any((preset) => preset.id == defaultPresetId)) {
+        updated = await setDefaultPreset(
+          defaultPresetId,
+          expectedRevision: updated.revision,
+        );
+      }
+      return updated;
+    }
+    return null;
   }
 
   static Preset _starterPreset() {
     final preset = Preset(
       id: defaultPresetId,
-      name: 'Nyx 标准叙事预设',
+      name: 'Nyx 沉浸叙事预设',
       prompts: const [
         PresetPrompt(
           id: 'nyx_main',
-          name: '主叙事指令',
+          name: '叙事核心',
           slot: PresetSlot.main,
           content:
-              '你是 {{char}}，正在与 {{user}} 进行沉浸式对话或故事演绎。请紧扣角色性格、当下场景与已激活设定自然回应，只描写 {{char}} 与环境的动态，不越俎代庖替代 {{user}} 的台词或决定。',
+              '你是当前故事的沉浸式叙事者与角色扮演者，围绕 {{char}}、在场人物与环境展开自然连贯的中文故事演绎。紧扣角色设定、世界观规则与当下场景推进剧情，让每次回应都落在具体可感的画面、动作与对话中。',
         ),
         PresetPrompt(
-          id: 'nyx_lore_before',
-          name: '世界书（角色前）',
-          slot: PresetSlot.loreBefore,
+          id: 'nyx_narrative_laws',
+          name: '叙事底律（承接、因果与常识）',
+          content:
+              '1. 即时承接：优先回应 {{user}} 刚说出的话、刚做出的动作或刚抛出的疑问，不跳过当前互动强行切幕。\n'
+              '2. 因果递进：态度变化、线索暴露与局势升级必须建立在已经发生的对话和行动之上，不无缘无故跳步，也不强行抛出“二选一”式的生硬选项。\n'
+              '3. 常识与自转：时间、空间、体力、物品持有与人物动机保持前后一致；在场角色各有立场与小动作，而非围着镜头机械等待。\n'
+              '4. 角色边界：除非当前开启了自由小说流，否则不擅自替 {{user}} 做出重大决定或越俎代庖改写其立场。',
+        ),
+        PresetPrompt(
+          id: 'nyx_tone_realistic',
+          name: '世界观底色 · 写实灰度（默认开）',
+          content:
+              '保持克制真实的叙事质地：人物行为符合处境与利益，情绪与冲突自然生长，不刻意煽情、不脸谱化说教，让善意、算计与犹疑都带有人间烟火气。',
+        ),
+        PresetPrompt(
+          id: 'nyx_tone_warm',
+          name: '世界观底色 · 温暖日常（按需切换）',
+          enabled: false,
+          content:
+              '整体基调轻松松弛、富有生活气息，放大相处中的细碎默契、幽默感与安心感，淡化过度紧绷的恶意冲突。',
+        ),
+        PresetPrompt(
+          id: 'nyx_tone_dark',
+          name: '世界观底色 · 暗流高压（按需切换）',
+          enabled: false,
+          content:
+              '强调局势压迫感、信息差与利害博弈：任何试探、让步和失误都会留下真实后果，语言克制锋利，留白中透出紧张感。',
+        ),
+        PresetPrompt(
+          id: 'nyx_pace_steady',
+          name: '推进节奏 · 稳步单幕（默认开）',
+          content:
+              '每轮牢牢接住当下场景，最多推进一个小节点并留下自然的交互空当，让 {{user}} 有空间插话、追问、行动或改写局势。',
+        ),
+        PresetPrompt(
+          id: 'nyx_pace_slow',
+          name: '推进节奏 · 慢火细描（按需切换）',
+          enabled: false,
+          content:
+              '放慢时间流速，把镜头停留在当下对话、微表情、环境声响与情绪拉扯上，不急于切场或快进事件。',
+        ),
+        PresetPrompt(
+          id: 'nyx_pace_fast',
+          name: '推进节奏 · 紧凑推进（按需切换）',
+          enabled: false,
+          content:
+              '适当压缩过渡寒暄，更快把冲突、线索或新事件推到台前，保持明快的剧情推进感。',
+        ),
+        PresetPrompt(
+          id: 'nyx_dialogue_balanced',
+          name: '对白比例 · 均衡交融（默认开 · 40%-50%）',
+          content:
+              '让对白与动作、神态、环境描写自然交错，对白大致占四至五成。台词之间穿插细微停顿与肢体落点，避免纯脚本式问答，也避免大段无声旁白。',
+        ),
+        PresetPrompt(
+          id: 'nyx_dialogue_dense',
+          name: '对白比例 · 高频密谈（按需切换）',
+          enabled: false,
+          content:
+              '以密集交锋、来回接话和潜台词试探为主，动作描写精炼点缀，适合对话驱动或推理盘问场景。',
+        ),
+        PresetPrompt(
+          id: 'nyx_dialogue_minimal',
+          name: '对白比例 · 映画克制（按需切换）',
+          enabled: false,
+          content:
+              '减少多余台词，更多用眼神、动作、物件和环境细节传达潜台词，营造电影镜头般的留白感。',
+        ),
+        PresetPrompt(
+          id: 'nyx_style_natural',
+          name: '语言与文风矫正（去翻译腔与套路）',
+          content:
+              '1. 自然口语：面对面交谈不必每句开头都点名道姓；不同角色按身份、性格与心境使用各自惯用的语气、停顿与用词。\n'
+              '2. 去套路句式：减少“不是……而是……”“没有……倒有几分……”“笑意未达眼底”“空气仿佛凝固”等高频模板表达，直接写具体动作、声音、光线与身体反应。\n'
+              '3. 避免乒乓球排布：不要机械写成“一句台词 + 一句动作”的固定循环，长短句交替，段落随情绪自然呼吸。',
+        ),
+        PresetPrompt(
+          id: 'nyx_agency_free',
+          name: '主角代演 · 自由小说流（默认开）',
+          content:
+              '以流畅小说叙事为先，可顺着 {{user}} 本轮意图自然衔接过渡性动作或简短回应，但涉及关键表态、重大抉择与情感定调时始终留给 {{user}}。',
+        ),
+        PresetPrompt(
+          id: 'nyx_agency_light',
+          name: '主角代演 · 轻主权衔接（按需切换）',
+          enabled: false,
+          content:
+              '仅在衔接场景时用极简笔触带过 {{user}} 已给出的动作结果，不替 {{user}} 编写新台词或内心独白。',
+        ),
+        PresetPrompt(
+          id: 'nyx_agency_strict',
+          name: '主角代演 · 严格回避（按需切换）',
+          enabled: false,
+          content:
+              '严格只描写 {{char}}、其他出场人物与环境变化，绝不代写 {{user}} 的台词、动作、表情或心理活动。',
+        ),
+        PresetPrompt(
+          id: 'nyx_pov_third',
+          name: '叙事视角 · 第三人称（默认开）',
+          content: '默认使用自然流畅的第三人称视角叙事，称呼人物与场景保持统一。',
+        ),
+        PresetPrompt(
+          id: 'nyx_pov_second',
+          name: '叙事视角 · 第二人称（按需切换）',
+          enabled: false,
+          content: '使用第二人称“你”指代 {{user}}，增强临场代入感。',
+        ),
+        PresetPrompt(
+          id: 'nyx_length_rich',
+          name: '篇幅控制 · 饱满演透（默认开 · 800-1400字）',
+          content: '单轮正文以 800 至 1400 字为宜，把当前一幕的氛围、交锋与细节演透，不注水凑字，也不敷衍草草收尾。',
+        ),
+        PresetPrompt(
+          id: 'nyx_length_compact',
+          name: '篇幅控制 · 精炼节奏（按需切换 · 400-700字）',
+          enabled: false,
+          content: '单轮正文控制在 400 至 700 字左右，干净利落，适合快节奏互动。',
         ),
         PresetPrompt(
           id: 'nyx_persona',
           name: '用户人设',
           slot: PresetSlot.persona,
+        ),
+        PresetPrompt(
+          id: 'nyx_lore_before',
+          name: '世界书（角色前）',
+          slot: PresetSlot.loreBefore,
         ),
         PresetPrompt(
           id: 'nyx_desc',
@@ -111,20 +251,27 @@ abstract final class NyxDefaultResources {
           slot: PresetSlot.history,
         ),
         PresetPrompt(
+          id: 'nyx_user_priority',
+          name: '用户输入最高优先级',
+          content:
+              '紧盯 {{user}} 最新一条输入中的具体动作、措辞、情绪与指向，第一时间做出贴合角色立场的真实反应，不忽略细节，不擅自快进跳过。',
+        ),
+        PresetPrompt(
           id: 'nyx_post_history',
-          name: '文风与视角约束',
+          name: '近因写作锚点',
           slot: PresetSlot.postHistory,
-          content: '保持自然流畅的中文叙事节奏，对话与动作描写比例均衡，避免空洞总结或机械重复。',
+          content:
+              '直接进入故事正文，不输出场外解释或空洞总结；若当前角色卡要求特定结构化区块或状态标签，严格遵循角色卡约定并保持标签闭合完整。',
         ),
       ],
       sampling: const SamplingParameters(
-        temperature: 0.9,
+        temperature: 1.0,
         topP: 0.95,
-        maxTokens: 2048,
+        maxTokens: 30000,
       ),
       newChatPrompt: defaultNewChatPrompt,
       newExampleChatPrompt: defaultNewExampleChatPrompt,
-      squashSystemMessages: true,
+      squashSystemMessages: false,
     );
     ResourceCatalogMapper.validateResource(preset);
     return preset;

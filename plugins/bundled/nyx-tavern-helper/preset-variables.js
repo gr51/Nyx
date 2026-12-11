@@ -163,24 +163,15 @@ export function createPresetVariables() {
     if (selection.sessionId !== sessionId || selection.sessionRevision !== before.revision) fail('conflict');
     const scope = document == null ? null : await scopeDocument(document);
     if (requiredIdentity && (!scope || !sameIdentity(requiredIdentity, scope.identity))) fail('stale_context');
-    const [after, selected, selectedAfter] = await Promise.all([
-      context.document('conversation.snapshot'),
-      context.document('resources.currentPreset'),
-      context.document('resources.selection'),
-    ]);
-    if (snapshotSession(after) !== sessionId || after.revision !== before.revision) fail('conflict');
-    if (!sameSelection(document, selected)) fail('conflict');
-    if (object(selectedAfter).sessionId !== sessionId || selectedAfter.sessionRevision !== after.revision ||
-        selectedAfter.catalogRevision !== presetCatalogRevision) fail('conflict');
     check(context);
-    const variables = {...after.variables}, scopeRevisions = {...after.scopeRevisions}, scopeOwners = {...after.scopeOwners};
+    const variables = {...before.variables}, scopeRevisions = {...before.scopeRevisions}, scopeOwners = {...before.scopeOwners};
     delete variables.preset; delete scopeRevisions.preset; delete scopeOwners.preset;
     if (scope) {
       variables.preset = scope.values; scopeRevisions.preset = scope.revision;
       scopeOwners.preset = ownerId(scope.identity);
       pins.set(sessionId, {...scope.identity, presetCatalogRevision});
     } else pins.delete(sessionId);
-    return {...after, variables, scopeRevisions, scopeOwners, presetCatalogRevision};
+    return {...before, variables, scopeRevisions, scopeOwners, presetCatalogRevision};
   };
   const commit = async (context, args) => {
     check(context);

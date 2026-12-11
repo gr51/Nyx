@@ -4,18 +4,61 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 
-class PluginRuntimePanel extends StatelessWidget {
+class PluginRuntimePanel extends StatefulWidget {
   const PluginRuntimePanel({
     super.key,
     required this.runtime,
     this.height = 120,
+    this.loadingLabel = '正在加载插件',
+    this.failedLabel = '插件未能运行',
+    this.unreadyLabel = '插件界面尚未就绪',
   });
 
   final LocalPluginRuntime runtime;
   final double height;
+  final String loadingLabel;
+  final String failedLabel;
+  final String unreadyLabel;
+
+  @override
+  State<PluginRuntimePanel> createState() => _PluginRuntimePanelState();
+}
+
+class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
+  bool _autoStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureStarted();
+  }
+
+  @override
+  void didUpdateWidget(PluginRuntimePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.runtime, widget.runtime)) {
+      _autoStarted = false;
+      _ensureStarted();
+    }
+  }
+
+  void _ensureStarted() {
+    if (_autoStarted) return;
+    final runtime = widget.runtime;
+    if (runtime.state.value == PluginRuntimeState.detached &&
+        runtime.isCurrent()) {
+      _autoStarted = true;
+      unawaited(
+        runtime.surfaceCreationParams != null
+            ? runtime.reload()
+            : runtime.start(),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final runtime = widget.runtime;
     if (!runtime.configuration.capabilities.contains('ui.render')) {
       return const SizedBox.shrink();
     }
@@ -26,7 +69,8 @@ class PluginRuntimePanel extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final params = runtime.surfaceCreationParams;
-        final panelHeight = height.clamp(64, 320).toDouble();
+        final panelHeight = widget.height.clamp(64, 1600).toDouble();
+        final placeholderHeight = panelHeight.clamp(64, 240).toDouble();
         if (params != null && state == PluginRuntimeState.ready) {
           return SizedBox(
             height: panelHeight,
@@ -42,14 +86,14 @@ class PluginRuntimePanel extends StatelessWidget {
         final loading = state == PluginRuntimeState.loading;
         final failed = state == PluginRuntimeState.failed;
         final message = loading
-            ? '正在加载插件'
+            ? widget.loadingLabel
             : failed
-            ? '插件未能运行'
-            : '插件界面尚未就绪';
+            ? widget.failedLabel
+            : widget.unreadyLabel;
         return Semantics(
           liveRegion: true,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: panelHeight),
+            constraints: BoxConstraints(minHeight: placeholderHeight),
             child: ColoredBox(
               color: theme.colorScheme.surfaceContainerLow,
               child: Padding(

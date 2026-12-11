@@ -8,6 +8,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
+import androidx.core.view.WindowCompat
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -25,9 +34,8 @@ class MainActivity : FlutterActivity() {
     private var proxyChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            runCatching { WebView.enableSlowWholeDocumentDraw() }
-        }
+        installNativeCrashHandler(applicationContext)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { provider ->
                 // Flutter holds the same opaque, static portrait underneath.
@@ -37,6 +45,8 @@ class MainActivity : FlutterActivity() {
             }
         }
         super.onCreate(savedInstanceState)
+        app.nyx.nyx.sandbox.SandboxResources.initAssetManager(applicationContext.assets)
+        app.nyx.nyx.webview.NyxWebHostView.warmUp(applicationContext)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -125,6 +135,33 @@ class MainActivity : FlutterActivity() {
         const val WAIT_FOR_EXIT = "waitForExit"
         const val PROXY_CHANNEL = "app.nyx/network_proxy"
         const val GET_HTTP_PROXY = "getHttpProxy"
+        const val MAX_CRASH_LOG_BYTES = 64 * 1024
+        val crashHandlerInstalled = AtomicBoolean(false)
+
+        fun installNativeCrashHandler(appContext: Context) {
+            if (!crashHandlerInstalled.compareAndSet(false, true)) return
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                runCatching {
+                    val dir = File(appContext.filesDir, "diagnostics")
+                    if (!dir.exists()) dir.mkdirs()
+                    val file = File(dir, "android-crash-v1.log")
+                    val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }
+                    val trace = StringWriter().also { sw ->
+                        throwable.printStackTrace(PrintWriter(sw))
+                    }.toString()
+                    val entry = "=== [${fmt.format(Date())}] AndroidUncaught (${thread.name}) ===\n$trace\n"
+                    if (file.exists() && file.length() + entry.length > MAX_CRASH_LOG_BYTES) {
+                        file.writeText(entry, Charsets.UTF_8)
+                    } else {
+                        file.appendText(entry, Charsets.UTF_8)
+                    }
+                }
+                previous?.uncaughtException(thread, throwable)
+            }
+        }
     }
 }
 

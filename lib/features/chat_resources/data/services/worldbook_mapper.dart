@@ -50,6 +50,137 @@ abstract final class WorldbookMapper {
   static Worldbook decode(Object? value) =>
       _book(value, (entry) => _entry(entry, 10), version: 10);
 
+  /// 读取原生卡内嵌世界书：完整兼容 v10 持久化格式，并允许省略 `source`、`compatibility`
+  /// 及可选高级字段，缺失项按 [WorldbookEntry] 构造器默认值补齐。
+  static Worldbook decodeEmbedded(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        !value.keys.every(const {'id', 'name', 'revision', 'source', 'entries'}.contains)) {
+      throw const FormatException();
+    }
+    final rawEntries = jsonList(value, 'entries');
+    return Worldbook(
+      id: jsonString(value, 'id'),
+      name: jsonString(value, 'name'),
+      revision: jsonInt(value, 'revision'),
+      source: value.containsKey('source')
+          ? WorldbookCompatibilityMapper.decodeSource(value['source'])
+          : null,
+      entries: [
+        for (var index = 0; index < rawEntries.length; index++)
+          _embeddedEntry(rawEntries[index], index),
+      ],
+    );
+  }
+
+  static const _embeddedEntryKeys = {
+    'id',
+    'compatibility',
+    'name',
+    'keys',
+    'secondaryKeys',
+    'logic',
+    'content',
+    'constant',
+    'enabled',
+    'order',
+    'position',
+    'depth',
+    'role',
+    'probability',
+    'caseSensitive',
+    'matchWholeWords',
+    'scanDepth',
+    'excludeRecursion',
+    'preventRecursion',
+    'delayUntilRecursion',
+    'sticky',
+    'cooldown',
+    'delay',
+    'ignoreBudget',
+    'group',
+    'groupOverride',
+    'groupWeight',
+  };
+
+  static WorldbookEntry _embeddedEntry(Object? value, int index) {
+    if (value is! Map<String, dynamic> ||
+        !value.keys.every(_embeddedEntryKeys.contains)) {
+      throw const FormatException();
+    }
+    final rawId = value.containsKey('id') ? jsonString(value, 'id') : '';
+    return WorldbookEntry(
+      id: rawId.isEmpty ? 'entry-$index' : rawId,
+      compatibility: value['compatibility'] == null
+          ? const WorldbookEntryCompatibility.none()
+          : WorldbookCompatibilityMapper.decode(value['compatibility']),
+      name: value.containsKey('name') ? jsonString(value, 'name') : '',
+      keys: value.containsKey('keys') ? jsonStrings(value, 'keys') : const [],
+      secondaryKeys: value.containsKey('secondaryKeys')
+          ? jsonStrings(value, 'secondaryKeys')
+          : const [],
+      logic: value.containsKey('logic')
+          ? jsonEnum(WorldbookKeyLogic.values, value, 'logic')
+          : WorldbookKeyLogic.andAny,
+      content: value.containsKey('content') ? jsonString(value, 'content') : '',
+      constant: value.containsKey('constant')
+          ? jsonBool(value, 'constant')
+          : false,
+      enabled: value.containsKey('enabled') ? jsonBool(value, 'enabled') : true,
+      order: value.containsKey('order')
+          ? jsonInt(value, 'order')
+          : WorldbookEntry.defaultOrder,
+      position: value.containsKey('position')
+          ? jsonEnum(WorldbookPosition.values, value, 'position')
+          : WorldbookPosition.beforeCharacter,
+      depth: value.containsKey('depth')
+          ? jsonInt(value, 'depth')
+          : WorldbookEntry.defaultDepth,
+      role: value.containsKey('role')
+          ? jsonEnum(PromptRole.values, value, 'role')
+          : PromptRole.system,
+      probability: value.containsKey('probability')
+          ? jsonInt(value, 'probability')
+          : 100,
+      caseSensitive: value.containsKey('caseSensitive')
+          ? jsonOptional<bool>(value, 'caseSensitive')
+          : null,
+      matchWholeWords: value.containsKey('matchWholeWords')
+          ? jsonOptional<bool>(value, 'matchWholeWords')
+          : null,
+      scanDepth: value.containsKey('scanDepth')
+          ? jsonOptional<int>(value, 'scanDepth')
+          : null,
+      excludeRecursion: value.containsKey('excludeRecursion')
+          ? jsonBool(value, 'excludeRecursion')
+          : false,
+      preventRecursion: value.containsKey('preventRecursion')
+          ? jsonBool(value, 'preventRecursion')
+          : false,
+      delayUntilRecursion: value.containsKey('delayUntilRecursion')
+          ? jsonBool(value, 'delayUntilRecursion')
+          : false,
+      sticky: value.containsKey('sticky')
+          ? jsonOptional<int>(value, 'sticky')
+          : null,
+      cooldown: value.containsKey('cooldown')
+          ? jsonOptional<int>(value, 'cooldown')
+          : null,
+      delay: value.containsKey('delay')
+          ? jsonOptional<int>(value, 'delay')
+          : null,
+      ignoreBudget: value.containsKey('ignoreBudget')
+          ? jsonBool(value, 'ignoreBudget')
+          : false,
+      group: value.containsKey('group') ? jsonString(value, 'group') : '',
+      groupOverride: value.containsKey('groupOverride')
+          ? jsonBool(value, 'groupOverride')
+          : false,
+      groupWeight: value.containsKey('groupWeight')
+          ? jsonInt(value, 'groupWeight')
+          : WorldbookEntry.defaultGroupWeight,
+    );
+  }
+
   /// Catalog v4–v6 has the full entry projection without timing fields.
   static Worldbook decodeV6(Object? value) =>
       _book(value, (entry) => _entry(entry, 6));

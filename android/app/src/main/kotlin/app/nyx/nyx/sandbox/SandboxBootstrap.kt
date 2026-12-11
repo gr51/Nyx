@@ -194,7 +194,7 @@ ${compatibilityScriptHost}
   window.addEventListener('scroll', onScroll, {passive: true});
   // 父 surface 上由作者挂载的模态面板可能拥有独立滚动区；变化后重新报告给 Flutter，
   // 让卡片手势交给 WebView，而不是被外层聊天列表抢走。
-  let visibleTop = 0, visibleHeight = viewport, parentScroll = false, floatingDockHeight = 0;
+  let visibleTop = 0, visibleHeight = viewport, parentScroll = false, floatingDockHeight = 0, overlayOpen = false;
   const overlayFrames = new WeakSet(), floatingControls = new WeakMap();
   const insideOverlay = node => {
     for (let current = node; current && current !== document.body; current = current.parentElement) {
@@ -224,7 +224,8 @@ ${compatibilityScriptHost}
       if (insideOverlay(node) || node.getAttribute('aria-hidden') === 'true') continue;
       const style = getComputedStyle(node), rect = node.getBoundingClientRect();
       if (style.position !== 'fixed' || style.display === 'none' || style.visibility === 'hidden' ||
-          !rect.width || !rect.height || rect.width > innerWidth * 0.6 || rect.height > visibleHeight * 0.25) continue;
+          !rect.width || !rect.height || rect.width > innerWidth * 0.6 ||
+          rect.height > Math.max(visibleHeight, viewport, 320) * 0.25) continue;
       let saved = floatingControls.get(node);
       // 独立 translate 不覆盖作者的 transform 动画、拖拽 top/left 或 CSS 定位规则。
       if (!saved) {
@@ -236,7 +237,7 @@ ${compatibilityScriptHost}
       }
       dockItems.push({node, rect, saved});
     }
-    const nextDockHeight = dockItems.length && contentBottom > 0
+    const nextDockHeight = dockItems.length
       ? Math.ceil(Math.max(...dockItems.map(item => item.rect.height))) + 16
       : 0;
     if (nextDockHeight !== floatingDockHeight) {
@@ -275,8 +276,12 @@ ${compatibilityScriptHost}
     }
   };
   const fitSurfaceOverlays = bounds => {
-    if (!scriptsEnabled || !bounds || !Number.isFinite(bounds.width) || bounds.width <= 0 ||
-        !Number.isFinite(bounds.top) || !Number.isFinite(bounds.height) || bounds.height <= 0) return;
+    if (!scriptsEnabled) return;
+    if (!bounds || !Number.isFinite(bounds.width) || bounds.width <= 0 ||
+        !Number.isFinite(bounds.top) || !Number.isFinite(bounds.height) || bounds.height <= 0) {
+      fitFloatingControls();
+      return;
+    }
     const ratio = innerWidth / bounds.width;
     const top = Math.max(0, bounds.top * ratio), height = Math.max(1, bounds.height * ratio);
     visibleTop = top; visibleHeight = height;
@@ -286,22 +291,35 @@ ${compatibilityScriptHost}
     };
     // 作者常用零高度静态容器包住 fixed 面板；只检查父页直属节点会漏掉其标题与关闭按钮。
     // 不进入宿主消息帧，且每次最多测量 256 个作者节点，避免把长正文扫描引入状态轮询。
-    const candidates = [];
-    for (const root of topLevelNodes()) {
-      if (shellNodes.has(root) || root === shellRoot || root.contains(shellRoot)) continue;
-      candidates.push(root);
-      for (const child of root.querySelectorAll('*')) {
+    const candidates = [], seenOverlay = new Set();
+    const roots = topLevelNodes().filter(root => !shellNodes.has(root) && root !== shellRoot && !root.contains(shellRoot));
+    for (const root of roots) {
+      if (candidates.length >= 256) break;
+      seenOverlay.add(root); candidates.push(root);
+    }
+    for (const root of roots) {
+      for (const child of Array.from(root.children || [])) {
         if (candidates.length >= 256) break;
-        candidates.push(child);
+        if (!seenOverlay.has(child)) { seenOverlay.add(child); candidates.push(child); }
       }
       if (candidates.length >= 256) break;
     }
+    for (const root of roots) {
+      for (const child of root.querySelectorAll('*')) {
+        if (candidates.length >= 256) break;
+        if (!seenOverlay.has(child)) { seenOverlay.add(child); candidates.push(child); }
+      }
+      if (candidates.length >= 256) break;
+    }
+    let nextOverlayOpen = false;
     for (const node of candidates) {
       const style = getComputedStyle(node), rect = node.getBoundingClientRect();
       if (style.display === 'none' || style.visibility === 'hidden' || style.position !== 'fixed' ||
+          parseFloat(style.opacity) <= 0.01 || style.pointerEvents === 'none' ||
           !rect.width || !rect.height) continue;
       if (!overlayFrames.has(node) && (rect.width < innerWidth * 0.6 || rect.height < height * 0.6)) continue;
       overlayFrames.add(node);
+      nextOverlayOpen = true;
       // 平台视图随聊天列表裁剪；作者挂到父页的全屏弹层只使用屏幕上真正可见的片段。
       set(node, 'top', top + 'px'); set(node, 'bottom', 'auto');
       set(node, 'height', height + 'px'); set(node, 'max-height', height + 'px');
@@ -312,6 +330,10 @@ ${compatibilityScriptHost}
           if (value !== next) child.style.setProperty(name, next, child.style.getPropertyPriority(name));
         }
       }
+    }
+    if (nextOverlayOpen !== overlayOpen) {
+      overlayOpen = nextOverlayOpen;
+      dirty = true;
     }
     fitFloatingControls();
   };
@@ -375,12 +397,18 @@ ${compatibilityScriptHost}
       }
       if (!Number.isFinite(natural)) return null;
       // 定位壳使用稳定的宿主视口，不把它随 iframe 变化的 bottom/vh 再反馈成帧高。
-      const height = positionedRoot ? viewport : Math.max(1, Math.min(32768, natural));
-      const rootScroll = positionedRoot || natural > 32768;
+      const maxInline = 1200;
+      const height = positionedRoot ? viewport : Math.max(1, Math.min(maxInline, natural));
+      const rootScroll = positionedRoot || natural > maxInline;
       if (slot.rootScroll !== rootScroll) {
+        html.style.setProperty('height', rootScroll ? '100%' : 'auto', 'important');
         html.style.setProperty('overflow-y', rootScroll ? 'auto' : 'hidden', 'important');
         body.style.setProperty('overflow', rootScroll ? 'visible' : 'hidden', 'important');
         slot.rootScroll = rootScroll;
+      }
+      if (slot.interactiveScroll !== rootScroll) {
+        slot.interactiveScroll = rootScroll;
+        dirty = true;
       }
       if (natural > height || html.scrollWidth > slot.frame.clientWidth + 2)
         issue(slot, 'layout_overflow');
@@ -750,8 +778,12 @@ ${compatibilityBackgroundHost}
             ? {reloadMount: slot.mount} : {})
         })) : null;
         for (const slot of slots.values()) if (slot.reloadRequested) slot.reloadReported = true;
+        const overlayTargetHeight = Math.min(720, Math.round(Math.max(viewport, screen.availHeight || 0, 640) * 0.72));
+        const dockHeight = lastVisibleId == null
+          ? (overlayOpen ? Math.max(floatingDockHeight, overlayTargetHeight) : floatingDockHeight)
+          : 0;
         dirty = false;
-        return {revision, frames, action};
+        return {revision, frames, dockHeight, action};
       }
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);

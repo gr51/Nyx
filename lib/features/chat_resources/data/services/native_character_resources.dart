@@ -4,13 +4,30 @@ import 'dart:typed_data';
 import 'package:nyx/features/library/data/services/nyxcard_document_codec.dart';
 
 import '../../domain/models/character_resource_adoption.dart';
+import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/services/character_regex.dart';
 import '../../domain/services/character_worldbook.dart';
 import 'regex_rule_mapper.dart';
+import 'regex_script_source_codec.dart';
 import 'resource_catalog_mapper.dart';
 import 'resource_catalog_work.dart';
 import 'worldbook_mapper.dart';
+
+/// 兼容早期导入器把角色附带正则默认写成关闭的历史数据；仅修复未手动改过的规则。
+bool shouldRestoreScopedRegexEnabled(RegexRule rule) {
+  if (rule.scriptType != RegexScriptType.scoped ||
+      rule.enabled ||
+      rule.revision != 0 ||
+      rule.scriptSource == null) {
+    return false;
+  }
+  try {
+    return readRegexScriptSource(rule.scriptSource!)['disabled'] != true;
+  } catch (_) {
+    return false;
+  }
+}
 
 typedef NativeCharacterResources = ({
   List<CatalogResource> resources,
@@ -53,7 +70,7 @@ NativeCharacterResources _decode(Uint8List bytes, String characterId) {
       if (id == null || rawBook is! Map<String, Object?>) {
         throw const FormatException();
       }
-      final book = WorldbookMapper.decode({
+      final book = WorldbookMapper.decodeEmbedded({
         ...rawBook,
         'id': id,
         'revision': 0,
@@ -76,11 +93,14 @@ NativeCharacterResources _decode(Uint8List bytes, String characterId) {
           if (raw is! Map<String, Object?> || id == null) {
             throw const FormatException();
           }
-          final rule = RegexRuleMapper.decode({
+          var rule = RegexRuleMapper.decode({
             ...raw,
             'id': id,
             'revision': 0,
           });
+          if (shouldRestoreScopedRegexEnabled(rule)) {
+            rule = rule.copyWith(enabled: true);
+          }
           ResourceCatalogMapper.validateResource(rule);
           resources.add(rule);
         } catch (_) {

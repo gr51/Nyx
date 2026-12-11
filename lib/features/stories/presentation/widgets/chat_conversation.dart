@@ -693,14 +693,20 @@ class _ChatConversationState extends State<ChatConversation> {
                   ),
             ],
           ),
-          PluginSessionLayers(
-            markdown: (context, text) => ChatMarkdownBody(text),
-          ),
-          // 页头右上角已有会话侧栏入口；插件浮层从页头下方开始，避免遮挡。
+          // 页头右上角已有会话侧栏入口；插件会话层与浮层共用同一纵向列，避免相互遮挡。
           PositionedDirectional(
             top: MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
             end: 8,
-            child: const PluginSlotHost(slot: PluginSlotId.chatOverlay),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PluginSessionLayers(
+                  markdown: (context, text) => ChatMarkdownBody(text),
+                ),
+                const PluginSlotHost(slot: PluginSlotId.chatOverlay),
+              ],
+            ),
           ),
         ],
       );

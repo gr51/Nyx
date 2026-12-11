@@ -151,11 +151,12 @@ final class _PatchSyntax {
       throw const FormatException('Patch payload limit exceeded');
     }
     final text = source.trim();
-    if (text.startsWith('[') || text.startsWith('{')) {
+    final jsonPayload = _extractJsonPatchPayload(text);
+    if (jsonPayload != null) {
       if (jsonOperations.isEmpty) {
         throw const FormatException('JSON patch syntax not declared');
       }
-      final decoded = _syntaxJson(text);
+      final decoded = _syntaxJson(jsonPayload);
       final Object? rows = decoded is List
           ? decoded
           : decoded is Map<String, Object?> && decoded['op'] is String
@@ -178,6 +179,22 @@ final class _PatchSyntax {
       for (final call in grammar.calls(text, skipMarkup: skipMarkup))
         _SyntaxPatch(call.operation, call.path, call.value),
     ];
+  }
+
+  static final _jsonPatchTag = RegExp(
+    r'<(?:jsonpatch|json_patch)\b[^>]*>([\s\S]*?)</(?:jsonpatch|json_patch)\s*>',
+    caseSensitive: false,
+  );
+
+  String? _extractJsonPatchPayload(String text) {
+    if (text.startsWith('[') || text.startsWith('{')) return text;
+    if (jsonOperations.isEmpty) return null;
+    final match = _jsonPatchTag.firstMatch(text);
+    final inner = match?.group(1)?.trim();
+    if (inner != null && (inner.startsWith('[') || inner.startsWith('{'))) {
+      return inner;
+    }
+    return null;
   }
 
   _SyntaxPatch _jsonPatch(Object? value) {

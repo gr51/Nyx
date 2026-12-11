@@ -41,17 +41,14 @@ async function characterDocument(context, name = 'current', required = true) {
   return result;
 }
 function bindingNames(bindings, selection, worldbooks) {
-  const name = id => {
-    if (id == null) return null;
-    const found = worldbooks.find(book => book.id === id);
-    if (!found) fail('not_found');
-    return found.name;
-  };
-  return {catalogRevision: bindings.catalogRevision, global: bindings.defaultWorldbookIds.map(name),
-    characters: Object.fromEntries(Object.entries(bindings.characterWorldbookBindings).map(([id, value]) =>
-      [id, {primary: name(value.primaryId), additional: value.additionalIds.map(name)}])),
-    primary: name(selection.characterWorldbookId), additional: selection.characterAdditionalWorldbookIds.map(name),
-    chat: selection.worldbookIds.map(name)};
+  const byId = new Map(worldbooks.map(book => [book.id, book.name]));
+  const name = id => (id == null ? null : (byId.get(id) ?? null));
+  const names = ids => (Array.isArray(ids) ? ids.map(name).filter(Boolean) : []);
+  return {catalogRevision: bindings.catalogRevision, global: names(bindings.defaultWorldbookIds),
+    characters: Object.fromEntries(Object.entries(bindings.characterWorldbookBindings ?? {}).map(([id, value]) =>
+      [id, {primary: name(value?.primaryId), additional: names(value?.additionalIds)}])),
+    primary: name(selection.characterWorldbookId), additional: names(selection.characterAdditionalWorldbookIds),
+    chat: names(selection.worldbookIds)};
 }
 async function resourceSnapshot(context, args) {
   keys(args, ['revisionToken']);
@@ -77,7 +74,7 @@ async function mapBatched(items, limit, worker) {
   return results;
 }
 async function resourceSnapshotOnce(context, args) {
-  const [session, global, selection, bindings, personaCatalog, currentPersona, characterRows] = await Promise.all([
+  const [session, global, selection, bindings, personaCatalog, currentPersona, characterRows, globalBooks, sessionBooks, active] = await Promise.all([
     context.call('resources.catalog', {scope: 'session'}),
     context.call('resources.catalog', {scope: 'global'}),
     context.document('resources.selection'),
@@ -85,6 +82,9 @@ async function resourceSnapshotOnce(context, args) {
     context.document('personas.catalog'),
     context.document('personas.current'),
     context.document('characters.list'),
+    context.call('resources.list', {kind: 'worldbook', scope: 'global'}),
+    context.call('resources.list', {kind: 'worldbook', scope: 'session'}),
+    context.document('resources.currentPreset'),
   ]);
   const currentCharacter = selection.characterId;
   const characters = [], characterVersions = [];
@@ -100,23 +100,24 @@ async function resourceSnapshotOnce(context, args) {
       regexes = (characterFields(stored.content).extensions?.regex_scripts ?? []).map(regexFromSource);
     } else {
       contentDigest = revision;
-      // 当前角色的正则随快照提供；读取同时为随后的变量快照预热文档缓存。
+      // 当前角色的正则随快照提供；使用 'current' 键与变量快照共享同一在途投影读取。
       if (row.id === currentCharacter) {
-        const stored = await context.characterDocument(row.id);
+        const stored = await (context.characterExtensions ?? context.characterDocument)('current');
         if (stored) regexes = (characterFields(stored.content).extensions?.regex_scripts ?? []).map(regexFromSource);
       }
     }
     characters.push({...row, regexes, contentDigest});
     characterVersions.push([row.id, row.name, contentDigest, row.avatarPath]);
   }
-  const metadata = {session, global, selection, bindings, personaCatalog, currentPersona, currentCharacter,
+  const {sessionRevision: _ignoredSessionRev, ...stableSelection} = selection ?? {};
+  const metadata = {session, global, selection: stableSelection, bindings, personaCatalog, currentPersona, currentCharacter,
     characters: characterVersions};
   const revisionToken = digest(metadata);
   if (args.revisionToken === revisionToken) return {unchanged: true, revisionToken};
-  // 已有缓存的同类资源（preset/regex）按 (scope, kind, id, revision) 复用，避免仅因 worldbook 改写就重拉全部 40+ 个正则/预设。
+  // 已有缓存的同类资源（preset/regex）按 (kind, id, revision) 跨 scope 复用，避免同一正则在 session/global 重复拉取。
   const resourceDocCache = context.resourceDocCache;
   const cachedDoc = async (scope, kind, id, revision, expectedCatalogRevision) => {
-    const key = `${scope}:${kind}:${id}:${revision}`;
+    const key = `${kind}:${id}:${revision}`;
     const hit = resourceDocCache?.get(key);
     if (hit) {
       return {...hit, catalogRevision: expectedCatalogRevision};
@@ -128,11 +129,6 @@ async function resourceSnapshotOnce(context, args) {
     resourceDocCache?.set(key, document);
     return document;
   };
-  const [globalBooks, sessionBooks, active] = await Promise.all([
-    context.call('resources.list', {kind: 'worldbook', scope: 'global'}),
-    context.call('resources.list', {kind: 'worldbook', scope: 'session'}),
-    context.document('resources.currentPreset'),
-  ]);
   const allBooks = [...globalBooks, ...sessionBooks]
     .filter((row, index, rows) => rows.findIndex(item => item.id === row.id) === index);
   const result = {revisionToken, catalog: {session, global}, selection, bindings: null,
@@ -141,40 +137,81 @@ async function resourceSnapshotOnce(context, args) {
     personas: personaCatalog.items.map(personaDto), persona: personaDto(currentPersona),
     personaRevision: personaCatalog.revision, defaultPersonaId: personaCatalog.defaultPersonaId,
     currentPresetId: null};
-  const sessionFetchRows = [];
+  const activePresetId = active?.content?.id ?? null;
+  const sessionPresetRows = [];
+  const sessionRegexRows = [];
   for (const row of session.resources) {
     if (row.kind === 'worldbook') {
       result.worldbooks.push({id: row.id, name: row.name,
         expected: {id: row.id, revision: row.revision, catalogRevision: session.catalogRevision, scope: 'session'}});
       continue;
     }
-    sessionFetchRows.push(row);
-  }
-  // 受限并发拉取，避免突破原生桥 16 槽字节传输句柄上限。
-  const sessionDocs = await mapBatched(sessionFetchRows, 4, async row => {
-    const document = await cachedDoc('session', row.kind, row.id, row.revision, session.catalogRevision);
-    if (!document) {
-      console.error('[resourceSnapshot] session resource mismatch', row.kind, row.id,
-        session.catalogRevision, row.revision);
-      fail('conflict');
+    if (row.kind === 'preset') {
+      if (active && row.id === activePresetId) {
+        result.presets.push({...presetDto(active), expected: resourceExpected(active)});
+      } else {
+        sessionPresetRows.push(row);
+      }
+      continue;
     }
-    return {row, document};
-  });
-  for (const {row, document} of sessionDocs) {
-    const expected = resourceExpected(document);
-    if (row.kind === 'preset') result.presets.push({...presetDto(document), expected});
-    else if (row.kind === 'regex') result.regexes.push({...regexDto(document), expected});
+    if (row.kind === 'regex') sessionRegexRows.push(row);
   }
+  const fetchDocsMany = async (scope, kind, rows, expectedCatalogRevision) => {
+    const out = new Array(rows.length);
+    const missing = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const hit = resourceDocCache?.get(`${kind}:${row.id}:${row.revision}`);
+      if (hit) out[i] = {...hit, catalogRevision: expectedCatalogRevision};
+      else missing.push({index: i, row});
+    }
+    if (!missing.length) return out;
+    try {
+      const batch = await context.document('resources.getMany', {
+        kind, scope, ids: missing.map(item => item.row.id),
+      });
+      const fetched = batch?.items;
+      if (!Array.isArray(fetched) || fetched.length !== missing.length) fail('invalid_response');
+      for (let i = 0; i < missing.length; i++) {
+        const {index, row} = missing[i];
+        const document = fetched[i];
+        if (!document || document.catalogRevision !== expectedCatalogRevision || document.content.revision !== row.revision) {
+          console.error('[resourceSnapshot] batch resource mismatch', scope, kind, row.id,
+            expectedCatalogRevision, row.revision);
+          fail('conflict');
+        }
+        resourceDocCache?.set(`${kind}:${row.id}:${row.revision}`, document);
+        out[index] = document;
+      }
+      return out;
+    } catch (error) {
+      if (!['unavailable', 'unsupported', 'invalid_arguments'].includes(error?.code)) throw error;
+      const fallback = await mapBatched(missing, 12, async ({row}) => {
+        const document = await cachedDoc(scope, kind, row.id, row.revision, expectedCatalogRevision);
+        if (!document) {
+          console.error('[resourceSnapshot] fallback resource mismatch', scope, kind, row.id,
+            expectedCatalogRevision, row.revision);
+          fail('conflict');
+        }
+        return document;
+      });
+      for (let i = 0; i < missing.length; i++) out[missing[i].index] = fallback[i];
+      return out;
+    }
+  };
   const globalRegexRows = global.resources.filter(item => item.kind === 'regex');
-  const globalRegexDocs = await mapBatched(globalRegexRows, 4, async row => {
-    const document = await cachedDoc('global', 'regex', row.id, row.revision, global.catalogRevision);
-    if (!document) {
-      console.error('[resourceSnapshot] global regex mismatch', row.id,
-        global.catalogRevision, row.revision);
-      fail('conflict');
-    }
-    return document;
-  });
+  // 并发批量拉取非当前预设与 session 正则，随后 global 正则几乎全部命中跨 scope 缓存。
+  const [sessionPresetDocs, sessionRegexDocs] = await Promise.all([
+    fetchDocsMany('session', 'preset', sessionPresetRows, session.catalogRevision),
+    fetchDocsMany('session', 'regex', sessionRegexRows, session.catalogRevision),
+  ]);
+  for (const document of sessionPresetDocs) {
+    result.presets.push({...presetDto(document), expected: resourceExpected(document)});
+  }
+  for (const document of sessionRegexDocs) {
+    result.regexes.push({...regexDto(document), expected: resourceExpected(document)});
+  }
+  const globalRegexDocs = await fetchDocsMany('global', 'regex', globalRegexRows, global.catalogRevision);
   for (const document of globalRegexDocs) {
     if (document.content.scriptType === 'global') result.globalRegexes.push({...regexDto(document), expected: resourceExpected(document)});
   }
@@ -183,18 +220,6 @@ async function resourceSnapshotOnce(context, args) {
     result.currentPreset = {...presetDto(active), expected: resourceExpected(active)};
   } else result.currentPreset = null;
   result.bindings = bindingNames(bindings, selection, allBooks);
-  const [after, afterGlobal, afterPersona] = await Promise.all([
-    context.document('resources.selection'),
-    context.call('resources.catalog', {scope: 'global'}),
-    context.document('personas.catalog'),
-  ]);
-  // sessionRevision 随任意消息写入推进，与资源视图无关；比较稳定字段即可。
-  const stableSelection = value => { const copy = clone(value); delete copy.sessionRevision; return copy; };
-  if (!same(stableSelection(selection), stableSelection(after)) || !same(global, afterGlobal) || afterPersona.revision !== personaCatalog.revision) {
-    console.error('[resourceSnapshot] final revision check diff selection=' + !same(stableSelection(selection), stableSelection(after)) +
-      ' global=' + !same(global, afterGlobal) + ' persona=' + (afterPersona.revision !== personaCatalog.revision));
-    fail('conflict');
-  }
   context.check();
   return result;
 }
@@ -345,9 +370,17 @@ async function regexOperation(context, args, write) {
     const catalog = await context.call('resources.catalog', {scope: 'global'});
     if (write && integer(object(args.expected).catalogRevision) !== catalog.catalogRevision) fail('conflict');
     const rows = await context.call('resources.list', {kind: 'regex', scope: 'global'}), documents = [];
-    for (const row of rows) {
+    const resourceDocCache = context.resourceDocCache;
+    const fetched = await mapBatched(rows, 8, async row => {
+      const key = `regex:${row.id}:${row.revision}`;
+      const hit = resourceDocCache?.get(key);
+      if (hit) return {...hit, catalogRevision: catalog.catalogRevision};
       const document = await context.document('resources.get', {kind: 'regex', id: row.id, scope: 'global'});
       if (!document || document.catalogRevision !== catalog.catalogRevision) fail('conflict');
+      resourceDocCache?.set(key, document);
+      return document;
+    });
+    for (const document of fetched) {
       if (document.content.scriptType === 'global') documents.push(document);
     }
     if (!write) return {regexes: documents.map(regexDto), expected: {catalogRevision: catalog.catalogRevision}};

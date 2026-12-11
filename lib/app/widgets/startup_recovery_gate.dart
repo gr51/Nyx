@@ -54,18 +54,25 @@ class _RecoveryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final overlay = SystemUiOverlayStyle.dark.copyWith(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: Colors.transparent,
-    );
+    final dark =
+        MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark;
+    final overlay = (dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark)
+        .copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+        );
     return MaterialApp(
       title: 'Nyx',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.light(),
+      theme: dark ? ThemeData.dark() : ThemeData.light(),
       home: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlay,
         child: Scaffold(
-          backgroundColor: NyxBasePalette.paperInkBg,
+          backgroundColor: dark
+              ? NyxBasePalette.darkStarBg
+              : NyxBasePalette.paperInkBg,
           body: onRetry == null
               ? Stack(
                   fit: StackFit.expand,

@@ -2,6 +2,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/appearance/domain/models/background_image.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_controls.dart';
@@ -90,77 +92,73 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
             ),
           ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('会话外观'),
-        actions: [
-          TextButton(
-            onPressed: enabled && overrides != null
-                ? () => widget.onChanged(null)
-                : null,
-            child: const Text('恢复全局'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: AppearanceStickyPreviewLayout(
-          preview: const AppearancePreview(),
-          headerExtra: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: nyx.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: nyx.border.withValues(alpha: 0.65),
-                    width: 0.7,
-                  ),
-                ),
-                child: SwitchListTile(
-                  key: const Key('chat-appearance-session-only'),
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '仅此会话',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  value: overrides != null,
-                  // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
-                  onChanged: enabled
-                      ? (value) => widget.onChanged(
-                          value ? const ChatAppearanceOverrides.empty() : null,
-                        )
-                      : null,
-                ),
-              ),
-              NyxSegmentedControl<_ChatAppearanceTab>(
-                compact: true,
-                segments: const [
-                  NyxSegment(value: _ChatAppearanceTab.theme, label: '主题'),
-                  NyxSegment(value: _ChatAppearanceTab.canvas, label: '画布'),
-                  NyxSegment(value: _ChatAppearanceTab.bubble, label: '气泡'),
-                  NyxSegment(
-                    value: _ChatAppearanceTab.typography,
-                    label: '字体',
-                  ),
-                ],
-                selected: _tab,
-                onChanged: (next) => setState(() => _tab = next),
-              ),
-            ],
-          ),
-          children: [...bodyItems, ?widget.saveStatus],
+    return NyxPageScaffold(
+      title: '会话外观',
+      actions: [
+        NyxAppBarTextAction(
+          label: '恢复全局',
+          endPadding: 8,
+          onPressed: enabled && overrides != null
+              ? () => widget.onChanged(null)
+              : null,
         ),
+      ],
+      body: AppearanceStickyPreviewLayout(
+        preview: const AppearancePreview(),
+        headerExtra: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: nyx.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: nyx.border.withValues(alpha: 0.65),
+                  width: 0.7,
+                ),
+              ),
+              child: SwitchListTile(
+                key: const Key('chat-appearance-session-only'),
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '仅此会话',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                value: overrides != null,
+                // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
+                onChanged: enabled
+                    ? (value) => widget.onChanged(
+                        value ? const ChatAppearanceOverrides.empty() : null,
+                      )
+                    : null,
+              ),
+            ),
+            NyxSegmentedControl<_ChatAppearanceTab>(
+              compact: true,
+              segments: const [
+                NyxSegment(value: _ChatAppearanceTab.theme, label: '主题'),
+                NyxSegment(value: _ChatAppearanceTab.canvas, label: '画布'),
+                NyxSegment(value: _ChatAppearanceTab.bubble, label: '气泡'),
+                NyxSegment(
+                  value: _ChatAppearanceTab.typography,
+                  label: '字体',
+                ),
+              ],
+              selected: _tab,
+              onChanged: (next) => setState(() => _tab = next),
+            ),
+          ],
+        ),
+        children: [...bodyItems, ?widget.saveStatus],
       ),
     );
   }

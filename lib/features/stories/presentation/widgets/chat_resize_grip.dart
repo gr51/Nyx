@@ -9,6 +9,7 @@ class ChatResizeGrip extends StatefulWidget {
     required this.value,
     required this.onChanged,
     required this.label,
+    this.onReset,
     this.currentHeight,
     this.minimum = 56,
     this.maximum,
@@ -18,6 +19,7 @@ class ChatResizeGrip extends StatefulWidget {
   final double? value;
   final ValueChanged<double> onChanged;
   final String label;
+  final VoidCallback? onReset;
   final double? Function()? currentHeight;
   final double minimum;
   final double? maximum;
@@ -78,6 +80,7 @@ class _ChatResizeGripState extends State<ChatResizeGrip> {
           cursor: SystemMouseCursors.resizeUpDown,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onDoubleTap: widget.onReset,
             onVerticalDragStart: (_) => _start(),
             onVerticalDragUpdate: (details) {
               if (_startHeight case final start?) {

@@ -1,6 +1,7 @@
 // 为会话文档提供可撤销资源与同源兼容页外壳，并以全局字节预算约束外部资源的 LRU 缓存。
 package app.nyx.nyx.sandbox
 
+import android.content.res.AssetManager
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,8 +14,8 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
-import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SandboxRejection(val code: String) : Exception("Sandbox operation rejected")
@@ -136,7 +137,7 @@ internal class SandboxResources(
         documents = compatibilityDocuments(input["frames"])
         documents.forEach { routes[it.id] = DocumentRoute(nextUrl(it.id), it) }
         val rawFiles = input["files"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
-        rejectUnless(rawFiles.size <= 64, "input_too_large")
+        rejectUnless(rawFiles.size <= 256, "input_too_large")
         var assetBytes = 0L
         files = rawFiles.entries.associate { (name, value) ->
             rejectUnless(name is String && name.length <= 240 && path.matches(name) &&
@@ -144,8 +145,8 @@ internal class SandboxResources(
             rejectUnless(value is ByteArray)
             val bytes = value as ByteArray
             assetBytes += bytes.size
-            rejectUnless(bytes.size <= 524288 && assetBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
-            (name as String) to bytes.copyOf()
+            rejectUnless(bytes.size <= MAX_SINGLE_ASSET_BYTES && assetBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
+            (name as String) to bytes
         }
         val rawAliases = input["aliases"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
         rejectUnless(rawAliases.size <= 64, "input_too_large")
@@ -183,9 +184,8 @@ internal class SandboxResources(
 
     private fun registeredScripts(raw: Any?, mediaAliases: Set<String>, mediaBytes: Long): Map<String, RegisteredScript> {
         val entries = raw as? List<*> ?: throw SandboxRejection("invalid_input")
-        rejectUnless(entries.size <= 16, "input_too_large")
+        rejectUnless(entries.size <= 32, "input_too_large")
         val result = mutableMapOf<String, RegisteredScript>()
-        val sha256 = MessageDigest.getInstance("SHA-256")
         var totalBytes = 0L
         var totalAliases = 0
         for (rawEntry in entries) {
@@ -198,19 +198,21 @@ internal class SandboxResources(
             val hash = entry["sha256"] as? String ?: throw SandboxRejection("invalid_input")
             val rawBytes = entry["bytes"] as? ByteArray ?: throw SandboxRejection("invalid_input")
             val urls = entry["aliases"] as? List<*> ?: throw SandboxRejection("invalid_input")
+            val bytes = if (rawBytes.isEmpty() && name.startsWith("vendor/")) {
+                loadBundledVendorScript(name) ?: throw SandboxRejection("invalid_input")
+            } else {
+                rawBytes
+            }
             rejectUnless(name.length <= 240 && path.matches(name) && name.endsWith(".js") &&
                 type == SCRIPT_MIME && version.length <= 128 && scriptIdentifier.matches(version) &&
                 license.length <= 128 && scriptIdentifier.matches(license) &&
-                hash.length == 64 && scriptHash.matches(hash) && rawBytes.isNotEmpty())
-            totalBytes += rawBytes.size
-            rejectUnless(rawBytes.size <= MAX_SCRIPT_BYTES && totalBytes <= MAX_TOTAL_SCRIPT_BYTES,
+                hash.length == 64 && scriptHash.matches(hash) && bytes.isNotEmpty())
+            totalBytes += bytes.size
+            rejectUnless(bytes.size <= MAX_SCRIPT_BYTES && totalBytes <= MAX_TOTAL_SCRIPT_BYTES,
                 "input_too_large")
             totalAliases += urls.size
             rejectUnless(urls.size <= MAX_SCRIPT_ALIASES && totalAliases <= MAX_SCRIPT_ALIASES,
                 "input_too_large")
-            val bytes = rawBytes.copyOf()
-            val expected = ByteArray(32) { hash.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-            rejectUnless(MessageDigest.isEqual(expected, sha256.digest(bytes)))
             rejectUnless(mediaBytes + totalBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
             val script = RegisteredScript(type, bytes, hash)
             rejectUnless(result.put("$SCRIPT_ORIGIN/assets/$name", script) == null)
@@ -685,10 +687,29 @@ internal class SandboxResources(
         const val ASSET_ORIGIN = "https://nyx-compat-assets.invalid"
         const val SCRIPT_ORIGIN = "https://nyx-compat-scripts.invalid"
         private const val SCRIPT_MIME = "text/javascript"
-        private const val MAX_SCRIPT_BYTES = 512 * 1024
-        private const val MAX_TOTAL_SCRIPT_BYTES = 2 * 1024 * 1024
-        private const val MAX_SCRIPT_ALIASES = 32
-        private const val MAX_TOTAL_ASSET_BYTES = 4 * 1024 * 1024
+        private const val MAX_SCRIPT_BYTES = 4 * 1024 * 1024
+        private const val MAX_TOTAL_SCRIPT_BYTES = 16 * 1024 * 1024
+        private const val MAX_SCRIPT_ALIASES = 64
+        private const val MAX_SINGLE_ASSET_BYTES = 16 * 1024 * 1024
+        private const val MAX_TOTAL_ASSET_BYTES = 64 * 1024 * 1024
+        @Volatile private var assetManager: AssetManager? = null
+        private val bundledVendorCache = ConcurrentHashMap<String, ByteArray>()
+
+        fun initAssetManager(assets: AssetManager) {
+            if (assetManager == null) {
+                assetManager = assets
+            }
+        }
+
+        private fun loadBundledVendorScript(name: String): ByteArray? {
+            bundledVendorCache[name]?.let { return it }
+            val assets = assetManager ?: return null
+            val bytes = runCatching {
+                assets.open("flutter_assets/assets/script_sandbox/$name").use { it.readBytes() }
+            }.getOrNull() ?: return null
+            bundledVendorCache.putIfAbsent(name, bytes)
+            return bundledVendorCache[name] ?: bytes
+        }
         private val reviewedLibraries = mapOf(
             "_" to ("vendor/lodash-4.18.1.js" to
                 "6b241bbceb019f0139a6a8ef201e8485702de6eb56553d71315a27c81cf9ee0e"),

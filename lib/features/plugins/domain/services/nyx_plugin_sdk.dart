@@ -197,6 +197,10 @@ abstract interface class NyxPluginTokenPorts {
   Future<int> countPluginTokens(NyxPluginAccess access, String text);
 }
 
+abstract interface class NyxPluginChatSendPorts {
+  Future<bool> sendMessage(NyxPluginAccess access, String text);
+}
+
 abstract interface class NyxPluginTurnPorts {
   Future<NyxPluginTurnContext?> readTurnContext(NyxPluginAccess access);
 }
@@ -987,6 +991,7 @@ final class NyxPluginHostContext {
       'resources.catalog': resourceOwner,
       'resources.list': resourceOwner,
       'resources.get': resourceOwner,
+      'resources.getMany': resourceOwner,
       'resources.create': resourceOwner,
       'resources.update': resourceOwner,
       'resources.replaceCollection':
@@ -1599,6 +1604,13 @@ final class NyxPluginChat {
       : throw UnsupportedError('宿主尚未提供消息编辑能力');
   Future<List<NyxPluginMessage>> readMessages({int limit = 100}) =>
       _read(RangeError.checkValueInInterval(limit, 1, 1024, 'limit'));
+
+  Future<bool> sendMessage(String text) => _write(() {
+    if (_ports is! NyxPluginChatSendPorts) {
+      throw UnsupportedError('宿主尚未提供直接发送消息能力');
+    }
+    return (_ports as NyxPluginChatSendPorts).sendMessage(_access, text);
+  });
 
   Future<NyxPluginMessage> insertMessage(
     NyxPluginMessage message, {

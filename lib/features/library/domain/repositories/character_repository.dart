@@ -116,6 +116,19 @@ abstract interface class CharacterPublicDataRepository {
   Future<Map<String, Object?>?> loadPublicData(String characterId);
 }
 
+/// 可选能力：读取本机保存的原始角色卡文档（含 NyxCard 附带资源区），用于缺失附带正则的补收编。
+abstract interface class CharacterSourceDocumentRepository {
+  Future<Uint8List?> readCardSourceDocument(String characterId);
+}
+
+/// 可选能力：按点分路径读取公开角色文档的裁剪投影，支持磁盘旁路缓存以避免重复读取数 MB 整卡。
+abstract interface class CharacterProjectedDocumentRepository {
+  Future<Map<String, Object?>?> readCardDocumentProjection(
+    String characterId,
+    List<String> fields,
+  );
+}
+
 /// 可选能力：按本地 ID 读写完整的公开 V2/V3 角色文档，不创建新角色。
 /// 文档沿用导出隐私投影，包含扩展、世界书和未知作者字段，不包含本机私有状态。
 abstract interface class CharacterDocumentRepository {

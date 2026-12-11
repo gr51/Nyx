@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.MutableContextWrapper
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -418,6 +419,48 @@ internal class NyxWebHostView private constructor(
         // 弱键和弱值防止遗留工厂直接 destroy 后，被共享登记表继续保留视图或 Activity。
         private val owners = WeakHashMap<WebView, WeakReference<NyxWebHostView>>()
         private val terminalViews = WeakHashMap<WebView, Boolean>()
+        // 1 实例空闲预热池：应用空闲时提前拉起 Chromium WebView，消除首开与切卡时的冷启动卡顿。
+        private var warmWebView: OwnedWebView? = null
+        private var warmScheduled = false
+        private var warmAppContext: Context? = null
+
+        fun warmUp(appContext: Context) {
+            val app = appContext.applicationContext
+            warmAppContext = app
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                Handler(Looper.getMainLooper()).post { scheduleWarmUp() }
+            } else {
+                scheduleWarmUp()
+            }
+        }
+
+        private fun scheduleWarmUp() {
+            if (warmWebView != null || warmScheduled) return
+            val app = warmAppContext ?: return
+            warmScheduled = true
+            Looper.myQueue().addIdleHandler {
+                warmScheduled = false
+                if (warmWebView == null) {
+                    runCatching {
+                        warmWebView = OwnedWebView(MutableContextWrapper(app))
+                    }
+                }
+                false
+            }
+        }
+
+        private fun obtainWebView(context: Context): OwnedWebView {
+            warmAppContext = context.applicationContext
+            val pooled = warmWebView
+            if (pooled != null) {
+                warmWebView = null
+                (pooled.context as? MutableContextWrapper)?.baseContext = context
+                scheduleWarmUp()
+                return pooled
+            }
+            scheduleWarmUp()
+            return OwnedWebView(MutableContextWrapper(context))
+        }
 
         fun create(context: Context, configure: (WebView) -> Unit): NyxWebHostView =
             create(context, profileLease = null, configure = configure)
@@ -430,7 +473,7 @@ internal class NyxWebHostView private constructor(
         ): NyxWebHostView {
             requireMainThread()
             val target = try {
-                OwnedWebView(context)
+                obtainWebView(context)
             } catch (failure: Throwable) {
                 runCatching { profileLease?.releaseUnbound() }
                 throw failure

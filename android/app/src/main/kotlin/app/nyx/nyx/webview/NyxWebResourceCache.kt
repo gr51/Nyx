@@ -86,7 +86,7 @@ internal class NyxWebResourceCache(
             val body = resolver()?.use { source ->
                 if (!validMime(source.mimeType) || !isActive(owner) || !permitted(allowRead)) return null
                 val length = source.contentLength
-                if (length != null && (length < 0 || length > responseByteLimit)) return null
+                if (length != null && (length < 0 || length > inFlightByteLimit)) return null
                 val bytes = ByteArray(length?.toInt() ?: responseByteLimit)
                 var count = 0
                 while (count < bytes.size) {
@@ -285,7 +285,7 @@ internal class NyxWebResourceCache(
 
         /** 卡片与插件共用的进程级实例：总字节、单响应和在途预算统一计费，owner 仍按文档隔离。 */
         val shared = NyxWebResourceCache(
-            totalByteLimit = DEFAULT_TOTAL_BYTES,
+            totalByteLimit = 24L * 1024 * 1024,
             responseByteLimit = 8 * 1024 * 1024,
             inFlightByteLimit = 32L * 1024 * 1024,
             inFlightRequestLimit = 64,

@@ -51,26 +51,19 @@ import org.json.JSONTokener
 
 // 共享宿主视图唯一工厂；创建参数 kind=plugin 时承载本地插件，其余为酒馆卡片。
 class SandboxSurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        if (app.nyx.nyx.plugins.LocalPluginView.matches(args)) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        SandboxResources.initAssetManager(context.applicationContext.assets)
+        return if (app.nyx.nyx.plugins.LocalPluginView.matches(args)) {
             app.nyx.nyx.plugins.LocalPluginView(context, messenger, args)
         } else {
             SandboxPlatformView(context, messenger, viewId.toString())
         }
+    }
 
     companion object {
         const val TYPE = "app.nyx/sandbox_surface"
-        private var wholeDocumentDrawEnabled = false
-
-        internal fun ensureWholeDocumentDraw() {
-            if (!wholeDocumentDrawEnabled) {
-                wholeDocumentDrawEnabled = true
-                runCatching { WebView.enableSlowWholeDocumentDraw() }
-            }
-        }
 
         fun registerWith(engine: FlutterEngine) {
-            ensureWholeDocumentDraw()
             engine.platformViewsController.registry.registerViewFactory(
                 TYPE, SandboxSurfaceFactory(engine.dartExecutor.binaryMessenger),
             )
@@ -571,7 +564,6 @@ private class SandboxPlatformView(
         sampling = false
         lastStatus = null
         pendingHostReady = false
-        SandboxSurfaceFactory.ensureWholeDocumentDraw()
         // 按卡+会话派生稳定的持久 Profile；正常关闭只归还租约，localStorage 等数据留到显式清理。
         val profile = NyxWebProfileLease.acquirePersistent(
             SandboxProfiles.name(cardId = null, sessionId = current.sessionId))
@@ -932,12 +924,15 @@ private class SandboxPlatformView(
                         }
                         reports.put(entry)
                     }
-                    val encoded = reports.toString()
+                    val dockHeight = status.optDouble("dockHeight", 0.0)
+                        .takeIf { it.isFinite() && it in 0.0..4096.0 } ?: 0.0
+                    val encoded = "${reports}|$dockHeight"
                     if (encoded != lastStatus) {
                         lastStatus = encoded
                         val payload = current.scope + mapOf(
                             "revision" to current.revision,
                             "frames" to reports.toString(),
+                            "dockHeight" to dockHeight,
                         )
                         pigeonHost.publish("diagnostics", payload)
                     }

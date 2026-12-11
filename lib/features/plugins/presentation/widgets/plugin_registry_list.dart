@@ -1,10 +1,50 @@
-// 分组展示统一插件目录，提供来源标识、状态筛选、加载反馈与可恢复的空列表。
+// 分组展示统一插件目录，提供紧凑单行卡片、底部操作单与详情弹层。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_skeleton.dart';
 
+import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_package.dart';
 import '../view_models/plugins_view_model.dart';
 import 'plugin_status_badge.dart';
+
+final Map<String, String> _capabilityLabels = {
+  for (final cap in PluginCapability.values) cap.id: cap.label,
+};
+
+List<String> _resolveCapabilityLabels(PluginRegistryEntry entry) {
+  final granted = entry.installation?.grantedCapabilities;
+  if (granted != null) {
+    return granted.map((item) => item.label).toList(growable: false);
+  }
+  return entry.record.capabilityIds
+      .map((id) => _capabilityLabels[id] ?? id)
+      .toList(growable: false);
+}
+
+IconData _pluginGlyph(PluginRegistryEntry entry) {
+  final id = entry.record.id.toLowerCase();
+  if (id.contains('mvu')) return Icons.tune_rounded;
+  if (id.contains('hud') || id.contains('status')) {
+    return Icons.dashboard_customize_rounded;
+  }
+  if (id.contains('story') || id.contains('event')) {
+    return Icons.auto_awesome_rounded;
+  }
+  if (id.contains('format') || id.contains('markdown') || id.contains('regex')) {
+    return Icons.text_fields_rounded;
+  }
+  if (id.contains('helper') || id.contains('tavern')) {
+    return Icons.extension_rounded;
+  }
+  if (id.contains('memory') || id.contains('summary')) {
+    return Icons.psychology_outlined;
+  }
+  return entry.isAppProvided
+      ? Icons.widgets_outlined
+      : Icons.extension_outlined;
+}
 
 class PluginRegistryFilters extends StatelessWidget {
   const PluginRegistryFilters({
@@ -19,30 +59,35 @@ class PluginRegistryFilters extends StatelessWidget {
   final bool hasFailures;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 4,
-    children: [
-      for (final (value, label) in const [
-        (PluginRegistryFilter.all, '全部'),
-        (PluginRegistryFilter.enabled, '已启用'),
-        (PluginRegistryFilter.disabled, '已停用'),
-        (PluginRegistryFilter.installed, '已安装'),
-        (PluginRegistryFilter.attention, '需处理'),
-      ])
-        if (value != PluginRegistryFilter.attention ||
-            hasFailures ||
-            filter == value)
-          ChoiceChip(
-            key: ValueKey('plugins-filter-${value.name}'),
-            label: Text(label),
-            avatar: value == PluginRegistryFilter.attention
-                ? const Icon(Icons.error_outline_rounded, size: 18)
-                : null,
-            selected: filter == value,
-            onSelected: (_) => onChanged(value),
-          ),
-    ],
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final (value, label) in const [
+          (PluginRegistryFilter.all, '全部'),
+          (PluginRegistryFilter.enabled, '已启用'),
+          (PluginRegistryFilter.disabled, '已停用'),
+          (PluginRegistryFilter.installed, '已安装'),
+          (PluginRegistryFilter.attention, '需处理'),
+        ])
+          if (value != PluginRegistryFilter.attention ||
+              hasFailures ||
+              filter == value)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                key: ValueKey('plugins-filter-${value.name}'),
+                label: Text(label),
+                avatar: value == PluginRegistryFilter.attention
+                    ? const Icon(Icons.error_outline_rounded, size: 16)
+                    : null,
+                selected: filter == value,
+                onSelected: (_) => onChanged(value),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+      ],
+    ),
   );
 }
 
@@ -60,8 +105,11 @@ class PluginRegistryList extends StatelessWidget {
     this.onClearFilters,
     this.onImport,
     required this.onToggle,
-    required this.onPreview,
     required this.onInstall,
+    this.isEntryBusy,
+    this.isEntryFailed,
+    this.onRetryEntry,
+    this.onOpenDetail,
   });
 
   final bool hasQuery;
@@ -75,8 +123,85 @@ class PluginRegistryList extends StatelessWidget {
   final VoidCallback? onClearFilters;
   final VoidCallback? onImport;
   final void Function(PluginRegistryEntry entry, bool enabled)? onToggle;
-  final VoidCallback? Function(PluginRegistryEntry entry)? onPreview;
   final void Function(PluginRegistryEntry entry)? onInstall;
+  final bool Function(PluginRegistryEntry entry)? isEntryBusy;
+  final bool Function(PluginRegistryEntry entry)? isEntryFailed;
+  final ValueChanged<PluginRegistryEntry>? onRetryEntry;
+  final ValueChanged<PluginRegistryEntry>? onOpenDetail;
+
+  Widget _buildCard(BuildContext context, PluginRegistryEntry entry) {
+    final entryBusy = isEntryBusy?.call(entry) ?? false;
+    final entryFailed = isEntryFailed?.call(entry) ?? false;
+    final disabled = busy || entryBusy;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: _PluginRegistryCard(
+        key: ValueKey((entry.record.id, entry.record.digest)),
+        entry: entry,
+        entryBusy: entryBusy,
+        entryFailed: entryFailed,
+        globalBusy: busy,
+        onTap: onOpenDetail == null ? null : () => onOpenDetail!(entry),
+        onRemove: disabled || !entry.installed ? null : () => onRemove(entry),
+        onToggle: !disabled && entry.isAppProvided && entry.installed
+            ? (value) => onToggle?.call(entry, value)
+            : null,
+        onInstall: !disabled && entry.isAppProvided && !entry.installed
+            ? () => onInstall?.call(entry)
+            : null,
+        onRetry: !disabled && entryFailed && onRetryEntry != null
+            ? () => onRetryEntry!(entry)
+            : null,
+      ),
+    );
+  }
+
+  List<Widget> _buildSections(BuildContext context) {
+    final filtered = hasQuery || filter != PluginRegistryFilter.all;
+    if (filtered) {
+      final header = hasQuery
+          ? '匹配结果 · ${entries.length}'
+          : '${switch (filter) {
+              PluginRegistryFilter.enabled => '已启用',
+              PluginRegistryFilter.disabled => '已停用',
+              PluginRegistryFilter.installed => '已安装',
+              PluginRegistryFilter.attention => '需处理',
+              PluginRegistryFilter.all => '插件',
+            }} · ${entries.length}';
+      return [
+        _SectionHeader(title: header),
+        for (final entry in entries) _buildCard(context, entry),
+      ];
+    }
+
+    final enabled = <PluginRegistryEntry>[];
+    final disabled = <PluginRegistryEntry>[];
+    final available = <PluginRegistryEntry>[];
+    for (final entry in entries) {
+      if (!entry.installed) {
+        available.add(entry);
+      } else if (entry.enabled) {
+        enabled.add(entry);
+      } else {
+        disabled.add(entry);
+      }
+    }
+
+    final children = <Widget>[];
+    void addGroup(String label, List<PluginRegistryEntry> items) {
+      if (items.isEmpty) return;
+      if (children.isNotEmpty) children.add(const SizedBox(height: 10));
+      children.add(_SectionHeader(title: '$label · ${items.length}'));
+      for (final entry in items) {
+        children.add(_buildCard(context, entry));
+      }
+    }
+
+    addGroup('已启用', enabled);
+    addGroup('已停用', disabled);
+    addGroup('可安装', available);
+    return children;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,10 +217,13 @@ class PluginRegistryList extends StatelessWidget {
             child: LinearProgressIndicator(semanticsLabel: '正在处理插件'),
           ),
         if (loading)
-          const _RegistryStateCard(
-            icon: Icons.inventory_2_outlined,
-            title: '正在加载插件',
-            loading: true,
+          Semantics(
+            label: '正在加载插件',
+            child: const NyxListSkeleton(
+              itemCount: 5,
+              showLeadingAvatar: true,
+              padding: EdgeInsets.only(top: 4),
+            ),
           )
         else if (packageError != null)
           _RegistryStateCard(
@@ -108,7 +236,9 @@ class PluginRegistryList extends StatelessWidget {
           )
         else if (noResults)
           _RegistryStateCard(
-            icon: Icons.search_off_rounded,
+            icon: filtered
+                ? Icons.search_off_rounded
+                : Icons.extension_off_outlined,
             title: filtered
                 ? (hasQuery
                       ? '未找到匹配插件'
@@ -119,6 +249,9 @@ class PluginRegistryList extends StatelessWidget {
                           _ => '暂无已安装插件',
                         })
                 : '暂无已安装插件',
+            message: filtered
+                ? null
+                : '安装 .tpg 插件包，为会话扩展变量、状态栏与交互能力。',
             actionLabel: filter == PluginRegistryFilter.installed && !hasQuery
                 ? '安装插件包'
                 : filtered
@@ -130,39 +263,32 @@ class PluginRegistryList extends StatelessWidget {
                 ? onClearFilters
                 : (busy ? null : onImport),
           )
-        else ...[
-          Semantics(
-            header: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-              child: Text(
-                '插件 · ${entries.length}',
-                style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          for (final entry in entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _PluginRegistryCard(
-                key: ValueKey((entry.record.id, entry.record.digest)),
-                entry: entry,
-                busy: busy,
-                onRemove: busy ? null : () => onRemove(entry),
-                onToggle: entry.isAppProvided && entry.installed
-                    ? (value) => onToggle?.call(entry, value)
-                    : null,
-                onPreview: entry.isAppProvided ? onPreview?.call(entry) : null,
-                onInstall: entry.isAppProvided && !entry.installed
-                    ? () => onInstall?.call(entry)
-                    : null,
-              ),
-            ),
-        ],
+        else
+          ..._buildSections(context),
       ],
     );
   }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: context.nyx.muted,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.2,
+        ),
+      ),
+    ),
+  );
 }
 
 class _RegistryStateCard extends StatelessWidget {
@@ -172,7 +298,6 @@ class _RegistryStateCard extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
-    this.loading = false,
     this.error = false,
   });
 
@@ -181,41 +306,63 @@ class _RegistryStateCard extends StatelessWidget {
   final String? message;
   final String? actionLabel;
   final VoidCallback? onAction;
-  final bool loading;
   final bool error;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Semantics(
-      liveRegion: loading || error,
+      liveRegion: error,
       child: Card(
         margin: EdgeInsets.zero,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(24),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               ExcludeSemantics(
-                child: Icon(
-                  icon,
-                  color: error ? theme.colorScheme.error : context.nyx.muted,
-                  size: 26,
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: (error
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.primary)
+                        .withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    color: error ? theme.colorScheme.error : context.nyx.muted,
+                    size: 26,
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(title, style: theme.textTheme.titleSmall),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
               if (message != null) ...[
                 const SizedBox(height: 6),
-                Text(message!, style: theme.textTheme.bodyMedium),
-              ],
-              if (loading) ...[
-                const SizedBox(height: 16),
-                const LinearProgressIndicator(),
+                Text(
+                  message!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: context.nyx.muted,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               ],
               if (actionLabel != null) ...[
-                const SizedBox(height: 12),
-                OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+                const SizedBox(height: 14),
+                FilledButton.tonal(
+                  onPressed: onAction,
+                  child: Text(actionLabel!),
+                ),
               ],
             ],
           ),
@@ -225,205 +372,580 @@ class _RegistryStateCard extends StatelessWidget {
   }
 }
 
+class _PluginIconAvatar extends StatelessWidget {
+  const _PluginIconAvatar({
+    required this.entry,
+    this.size = 44,
+    this.iconSize = 22,
+  });
+
+  final PluginRegistryEntry entry;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = entry.installed && entry.enabled;
+    final bg = active
+        ? theme.colorScheme.primary.withValues(alpha: 0.1)
+        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.75);
+    final fg = active ? theme.colorScheme.primary : context.nyx.muted;
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(size * 0.28),
+            ),
+            alignment: Alignment.center,
+            child: Icon(_pluginGlyph(entry), size: iconSize, color: fg),
+          ),
+          if (entry.isAppProvided)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.verified_rounded,
+                  size: 13,
+                  color: active
+                      ? theme.colorScheme.primary
+                      : context.nyx.muted,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PluginRegistryCard extends StatelessWidget {
   const _PluginRegistryCard({
     super.key,
     required this.entry,
-    required this.busy,
+    required this.entryBusy,
+    required this.entryFailed,
+    required this.globalBusy,
+    required this.onTap,
     required this.onRemove,
     required this.onToggle,
-    required this.onPreview,
     required this.onInstall,
+    required this.onRetry,
   });
 
   final PluginRegistryEntry entry;
-  final bool busy;
+  final bool entryBusy;
+  final bool entryFailed;
+  final bool globalBusy;
+  final VoidCallback? onTap;
   final VoidCallback? onRemove;
   final ValueChanged<bool>? onToggle;
-  final VoidCallback? onPreview;
   final VoidCallback? onInstall;
+  final VoidCallback? onRetry;
+
+  Future<void> _showActionsSheet(BuildContext context) async {
+    final theme = Theme.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('详情与权限'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  onTap?.call();
+                },
+              ),
+              if (entryFailed && onRetry != null)
+                ListTile(
+                  leading: Icon(
+                    Icons.refresh_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(
+                    '重试上次操作',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onRetry!();
+                  },
+                ),
+              if (entry.isAppProvided && entry.installed && onToggle != null)
+                ListTile(
+                  leading: Icon(
+                    entry.enabled
+                        ? Icons.pause_circle_outline_rounded
+                        : Icons.play_circle_outline_rounded,
+                  ),
+                  title: Text(entry.enabled ? '停用插件' : '启用插件'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onToggle!(!entry.enabled);
+                  },
+                ),
+              if (entry.isAppProvided && !entry.installed && onInstall != null)
+                ListTile(
+                  leading: const Icon(Icons.download_rounded),
+                  title: const Text('安装插件'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onInstall!();
+                  },
+                ),
+              if (entry.installed && onRemove != null) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    Icons.delete_outline_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(
+                    '卸载',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onRemove!();
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final record = entry.record;
-    final builtin = entry.isAppProvided;
-    final summary = entry.summary;
-    final capabilities =
-        entry.installation?.grantedCapabilities
-            .map((item) => item.label)
-            .toList(growable: false) ??
-        record.capabilityIds.toList(growable: false);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ExcludeSemantics(
-                  child: Icon(
-                    builtin ? Icons.apps_outlined : Icons.inventory_2_outlined,
-                    color: context.nyx.muted,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        record.name,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        record.id,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: context.nyx.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!builtin)
-                  PopupMenuButton<String>(
-                    tooltip: '管理${record.name}',
-                    enabled: onRemove != null,
-                    onSelected: (_) => onRemove?.call(),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'remove',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline_rounded,
-                              color: theme.colorScheme.error,
-                              size: 20,
+    final summary = entry.summary?.trim();
+    final capabilities = _resolveCapabilityLabels(entry);
+    final metaParts = <String>[
+      entry.isAppProvided ? '内置' : '外部',
+      'v${record.version}',
+      if (capabilities.isNotEmpty) '${capabilities.length} 项权限',
+    ];
+
+    final nyx = context.nyx;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: nyx.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: nyx.border.withValues(alpha: 0.72),
+          width: 0.75,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ExcludeSemantics(child: _PluginIconAvatar(entry: entry)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            record.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                '卸载插件',
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
-                                ),
-                              ),
+                          ),
+                        ),
+                        if (entryFailed) ...[
+                          const SizedBox(width: 6),
+                          const PluginStatusBadge(
+                            label: '保存失败',
+                            icon: Icons.error_outline_rounded,
+                            error: true,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      (summary != null && summary.isNotEmpty)
+                          ? summary
+                          : (entry.isAppProvided ? '随应用提供的扩展插件' : '本地导入的扩展插件'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: context.nyx.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      metaParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: context.nyx.muted.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              if (entryBusy)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else if (entryFailed && onRetry != null)
+                TextButton(
+                  onPressed: onRetry,
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: const Text('重试'),
+                )
+              else if (!entry.installed && entry.isAppProvided)
+                FilledButton.tonal(
+                  onPressed: onInstall,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('安装'),
+                )
+              else if (onToggle != null)
+                Semantics(
+                  label: '${record.name} 开关',
+                  toggled: entry.enabled,
+                  child: Switch.adaptive(
+                    value: entry.enabled,
+                    onChanged: (value) {
+                      HapticFeedback.selectionClick();
+                      onToggle!(value);
+                    },
+                  ),
+                ),
+              IconButton(
+                key: ValueKey('plugin-menu-${record.id}'),
+                tooltip: '更多操作',
+                onPressed: globalBusy || entryBusy
+                    ? null
+                    : () => _showActionsSheet(context),
+                icon: Icon(
+                  Icons.more_vert_rounded,
+                  size: 20,
+                  color: context.nyx.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+/// 展示单个插件的完整说明、中文权限清单、技术元数据与启停/安装/卸载操作。
+Future<void> showPluginDetailSheet(
+  BuildContext context, {
+  required PluginRegistryEntry entry,
+  required bool busy,
+  required bool failed,
+  ValueChanged<bool>? onToggle,
+  VoidCallback? onInstall,
+  VoidCallback? onRemove,
+  VoidCallback? onRetry,
+}) {
+  final theme = Theme.of(context);
+  final record = entry.record;
+  final summary = entry.summary?.trim();
+  final capabilities = _resolveCapabilityLabels(entry);
+  final statusLabel = failed
+      ? '需处理'
+      : !entry.installed
+      ? '未安装'
+      : entry.enabled
+      ? '已启用'
+      : '已停用';
+
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _PluginIconAvatar(entry: entry, size: 54, iconSize: 28),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          record.name,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            PluginStatusBadge(
+                              label: entry.isAppProvided ? '随应用提供' : '本地导入',
+                              icon: entry.isAppProvided
+                                  ? Icons.verified_outlined
+                                  : Icons.inventory_2_outlined,
+                            ),
+                            PluginStatusBadge(
+                              label: statusLabel,
+                              icon: failed
+                                  ? Icons.error_outline_rounded
+                                  : !entry.installed
+                                  ? Icons.download_outlined
+                                  : entry.enabled
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.pause_circle_outline_rounded,
+                              active: !failed && entry.installed && entry.enabled,
+                              error: failed,
+                            ),
+                            PluginStatusBadge(
+                              label: 'v${record.version}',
+                              icon: Icons.tag_rounded,
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (summary case final summary?) ...[
-              Text(
-                summary,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: context.nyx.muted,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                PluginStatusBadge(
-                  label: record.source.label,
-                  icon: builtin
-                      ? Icons.apps_outlined
-                      : Icons.inventory_2_outlined,
-                ),
-                PluginStatusBadge(
-                  label: !entry.installed
-                      ? '未安装'
-                      : entry.enabled
-                      ? '已启用'
-                      : '已停用',
-                  icon: !entry.installed
-                      ? Icons.download_outlined
-                      : entry.enabled
-                      ? Icons.check_circle_outline_rounded
-                      : Icons.pause_circle_outline_rounded,
-                  active: entry.installed && entry.enabled,
-                ),
-                Text(
-                  'v${record.version}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: context.nyx.muted,
-                  ),
-                ),
-              ],
-            ),
-            if (capabilities.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 8),
-                title: const Text('权限'),
-                children: [
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final capability in capabilities)
-                          Chip(
-                            label: Text(capability),
-                            visualDensity: VisualDensity.compact,
-                            side: BorderSide(color: context.nyx.border),
-                          ),
                       ],
                     ),
                   ),
                 ],
               ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.end,
-              children: [
-                if (onPreview != null)
-                  TextButton(
-                    onPressed: busy ? null : onPreview,
-                    child: const Text('详情'),
+              if (failed && onRetry != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
                   ),
-                if (builtin)
-                  OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : (entry.installed ? onRemove : onInstall),
-                    icon: Icon(
-                      entry.installed
-                          ? Icons.delete_outline_rounded
-                          : Icons.download_outlined,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer.withValues(
+                      alpha: 0.55,
                     ),
-                    label: Text(entry.installed ? '卸载' : '重新安装'),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                if (builtin && entry.installed)
-                  Switch.adaptive(
-                    value: entry.enabled,
-                    onChanged: busy ? null : onToggle,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 18,
+                        color: theme.colorScheme.error,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '上次状态变更保存失败，请重试。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () {
+                                Navigator.pop(sheetContext);
+                                onRetry();
+                              },
+                        child: const Text('重试'),
+                      ),
+                    ],
                   ),
+                ),
               ],
-            ),
-          ],
+              const SizedBox(height: 18),
+              Text(
+                '简介',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: context.nyx.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                (summary != null && summary.isNotEmpty)
+                    ? summary
+                    : '该插件未提供额外简介说明。',
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+              ),
+              if (capabilities.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  '权限清单（${capabilities.length}）',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: context.nyx.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final label in capabilities)
+                      Chip(
+                        label: Text(label),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.45,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '插件标识：${record.id}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: context.nyx.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '版本：v${record.version}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: context.nyx.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  if (entry.installed && onRemove != null)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () {
+                                Navigator.pop(sheetContext);
+                                onRemove();
+                              },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: theme.colorScheme.error,
+                          side: BorderSide(
+                            color: theme.colorScheme.error.withValues(
+                              alpha: 0.45,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: const Text('卸载'),
+                      ),
+                    ),
+                  if (entry.installed &&
+                      onRemove != null &&
+                      entry.isAppProvided &&
+                      onToggle != null)
+                    const SizedBox(width: 10),
+                  if (entry.isAppProvided && entry.installed && onToggle != null)
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: busy
+                            ? null
+                            : () {
+                                Navigator.pop(sheetContext);
+                                onToggle(!entry.enabled);
+                              },
+                        child: Text(entry.enabled ? '停用' : '启用'),
+                      ),
+                    )
+                  else if (entry.isAppProvided &&
+                      !entry.installed &&
+                      onInstall != null)
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () {
+                                Navigator.pop(sheetContext);
+                                onInstall();
+                              },
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        label: const Text('安装'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

@@ -53,6 +53,7 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
       !scopeChanged(previous, next, key) && next.scopeRevisions?.[key] !== undefined && next.scopeRevisions[key] < revision);
   const advanced = (previous, next) => next.revision > previous.revision || selectionChanged(previous, next) ||
     characterOwner(previous) !== characterOwner(next) ||
+    Number(next.buttonEventSerial ?? 0) > Number(previous.buttonEventSerial ?? 0) ||
     Object.entries(next.scopeRevisions ?? {}).some(([key, revision]) => scopeChanged(previous, next, key) || revision > (previous.scopeRevisions?.[key] ?? -1)) ||
     Object.keys(previous.scopeRevisions ?? {}).some(key => !own(next.scopeRevisions ?? {}, key));
   const snapshotFrom = value => {

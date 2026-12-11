@@ -23,8 +23,8 @@ final class NyxCardScriptUiConfig {
   });
 
   static const double minHeight = 64;
-  static const double maxHeight = 320;
-  static const double defaultHeight = 96;
+  static const double maxHeight = 720;
+  static const double defaultHeight = 320;
 
   final NyxCardScriptUiMode mode;
   final double height;

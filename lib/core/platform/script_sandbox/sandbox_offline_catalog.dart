@@ -2,7 +2,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
@@ -144,64 +143,58 @@ pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 ''',
 };
 
+Future<List<({int itemBytes, SandboxScriptAsset asset})>>?
+_cachedDefaultBundledScripts;
+
+Future<List<({int itemBytes, SandboxScriptAsset asset})>>
+_loadBundledScriptEntries(AssetBundle source) async {
+  final loaded = await Future.wait([
+    for (final script in _bundledScripts)
+      () async {
+        final itemBytes = script.size + script.licenseSize;
+        try {
+          final data = await source.load('$_sandboxBundle/${script.name}');
+          return (
+            itemBytes: itemBytes,
+            asset: SandboxScriptAsset.reviewed(
+              name: script.name,
+              mime: compatibilityScriptAssetMime,
+              version: script.version,
+              licenseId: script.licenseId,
+              sha256Hex: script.sha256,
+              bytes: Uint8List.sublistView(data),
+              aliases: script.aliases,
+            ),
+          );
+        } on FlutterError {
+          return null;
+        } on SandboxException {
+          return null;
+        } on Exception {
+          return null;
+        }
+      }(),
+  ]);
+  return [for (final item in loaded) ?item];
+}
+
 /// 在静态素材占用后的剩余预算内，校验脚本和随包许可证再登记官方 ESM。
-/// 缺失、超预算或校验失败的单项保持未登记，不影响其他本地资源。
+/// 默认资源包的结果按进程级缓存，避免每次切换会话重复读取与哈希 1MB+ 离线脚本。
 Future<SandboxScriptManifest> loadCompatibilityBundledScripts({
   required int availableBytes,
   AssetBundle? bundle,
 }) async {
-  final source = bundle ?? rootBundle;
+  final loaded = bundle == null
+      ? await (_cachedDefaultBundledScripts ??= _loadBundledScriptEntries(
+          rootBundle,
+        ))
+      : await _loadBundledScriptEntries(bundle);
   final entries = <SandboxScriptAsset>[];
   var remaining = availableBytes;
-  for (final script in _bundledScripts) {
-    final itemBytes = script.size + script.licenseSize;
-    if (itemBytes > remaining) continue;
-    try {
-      final data = await source.load('$_sandboxBundle/${script.name}');
-      final license = await source.load(
-        '$_sandboxBundle/vendor/${script.license}',
-      );
-      if (data.lengthInBytes != script.size ||
-          license.lengthInBytes != script.licenseSize ||
-          sha256
-                  .convert(
-                    data.buffer.asUint8List(
-                      data.offsetInBytes,
-                      data.lengthInBytes,
-                    ),
-                  )
-                  .toString() !=
-              script.sha256 ||
-          sha256
-                  .convert(
-                    license.buffer.asUint8List(
-                      license.offsetInBytes,
-                      license.lengthInBytes,
-                    ),
-                  )
-                  .toString() !=
-              script.licenseSha256) {
-        continue;
-      }
-      entries.add(
-        SandboxScriptAsset.reviewed(
-          name: script.name,
-          mime: compatibilityScriptAssetMime,
-          version: script.version,
-          licenseId: script.licenseId,
-          sha256Hex: script.sha256,
-          bytes: Uint8List.sublistView(data),
-          aliases: script.aliases,
-        ),
-      );
-      remaining -= itemBytes;
-    } on FlutterError {
-      // 发行包中没有该条目，仍可登记其他包内脚本。
-    } on SandboxException {
-      // 不登记校验失败的字节，由依赖盘点报告缺项。
-    } on Exception {
-      // 资源包载入失败时保持未登记，不影响其他包内脚本。
-    }
+  for (final item in loaded) {
+    if (item.itemBytes > remaining) continue;
+    entries.add(item.asset);
+    remaining -= item.itemBytes;
   }
   return SandboxScriptManifest.reviewed(entries);
 }

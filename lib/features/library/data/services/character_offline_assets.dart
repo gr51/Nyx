@@ -57,22 +57,80 @@ Iterable<String> declaredCharacterOfflinePaths(Object? assets) sync* {
   }
 }
 
-bool isCharacterOfflineAssetPath(String path) =>
-    path.length + _rendererPrefix.length <= 240 &&
-    isCompatibilityAssetPath('$_rendererPrefix$path') &&
-    !path.split('/').any((part) => part.endsWith('.')) &&
-    _assetExtensions.contains(characterOfflineImageExtension(path));
+const characterOfflineAudioExtensions = {'mp3', 'ogg', 'wav', 'm4a'};
+const characterOfflineAudioMimeTypes = {
+  'mp3': 'audio/mpeg',
+  'ogg': 'audio/ogg',
+  'wav': 'audio/wav',
+  'm4a': 'audio/mp4',
+};
+
+final _offlineAssetPathPattern = RegExp(
+  r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
+);
+
+bool isCharacterOfflineAssetPath(String path) {
+  if (path.length + _rendererPrefix.length > 240 ||
+      !_offlineAssetPathPattern.hasMatch(path) ||
+      path.split('/').any((part) => part.endsWith('.'))) {
+    return false;
+  }
+  final ext = characterOfflineImageExtension(path);
+  return _assetExtensions.contains(ext) &&
+      (characterOfflineAudioExtensions.contains(ext) ||
+          isCompatibilityAssetPath('$_rendererPrefix$path'));
+}
 
 const _assetExtensions = {
   ...characterOfflineImageExtensions,
   ...characterOfflineFontExtensions,
+  ...characterOfflineAudioExtensions,
 };
 
 bool isUsableCharacterOfflineAsset(String path, Uint8List bytes) {
   final extension = characterOfflineImageExtension(path);
-  return characterOfflineFontExtensions.contains(extension)
-      ? isCharacterOfflineFont(extension, bytes)
-      : isStaticCharacterOfflineImage(path, bytes);
+  if (characterOfflineFontExtensions.contains(extension)) {
+    return isCharacterOfflineFont(extension, bytes);
+  }
+  if (characterOfflineAudioExtensions.contains(extension)) {
+    return _isCharacterOfflineAudio(extension, bytes);
+  }
+  return isStaticCharacterOfflineImage(path, bytes);
+}
+
+bool _isCharacterOfflineAudio(String extension, Uint8List bytes) {
+  if (bytes.length < 4) return false;
+  return switch (extension.toLowerCase()) {
+    // MP3: ID3v2 标签或 MPEG 帧同步位（0xFF 0xE0..0xFF）
+    'mp3' =>
+      (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) ||
+          (bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0),
+    // OGG: "OggS"
+    'ogg' =>
+      bytes[0] == 0x4f &&
+          bytes[1] == 0x67 &&
+          bytes[2] == 0x67 &&
+          bytes[3] == 0x53,
+    // WAV: "RIFF"...."WAVE"
+    'wav' =>
+      bytes.length >= 12 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x41 &&
+          bytes[10] == 0x56 &&
+          bytes[11] == 0x45,
+    // M4A/MP4: ISO BMFF "ftyp" box at offset 4
+    'm4a' =>
+      bytes.length >= 8 &&
+          bytes[4] == 0x66 &&
+          bytes[5] == 0x74 &&
+          bytes[6] == 0x79 &&
+          bytes[7] == 0x70,
+    _ => false,
+  };
 }
 
 final class CharacterOfflineAssetSelection {

@@ -91,7 +91,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
             else -> false
         }
         if (!validName(name) || !allowedExtension ||
-            bytes == null || bytes.isEmpty() || bytes.size > MAX_BYTES) {
+            bytes == null || bytes.isEmpty()) {
             result.error("invalid_input", "Invalid document", mapOf("interrupted" to false))
             return
         }
@@ -330,7 +330,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
                                             source,
                                             output,
                                             request,
-                                            if (sourceFile != null) request.fileLimit else MAX_BYTES.toLong(),
+                                            if (sourceFile != null) request.fileLimit else (request.bytes?.size?.toLong() ?: Long.MAX_VALUE),
                                         )
                                         request.checkActive()
                                     } finally {

@@ -1,0 +1,685 @@
+#include "nyx_qjs_bridge.h"
+
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "quickjs.h"
+
+#define NYX_QJS_MAX_STACK_BYTES (512 * 1024)
+#define NYX_QJS_DEFAULT_MAX_JOBS 4096
+
+typedef struct NyxQjsModuleEntry {
+    char *path;
+    char *source;
+    size_t source_len;
+    struct NyxQjsModuleEntry *next;
+} NyxQjsModuleEntry;
+
+typedef struct NyxQjsHostCallNode {
+    int64_t id;
+    char *op;
+    char *args_json;
+    struct NyxQjsHostCallNode *next;
+} NyxQjsHostCallNode;
+
+typedef struct NyxQjsPendingPromise {
+    int64_t id;
+    JSValue resolve;
+    JSValue reject;
+    struct NyxQjsPendingPromise *next;
+} NyxQjsPendingPromise;
+
+struct NyxQjsRuntime {
+    JSRuntime *rt;
+    JSContext *ctx;
+    uint64_t timeout_ms;
+    uint64_t deadline_ns;
+    atomic_int cancel_requested;
+    int64_t next_call_id;
+
+    NyxQjsModuleEntry *modules;
+
+    NyxQjsHostCallNode *call_head;
+    NyxQjsHostCallNode *call_tail;
+
+    NyxQjsPendingPromise *promises;
+};
+
+static uint64_t nyx_now_ns(void) {
+    struct timespec ts;
+#if defined(CLOCK_MONOTONIC)
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#else
+    timespec_get(&ts, TIME_UTC);
+#endif
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static char *nyx_strdup_len(const char *src, size_t len) {
+    char *copy = (char *)malloc(len + 1);
+    if (!copy) return NULL;
+    if (len > 0) memcpy(copy, src, len);
+    copy[len] = '\0';
+    return copy;
+}
+
+static char *nyx_strdup(const char *src) {
+    if (!src) return NULL;
+    return nyx_strdup_len(src, strlen(src));
+}
+
+static void nyx_arm_deadline(NyxQjsRuntime *h) {
+    if (h->timeout_ms > 0) {
+        h->deadline_ns = nyx_now_ns() + h->timeout_ms * 1000000ULL;
+    } else {
+        h->deadline_ns = 0;
+    }
+}
+
+static void nyx_clear_deadline(NyxQjsRuntime *h) {
+    h->deadline_ns = 0;
+}
+
+static int nyx_interrupt_handler(JSContext *ctx, void *opaque) {
+    (void)ctx;
+    NyxQjsRuntime *h = (NyxQjsRuntime *)opaque;
+    if (!h) return 0;
+    if (atomic_load_explicit(&h->cancel_requested, memory_order_relaxed) != 0) {
+        return 1;
+    }
+    if (h->deadline_ns != 0 && nyx_now_ns() >= h->deadline_ns) {
+        return 1;
+    }
+    return 0;
+}
+
+static char *nyx_format_exception(JSContext *ctx) {
+    JSValue exc = JS_GetException(ctx);
+    const char *msg = JS_ToCString(ctx, exc);
+    const char *stack_str = NULL;
+    JSValue stack_val = JS_UNDEFINED;
+
+    if (JS_IsObject(exc)) {
+        stack_val = JS_GetPropertyStr(ctx, exc, "stack");
+        if (!JS_IsUndefined(stack_val) && !JS_IsNull(stack_val)) {
+            stack_str = JS_ToCString(ctx, stack_val);
+        }
+    }
+
+    size_t msg_len = msg ? strlen(msg) : 0;
+    size_t stack_len = stack_str ? strlen(stack_str) : 0;
+    size_t total = (msg ? msg_len : 18) + (stack_str ? stack_len + 1 : 0) + 1;
+    char *out = (char *)malloc(total);
+    if (out) {
+        if (msg && stack_str) {
+            snprintf(out, total, "%s\n%s", msg, stack_str);
+        } else if (msg) {
+            memcpy(out, msg, msg_len + 1);
+        } else {
+            memcpy(out, "Unknown JS exception", 21);
+        }
+    }
+
+    if (stack_str) JS_FreeCString(ctx, stack_str);
+    JS_FreeValue(ctx, stack_val);
+    if (msg) JS_FreeCString(ctx, msg);
+    JS_FreeValue(ctx, exc);
+    return out;
+}
+
+/* Normalizes POSIX-like virtual module paths (resolving ./ and ../ segments). */
+static char *nyx_normalize_virtual_path(JSContext *ctx, const char *base_name, const char *name) {
+    size_t base_dir_len = 0;
+    bool is_relative = (name[0] == '.' && (name[1] == '/' || (name[1] == '.' && name[2] == '/')));
+
+    if (is_relative && base_name && base_name[0] != '\0') {
+        const char *slash = strrchr(base_name, '/');
+        if (slash) {
+            base_dir_len = (size_t)(slash - base_name + 1);
+        }
+    }
+
+    size_t name_len = strlen(name);
+    size_t raw_len = base_dir_len + name_len;
+    char *raw = (char *)malloc(raw_len + 1);
+    if (!raw) return NULL;
+    if (base_dir_len > 0) memcpy(raw, base_name, base_dir_len);
+    memcpy(raw + base_dir_len, name, name_len + 1);
+
+    /* Split and collapse segments */
+    const char **segments = (const char **)malloc((raw_len + 2) * sizeof(char *));
+    if (!segments) {
+        free(raw);
+        return NULL;
+    }
+    size_t seg_count = 0;
+    bool leading_slash = (raw[0] == '/');
+
+    char *p = raw;
+    while (*p) {
+        while (*p == '/') p++;
+        if (!*p) break;
+        char *start = p;
+        while (*p && *p != '/') p++;
+        if (*p) *p++ = '\0';
+
+        if (strcmp(start, ".") == 0) {
+            continue;
+        } else if (strcmp(start, "..") == 0) {
+            if (seg_count > 0) seg_count--;
+        } else {
+            segments[seg_count++] = start;
+        }
+    }
+
+    size_t out_len = leading_slash ? 1 : 0;
+    for (size_t i = 0; i < seg_count; i++) {
+        out_len += strlen(segments[i]) + (i + 1 < seg_count ? 1 : 0);
+    }
+
+    char *result = (char *)js_malloc(ctx, out_len + 1);
+    if (result) {
+        char *dst = result;
+        if (leading_slash) *dst++ = '/';
+        for (size_t i = 0; i < seg_count; i++) {
+            size_t slen = strlen(segments[i]);
+            memcpy(dst, segments[i], slen);
+            dst += slen;
+            if (i + 1 < seg_count) *dst++ = '/';
+        }
+        *dst = '\0';
+    }
+
+    free(segments);
+    free(raw);
+    return result;
+}
+
+static char *nyx_module_normalize(
+    JSContext *ctx,
+    const char *module_base_name,
+    const char *module_name,
+    void *opaque) {
+    (void)opaque;
+    return nyx_normalize_virtual_path(ctx, module_base_name, module_name);
+}
+
+static JSModuleDef *nyx_module_loader(
+    JSContext *ctx,
+    const char *module_name,
+    void *opaque) {
+    NyxQjsRuntime *h = (NyxQjsRuntime *)opaque;
+    if (!h || !module_name) {
+        JS_ThrowReferenceError(ctx, "invalid module request");
+        return NULL;
+    }
+
+    NyxQjsModuleEntry *entry = h->modules;
+    while (entry) {
+        if (strcmp(entry->path, module_name) == 0) {
+            break;
+        }
+        entry = entry->next;
+    }
+
+    if (!entry) {
+        JS_ThrowReferenceError(ctx, "module not found: '%s'", module_name);
+        return NULL;
+    }
+
+    JSValue func_val = JS_Eval(
+        ctx,
+        entry->source,
+        entry->source_len,
+        module_name,
+        JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(func_val)) {
+        return NULL;
+    }
+
+    JSModuleDef *m = (JSModuleDef *)JS_VALUE_GET_PTR(func_val);
+    JS_FreeValue(ctx, func_val);
+    return m;
+}
+
+/* JS global: __nyx_host_invoke(op: string, jsonArgs?: string) -> Promise<any> */
+static JSValue nyx_js_host_invoke(
+    JSContext *ctx,
+    JSValueConst this_val,
+    int argc,
+    JSValueConst *argv) {
+    (void)this_val;
+    NyxQjsRuntime *h = (NyxQjsRuntime *)JS_GetContextOpaque(ctx);
+    if (!h) {
+        return JS_ThrowInternalError(ctx, "runtime_unavailable");
+    }
+    if (argc < 1 || !JS_IsString(argv[0])) {
+        return JS_ThrowTypeError(ctx, "__nyx_host_invoke requires operation string");
+    }
+
+    const char *op = JS_ToCString(ctx, argv[0]);
+    if (!op) return JS_EXCEPTION;
+
+    const char *args = "{}";
+    const char *args_owned = NULL;
+    if (argc >= 2 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
+        if (JS_IsString(argv[1])) {
+            args_owned = JS_ToCString(ctx, argv[1]);
+            if (!args_owned) {
+                JS_FreeCString(ctx, op);
+                return JS_EXCEPTION;
+            }
+            args = args_owned;
+        } else {
+            JSValue json_val = JS_JSONStringify(ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
+            if (JS_IsException(json_val)) {
+                JS_FreeCString(ctx, op);
+                return JS_EXCEPTION;
+            }
+            args_owned = JS_ToCString(ctx, json_val);
+            JS_FreeValue(ctx, json_val);
+            if (!args_owned) {
+                JS_FreeCString(ctx, op);
+                return JS_EXCEPTION;
+            }
+            args = args_owned;
+        }
+    }
+
+    JSValue resolving_funcs[2];
+    JSValue promise = JS_NewPromiseCapability(ctx, resolving_funcs);
+    if (JS_IsException(promise)) {
+        JS_FreeCString(ctx, op);
+        if (args_owned) JS_FreeCString(ctx, args_owned);
+        return JS_EXCEPTION;
+    }
+
+    int64_t call_id = ++h->next_call_id;
+
+    NyxQjsPendingPromise *pending = (NyxQjsPendingPromise *)malloc(sizeof(NyxQjsPendingPromise));
+    NyxQjsHostCallNode *node = (NyxQjsHostCallNode *)malloc(sizeof(NyxQjsHostCallNode));
+    char *op_copy = nyx_strdup(op);
+    char *args_copy = nyx_strdup(args);
+
+    JS_FreeCString(ctx, op);
+    if (args_owned) JS_FreeCString(ctx, args_owned);
+
+    if (!pending || !node || !op_copy || !args_copy) {
+        free(pending);
+        free(node);
+        free(op_copy);
+        free(args_copy);
+        JS_FreeValue(ctx, resolving_funcs[0]);
+        JS_FreeValue(ctx, resolving_funcs[1]);
+        JS_FreeValue(ctx, promise);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+
+    pending->id = call_id;
+    pending->resolve = resolving_funcs[0];
+    pending->reject = resolving_funcs[1];
+    pending->next = h->promises;
+    h->promises = pending;
+
+    node->id = call_id;
+    node->op = op_copy;
+    node->args_json = args_copy;
+    node->next = NULL;
+    if (h->call_tail) {
+        h->call_tail->next = node;
+        h->call_tail = node;
+    } else {
+        h->call_head = node;
+        h->call_tail = node;
+    }
+
+    return promise;
+}
+
+NYX_QJS_EXPORT NyxQjsRuntime *nyx_qjs_create(size_t memory_limit_bytes, uint64_t timeout_ms) {
+    NyxQjsRuntime *h = (NyxQjsRuntime *)calloc(1, sizeof(NyxQjsRuntime));
+    if (!h) return NULL;
+
+    h->timeout_ms = timeout_ms;
+    atomic_init(&h->cancel_requested, 0);
+
+    h->rt = JS_NewRuntime();
+    if (!h->rt) {
+        free(h);
+        return NULL;
+    }
+
+    if (memory_limit_bytes > 0) {
+        JS_SetMemoryLimit(h->rt, memory_limit_bytes);
+    }
+    JS_SetMaxStackSize(h->rt, NYX_QJS_MAX_STACK_BYTES);
+    JS_SetInterruptHandler(h->rt, nyx_interrupt_handler, h);
+    JS_SetModuleLoaderFunc(h->rt, nyx_module_normalize, nyx_module_loader, h);
+
+    h->ctx = JS_NewContext(h->rt);
+    if (!h->ctx) {
+        JS_FreeRuntime(h->rt);
+        free(h);
+        return NULL;
+    }
+
+    JS_SetContextOpaque(h->ctx, h);
+
+    JSValue global = JS_GetGlobalObject(h->ctx);
+    JSValue invoke_fn = JS_NewCFunction(h->ctx, nyx_js_host_invoke, "__nyx_host_invoke", 2);
+    JS_SetPropertyStr(h->ctx, global, "__nyx_host_invoke", invoke_fn);
+    JS_FreeValue(h->ctx, global);
+
+    return h;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_register_module(
+    NyxQjsRuntime *handle,
+    const char *path,
+    const char *source,
+    size_t source_len) {
+    if (!handle || !path || !source) return -1;
+
+    char *norm = nyx_normalize_virtual_path(handle->ctx, NULL, path);
+    if (!norm) return -1;
+
+    NyxQjsModuleEntry *existing = handle->modules;
+    while (existing) {
+        if (strcmp(existing->path, norm) == 0) {
+            char *src_copy = nyx_strdup_len(source, source_len);
+            js_free(handle->ctx, norm);
+            if (!src_copy) return -1;
+            free(existing->source);
+            existing->source = src_copy;
+            existing->source_len = source_len;
+            return 0;
+        }
+        existing = existing->next;
+    }
+
+    NyxQjsModuleEntry *entry = (NyxQjsModuleEntry *)malloc(sizeof(NyxQjsModuleEntry));
+    char *path_copy = nyx_strdup(norm);
+    char *src_copy = nyx_strdup_len(source, source_len);
+    js_free(handle->ctx, norm);
+
+    if (!entry || !path_copy || !src_copy) {
+        free(entry);
+        free(path_copy);
+        free(src_copy);
+        return -1;
+    }
+
+    entry->path = path_copy;
+    entry->source = src_copy;
+    entry->source_len = source_len;
+    entry->next = handle->modules;
+    handle->modules = entry;
+    return 0;
+}
+
+NYX_QJS_EXPORT char *nyx_qjs_eval(
+    NyxQjsRuntime *handle,
+    const char *code,
+    size_t code_len,
+    const char *filename,
+    int is_module,
+    int *out_is_error) {
+    if (out_is_error) *out_is_error = 1;
+    if (!handle || !code) return nyx_strdup("invalid_arguments");
+
+    const char *fname = (filename && filename[0] != '\0') ? filename : "<eval>";
+    int flags = is_module ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL;
+
+    nyx_arm_deadline(handle);
+    JSValue val = JS_Eval(handle->ctx, code, code_len, fname, flags);
+    nyx_clear_deadline(handle);
+
+    if (JS_IsException(val)) {
+        if (out_is_error) *out_is_error = 1;
+        return nyx_format_exception(handle->ctx);
+    }
+
+    if (out_is_error) *out_is_error = 0;
+
+    if (JS_IsUndefined(val)) {
+        JS_FreeValue(handle->ctx, val);
+        return nyx_strdup("undefined");
+    }
+
+    const char *str = JS_ToCString(handle->ctx, val);
+    char *result = str ? nyx_strdup(str) : nyx_strdup("");
+    if (str) JS_FreeCString(handle->ctx, str);
+    JS_FreeValue(handle->ctx, val);
+    return result;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_execute_pending_jobs(
+    NyxQjsRuntime *handle,
+    int max_jobs,
+    char **out_error) {
+    if (out_error) *out_error = NULL;
+    if (!handle) return -1;
+
+    int limit = max_jobs > 0 ? max_jobs : NYX_QJS_DEFAULT_MAX_JOBS;
+    int executed = 0;
+
+    nyx_arm_deadline(handle);
+    while (executed < limit) {
+        JSContext *ctx1 = NULL;
+        int status = JS_ExecutePendingJob(handle->rt, &ctx1);
+        if (status == 0) {
+            break;
+        }
+        if (status < 0) {
+            nyx_clear_deadline(handle);
+            if (out_error && ctx1) {
+                *out_error = nyx_format_exception(ctx1);
+            }
+            return -1;
+        }
+        executed++;
+    }
+    nyx_clear_deadline(handle);
+    return executed;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_poll_host_call(
+    NyxQjsRuntime *handle,
+    int64_t *out_id,
+    char **out_op,
+    char **out_args_json) {
+    if (!handle || !out_id || !out_op || !out_args_json) return -1;
+    NyxQjsHostCallNode *node = handle->call_head;
+    if (!node) return 0;
+
+    handle->call_head = node->next;
+    if (!handle->call_head) handle->call_tail = NULL;
+
+    *out_id = node->id;
+    *out_op = node->op;
+    *out_args_json = node->args_json;
+    free(node);
+    return 1;
+}
+
+static NyxQjsPendingPromise *nyx_take_promise(NyxQjsRuntime *h, int64_t request_id) {
+    NyxQjsPendingPromise **pp = &h->promises;
+    while (*pp) {
+        if ((*pp)->id == request_id) {
+            NyxQjsPendingPromise *found = *pp;
+            *pp = found->next;
+            found->next = NULL;
+            return found;
+        }
+        pp = &(*pp)->next;
+    }
+    return NULL;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_resolve_host_call(
+    NyxQjsRuntime *handle,
+    int64_t request_id,
+    const char *result_json) {
+    if (!handle) return -1;
+    NyxQjsPendingPromise *pending = nyx_take_promise(handle, request_id);
+    if (!pending) return -1;
+
+    nyx_arm_deadline(handle);
+    JSValue arg = JS_UNDEFINED;
+    if (result_json && result_json[0] != '\0') {
+        arg = JS_ParseJSON(handle->ctx, result_json, strlen(result_json), "<host-reply>");
+        if (JS_IsException(arg)) {
+            JSValue exc = JS_GetException(handle->ctx);
+            JSValue call_res = JS_Call(handle->ctx, pending->reject, JS_UNDEFINED, 1, &exc);
+            nyx_clear_deadline(handle);
+            JS_FreeValue(handle->ctx, call_res);
+            JS_FreeValue(handle->ctx, exc);
+            JS_FreeValue(handle->ctx, pending->resolve);
+            JS_FreeValue(handle->ctx, pending->reject);
+            free(pending);
+            return -1;
+        }
+    }
+
+    JSValue call_res = JS_Call(handle->ctx, pending->resolve, JS_UNDEFINED, 1, &arg);
+    nyx_clear_deadline(handle);
+    JS_FreeValue(handle->ctx, call_res);
+    JS_FreeValue(handle->ctx, arg);
+    JS_FreeValue(handle->ctx, pending->resolve);
+    JS_FreeValue(handle->ctx, pending->reject);
+    free(pending);
+    return 0;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_reject_host_call(
+    NyxQjsRuntime *handle,
+    int64_t request_id,
+    const char *error_code,
+    const char *error_message) {
+    if (!handle) return -1;
+    NyxQjsPendingPromise *pending = nyx_take_promise(handle, request_id);
+    if (!pending) return -1;
+
+    const char *code = (error_code && error_code[0] != '\0') ? error_code : "host_error";
+    const char *msg = (error_message && error_message[0] != '\0') ? error_message : code;
+
+    JSValue err = JS_NewError(handle->ctx);
+    JS_SetPropertyStr(handle->ctx, err, "message", JS_NewString(handle->ctx, msg));
+    JS_SetPropertyStr(handle->ctx, err, "code", JS_NewString(handle->ctx, code));
+
+    nyx_arm_deadline(handle);
+    JSValue call_res = JS_Call(handle->ctx, pending->reject, JS_UNDEFINED, 1, &err);
+    nyx_clear_deadline(handle);
+    JS_FreeValue(handle->ctx, call_res);
+    JS_FreeValue(handle->ctx, err);
+    JS_FreeValue(handle->ctx, pending->resolve);
+    JS_FreeValue(handle->ctx, pending->reject);
+    free(pending);
+    return 0;
+}
+
+NYX_QJS_EXPORT int nyx_qjs_dispatch_event(
+    NyxQjsRuntime *handle,
+    const char *event_json,
+    char **out_error) {
+    if (out_error) *out_error = NULL;
+    if (!handle || !event_json) return -1;
+
+    JSValue global = JS_GetGlobalObject(handle->ctx);
+    JSValue receiver = JS_GetPropertyStr(handle->ctx, global, "__nyxReceive");
+    JS_FreeValue(handle->ctx, global);
+
+    if (!JS_IsFunction(handle->ctx, receiver)) {
+        JS_FreeValue(handle->ctx, receiver);
+        return 0;
+    }
+
+    JSValue payload = JS_ParseJSON(handle->ctx, event_json, strlen(event_json), "<host-event>");
+    if (JS_IsException(payload)) {
+        JS_FreeValue(handle->ctx, receiver);
+        if (out_error) *out_error = nyx_format_exception(handle->ctx);
+        return -1;
+    }
+
+    nyx_arm_deadline(handle);
+    JSValue res = JS_Call(handle->ctx, receiver, JS_UNDEFINED, 1, &payload);
+    nyx_clear_deadline(handle);
+
+    JS_FreeValue(handle->ctx, payload);
+    JS_FreeValue(handle->ctx, receiver);
+
+    if (JS_IsException(res)) {
+        if (out_error) *out_error = nyx_format_exception(handle->ctx);
+        return -1;
+    }
+    JS_FreeValue(handle->ctx, res);
+    return 0;
+}
+
+NYX_QJS_EXPORT void nyx_qjs_request_cancel(NyxQjsRuntime *handle) {
+    if (!handle) return;
+    atomic_store_explicit(&handle->cancel_requested, 1, memory_order_relaxed);
+}
+
+NYX_QJS_EXPORT void nyx_qjs_destroy(NyxQjsRuntime *handle) {
+    if (!handle) return;
+    atomic_store_explicit(&handle->cancel_requested, 1, memory_order_relaxed);
+
+    NyxQjsPendingPromise *p = handle->promises;
+    while (p) {
+        NyxQjsPendingPromise *next = p->next;
+        JS_FreeValue(handle->ctx, p->resolve);
+        JS_FreeValue(handle->ctx, p->reject);
+        free(p);
+        p = next;
+    }
+    handle->promises = NULL;
+
+    NyxQjsHostCallNode *c = handle->call_head;
+    while (c) {
+        NyxQjsHostCallNode *next = c->next;
+        free(c->op);
+        free(c->args_json);
+        free(c);
+        c = next;
+    }
+    handle->call_head = NULL;
+    handle->call_tail = NULL;
+
+    NyxQjsModuleEntry *m = handle->modules;
+    while (m) {
+        NyxQjsModuleEntry *next = m->next;
+        free(m->path);
+        free(m->source);
+        free(m);
+        m = next;
+    }
+    handle->modules = NULL;
+
+    if (handle->ctx) {
+        JS_FreeContext(handle->ctx);
+        handle->ctx = NULL;
+    }
+    if (handle->rt) {
+        JS_FreeRuntime(handle->rt);
+        handle->rt = NULL;
+    }
+    free(handle);
+}
+
+NYX_QJS_EXPORT void *nyx_qjs_alloc(size_t size) {
+    return malloc(size > 0 ? size : 1);
+}
+
+NYX_QJS_EXPORT void nyx_qjs_free(void *ptr) {
+    free(ptr);
+}
+
+NYX_QJS_EXPORT void nyx_qjs_free_string(char *ptr) {
+    free(ptr);
+}

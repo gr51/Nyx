@@ -45,26 +45,94 @@ function installRuntime(seed, factories, version) {
       success: notice('success'), info: notice('info'), warning: notice('warning'), error: notice('error'),
     }), configurable: true}); } catch (_) {}
   }
-  let closed = false, refreshing = false, timer, refreshFailure;
+  let closed = false, refreshing = false, timer, refreshFailure, pendingAssistantId = null;
   const check = () => { if (closed) fail('stale_context'); };
   const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const request = factories.transfer(transport, check, fail), author = factories.events();
   const coordinator = factories.shared({seed, request, check, fail, clone});
+  let lastButtonEventSerial = Number(coordinator.seed?.buttonEventSerial ?? 0);
+  const dispatchButtonEvents = (nextSerial, entries) => {
+    const serial = Number(nextSerial ?? 0);
+    if (serial <= lastButtonEventSerial) return;
+    const prev = lastButtonEventSerial;
+    lastButtonEventSerial = serial;
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (entry && Number(entry.serial) > prev && typeof entry.event === 'string') {
+        author.receiveHost(`btn:${entry.serial}`, entry.event);
+      }
+    }
+  };
   const publish = (previous, next) => {
-    if (!previous || previous.revision === next.revision) return;
+    if (!previous) return;
+    const prevBusy = previous.context?.generation?.busy === true;
+    const nextBusy = next.context?.generation?.busy === true;
+    const prevSerial = Number(previous.context?.generation?.completedSerial ?? 0);
+    const nextSerial = Number(next.context?.generation?.completedSerial ?? 0);
+    dispatchButtonEvents(next.buttonEventSerial, next.buttonEvents);
+    if (previous.revision === next.revision && prevBusy === nextBusy && prevSerial === nextSerial) return;
     const events = author.api.tavern_events;
     const old = new Map(previous.messages.map((message, index) => [message.id, {message, index}]));
-    const dedupe = `${next.context?.sessionId ?? transport.context?.sessionId}:${next.revision}`;
+    const sessionId = next.context?.sessionId ?? transport.context?.sessionId ?? '';
+    const dedupe = `${sessionId}:${next.revision}`;
+    if (!prevBusy && nextBusy) {
+      author.receiveHost(`${dedupe}:gen-start:${nextSerial}`, events.GENERATION_STARTED);
+    }
+    const emittedReceived = new Set();
     for (const [index, message] of next.messages.entries()) {
       const before = old.get(message.id);
-      if (!before) author.receiveHost(`${dedupe}:${message.id}`, message.role === 'user' ? events.MESSAGE_SENT : events.MESSAGE_RECEIVED, index);
-      else {
-        if (message.swipeIndex !== before.message.swipeIndex) author.receiveHost(`${dedupe}:${message.id}`, events.MESSAGE_SWIPED, index);
-        if (JSON.stringify(message) !== JSON.stringify(before.message)) author.receiveHost(`${dedupe}:${message.id}`, events.MESSAGE_UPDATED, index);
+      if (!before) {
+        if (message.role === 'user') {
+          author.receiveHost(`${dedupe}:${message.id}:sent`, events.MESSAGE_SENT, index);
+          author.receiveHost(`${dedupe}:${message.id}:rendered`, events.USER_MESSAGE_RENDERED, index);
+        } else if (nextBusy) {
+          // 流式/生成中先记下待完成消息，等生成结束后再按酒馆时序派发 MESSAGE_RECEIVED。
+          pendingAssistantId = message.id;
+        } else {
+          emittedReceived.add(message.id);
+          author.receiveHost(`${dedupe}:${message.id}:received`, events.MESSAGE_RECEIVED, index);
+          author.receiveHost(`${dedupe}:${message.id}:rendered`, events.CHARACTER_MESSAGE_RENDERED, index);
+        }
+      } else {
+        if (message.swipeIndex !== before.message.swipeIndex) {
+          author.receiveHost(`${dedupe}:${message.id}:swiped`, events.MESSAGE_SWIPED, index);
+          if (message.role !== 'user') {
+            author.receiveHost(`${dedupe}:${message.id}:rendered`, events.CHARACTER_MESSAGE_RENDERED, index);
+          }
+        }
+        if (!nextBusy && message.id !== pendingAssistantId &&
+            JSON.stringify(message) !== JSON.stringify(before.message)) {
+          author.receiveHost(`${dedupe}:${message.id}:updated`, events.MESSAGE_UPDATED, index);
+        }
       }
       old.delete(message.id);
     }
-    for (const [id, entry] of old) author.receiveHost(`${dedupe}:${id}`, events.MESSAGE_DELETED, entry.index);
+    for (const [id, entry] of old) {
+      if (id === pendingAssistantId) pendingAssistantId = null;
+      author.receiveHost(`${dedupe}:${id}:deleted`, events.MESSAGE_DELETED, entry.index);
+    }
+    if (nextSerial > prevSerial) {
+      let completedIndex = pendingAssistantId == null
+        ? -1
+        : next.messages.findIndex(message => message.id === pendingAssistantId);
+      if (completedIndex < 0) {
+        for (let i = next.messages.length - 1; i >= 0; i--) {
+          if (next.messages[i].role !== 'user') { completedIndex = i; break; }
+        }
+      }
+      pendingAssistantId = null;
+      if (completedIndex >= 0) {
+        const completed = next.messages[completedIndex];
+        if (!emittedReceived.has(completed.id)) {
+          author.receiveHost(`${sessionId}:completed:${nextSerial}:${completed.id}:received`, events.MESSAGE_RECEIVED, completedIndex);
+          author.receiveHost(`${sessionId}:completed:${nextSerial}:${completed.id}:rendered`, events.CHARACTER_MESSAGE_RENDERED, completedIndex);
+        }
+      }
+      author.receiveHost(`${sessionId}:completed:${nextSerial}:ended`, events.GENERATION_ENDED, next.messages.length);
+    } else if (prevBusy && !nextBusy) {
+      pendingAssistantId = null;
+      author.receiveHost(`${dedupe}:gen-stop:${nextSerial}`, events.GENERATION_STOPPED);
+    }
   };
   const state = factories.state({seed: coordinator.seed, request: coordinator.request, check, fail, clone, publish});
   coordinator.bind(state.updateSnapshot);
@@ -78,7 +146,7 @@ function installRuntime(seed, factories, version) {
     updateSnapshot: value => state.mergeSnapshot(value), commitSettings: state.commitSettings,
     onError: error => {
       console.error('[TavernHelper resources]', error);
-      request('ui.notice', {kind: 'error', message: `Resource update failed: ${error?.code ?? 'failed'}`}).catch(() => {});
+      request('ui.notice', {kind: 'error', message: `资源更新失败（${error?.code ?? 'failed'}）`}).catch(() => {});
     }});
   const local = factories.local({check, fail, clone, request, readSnapshot: state.readSnapshot, updateSnapshot: state.mergeSnapshot, author,
     flushResources: async () => { await resources.flush?.(); check(); },
@@ -178,28 +246,35 @@ function installRuntime(seed, factories, version) {
     value.context?.generation?.busy,
     value.context?.generation?.completedSerial,
   ].join(':');
+  let refreshCount = 0;
   async function refresh() {
     if (closed || refreshing) return;
     refreshing = true;
     let stage = 'state.read';
     try {
-      // state.read 已携带当前脚本树；无变化时只返回轻量标记，避免重复搬运整份会话快照。
+      // state.read 无主体变化时只回传轻量标记与增量按钮事件，避免每次按键重复搬运整份会话快照。
       const sig = stateSignature(state.readSnapshot());
-      const snapshot = await request('state.read', sig ? {signature: sig} : {}); check();
-      if (!snapshot?.unchanged) {
+      const params = sig ? {signature: sig, buttonEventSerial: lastButtonEventSerial} : {buttonEventSerial: lastButtonEventSerial};
+      const snapshot = await request('state.read', params); check();
+      if (snapshot?.unchanged) {
+        dispatchButtonEvents(snapshot.buttonEventSerial, snapshot.buttonEvents);
+      } else {
         coordinator.update(snapshot);
         stCompat.syncComposerDraft(snapshot?.context?.composer?.text);
       }
-      stage = 'resource.snapshot';
-      const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
-      check(); if (!resource?.unchanged) state.mergeSnapshot({resources: resource});
+      refreshCount += 1;
+      if (refreshCount % 5 === 0) {
+        stage = 'resource.snapshot';
+        const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
+        check(); if (!resource?.unchanged) state.mergeSnapshot({resources: resource});
+      }
     } catch (error) {
       // 文档首次挂载时宿主注册存在短暂窗口，失败的快照读取按周期重试即可。
       if (!closed && error?.code !== refreshFailure) {
         refreshFailure = error?.code;
         console.error('[TavernHelper refresh]', window.__nyxCardMessageIndex ?? 'bg', stage, error?.code, error?.message);
       }
-    } finally { refreshing = false; if (!closed) timer = setTimeout(refresh, 1500); }
+    } finally { refreshing = false; if (!closed) timer = setTimeout(refresh, 600); }
   }
   apiRef = api;
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
@@ -207,7 +282,7 @@ function installRuntime(seed, factories, version) {
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',
       'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'chat.selectSwipe', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
   window.addEventListener('pagehide', close, {once: true}); window.addEventListener('unload', close, {once: true});
-  timer = setTimeout(refresh, 1500);
+  timer = setTimeout(refresh, 800);
 }
 
 export function buildHelperBridge(version = '1.0.0') {

@@ -104,12 +104,9 @@ class LibraryContent extends StatelessWidget {
           ),
         ),
         if (characters.isNotEmpty) ...[
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            sliver: SliverList.separated(
-              itemCount: characters.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              Widget buildTile(BuildContext context, int index) {
                 final card = characters[index];
                 return LibraryCharacterTile(
                   key: ValueKey(card.id),
@@ -126,15 +123,45 @@ class LibraryContent extends StatelessWidget {
                   onExport: card.source == TestCharacterSource.test
                       ? null
                       : onExport,
-                  onEdit: card.source == TestCharacterSource.test || onEditCharacter == null
-                      ? null : () => onEditCharacter!(card),
-                  onRemove: onRemove != null && viewModel.canRemove(card) ? () => onRemove!(card) : null,
+                  onEdit: card.source == TestCharacterSource.test ||
+                          onEditCharacter == null
+                      ? null
+                      : () => onEditCharacter!(card),
+                  onRemove: onRemove != null && viewModel.canRemove(card)
+                      ? () => onRemove!(card)
+                      : null,
                   chooseExportFormat: viewModel.canChooseExportFormat,
                   exportEnabled: exportingId == null && !viewModel.removalOpen,
                   exporting: exportingId == card.id,
                 );
-              },
-            ),
+              }
+
+              final width = constraints.crossAxisExtent;
+              if (width >= 680) {
+                final columns = width >= 1040 ? 3 : 2;
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  sliver: SliverGrid.builder(
+                    itemCount: characters.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: 148,
+                    ),
+                    itemBuilder: buildTile,
+                  ),
+                );
+              }
+              return SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                sliver: SliverList.separated(
+                  itemCount: characters.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: buildTile,
+                ),
+              );
+            },
           ),
         ] else
           SliverLayoutBuilder(

@@ -268,6 +268,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   StreamSubscription<void>? _presetChanges;
   ChatNativePluginHost? _nativePluginHost;
   bool _rebuildingNativePluginHost = false;
+  String? _lastSyncedSessionId;
+  bool _lastSyncedReady = false;
+  String? _lastSurfaceDebugPayload;
   Future<void> _nativePluginRehostDebugWrites = Future<void>.value();
   BuildContext? _interactionContext;
   late final _pluginInteractions = FlutterPluginInteractionService(
@@ -1131,17 +1134,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _onModelChanged() {
     if (!mounted) return;
-    _syncNativePluginHost();
+    final model = _model;
+    if (model == null) return;
+    final sessionId = model.sessionId;
+    final ready = _ready;
+    final hostReady =
+        widget.pluginStateRepository == null ||
+        (_nativePluginHost != null &&
+            _nativePluginHost!.isCurrent &&
+            _nativePluginHost!.sessionId == sessionId);
+    final streamingSameSession =
+        model.busy &&
+        hostReady &&
+        _lastSyncedSessionId == sessionId &&
+        _lastSyncedReady == ready;
+    if (!streamingSameSession) {
+      _lastSyncedSessionId = sessionId;
+      _lastSyncedReady = ready;
+      _syncNativePluginHost();
+      _bookmarks?.show(
+        model.isCurrentSessionDeleting ? null : model.currentSession,
+      );
+    }
     if (_batchSelecting &&
-        (_model!.sessionId != _batchSessionId || _model!.busy)) {
+        (sessionId != _batchSessionId || model.busy)) {
       _batchSelecting = false;
       _batchSessionId = null;
       _batchSelectedKeys.clear();
     }
-    final model = _model!;
-    _bookmarks?.show(
-      model.isCurrentSessionDeleting ? null : model.currentSession,
-    );
     setState(() {});
   }
 
@@ -1748,53 +1768,67 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ChatCardSessionPort? _cardSessionPort() =>
       _cardSurfacesKey.currentState?.sessionPort;
 
+  PluginSandboxCard? _readSandboxCard() {
+    final host = _nativePluginHost;
+    final session = _model?.currentSession;
+    if (!mounted ||
+        host == null ||
+        !host.isCurrent ||
+        session?.id != host.sessionId) {
+      return null;
+    }
+    return (
+      cardId: session!.character.id,
+      protocol: session.character.runtimeProtocolId,
+    );
+  }
+
+  void _onPluginSuggestionSelected(
+    String text,
+    Map<String, Object?> data,
+  ) {
+    final host = _nativePluginHost;
+    if (!mounted ||
+        host == null ||
+        !host.isCurrent ||
+        data['sessionId'] != host.sessionId ||
+        !_ready ||
+        _model?.isCurrentSessionDeleting == true) {
+      return;
+    }
+    final value = _draft.value;
+    if (value.composing.isValid && !value.composing.isCollapsed) return;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    if (start < 0 || end > value.text.length) return;
+    final updated = value.text.replaceRange(start, end, text);
+    if (updated.length > ChatNativePluginHost.maxDraftLength) {
+      showNyxNotice(context, '草稿过长，请先删减内容', isError: true);
+      return;
+    }
+    _draft.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+    _focusDraftWithCursor(start + text.length);
+  }
+
+  ChatSession? _readMessageSourceSession() {
+    final host = _nativePluginHost;
+    return host != null && host.isCurrent ? _model?.currentSession : null;
+  }
+
   Widget _withNativePluginScope(Widget conversation) {
     final host = _nativePluginHost;
     if (host == null) return conversation;
     return PluginSlotScope(
       registry: host.registry,
-      readSandboxCard: () {
-        final session = _model?.currentSession;
-        if (!mounted ||
-            !identical(_nativePluginHost, host) ||
-            !host.isCurrent ||
-            session?.id != host.sessionId) {
-          return null;
-        }
-        return (
-          cardId: session!.character.id,
-          protocol: session.character.runtimeProtocolId,
-        );
-      },
-      onSuggestionSelected: (text, data) {
-        if (!mounted ||
-            !identical(_nativePluginHost, host) ||
-            !host.isCurrent ||
-            data['sessionId'] != host.sessionId ||
-            !_ready ||
-            _model?.isCurrentSessionDeleting == true) {
-          return;
-        }
-        final value = _draft.value;
-        if (value.composing.isValid && !value.composing.isCollapsed) return;
-        final selection = value.selection;
-        final start = selection.isValid ? selection.start : value.text.length;
-        final end = selection.isValid ? selection.end : value.text.length;
-        if (start < 0 || end > value.text.length) return;
-        final updated = value.text.replaceRange(start, end, text);
-        if (updated.length > ChatNativePluginHost.maxDraftLength) {
-          showNyxNotice(context, '草稿过长，请先删减内容', isError: true);
-          return;
-        }
-        _draft.value = TextEditingValue(
-          text: updated,
-          selection: TextSelection.collapsed(offset: start + text.length),
-        );
-        _focusDraftWithCursor(start + text.length);
-      },
+      readSandboxCard: _readSandboxCard,
+      onSuggestionSelected: _onPluginSuggestionSelected,
       child: ChatMessageSourceScope(
         characterRepository: widget.characterRepository,
-        readSession: () => host.isCurrent ? _model?.currentSession : null,
+        readSession: _readMessageSourceSession,
         child: conversation,
       ),
     );
@@ -1998,19 +2032,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final resolution = registry.cardRuntimeFor(request);
       final selected = resolution?.runtime;
       if (kDebugMode) {
-        unawaited(() async {
-          try {
-            final dir = await getApplicationDocumentsDirectory();
-            await File('${dir.path}/nyx-surface-debug.json').writeAsString(
-              '{"session":"${session.id}","protocol":"${session.character.runtimeProtocolId}",'
-              '"resolution":"${resolution?.runtime.runtimeType}","selected":"${selected.runtimeType}",'
-              '"runtimes":${registry.cardRuntimes.length},"current":${host.isCurrent}}',
-              flush: true,
-            );
-          } on Object {
-            // 调试日志写入失败不影响渲染。
-          }
-        }());
+        final payload =
+            '{"session":"${session.id}","protocol":"${session.character.runtimeProtocolId}",'
+            '"resolution":"${resolution?.runtime.runtimeType}","selected":"${selected.runtimeType}",'
+            '"runtimes":${registry.cardRuntimes.length},"current":${host.isCurrent}}';
+        if (payload != _lastSurfaceDebugPayload) {
+          _lastSurfaceDebugPayload = payload;
+          unawaited(() async {
+            try {
+              final dir = await getApplicationDocumentsDirectory();
+              await File('${dir.path}/nyx-surface-debug.json').writeAsString(
+                payload,
+                flush: true,
+              );
+            } on Object {
+              // 调试日志写入失败不影响渲染。
+            }
+          }());
+        }
       }
       if (selected is NyxCardRuntimeSurface) {
         runtimes.add(_sdkCardSurfaceRuntime);
@@ -2050,8 +2089,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Widget _buildChat(BuildContext context) {
-    _syncNativePluginHost();
     final model = _model;
+    if (model != null &&
+        _nativePluginHost == null &&
+        widget.pluginStateRepository != null &&
+        model.sessionId != null &&
+        _ready &&
+        (_lastSyncedSessionId != model.sessionId || _lastSyncedReady != _ready)) {
+      _lastSyncedSessionId = model.sessionId;
+      _lastSyncedReady = _ready;
+      _syncNativePluginHost();
+    }
     final character = _character;
     final status = model == null
         ? null

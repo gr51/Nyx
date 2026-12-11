@@ -41,7 +41,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     this.backgroundBlur = 0.0,
     this.bubbleRadius = 18,
     this.bubbleBlur = 0.0,
-    this.bubbleMaxWidth = 380.0,
+    this.bubbleMaxWidth = defaultBubbleMaxWidth,
     this.messageSpacing = 12.0,
     this.bubbleAlignment = BubbleAlignment.bySpeaker,
     this.showAvatar = true,

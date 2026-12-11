@@ -16,6 +16,7 @@ import '../web_host_port.dart';
 import 'background_scripts.dart';
 import 'sandbox_assets.dart';
 import 'sandbox_initial_data.dart';
+import 'sandbox_offline_catalog.dart';
 import 'sandbox_projection.dart';
 import 'sandbox_script_lease.dart';
 import 'sandbox_visible_bounds.dart';
@@ -901,7 +902,10 @@ final class AndroidSandboxWebHost
                     version: entry.version,
                     licenseId: entry.licenseId,
                     sha256: entry.sha256Hex,
-                    bytes: entry.bytes,
+                    // 随包离线脚本由原生 AssetManager 进程级缓存直读，跳过每次 1MB+ Pigeon IPC 拷贝。
+                    bytes: isCompatibilityBundledModule(entry)
+                        ? Uint8List(0)
+                        : entry.bytes,
                     aliases: entry.aliases,
                   ),
               ],
@@ -996,7 +1000,8 @@ final class AndroidSandboxWebHost
     String source,
     bool Function() current,
   ) async {
-    final totalBytes = sandboxInitialDataByteLength(source);
+    final encoded = encodeSandboxInitialData(source);
+    final totalBytes = encoded.length;
     final message = _scopeMessage(scope);
     void check() {
       if (!current()) throw const WebHostException('stale');
@@ -1016,7 +1021,7 @@ final class AndroidSandboxWebHost
           .timeout(const Duration(seconds: 30)),
     );
     var offset = 0;
-    for (final chunk in sandboxInitialDataChunks(source)) {
+    for (final chunk in sandboxInitialDataByteChunks(encoded)) {
       check();
       await accept(
         _initialData

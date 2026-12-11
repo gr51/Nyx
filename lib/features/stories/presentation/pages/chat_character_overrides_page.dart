@@ -1,6 +1,8 @@
 // 编辑并显式应用会话角色提示覆盖，保存失败时保留独立草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_character_overrides.dart';
@@ -145,57 +147,49 @@ class _ChatCharacterOverridesPageState
           final hasAnyOverride = ChatCharacterField.values.any(
             (field) => _draft.field(field) != null,
           );
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('角色提示词'),
-              actions: [
-                if (hasAnyOverride)
-                  TextButton(
-                    onPressed: editable ? _resetAll : null,
-                    child: const Text('恢复默认'),
-                  ),
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: FilledButton(
-                    onPressed: editable && _draft.value.isValid ? _apply : null,
-                    child: const Text('应用到此会话'),
-                  ),
+          return NyxPageScaffold(
+            title: '角色提示词',
+            actions: [
+              if (hasAnyOverride)
+                NyxAppBarTextAction(
+                  label: '恢复默认',
+                  onPressed: editable ? _resetAll : null,
                 ),
-              ],
-            ),
-            body: SafeArea(
-              top: false,
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                children: [
-                  if (!_draft.value.isValid)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 10),
-                      child: NyxNoticeBanner(message: '内容过长或包含空字符'),
-                    ),
-                  if (_failed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: NyxNoticeBanner(
-                        message: '未保存或设置已变化，请重试。',
-                        actions: [
-                          TextButton(
-                            onPressed: editable && _draft.value.isValid
-                                ? _apply
-                                : null,
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  for (final field in ChatCharacterField.values) ...[
-                    _buildField(field, editable: editable),
-                    const SizedBox(height: 10),
-                  ],
-                ],
+              NyxAppBarPrimaryAction(
+                label: '应用到此会话',
+                onPressed: editable && _draft.value.isValid ? _apply : null,
               ),
+            ],
+            body: ListView(
+              keyboardDismissBehavior:
+                  ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                if (!_draft.value.isValid)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: NyxNoticeBanner(message: '内容过长或包含空字符'),
+                  ),
+                if (_failed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: NyxNoticeBanner(
+                      message: '未保存或设置已变化，请重试。',
+                      actions: [
+                        TextButton(
+                          onPressed: editable && _draft.value.isValid
+                              ? _apply
+                              : null,
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  ),
+                for (final field in ChatCharacterField.values) ...[
+                  _buildField(field, editable: editable),
+                  const SizedBox(height: 10),
+                ],
+              ],
             ),
           );
         },

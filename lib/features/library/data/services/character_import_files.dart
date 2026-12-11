@@ -44,6 +44,10 @@ final class CharacterImportFiles {
     }
     final CharacterImportDraft draft;
     try {
+      if (debugFile == null && isPng(file.bytes)) {
+        // 原生解码器仅接受 NyxCard JSON/ZIP；PNG 直接交由已注册导入插件，避免复制整图进 isolate 后立即抛 unsupported。
+        throw const CharacterImportException(CharacterImportIssue.unsupported);
+      }
       draft = debugFile != null
           ? await compute(decodeDebugCharacterImport, file.bytes)
           : await compute(decodeNyxCharacterImport, file.bytes);
@@ -100,11 +104,7 @@ final class CharacterImportFiles {
   Future<Uint8List?> pickPortrait() async {
     final bytes = await _read(['png', 'jpg', 'jpeg', 'webp']);
     if (bytes == null) return null;
-    if (isPng(bytes)) {
-      await compute(_inspectPortrait, bytes);
-      return normalizeCharacterPortrait(bytes);
-    }
-    return normalizeCharacterPortrait(bytes);
+    return prepareCharacterPortraitBytes(bytes);
   }
 
   /// 表情立绘保留原格式，避免把大图重编码成 PNG 后超过素材上限。
@@ -128,10 +128,6 @@ final class CharacterImportFiles {
       throw const CharacterImportException(CharacterImportIssue.unreadableFile);
     }
   }
-}
-
-void _inspectPortrait(Uint8List bytes) {
-  inspectCharacterPng(bytes, readMetadata: false);
 }
 
 /// 仅调试构建：允许把卡片放在应用文档目录的 debug-import.json，

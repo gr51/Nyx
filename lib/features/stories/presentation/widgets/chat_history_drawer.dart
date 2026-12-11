@@ -1,6 +1,7 @@
 // 组装紧凑顶栏（对话标题与角色、工坊短入口）及下方可滚动的本机会话列表。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_icons.dart';
 
 import '../../domain/models/chat_session.dart';
 import 'chat_history_state.dart';
@@ -57,34 +58,18 @@ class ChatHistoryDrawer extends StatelessWidget {
         MediaQuery.textScalerOf(context).scale(1) <= 1.1 &&
         sessions.every((s) => !s.saveFailed);
     final buttonShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(10),
     );
-    final characterStyle = OutlinedButton.styleFrom(
+    final navButtonStyle = OutlinedButton.styleFrom(
       backgroundColor: nyx.surface,
       foregroundColor: nyx.text,
       side: BorderSide(
-        color: nyx.accent.withValues(alpha: isDark ? 0.34 : 0.25),
+        color: nyx.border.withValues(alpha: isDark ? 0.72 : 0.68),
         width: 0.75,
       ),
       shape: buttonShape,
-      minimumSize: const Size(0, 32),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      textStyle: theme.textTheme.labelMedium?.copyWith(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-    final studioStyle = OutlinedButton.styleFrom(
-      backgroundColor: nyx.surface,
-      foregroundColor: nyx.text,
-      side: BorderSide(
-        color: nyx.border.withValues(alpha: 0.75),
-        width: 0.75,
-      ),
-      shape: buttonShape,
-      minimumSize: const Size(0, 32),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.padded,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       textStyle: theme.textTheme.labelMedium?.copyWith(
         fontSize: 12.5,
@@ -107,10 +92,10 @@ class ChatHistoryDrawer extends StatelessWidget {
                       MediaQuery.textScalerOf(context).scale(14) > 19 ||
                       constraints.maxWidth < 230;
                   final characters = OutlinedButton.icon(
-                    style: characterStyle,
+                    style: navButtonStyle,
                     onPressed: ready ? onOpenCharacters : null,
                     icon: Icon(
-                      Icons.people_outline_rounded,
+                      NyxIcons.characters,
                       size: 15,
                       color: ready
                           ? nyx.accent
@@ -123,10 +108,10 @@ class ChatHistoryDrawer extends StatelessWidget {
                     ),
                   );
                   final studio = OutlinedButton.icon(
-                    style: studioStyle,
+                    style: navButtonStyle,
                     onPressed: onOpenStudio,
                     icon: Icon(
-                      Icons.handyman_outlined,
+                      NyxIcons.studio,
                       size: 15,
                       color: nyx.muted,
                     ),

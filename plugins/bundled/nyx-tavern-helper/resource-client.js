@@ -56,7 +56,15 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
   };
   const refresh = async stamp => {
     const state = readSnapshot(), token = state.resources?.revisionToken;
-    const next = record(await request('resource.snapshot', token == null ? {} : {revisionToken: token}));
+    let next;
+    try {
+      next = record(await request('resource.snapshot', token == null ? {} : {revisionToken: token}));
+    } catch (error) {
+      if (error?.code !== 'unavailable' && error?.code !== 'busy') throw error;
+      await new Promise(resolve => setTimeout(resolve, 250));
+      localCheck();
+      next = record(await request('resource.snapshot', token == null ? {} : {revisionToken: token}));
+    }
     if (next.unchanged) return state.resources;
     if (stamp == null || stamp === optimistic) put(next);
     return next;
@@ -531,6 +539,10 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     return {entries: result.worldbook.map(toLore), delete_occurred: result.deleted_entries.length > 0};
   };
   api.deleteLorebookEntry = async (name, uid) => (await api.deleteLorebookEntries(name, [uid])).delete_occurred;
+  const toStInsertionStrategy = value => value === 'character_lore_first' ? 'character_first'
+    : value === 'global_lore_first' ? 'global_first' : value;
+  const fromStInsertionStrategy = value => value === 'character_first' ? 'character_lore_first'
+    : value === 'global_first' ? 'global_lore_first' : value;
   const lorebookSettings = () => {
     localCheck();
     const state = readSnapshot(), settings = state.settings?.worldbook ?? state.conversation?.settings?.worldbook;
@@ -542,7 +554,11 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
       contextPercentage: 'context_percentage', budgetCap: 'budget_cap', maxRecursionSteps: 'max_recursion_steps',
       insertionStrategy: 'insertion_strategy', useGroupScoring: 'use_group_scoring', overflowAlert: 'overflow_alert'};
     const result = {selected_global_lorebooks: clone(resources().bindings.global)};
-    for (const [source, target] of Object.entries(mapping)) if (own(effective, source)) result[target] = effective[source];
+    for (const [source, target] of Object.entries(mapping)) {
+      if (own(effective, source)) {
+        result[target] = target === 'insertion_strategy' ? toStInsertionStrategy(effective[source]) : effective[source];
+      }
+    }
     return {settings, result};
   };
   api.getLorebookSettings = () => clone(lorebookSettings().result);
@@ -551,19 +567,30 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     const mapping = {scan_depth: 'scanDepth', include_names: 'includeNames', nyx_character_budget: 'characterBudget',
       context_percentage: 'contextPercentage', budget_cap: 'budgetCap', max_recursion_steps: 'maxRecursionSteps',
       insertion_strategy: 'insertionStrategy', use_group_scoring: 'useGroupScoring', overflow_alert: 'overflowAlert'};
+    const recommendedOnly = {
+      min_activations: 'integer', max_depth: 'integer',
+      recursive: 'boolean', case_sensitive: 'boolean', match_whole_words: 'boolean',
+    };
     const changed = [];
     for (const [key, value] of Object.entries(patch)) {
       if (key === 'selected_global_lorebooks') { array(value, 128).forEach(nameOf); changed.push(key); }
       else if (own(mapping, key)) {
+        let normalized = value;
         if (['include_names', 'use_group_scoring', 'overflow_alert'].includes(key)) {
           if (typeof value !== 'boolean') fail('invalid');
         } else if (key === 'insertion_strategy') {
-          if (!['evenly', 'character_lore_first', 'global_lore_first'].includes(value)) fail('invalid');
+          normalized = fromStInsertionStrategy(value);
+          if (!['evenly', 'character_lore_first', 'global_lore_first'].includes(normalized)) fail('invalid');
         } else {
           const max = key === 'scan_depth' ? 1000 : key === 'context_percentage' ? 100 : key === 'max_recursion_steps' ? 100 : 1000000;
           if (!Number.isInteger(value) || value < 0 || value > max) fail('invalid');
         }
-        values[mapping[key]] = value; changed.push(key);
+        values[mapping[key]] = normalized; changed.push(key);
+      } else if (own(recommendedOnly, key)) {
+        const expected = recommendedOnly[key];
+        if (expected === 'boolean' ? typeof value !== 'boolean' : (!Number.isInteger(value) || value < 0 || value > 1000)) {
+          fail('invalid');
+        }
       } else if (!own(result, key) || JSON.stringify(result[key]) !== JSON.stringify(value)) fail('unavailable');
     }
     const native = changed.some(key => key !== 'selected_global_lorebooks'), binding = changed.includes('selected_global_lorebooks');

@@ -110,7 +110,19 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     if (!(regex instanceof RegExp) || regex.source.length > 8192) fail('invalid');
     return `${regex.source}\0${regex.flags}`;
   };
-  const scripts = () => readSnapshot().scripts ?? [];
+  const flattenScripts = (trees, inherited = true, out = []) => {
+    if (!Array.isArray(trees)) return out;
+    for (const entry of trees) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.type === 'folder') flattenScripts(entry.scripts, inherited && entry.enabled !== false, out);
+      else if (entry.type === 'script') out.push({...entry, enabled: inherited && entry.enabled !== false});
+    }
+    return out;
+  };
+  const scripts = () => {
+    const snap = readSnapshot();
+    return Array.isArray(snap.scripts) ? snap.scripts : flattenScripts(snap.scriptTrees?.character ?? []);
+  };
   const currentScript = () => scripts().find(item => item.id === script()) ?? fail('not_found');
   const buttons = value => {
     if (!Array.isArray(value) || value.length > 64) fail('invalid');

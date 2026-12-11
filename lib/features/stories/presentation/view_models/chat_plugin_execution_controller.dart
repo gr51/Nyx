@@ -192,7 +192,10 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     }
     generation.checkCurrent();
     if (token != null && readLease != null) {
-      _prepareSlots(token, readLease, _scopeGeneration);
+      final host = _nativeHost;
+      if (host == null || (host.isCurrent && host.sessionId == token.sessionId)) {
+        _prepareSlots(token, readLease, _scopeGeneration);
+      }
     }
     if (notify) _notify();
   }

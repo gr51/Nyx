@@ -125,34 +125,43 @@ class _PluginMessageBodyState extends State<PluginMessageBody> {
 
   void _refresh({bool notify = false}) {
     final generation = ++_generation;
-    _content = null;
-    _contentOwner = null;
     final registry = _registry;
-    final result = registry == null
-        ? null
-        : _render(
-            registry,
-            registry.messageRenderers,
-            0,
-            generation,
-            widget.message,
-          );
-    if (result is Future<NyxRenderedContent?>) {
+    if (registry == null) {
+      _content = null;
+      _contentOwner = null;
       if (notify && mounted) setState(() {});
+      return;
+    }
+    final result = _render(
+      registry,
+      registry.messageRenderers,
+      0,
+      generation,
+      widget.message,
+    );
+    if (result is Future<NyxRenderedContent?>) {
+      // 保留上一帧内容直至异步渲染返回，避免 registry 刷新时消息闪烁空白。
       unawaited(
         result.then(
           (content) {
             if (!mounted || generation != _generation) return;
-            setState(() => _content = content);
+            setState(() {
+              _content = content;
+              if (content == null) _contentOwner = null;
+            });
           },
           onError: (Object _, StackTrace _) {
             if (!mounted || generation != _generation) return;
-            setState(() => _content = null);
+            setState(() {
+              _content = null;
+              _contentOwner = null;
+            });
           },
         ),
       );
     } else {
       _content = result;
+      if (result == null) _contentOwner = null;
       if (notify && mounted) setState(() {});
     }
   }
@@ -270,29 +279,23 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
         final layers = registry.sessionLayers;
         if (layers.isEmpty) return const SizedBox.shrink();
         final open = layers.where((item) => _key(item) == _open).firstOrNull;
-        // 页头右上角已有会话侧栏入口；浮动会话层从页头下方开始，避免遮挡。
-        // 宿主栈从屏幕顶部起算，需要叠加状态栏高度。
-        return PositionedDirectional(
-          top: MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
-          end: 8,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in layers)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: IconButton.filledTonal(
-                    key: ValueKey('plugin-layer-${_key(item)}'),
-                    tooltip: item.value.label,
-                    isSelected: _key(item) == _open,
-                    onPressed: () => _activate(context, item),
-                    icon: Icon(pluginSlotIcon(item.value.iconName)),
-                  ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final item in layers)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: IconButton.filledTonal(
+                  key: ValueKey('plugin-layer-${_key(item)}'),
+                  tooltip: item.value.label,
+                  isSelected: _key(item) == _open,
+                  onPressed: () => _activate(context, item),
+                  icon: Icon(pluginSlotIcon(item.value.iconName)),
                 ),
-              if (open != null) _floating(context, open.value),
-            ],
-          ),
+              ),
+            if (open != null) _floating(context, open.value),
+          ],
         );
       },
     );
@@ -437,15 +440,16 @@ class _PluginLayerContentState extends State<_PluginLayerContent> {
   void _refresh({bool notify = false}) {
     final generation = ++_generation;
     final layer = widget.layer;
-    _content = null;
     _failed = false;
     try {
       if (!_registered(layer)) {
+        _content = null;
         if (notify && mounted) setState(() {});
         return;
       }
       final result = layer.build();
       if (result is Future<NyxRenderedContent>) {
+        // 保留旧内容直至新渲染完成，避免会话层刷新时闪烁空白。
         unawaited(
           result.then(
             (content) {
@@ -458,17 +462,22 @@ class _PluginLayerContentState extends State<_PluginLayerContent> {
             },
             onError: (Object _, StackTrace _) {
               if (!mounted || generation != _generation) return;
-              setState(() => _failed = true);
+              setState(() {
+                _content = null;
+                _failed = true;
+              });
             },
           ),
         );
       } else {
         _content = result;
+        if (notify && mounted) setState(() {});
       }
     } on Object {
+      _content = null;
       _failed = true;
+      if (notify && mounted) setState(() {});
     }
-    if (notify && mounted) setState(() {});
   }
 
   @override

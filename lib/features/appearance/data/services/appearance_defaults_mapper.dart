@@ -7,7 +7,7 @@ abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
   // 旧接口仍可编写不包含输入区设置的第四版文档。
   static const currentVersion = 4;
-  static const currentSettingsVersion = 8;
+  static const currentSettingsVersion = 9;
   static const _v1Keys = {
     'version',
     'mode',
@@ -74,7 +74,7 @@ abstract final class AppearanceDefaultsMapper {
       5 => _v5Keys,
       6 => _v6Keys,
       7 => _v7Keys,
-      currentSettingsVersion => _v8Keys,
+      8 || currentSettingsVersion => _v8Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
@@ -95,9 +95,11 @@ abstract final class AppearanceDefaultsMapper {
       backgroundBlur: legacy ? 0.0 : _number(json['backgroundBlur'], 0, 20),
       bubbleRadius: legacyBubble ? 18.0 : _number(json['bubbleRadius'], 4, 26),
       bubbleBlur: legacyBubble ? 0.0 : _number(json['bubbleBlur'], 0, 24),
-      bubbleMaxWidth: legacyBubble
-          ? 310.0
-          : _number(json['bubbleMaxWidth'], 160, 560),
+      bubbleMaxWidth: _decodeBubbleMaxWidth(
+        version: version,
+        legacyBubble: legacyBubble,
+        raw: json['bubbleMaxWidth'],
+      ),
       messageSpacing: legacyBubble
           ? 12.0
           : _number(json['messageSpacing'], 0, 32),
@@ -200,7 +202,11 @@ abstract final class AppearanceDefaultsMapper {
       'backgroundBlur': _number(value.backgroundBlur, 0, 20),
       'bubbleRadius': _number(value.bubbleRadius, 4, 26),
       'bubbleBlur': _number(value.bubbleBlur, 0, 24),
-      'bubbleMaxWidth': _number(value.bubbleMaxWidth, 160, 560),
+      'bubbleMaxWidth': _number(
+        value.bubbleMaxWidth,
+        minBubbleMaxWidth,
+        maxBubbleMaxWidth,
+      ),
       'messageSpacing': _number(value.messageSpacing, 0, 32),
       'bubbleAlignment': value.bubbleAlignment.name,
       'showAvatar': value.showAvatar,
@@ -222,4 +228,18 @@ abstract final class AppearanceDefaultsMapper {
       },
     }),
   );
+
+  static double _decodeBubbleMaxWidth({
+    required int version,
+    required bool legacyBubble,
+    required Object? raw,
+  }) {
+    if (legacyBubble) return defaultBubbleMaxWidth;
+    final parsed = _number(raw, minBubbleMaxWidth, maxBubbleMaxWidth);
+    // 旧版本（<= 8）将默认值固定为 310/380 像素，升级为默认自适应屏宽，用户手动设置的其他宽度保持不变。
+    if (version <= 8 && (parsed == 310.0 || parsed == 380.0)) {
+      return defaultBubbleMaxWidth;
+    }
+    return parsed;
+  }
 }

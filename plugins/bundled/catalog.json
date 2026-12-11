@@ -4,6 +4,7 @@
     "summary": "导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。",
     "defaultEnabled": true,
     "previousDigests": [
+      "ab0736c8da073f3631f4898040eaa58c00a4f580322991392797a5261a8a12d8",
       "9af0d7781990f5314d66671f16a1f4d79f40e19f7413a7c7cbf1ac82615761ba",
       "245ee3ddc4436e8b3f3fc7cf1ac4b4b096c7f00e2323630ce791fd4203c8961a",
       "78e9414a8525513ab851f9cbc6f5c3bfd544bee9b008296e224c585330a7930c",
@@ -18,6 +19,31 @@
     "summary": "酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。",
     "defaultEnabled": true,
     "previousDigests": [
+      "ec23acdd6097d65ecb7bdab90eaa1de96feae64de34d3dab1745a22855c0358c",
+      "ae4236aff3a59126a03ff3813f6769fb1713dfa745ef76ae857bc6939058d584",
+      "10bd17ac02183d1f60cdb1c831d9121f70748e103d0cacec9bf508e30bd05d33",
+      "e5124910e3e0908ac97333c123879cc4d219e1c42206270c819806e4bed09c6c",
+      "44174572366a408098e47e5df574d45fd87e4183a9a171e9c8b953d68403ac05",
+      "d6ad1c1c48233b95160581122113f99a43aaca3a9c379d5a558a07fe8f6f300a",
+      "f43a3e9901b2faea46854aa9b2278556229b43c4b5cb606c7e4c08222141ef57",
+      "4270047ec7ca1fd3b920337a372ed36816ae7bfcc860d4d13e3f7fcfcdddf361",
+      "85cc9af5dbe6a749ecfaa680e60f76d50dc33e1d55863d6de3e0704959b854ec",
+      "9d290f36913dd7d4d79c88c45e4eb92b5eebf05d00d6f09093bd31e90d432452",
+      "766d73aa3fdf7bc3270a2bbb7598750f4c42672b2feb423b3f07c244ff2151b5",
+      "989a77b5db50965e8e3799378cb0c90d882c72d4f500d616418231dcb411acae",
+      "c5ae23a552b8e7d44a91157f217c0976b7e25ecc2b8d2da28fb0a35e12eca9f3",
+      "a11e0b5a408be6d1a61889ef6136369ce6de49ebe937ce17827c6c3a93d0a812",
+      "e62e98e4fc0a638f023db8f51373eb2aceafd78b2ff261a974df3d784ab7b489",
+      "02e33bfd3b54cfb487420513292f5956175af8e63e5d459045adc64a2ac0ed8b",
+      "1d4d9a87fb54cc247fc82488c4884939c1948c9628396178e7d220328c3c441d",
+      "d3ef44639b25b353656363093ca04940583455b2902922af565e95b33682ecca",
+      "d4f53746b72eeb74328d0c860bcfd9c6342228274d3f958dc5566535f170acee",
+      "9b796a17fb4d751d68ed547975c94a46d9eb11cfc6517fd814dd56bb6bdd00bb",
+      "4598387d501ab80043e0d1ed830d243a9f94f1d3b20e1184371d4b0630d66fd6",
+      "68b6f8ac339d8c4702b7565993bb8c6ed53f37c88f541a0c2809b17768e947bb",
+      "e09f2f41833b8e7a860f1c26d199228b7f22f07b2539b5166a9d9e3cdd55a3df",
+      "2115b0d7edbd92c6a567c7cf42e92209f40659d5e6fc055472e03f73e0623c22",
+      "7368be3c09cbd640aee0c6ba198654e5eef1d8f6f52698e7e295a76f4e4b76cd",
       "f066e22a1dfc067125c0aa2abd65ea8de90f9b16afe5fc385e3942de81b11a80",
       "a878da3afbe86be71c1d350730c7c2196d7e662cef2037a1a2e0cda4e7102ac7",
       "cadd1cd3a7a26bb6f396fcaf0b42db447903a5a81dc300ad79f8e2650100bef9",
@@ -167,7 +193,7 @@
   {
     "id": "nyx_opening_selector",
     "summary": "按卡片配置选择开局，保存选择并注入开局设定。",
-    "defaultEnabled": true,
+    "defaultEnabled": false,
     "previousDigests": [
       "61c0357b3d11078f4c77fbae2bd8f946b925567e2eab4262b72d6c39a57cd9b7"
     ],
@@ -178,7 +204,7 @@
   {
     "id": "nyx_roster_selector",
     "summary": "从卡片角色池筛选编队，保存队伍并注入在场角色。",
-    "defaultEnabled": true,
+    "defaultEnabled": false,
     "previousDigests": [
       "7c99cd2f5c0b1fee5843f8be0a632b637242156fd2f3c7571b8cfa6f642f170f"
     ],
@@ -189,7 +215,7 @@
   {
     "id": "nyx_status_hud",
     "summary": "声明式状态栏与交互面板，绑定当前会话变量。",
-    "defaultEnabled": true,
+    "defaultEnabled": false,
     "previousDigests": [
       "24ec4a01c5e7260c29e327c043807fbcd767d048b602c881ea9458f18fc3420c",
       "38f8ba103f17c934343f8a25bc11a5f26b36a9cf6db2ded35b0dabaa603ae65a"

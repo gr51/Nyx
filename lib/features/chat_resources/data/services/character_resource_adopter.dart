@@ -95,13 +95,62 @@ final class CharacterResourceAdopter {
           );
           return decoded.issues;
         } on ResourceCatalogException catch (failure) {
-          if (failure.issue != ResourceCatalogIssue.conflict) rethrow;
+          if (failure.issue == ResourceCatalogIssue.conflict) continue;
+          // 单个资源（如超大世界书）校验失败时，拆分收编正则与世界书，避免正则整批丢失。
+          final regexes = missing.whereType<RegexRule>().toList(growable: false);
+          final worldbooks = missing.whereType<Worldbook>().toList(growable: false);
+          if (regexes.isEmpty || worldbooks.isEmpty) rethrow;
+          final regexOk = await _appendSubset(catalog, regexes, checkCurrent);
+          final wbOk = await _appendSubset(catalog, worldbooks, checkCurrent);
+          return (
+            worldbookLost: decoded.issues.worldbookLost || !wbOk,
+            regexLost: decoded.issues.regexLost || !regexOk,
+          );
         }
       }
     } catch (_) {
       return _lost(decoded);
     }
     return _lost(decoded);
+  }
+
+  Future<bool> _appendSubset(
+    ResourceCatalogRepository catalog,
+    List<CatalogResource> items,
+    void Function() checkCurrent,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        checkCurrent();
+        final current = await catalog.load();
+        checkCurrent();
+        final existing = {
+          for (final kind in ResourceKind.values)
+            for (final resource in current.resources(kind))
+              resource.id: resource.kind,
+        };
+        final missing = <CatalogResource>[];
+        for (final item in items) {
+          if (!existing.containsKey(item.id)) {
+            missing.add(item);
+          } else if (existing[item.id] != item.kind) {
+            return false;
+          }
+        }
+        if (missing.isEmpty) return true;
+        await catalog.appendGuarded(
+          missing,
+          expectedRevision: current.revision,
+          checkCurrent: checkCurrent,
+        );
+        return true;
+      } on ResourceCatalogException catch (failure) {
+        if (failure.issue != ResourceCatalogIssue.conflict) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 
   CharacterResourceAdoption _lost(NativeCharacterResources decoded) => (

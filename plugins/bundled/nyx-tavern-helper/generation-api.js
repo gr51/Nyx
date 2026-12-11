@@ -114,7 +114,7 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
             : {request: rawRequest(config, injections)}),
           stream: config.should_stream === true, detailed: config.should_return_reasoning === true || !!config.tools?.length});
         stage = 'done';
-        live(); if (job.cancelled) fail('cancelled');
+        live(); if (job.cancelled || result == null) fail('cancelled');
         for (const entry of consume) if (prompts.get(entry.id) === entry) prompts.delete(entry.id);
         // STARTED、增量与 ENDED 只从真实任务 owner 投递；不把发送请求当成模型已经开始。
         if (config.should_return_reasoning || config.tools?.length) return result;

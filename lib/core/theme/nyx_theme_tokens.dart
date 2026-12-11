@@ -38,6 +38,12 @@ abstract interface class NyxSurfaceTokens {
 
 /// 默认昼夜配色同时供应用预设与未安装自定义主题的共享组件使用。
 final class NyxBasePalette implements NyxSurfaceTokens {
+  static const successLight = Color(0xFF10B981);
+  static const successDark = Color(0xFF34D399);
+
+  static Color successFor(Brightness brightness) =>
+      brightness == Brightness.dark ? successDark : successLight;
+
   static const paperInk = NyxBasePalette._(
     brightness: Brightness.light,
     bg: paperInkBg,

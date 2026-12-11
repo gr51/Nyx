@@ -201,6 +201,16 @@ extension _ScriptData on NyxPluginScriptBridge {
       case 'chat.setDraft':
         await _host.chat.setDraft(_string(a, 'text'));
         return null;
+      case 'chat.sendMessage':
+        if (a.keys.any((key) => key != 'text' && key != 'textBytes') ||
+            a.containsKey('text') == a.containsKey('textBytes')) {
+          throw _failure('invalid_arguments');
+        }
+        return await _host.chat.sendMessage(
+          a.containsKey('textBytes')
+              ? utf8.decode(_scriptBytes(a['textBytes']))
+              : _string(a, 'text'),
+        );
       case 'chat.insertMessage':
         return _messageJson(
           await _host.chat.insertMessage(

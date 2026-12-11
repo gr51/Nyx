@@ -450,7 +450,7 @@ final class NyxCardNativeBlueprint {
   }
 
   /// 包含组标题的总节点数；分组最多一层。
-  static const maxStatusHudItems = 24;
+  static const maxStatusHudItems = 64;
   static const maxStatusHudDiagnostics = 32;
   static const maxStatusHudTemplateCandidates = 4096;
   static const maxStatusHudTemplateVariables = 128;

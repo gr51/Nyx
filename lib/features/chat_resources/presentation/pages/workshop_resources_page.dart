@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_skeleton.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -352,7 +353,9 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 ),
               ),
             if (catalog == null && _controller.busy)
-              const Expanded(child: Center(child: CircularProgressIndicator()))
+              const Expanded(
+                child: NyxListSkeleton(itemCount: 5, showLeadingAvatar: false),
+              )
             else if (catalog == null)
               const Spacer()
             else if (values.isEmpty)

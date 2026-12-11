@@ -46,6 +46,7 @@ final class LocalPluginPackageRepository extends ChangeNotifier
   late final PluginBundledBootstrap _bootstrap;
   final _pending = <PluginInstallPreview, ValidatedPluginPackage>{};
   final _pendingSources = <PluginInstallPreview, PluginSource>{};
+  final _runtimeFilesCache = <String, Map<String, List<int>>>{};
   List<PluginInstallation> _installed = const [];
   Map<String, Map<String, PluginInstallation>> _retained = const {};
   Map<String, bool> _overrides = const {};
@@ -172,12 +173,13 @@ final class LocalPluginPackageRepository extends ChangeNotifier
   });
 
   @override
-  Future<List<PluginInstallation>> listInstalled() =>
-      _operation(() async => _installed);
+  Future<List<PluginInstallation>> listInstalled() => _initialized
+      ? Future<List<PluginInstallation>>.value(_installed)
+      : _operation(() async => _installed);
 
   @override
   Future<List<PluginRegistryEntry>> listRegistryEntries() async {
-    final installed = await listInstalled();
+    final installed = _initialized ? _installed : await listInstalled();
     final ids = {for (final item in installed) item.manifest.id};
     final entries = [
       for (final installation in installed)
@@ -204,8 +206,35 @@ final class LocalPluginPackageRepository extends ChangeNotifier
             summary: entry.summary,
           ),
     ];
-    entries.sort((a, b) => a.record.name.compareTo(b.record.name));
+    entries.sort(
+      (a, b) => _comparePluginOrder(
+        a.record.id,
+        a.record.name,
+        b.record.id,
+        b.record.name,
+      ),
+    );
     return List.unmodifiable(entries);
+  }
+
+  int _catalogIndex(String id) {
+    final entries = _bundledCatalog.entries;
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].id == id) return i;
+    }
+    return entries.length;
+  }
+
+  int _comparePluginOrder(
+    String idA,
+    String nameA,
+    String idB,
+    String nameB,
+  ) {
+    final indexA = _catalogIndex(idA);
+    final indexB = _catalogIndex(idB);
+    if (indexA != indexB) return indexA.compareTo(indexB);
+    return nameA.compareTo(nameB);
   }
 
   PluginInstallationRecord _record(PluginInstallation installation) =>
@@ -388,25 +417,49 @@ final class LocalPluginPackageRepository extends ChangeNotifier
       });
 
   @override
-  Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
-      _operation(
-        () => _storage.readInstalledVersion(id, digest),
-        refresh: false,
-      );
+  Future<PluginInstallation> readInstalledVersion(String id, String digest) {
+    if (_initialized) {
+      for (final item in _installed) {
+        if (item.manifest.id == id && item.digest == digest) {
+          return Future<PluginInstallation>.value(item);
+        }
+      }
+      final retained = _retained[id]?[digest];
+      if (retained != null) {
+        return Future<PluginInstallation>.value(retained);
+      }
+    }
+    return _operation(
+      () => _storage.readInstalledVersion(id, digest),
+      refresh: false,
+    );
+  }
 
   @override
-  Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>
-      _operation(
-        () => _storage.readRuntimeFiles(id, digest),
-        refresh: false,
-      );
+  Future<Map<String, List<int>>> readRuntimeFiles(
+    String id,
+    String digest,
+  ) async {
+    final key = '$id:$digest';
+    final cached = _runtimeFilesCache[key];
+    if (cached != null) return cached;
+    final files = await _operation(
+      () => _storage.readRuntimeFiles(id, digest),
+      refresh: false,
+    );
+    _runtimeFilesCache[key] = files;
+    return files;
+  }
 
   @override
-  Future<List<int>> readFile(String id, String digest, String relativePath) =>
-      _operation(
-        () => _storage.readFile(id, digest, relativePath),
-        refresh: false,
-      );
+  Future<List<int>> readFile(String id, String digest, String relativePath) {
+    final cached = _runtimeFilesCache['$id:$digest']?[relativePath];
+    if (cached != null) return Future<List<int>>.value(cached);
+    return _operation(
+      () => _storage.readFile(id, digest, relativePath),
+      refresh: false,
+    );
+  }
 
   @override
   Future<void> remove(
@@ -428,6 +481,7 @@ final class LocalPluginPackageRepository extends ChangeNotifier
       expectedDigest,
       isCurrent: () => !_disposed && (isCurrent?.call() ?? true),
     );
+    _runtimeFilesCache.remove('$id:$expectedDigest');
     await _acceptInstallation();
   }
 
@@ -445,13 +499,22 @@ final class LocalPluginPackageRepository extends ChangeNotifier
         await _preferences.loadOverrides(isCurrent: current);
     final snapshot = await _storage.readInstallationSnapshot();
     _check(current);
+    final sortedInstalled = [...snapshot.installed]
+      ..sort(
+        (a, b) => _comparePluginOrder(
+          a.manifest.id,
+          a.manifest.name,
+          b.manifest.id,
+          b.manifest.name,
+        ),
+      );
     if (_sameJson(nextOverrides, _overrides) &&
-        _sameInstallations(snapshot.installed, _installed) &&
+        _sameInstallations(sortedInstalled, _installed) &&
         _sameRetained(snapshot.retained, _retained)) {
       return;
     }
     _overrides = nextOverrides;
-    _installed = List.unmodifiable(snapshot.installed);
+    _installed = List.unmodifiable(sortedInstalled);
     _retained = Map.unmodifiable({
       for (final entry in snapshot.retained.entries)
         entry.key: Map<String, PluginInstallation>.unmodifiable(entry.value),

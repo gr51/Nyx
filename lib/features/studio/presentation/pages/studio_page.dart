@@ -1,9 +1,12 @@
 // 组装工坊共享配置与资源入口并在行尾显示当前值，备份与设置只在已装配时开放。
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_icons.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 
 import '../view_models/studio_summary_view_model.dart';
 import '../widgets/studio_model_summary.dart';
@@ -29,6 +32,7 @@ class StudioPage extends StatefulWidget {
     this.modelRepository,
     this.personaRepository,
     this.resourceRepository,
+    this.pluginRepository,
   });
 
   final VoidCallback onImport;
@@ -48,6 +52,7 @@ class StudioPage extends StatefulWidget {
   final ModelConnectionRepository? modelRepository;
   final PersonaRepository? personaRepository;
   final ResourceCatalogRepository? resourceRepository;
+  final PluginInstallationRepository? pluginRepository;
 
   @override
   State<StudioPage> createState() => _StudioPageState();
@@ -62,11 +67,13 @@ class _StudioPageState extends State<StudioPage> {
     super.initState();
     if (widget.modelRepository != null ||
         widget.personaRepository != null ||
-        widget.resourceRepository != null) {
+        widget.resourceRepository != null ||
+        widget.pluginRepository != null) {
       _summary = StudioSummaryViewModel(
         models: widget.modelRepository,
         personas: widget.personaRepository,
         resources: widget.resourceRepository,
+        plugins: widget.pluginRepository,
       )..load();
     }
   }
@@ -109,35 +116,35 @@ class _StudioPageState extends State<StudioPage> {
       if (widget.onOpenAppearance case final open?)
         StudioModuleTile(
           title: '默认外观',
-          icon: Icons.palette_outlined,
+          icon: NyxIcons.appearance,
           group: '外观与人设',
           onTap: open,
         ),
       StudioModuleTile(
         title: '人设',
         value: values?.personaLabel,
-        icon: Icons.face_outlined,
+        icon: NyxIcons.personas,
         group: '外观与人设',
         onTap: widget.onOpenPersonas,
       ),
       StudioModuleTile(
         title: '世界书',
         value: count(values?.worldbookCount, '本'),
-        icon: Icons.menu_book_outlined,
+        icon: NyxIcons.worldbook,
         group: '创作资产',
         onTap: widget.onOpenLorebooks,
       ),
       StudioModuleTile(
         title: '预设',
         value: values?.presetLabel,
-        icon: Icons.auto_fix_high_outlined,
+        icon: NyxIcons.presets,
         group: '创作资产',
         onTap: widget.onOpenPresets,
       ),
       StudioModuleTile(
         title: '正则',
         value: count(values?.regexCount, '条'),
-        icon: Icons.find_replace_rounded,
+        icon: NyxIcons.regex,
         group: '创作资产',
         onTap: widget.onOpenRegex,
       ),
@@ -145,34 +152,35 @@ class _StudioPageState extends State<StudioPage> {
         StudioModuleTile(
           title: '快捷短语',
           value: count(values?.quickPhraseCount, '条'),
-          icon: Icons.bolt_outlined,
+          icon: NyxIcons.quickPhrases,
           group: '创作资产',
           onTap: open,
         ),
       if (widget.onOpenMemory case final open?)
         StudioModuleTile(
           title: '长期记忆',
-          icon: Icons.psychology_outlined,
+          icon: NyxIcons.memory,
           group: '扩展',
           onTap: open,
         ),
       StudioModuleTile(
         title: '插件',
-        icon: Icons.extension_outlined,
+        value: count(values?.enabledPluginCount, '个已启用'),
+        icon: NyxIcons.plugins,
         group: '扩展',
         onTap: widget.onOpenPlugins,
       ),
       if (widget.onOpenResourceBackup case final open?)
         StudioModuleTile(
           title: '资源备份',
-          icon: Icons.cloud_sync_outlined,
+          icon: NyxIcons.backup,
           group: '扩展',
           onTap: open,
         ),
       if (widget.onOpenSettings case final open?)
         StudioModuleTile(
           title: '设置',
-          icon: Icons.settings_outlined,
+          icon: NyxIcons.settings,
           group: '应用',
           onTap: open,
         ),
@@ -181,7 +189,11 @@ class _StudioPageState extends State<StudioPage> {
     final page = NyxPageScaffold(
       title: '工坊',
       actions: [
-        TextButton(onPressed: widget.onImport, child: const Text('+ 导入')),
+        NyxAppBarPrimaryAction(
+          icon: NyxIcons.addAction,
+          label: '导入',
+          onPressed: widget.onImport,
+        ),
       ],
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),

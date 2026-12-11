@@ -1,16 +1,13 @@
 // 编解码 NyxCard v1 ZIP，独立校验被动素材与原生执行域的完整文件快照。
 import 'dart:isolate';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
-import 'package:nyx/core/platform/local_document_port.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
-import '../../domain/models/character_import_limits.dart';
 import 'character_archive_reader.dart';
 import 'character_card_encoder.dart';
 import 'character_native_script_document.dart';
@@ -22,14 +19,6 @@ import 'png_character_metadata.dart';
 const _cardEntry = 'card.json';
 // 托管封面与作者声明及素材侧车分开；仅识别这个固定包内名。
 const _coverEntry = '_nyx/portrait.png';
-final _maxExportBytes = min(maxCardFileBytes, maxLocalDocumentSaveBytes);
-
-// 素材路径只允许 ASCII，ZIP 头中的文件名长度与字符数相同。
-int _overhead(String path) => 76 + 2 * path.length;
-int _storedBytes(Map<String, Uint8List> entries) => entries.entries.fold<int>(
-  22,
-  (total, entry) => total + _overhead(entry.key) + entry.value.length,
-);
 
 /// archive、card 和 sourceDocument 由统一 ZIP 入口的一次预检与解析提供。
 CharacterImportDraft decodeNyxCardPackage({
@@ -158,7 +147,7 @@ CharacterExportDocument _encodePackage(
       try {
         final cleanPortrait = rewriteCharacterPngForExport(
           portraitBytes,
-          maxBytes: _maxExportBytes - _storedBytes(entries) - _overhead(_coverEntry),
+          maxBytes: portraitBytes.length + 1024,
         );
         if (!isStaticCharacterOfflineImage(_coverEntry, cleanPortrait)) {
           throw const CharacterExportException(CharacterExportIssue.invalidPortrait);
@@ -172,9 +161,6 @@ CharacterExportDocument _encodePackage(
         );
       }
     }
-    if (_storedBytes(entries) > _maxExportBytes) {
-      throw const CharacterExportException(CharacterExportIssue.tooLarge);
-    }
     final archive = Archive();
     for (final entry in entries.entries) {
       archive.addFile(ArchiveFile.noCompress(entry.key, entry.value.length, entry.value));
@@ -182,9 +168,6 @@ CharacterExportDocument _encodePackage(
     final encoded = ZipEncoder().encode(archive, modified: DateTime.utc(1980));
     if (encoded == null || encoded.isEmpty) {
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
-    }
-    if (encoded.length > _maxExportBytes) {
-      throw const CharacterExportException(CharacterExportIssue.tooLarge);
     }
     final bytes = encoded is Uint8List ? encoded : Uint8List.fromList(encoded);
     // 同一目录规则也用于导出，防止相互遮挡的声明生成无法回导的 ZIP。
@@ -227,11 +210,16 @@ Map<String, Map<String, Object?>> _assetDeclarations(Map<String, Object?> root) 
       throw const FormatException('Conflicting native asset path');
     }
     final extension = characterOfflineImageExtension(path);
-    final mime = compatibilityAssetMimeTypes[extension];
+    final mime =
+        compatibilityAssetMimeTypes[extension] ??
+        characterOfflineAudioMimeTypes[extension];
     final type = item['type'];
-    if (mime == null || type is! String ||
+    if (mime == null ||
+        type is! String ||
         !(extension == 'woff' || extension == 'woff2'
             ? type == 'font'
+            : characterOfflineAudioExtensions.contains(extension)
+            ? _audioTypes.contains(type)
             : _imageTypes.contains(type))) {
       throw const FormatException('Invalid native asset type');
     }
@@ -272,6 +260,7 @@ String? _portraitPath(Map<String, Map<String, Object?>> declarations) {
 }
 
 const _imageTypes = {'icon', 'image', 'background', 'emotion', 'expression'};
+const _audioTypes = {'audio', 'sound', 'bgm'};
 const _portraitExtensions = {'png', 'jpg', 'jpeg', 'webp'};
 
 Never _invalidImport() =>

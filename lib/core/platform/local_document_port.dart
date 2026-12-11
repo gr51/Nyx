@@ -52,8 +52,8 @@ typedef SaveLocalDocument = Future<LocalDocumentSaveResult> Function({
   required Uint8List bytes,
 });
 
-const maxLocalDocumentSaveBytes = 8 * 1024 * 1024;
-const maxLocalPrivateJsonBytes = 64 * 1024 * 1024;
+const maxLocalDocumentSaveBytes = 1024 * 1024 * 1024;
+const maxLocalPrivateJsonBytes = 1024 * 1024 * 1024;
 
 /// 可选的私有缓存文件导出能力，不要求既有文档端口实现新增方法。
 /// 仅接受 ZIP/.zip 与 JSON/.json，JSON 上限为 [maxLocalPrivateJsonBytes]。

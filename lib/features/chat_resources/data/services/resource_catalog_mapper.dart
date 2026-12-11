@@ -72,7 +72,7 @@ abstract final class ResourceCatalogMapper {
             : const [],
         characterWorldbookBindings:
             map.containsKey('characterWorldbookBindings')
-            ? _characterBindings(map['characterWorldbookBindings'])
+            ? decodeCharacterBindings(map['characterWorldbookBindings'])
             : const {},
         // Until version 3 a preset was one instruction without prompts.
         presets: jsonList(map, 'presets')
@@ -129,13 +129,9 @@ abstract final class ResourceCatalogMapper {
         'revision': snapshot.revision,
         'defaultPresetId': snapshot.defaultPresetId,
         'defaultWorldbookIds': snapshot.defaultWorldbookIds,
-        'characterWorldbookBindings': {
-          for (final binding in snapshot.characterWorldbookBindings.entries)
-            binding.key: {
-              'primaryId': binding.value.primaryId,
-              'additionalIds': binding.value.additionalIds,
-            },
-        },
+        'characterWorldbookBindings': encodeCharacterBindings(
+          snapshot.characterWorldbookBindings,
+        ),
         'presets': [for (final p in snapshot.presets) PresetMapper.encode(p)],
         'worldbooks': [
           for (final b in snapshot.worldbooks) WorldbookMapper.encode(b),
@@ -144,8 +140,7 @@ abstract final class ResourceCatalogMapper {
           for (final r in snapshot.regexRules) RegexRuleMapper.encode(r),
         ],
         'quickPhrases': [
-          for (final p in snapshot.quickPhrases)
-            {..._base(p), 'actionName': p.actionName, 'text': p.text},
+          for (final p in snapshot.quickPhrases) encodeQuickPhrase(p),
         ],
       }),
     );
@@ -153,12 +148,22 @@ abstract final class ResourceCatalogMapper {
   }
 
   static void validate(ResourceCatalogSnapshot snapshot) {
+    for (final kind in ResourceKind.values) {
+      for (final resource in snapshot.resources(kind)) {
+        validateResource(resource);
+      }
+    }
+    validateCatalogInvariants(snapshot);
+  }
+
+  /// Validates catalog-level revision, ID uniqueness, defaults and worldbook
+  /// bindings without re-validating every unchanged resource body.
+  static void validateCatalogInvariants(ResourceCatalogSnapshot snapshot) {
     _revision(snapshot.revision);
     final ids = <String>{};
     for (final kind in ResourceKind.values) {
       final values = snapshot.resources(kind);
       for (final resource in values) {
-        validateResource(resource);
         if (!ids.add(resource.id) ||
             resource.revision < 1 ||
             resource.revision > snapshot.revision) {
@@ -192,7 +197,39 @@ abstract final class ResourceCatalogMapper {
     }
   }
 
-  static Map<String, CharacterWorldbookBinding> _characterBindings(
+  static Map<String, Object?> encodeResource(CatalogResource resource) =>
+      switch (resource) {
+        Preset() => PresetMapper.encode(resource),
+        Worldbook() => WorldbookMapper.encode(resource),
+        RegexRule() => RegexRuleMapper.encode(resource),
+        QuickPhrase() => encodeQuickPhrase(resource),
+      };
+
+  static CatalogResource decodeResource(ResourceKind kind, Object? value) =>
+      switch (kind) {
+        ResourceKind.preset => PresetMapper.decode(value),
+        ResourceKind.worldbook => WorldbookMapper.decode(value),
+        ResourceKind.regex => RegexRuleMapper.decode(value),
+        ResourceKind.quickPhrase => _quickPhrase(value),
+      };
+
+  static Map<String, Object?> encodeQuickPhrase(QuickPhrase phrase) => {
+    ..._base(phrase),
+    'actionName': phrase.actionName,
+    'text': phrase.text,
+  };
+
+  static Map<String, Object?> encodeCharacterBindings(
+    Map<String, CharacterWorldbookBinding> bindings,
+  ) => {
+    for (final binding in bindings.entries)
+      binding.key: {
+        'primaryId': binding.value.primaryId,
+        'additionalIds': binding.value.additionalIds,
+      },
+  };
+
+  static Map<String, CharacterWorldbookBinding> decodeCharacterBindings(
     Object? value,
   ) {
     if (value is! Map<String, dynamic>) throw const FormatException();

@@ -71,6 +71,21 @@ extension _ScriptResources on NyxPluginScriptBridge {
         );
         _check();
         return _encodeResourceDocument(document?.toJson());
+      case 'resources.getMany':
+        final kind = _resourceKind(args);
+        final scope = _resourceScope(args);
+        final rawIds = _list(args, 'ids');
+        if (rawIds.length > 512 || rawIds.any((id) => id is! String)) {
+          throw _failure('invalid_arguments');
+        }
+        final ids = rawIds.cast<String>();
+        final documents = await Future.wait([
+          for (final id in ids) resources.get(kind, id, scope: scope),
+        ]);
+        _check();
+        return _encodeResourceDocument({
+          'items': [for (final document in documents) document?.toJson()],
+        });
       case 'resources.create':
         final kind = _resourceKind(args), scope = _resourceScope(args);
         final revision = _resourceRevision(args, 'expectedCatalogRevision');
@@ -163,14 +178,35 @@ extension _ScriptResources on NyxPluginScriptBridge {
           _nullableString(args, 'idOrName') ?? 'current',
         );
         _check();
-        return _encodeResourceDocument(document?.toJson());
+        return _encodeResourceDocumentAsync(document?.toJson());
       case 'characters.documents.readVersioned':
+        final fields = _documentProjectionFields(args['fields']);
+        final stopwatch = Stopwatch()..start();
         final document = await _host.characters.documents.readVersioned(
           _nullableString(args, 'idOrName') ?? 'current',
           revision: _nullableString(args, 'revision'),
+          fields: fields,
         );
         _check();
-        return _encodeResourceDocument(document);
+        final Uint8List rawBytes;
+        if (document['unchanged'] == true) {
+          rawBytes = Uint8List.fromList(utf8.encode(jsonEncode(document)));
+        } else {
+          rawBytes = await Isolate.run(
+            () => Uint8List.fromList(utf8.encode(jsonEncode(document))),
+          );
+          _check();
+        }
+        final encoded = _bytes.encode(rawBytes);
+        stopwatch.stop();
+        debugPrint(
+          '[nyx-perf] bridge characters.documents.readVersioned '
+          'unchanged=${document['unchanged'] == true} '
+          'fields=${fields?.join(",") ?? "*"} '
+          'jsonBytes=${rawBytes.length} '
+          'totalMs=${stopwatch.elapsedMilliseconds}',
+        );
+        return encoded;
       case 'characters.documents.presentation':
         if (args.isNotEmpty) throw _failure('invalid_arguments');
         final presentation = await _host.characters.documents.presentation();
@@ -205,6 +241,32 @@ extension _ScriptResources on NyxPluginScriptBridge {
       document == null
       ? null
       : _bytes.encode(utf8.encode(jsonEncode(document)));
+
+  Future<Object?> _encodeResourceDocumentAsync(
+    Map<String, Object?>? document,
+  ) async {
+    if (document == null) return null;
+    final encoded = await Isolate.run(
+      () => Uint8List.fromList(utf8.encode(jsonEncode(document))),
+    );
+    _check();
+    return _bytes.encode(encoded);
+  }
+}
+
+List<String>? _documentProjectionFields(Object? raw) {
+  if (raw == null) return null;
+  if (raw is! List || raw.isEmpty || raw.length > 32) {
+    throw _failure('invalid_arguments');
+  }
+  final result = <String>[];
+  for (final item in raw) {
+    if (item is! String || item.isEmpty || item.length > 128) {
+      throw _failure('invalid_arguments');
+    }
+    result.add(item);
+  }
+  return List<String>.unmodifiable(result);
 }
 
 NyxResourceKind _resourceKind(Map<String, Object?> args) =>

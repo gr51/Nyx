@@ -1,7 +1,6 @@
 // 串行管理共享目录 CRUD，以资源和目录修订检查避免旧草稿覆盖新数据。
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
@@ -11,12 +10,13 @@ import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
-import '../services/resource_catalog_mapper.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
-import '../services/resource_catalog_file_store.dart';
-import '../services/resource_catalog_work.dart';
 import '../services/preset_mapper.dart';
 import '../services/regex_rule_mapper.dart';
+import '../services/resource_catalog_file_store.dart';
+import '../services/resource_catalog_mapper.dart';
+import '../services/resource_catalog_sqlite_store.dart';
+import '../services/resource_catalog_work.dart';
 import '../services/worldbook_mapper.dart';
 
 final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
@@ -29,22 +29,30 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   final Future<Directory> Function() _directoryProvider;
   final ResourceCatalogFileStore _fileStore;
   final TrashRepository? trashRepository;
+  late final ResourceCatalogSqliteStore _sqliteStore =
+      ResourceCatalogSqliteStore(fileStore: _fileStore);
+
   static final _tails = <String, Future<void>>{};
   static final _pending = <Future<void>>{};
-  static final _cache = <String, _CatalogCacheEntry>{};
+  static final _cache = <String, ResourceCatalogSnapshot>{};
 
   /// Call only after the shell has stopped catalog write scheduling.
   static Future<void> drainWrites() async {
     while (_pending.isNotEmpty) {
       await Future.wait(_pending.toList());
     }
+    await ResourceCatalogSqliteStore.closeAll();
   }
 
   /// Replaced files may happen to share the old metadata used by cache lookups.
-  static void invalidateAfterRestore() => _cache.clear();
+  static void invalidateAfterRestore() {
+    _cache.clear();
+    ResourceCatalogSqliteStore.scheduleCloseAll();
+  }
 
-  /// Every instance in this isolate shares a canonical per-file queue. This
-  /// process owns the catalog; cross-isolate/process writers are not supported.
+  /// Every instance in this isolate shares a canonical per-directory queue.
+  /// This process owns the catalog; cross-isolate/process writers are not
+  /// supported.
   Future<T> _run<T>(
     Future<T> Function(Directory) action,
     ResourceCatalogIssue fallback,
@@ -54,9 +62,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     _pending.add(settled.future);
     try {
       final directory = await _fileStore.documents(await _directoryProvider());
-      final key = Platform.isWindows
-          ? directory.path.toLowerCase()
-          : directory.path;
+      final key = _cacheKey(directory);
       final previous = _tails[key];
       final release = Completer<void>();
       final turn = release.future;
@@ -117,6 +123,20 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   String _cacheKey(Directory directory) =>
       Platform.isWindows ? directory.path.toLowerCase() : directory.path;
 
+  Future<ResourceCatalogSnapshot> _loadCurrent(Directory directory) async {
+    final key = _cacheKey(directory);
+    final cached = _cache[key];
+    if (cached != null) {
+      final dbRevision = await _sqliteStore.readRevision(directory);
+      if (dbRevision == cached.revision) {
+        return cached;
+      }
+    }
+    final loaded = await _sqliteStore.loadSnapshot(directory);
+    _cache[key] = loaded;
+    return loaded;
+  }
+
   Future<ResourceCatalogSnapshot> _load({
     bool projectStPreset = false,
     String? characterId,
@@ -124,24 +144,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     bool useDefaultPreset = true,
     PromptGenerationMode? generationMode,
   }) => _run((directory) async {
-    final key = _cacheKey(directory);
-    final stat = await _fileStore.stat(directory);
-    final cached = _cache[key];
-    ResourceCatalogSnapshot base;
-    if (cached != null &&
-        cached.length == stat?.length &&
-        cached.modifiedMicros == stat?.modifiedMicros) {
-      base = cached.snapshot;
-    } else {
-      final bytes = await _fileStore.read(directory);
-      base = await loadResourceCatalog(bytes);
-      _cache[key] = _CatalogCacheEntry(
-        length: stat?.length,
-        modifiedMicros: stat?.modifiedMicros,
-        bytes: bytes,
-        snapshot: base,
-      );
-    }
+    final base = await _loadCurrent(directory);
     if (!projectStPreset) return base;
     return projectResourceCatalog(
       base,
@@ -157,64 +160,35 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     Future<void> Function(ResourceCatalogSnapshot)? beforePublish,
     void Function()? publicationGate,
   }) => _publishEdit(
-    (before, cachedCurrent) => editResourceCatalog(
-      before,
-      edit,
-      cachedCurrent: cachedCurrent,
-    ),
+    (current) => _applyEdit(current, edit),
     beforePublish: beforePublish,
     publicationGate: publicationGate,
   );
 
   Future<ResourceCatalogSnapshot> _publishEdit(
-    Future<ResourceCatalogEditResult> Function(
-      Uint8List? before,
-      ResourceCatalogSnapshot? cachedCurrent,
-    ) prepare, {
+    Future<ResourceCatalogSnapshot> Function(ResourceCatalogSnapshot current)
+    prepare, {
     Future<void> Function(ResourceCatalogSnapshot)? beforePublish,
     void Function()? publicationGate,
   }) async {
     final changed = await _run((directory) async {
       final key = _cacheKey(directory);
-      final beforeStat = await _fileStore.stat(directory);
-      final cached = _cache[key];
-      _cache.remove(key);
-      final before = await _fileStore.read(directory);
-      final cacheMatches =
-          cached != null &&
-          cached.length == beforeStat?.length &&
-          cached.modifiedMicros == beforeStat?.modifiedMicros &&
-          resourceCatalogBytesEqual(cached.bytes, before);
-      final result = await prepare(
-        before,
-        cacheMatches ? cached.snapshot : null,
-      );
-      await beforePublish?.call(result.current);
-      ResourceCatalogFileStat? committedStat;
-      if (publicationGate == null) {
-        await _fileStore.publish(directory, before, result.bytes);
-        try {
-          committedStat = await _fileStore.stat(directory);
-        } catch (_) {
-          // 已经成功替换；缓存刷新失败不能把提交报成失败。
-        }
-      } else {
-        committedStat = await _fileStore.publishGuarded(
+      final current = await _loadCurrent(directory);
+      final next = await prepare(current);
+      await beforePublish?.call(current);
+      try {
+        await _sqliteStore.commitEdit(
           directory,
-          before,
-          result.bytes,
-          checkCurrent: publicationGate,
+          current,
+          next,
+          publicationGate: publicationGate,
         );
+      } catch (_) {
+        _cache.remove(key);
+        rethrow;
       }
-      if (committedStat != null) {
-        _cache[key] = _CatalogCacheEntry(
-          length: committedStat.length,
-          modifiedMicros: committedStat.modifiedMicros,
-          bytes: result.bytes,
-          snapshot: result.next,
-        );
-      }
-      return result.next;
+      _cache[key] = next;
+      return next;
     }, ResourceCatalogIssue.save);
     notifyChanged();
     return changed;
@@ -264,11 +238,10 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     // 排队前固定输入；纯计算仅捕获可发送的数据，不捕获仓储和发布租约。
     final copied = List<RegexRule>.unmodifiable(items);
     return _publishEdit(
-      (before, cachedCurrent) => _replaceGlobalRegexCollection(
-        before,
+      (current) => _replaceGlobalRegexCollection(
+        current,
         copied,
         expectedRevision: expectedRevision,
-        cachedCurrent: cachedCurrent,
       ),
       publicationGate: () => _checkPublication(checkCurrent),
     );
@@ -290,13 +263,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       resource: resource,
       expectedRevision: expectedRevision,
     ),
-    publicationGate: () {
-      try {
-        checkCurrent();
-      } catch (error, stackTrace) {
-        throw _CatalogPublicationRejected(error, stackTrace);
-      }
-    },
+    publicationGate: () => _checkPublication(checkCurrent),
   );
 
   @override
@@ -310,13 +277,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       resource: resource,
       expectedRevision: expectedRevision,
     ),
-    publicationGate: () {
-      try {
-        checkCurrent();
-      } catch (error, stackTrace) {
-        throw _CatalogPublicationRejected(error, stackTrace);
-      }
-    },
+    publicationGate: () => _checkPublication(checkCurrent),
   );
 
   @override
@@ -327,13 +288,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   }) => _delete(
     resource,
     expectedRevision: expectedRevision,
-    publicationGate: () {
-      try {
-        checkCurrent();
-      } catch (error, stackTrace) {
-        throw _CatalogPublicationRejected(error, stackTrace);
-      }
-    },
+    publicationGate: () => _checkPublication(checkCurrent),
   );
 
   @override
@@ -393,7 +348,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       presetId: id,
       expectedRevision: expectedRevision,
     ),
-    publicationGate: checkCurrent,
+    publicationGate: () => _checkPublication(checkCurrent),
   );
 
   @override
@@ -450,6 +405,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     ...s.regexRules,
     ...s.quickPhrases,
   ];
+
   Never _conflict() =>
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
 }
@@ -461,48 +417,40 @@ final class _CatalogPublicationRejected implements Exception {
   final StackTrace stackTrace;
 }
 
-final class _CatalogCacheEntry {
-  const _CatalogCacheEntry({
-    required this.length,
-    required this.modifiedMicros,
-    required this.bytes,
-    required this.snapshot,
-  });
-  final int? length;
-  final int? modifiedMicros;
-  final Uint8List? bytes;
-  final ResourceCatalogSnapshot snapshot;
-}
+Future<ResourceCatalogSnapshot> _applyEdit(
+  ResourceCatalogSnapshot current,
+  ResourceCatalogEdit edit,
+) => runResourceCatalogWork(edit.inputSize, () {
+  if (current.revision >= ResourceCatalogLimits.revision) {
+    throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+  }
+  final next = edit.apply(current);
+  ResourceCatalogMapper.validateCatalogInvariants(next);
+  return next;
+});
 
 // 整批准备仍在目录串行段内；此闭包只把快照与不可变输入发送到计算 isolate。
-Future<ResourceCatalogEditResult> _replaceGlobalRegexCollection(
-  Uint8List? before,
+Future<ResourceCatalogSnapshot> _replaceGlobalRegexCollection(
+  ResourceCatalogSnapshot current,
   List<RegexRule> items, {
   required int expectedRevision,
-  ResourceCatalogSnapshot? cachedCurrent,
 }) => runResourceCatalogWork(
-  (before?.length ?? 0) +
-      ResourceCatalogEdit(
-        ResourceCatalogEditKind.append,
-        drafts: items,
-      ).inputSize,
+  ResourceCatalogEdit(
+    ResourceCatalogEditKind.append,
+    drafts: items,
+  ).inputSize,
   () {
     if (expectedRevision < 0 ||
         expectedRevision > ResourceCatalogLimits.revision) {
       throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
     }
-    final current =
-        cachedCurrent ??
-        (before == null
-            ? ResourceCatalogSnapshot()
-            : ResourceCatalogMapper.decode(before));
     if (current.revision != expectedRevision) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
     if (current.revision >= ResourceCatalogLimits.revision) {
       throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
     }
-    ResourceCatalogMapper.validate(current);
+    ResourceCatalogMapper.validateCatalogInvariants(current);
     final globals = {
       for (final rule in current.regexRules)
         if (rule.scriptType == RegexScriptType.global) rule.id: rule,
@@ -552,11 +500,8 @@ Future<ResourceCatalogEditResult> _replaceGlobalRegexCollection(
     }
     if (!inserted) rules.addAll(replacements);
     final next = current.copyWith(revision: revision, regexRules: rules);
-    return (
-      current: current,
-      next: next,
-      bytes: ResourceCatalogMapper.encode(next),
-    );
+    ResourceCatalogMapper.validateCatalogInvariants(next);
+    return next;
   },
 );
 

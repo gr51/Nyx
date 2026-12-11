@@ -19,6 +19,7 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
+import 'package:nyx/features/library/data/services/nyx_default_characters.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/memory/data/repositories/local_memory_repository.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
@@ -67,6 +68,7 @@ final class AppRepositoryGeneration {
     required LocalUsageStatsRepository? ownedUsageStats,
     required this.generation,
     required this.seedDefaults,
+    required this.seedCharacters,
   }) : _ownedUsageStats = ownedUsageStats,
        usageStatsLifecycle = switch (usageStats) {
          final UsageStatsLifecycle lifecycle => lifecycle,
@@ -94,6 +96,7 @@ final class AppRepositoryGeneration {
   final LocalTrashRepository? _ownedTrash;
   final LocalUsageStatsRepository? _ownedUsageStats;
   final bool seedDefaults;
+  final bool seedCharacters;
   bool _retired = false;
   Future<void>? _closing;
 
@@ -260,6 +263,7 @@ final class AppDependencies {
                     ),
         ),
         seedDefaults: resources == null,
+        seedCharacters: characters == null,
       );
     }
 
@@ -512,12 +516,30 @@ final class AppDependencies {
   }
 
   void seedInitialResources() {
-    if (!_repositories.seedDefaults) return;
-    _initialResourceSeed ??= NyxDefaultResources.seedIfEmpty(
-      resources.load,
-      resources.append,
-      resources.setDefaultPreset,
-    ).then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    if (!_repositories.seedDefaults && !_repositories.seedCharacters) return;
+    _initialResourceSeed ??= () async {
+      if (_repositories.seedDefaults) {
+        try {
+          await NyxDefaultResources.seedIfEmpty(
+            resources.load,
+            resources.append,
+            resources.setDefaultPreset,
+          );
+        } on Object {
+          // 默认资源初始化失败不影响启动。
+        }
+      }
+      if (_repositories.seedCharacters) {
+        try {
+          await NyxDefaultCharacters.seedIfNeeded(
+            characters: characters,
+            resources: resources,
+          );
+        } on Object {
+          // 自带原生卡初始化失败不影响启动。
+        }
+      }
+    }();
   }
 
   Future<void> _drainBackupStorage() async {

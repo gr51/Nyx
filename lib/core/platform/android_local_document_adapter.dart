@@ -186,8 +186,7 @@ final class AndroidLocalDocumentAdapter
     };
     if (!isLocalDocumentName(suggestedName) ||
         !allowedExtension ||
-        bytes.isEmpty ||
-        bytes.length > maxLocalDocumentSaveBytes) {
+        bytes.isEmpty) {
       throw const LocalDocumentSaveException(LocalDocumentSaveIssue.failed);
     }
     try {

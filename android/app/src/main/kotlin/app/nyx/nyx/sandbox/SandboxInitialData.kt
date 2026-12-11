@@ -2,16 +2,12 @@
 package app.nyx.nyx.sandbox
 
 import app.nyx.nyx.webview.WebHostScopeMessage
-import java.io.BufferedReader
-import java.io.BufferedWriter
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.InputStreamReader
-import java.io.Reader
-import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -143,15 +139,24 @@ internal class SandboxInitialDataStore(private val cacheDirectory: File) {
             rejectUnless(raw.length() == entry.totalBytes)
             val script = File.createTempFile("nyx-initial-", ".js", cacheDirectory)
             try {
-                val decoder = Charsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                BufferedReader(InputStreamReader(raw.inputStream(), decoder)).use { reader ->
-                    script.bufferedWriter(Charsets.UTF_8).use { writer ->
-                        writer.write("Object.defineProperty(window,'__nyxSandboxInitialData',{value:JSON.parse(\"")
-                        rejectUnless(SandboxInitialDataJson(reader, writer, entry::checkLive).accept())
-                        writer.write("\"),writable:false,configurable:false});")
+                // Dart 端已通过 jsonEncode 生成有效 UTF-8 JSON；ES2019+ 下 JSON 文本本身即合法 JS 表达式，
+                // 直接以 64 KiB 块流式拷贝，避免逐字符状态机重解析与反斜杠转义膨胀。
+                BufferedOutputStream(FileOutputStream(script), 64 * 1024).use { output ->
+                    output.write(SCRIPT_PREFIX)
+                    if (entry.totalBytes == 0L) {
+                        output.write(EMPTY_OBJECT)
+                    } else {
+                        raw.inputStream().use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count <= 0) break
+                                entry.checkLive()
+                                output.write(buffer, 0, count)
+                            }
+                        }
                     }
+                    output.write(SCRIPT_SUFFIX)
                 }
                 entry.checkLive()
                 entry.source = SandboxInitialDataSource(scope, script)
@@ -268,153 +273,12 @@ internal class SandboxInitialDataStore(private val cacheDirectory: File) {
             (scope.epoch > previous.epoch || (scope.epoch == previous.epoch && scope.generation > previous.generation)))
 
     companion object {
-        const val CHUNK_BYTES = 64 * 1024
+        const val CHUNK_BYTES = 512 * 1024
         private val HANDLE = Regex("[0-9a-f]{32}")
-    }
-}
-
-// 显式可增长状态栈只保存结构；严格 UTF-8 由 Reader 解码器保证，数值与字符串均不构树。
-private class SandboxInitialDataJson(
-    private val reader: Reader,
-    private val writer: BufferedWriter,
-    private val checkLive: () -> Unit,
-) {
-    private enum class State { OBJECT_START, KEY, COLON, VALUE, OBJECT_END, ARRAY_START, ITEM, ARRAY_END }
-    private val stack = ArrayList<State>()
-    private var lookahead = reader.read()
-    private var consumed = 0
-
-    fun accept(): Boolean {
-        whitespace()
-        if (peek() != '{' || !value()) return false
-        while (stack.isNotEmpty()) {
-            whitespace()
-            when (stack.last()) {
-                State.OBJECT_START -> if (peek() == '}') close() else if (!key()) return false
-                State.KEY -> if (!key()) return false
-                State.COLON -> {
-                    if (peek() != ':') return false
-                    take()
-                    stack[stack.lastIndex] = State.VALUE
-                }
-                State.VALUE -> {
-                    stack[stack.lastIndex] = State.OBJECT_END
-                    if (!value()) return false
-                }
-                State.OBJECT_END -> when (peek()) {
-                    ',' -> { take(); stack[stack.lastIndex] = State.KEY }
-                    '}' -> close()
-                    else -> return false
-                }
-                State.ARRAY_START -> if (peek() == ']') close() else {
-                    stack[stack.lastIndex] = State.ARRAY_END
-                    if (!value()) return false
-                }
-                State.ITEM -> {
-                    stack[stack.lastIndex] = State.ARRAY_END
-                    if (!value()) return false
-                }
-                State.ARRAY_END -> when (peek()) {
-                    ',' -> { take(); stack[stack.lastIndex] = State.ITEM }
-                    ']' -> close()
-                    else -> return false
-                }
-            }
-        }
-        whitespace()
-        return lookahead == -1
-    }
-
-    private fun close() {
-        take()
-        stack.removeAt(stack.lastIndex)
-    }
-
-    private fun key(): Boolean {
-        if (!string()) return false
-        stack[stack.lastIndex] = State.COLON
-        return true
-    }
-
-    private fun value(): Boolean = when (peek()) {
-        '{', '[' -> {
-            stack.add(if (take() == '{') State.OBJECT_START else State.ARRAY_START)
-            true
-        }
-        '"' -> string()
-        't' -> literal("true")
-        'f' -> literal("false")
-        'n' -> literal("null")
-        '-', in '0'..'9' -> number()
-        else -> false
-    }
-
-    private fun string(): Boolean {
-        if (peek() != '"') return false
-        take()
-        while (lookahead != -1) {
-            val char = take()
-            if (char == '"') return true
-            if (char.code < 0x20) return false
-            if (char == '\\') {
-                if (lookahead == -1) return false
-                when (take()) {
-                    '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> Unit
-                    'u' -> repeat(4) {
-                        if (lookahead == -1 || take() !in "0123456789abcdefABCDEF") return false
-                    }
-                    else -> return false
-                }
-            }
-        }
-        return false
-    }
-
-    private fun number(): Boolean {
-        if (peek() == '-') take()
-        if (peek() == '0') take() else {
-            if (peek() !in '1'..'9') return false
-            while (peek() in '0'..'9') take()
-        }
-        if (peek() == '.') {
-            take()
-            if (peek() !in '0'..'9') return false
-            while (peek() in '0'..'9') take()
-        }
-        if (peek() == 'e' || peek() == 'E') {
-            take()
-            if (peek() == '+' || peek() == '-') take()
-            if (peek() !in '0'..'9') return false
-            while (peek() in '0'..'9') take()
-        }
-        return true
-    }
-
-    private fun literal(value: String): Boolean {
-        for (char in value) {
-            if (lookahead == -1 || take() != char) return false
-        }
-        return true
-    }
-
-    private fun whitespace() {
-        while (lookahead != -1 && peek() in " \t\r\n") take()
-    }
-
-    private fun peek(): Char = if (lookahead == -1) '\u0000' else lookahead.toChar()
-
-    // 边读取原文边做 JS 字符串转义，文件始终保存 JSON.parse 的参数而非对象字面量。
-    private fun take(): Char {
-        if (++consumed == 4096) { consumed = 0; checkLive() }
-        val char = lookahead.toChar()
-        when {
-            char == '"' -> writer.write("\\\"")
-            char == '\\' -> writer.write("\\\\")
-            char.code < 0x20 || char.code == 0x2028 || char.code == 0x2029 ->
-                writer.write("\\u" + char.code.toString(16).padStart(4, '0'))
-            else -> writer.write(char.code)
-        }
-        lookahead = reader.read()
-        return char
+        private val SCRIPT_PREFIX =
+            "Object.defineProperty(window,'__nyxSandboxInitialData',{value:".toByteArray(Charsets.UTF_8)
+        private val EMPTY_OBJECT = "{}".toByteArray(Charsets.UTF_8)
+        private val SCRIPT_SUFFIX =
+            ",writable:false,configurable:false});".toByteArray(Charsets.UTF_8)
     }
 }

@@ -8,6 +8,12 @@ final class NyxPluginCharacterDocument {
     required Map<String, Object?> content,
   }) : content = _resourceMap(content, maxBytes: null);
 
+  /// 供宿主在后台 Isolate 已完成 JSON 解码与隔离投影时复用，避免主线程二次深拷贝大文档。
+  NyxPluginCharacterDocument.decoded({
+    required this.characterId,
+    required this.content,
+  });
+
   final String characterId;
   final Map<String, Object?> content;
 
@@ -35,13 +41,15 @@ abstract interface class NyxPluginCharacterDocumentPorts {
   });
 }
 
-/// 可选的版本化读取：调用方带回上次取得的修订，正文未变化时不重复传输。
+/// 可选的版本化读取：调用方带回上次取得的修订，正文未变化时不重复传输；
+/// 可选传入 [fields] 点分字段路径，仅返回所需子树以减少大文档编解码与跨桥传输。
 abstract interface class NyxPluginCharacterDocumentRevisionPorts {
   Future<Map<String, Object?>> readCharacterDocumentVersioned(
     NyxPluginAccess access,
     String idOrName,
-    String? revision,
-  );
+    String? revision, {
+    List<String>? fields,
+  });
 }
 
 /// 提供当前角色的只读展示投影，变量读取权限与会话租约由宿主复核。
@@ -73,21 +81,30 @@ final class NyxPluginCharacterDocuments {
   Future<NyxPluginCharacterDocument?> read([String idOrName = 'current']) =>
       _access._call(() => _owner.readCharacterDocument(_access, idOrName));
 
-  /// 修订一致时只返回 {unchanged: true, revision}，正文变化时附带完整文档。
+  /// 修订一致时只返回 {unchanged: true, revision}，正文变化时附带完整文档或指定字段投影。
   Future<Map<String, Object?>> readVersioned(
     String idOrName, {
     String? revision,
+    List<String>? fields,
   }) {
     final owner = _ports;
     if (owner is! NyxPluginCharacterDocumentRevisionPorts) {
       throw UnsupportedError('宿主未提供角色文档版本读取');
     }
-    return _access._call(
-      () async => _resourceMap(
-        await (owner as NyxPluginCharacterDocumentRevisionPorts)
-            .readCharacterDocumentVersioned(_access, idOrName, revision),
-      ),
-    );
+    final validatedFields = _validateProjectionFields(fields);
+    return _access._call(() async {
+      final result = await (owner as NyxPluginCharacterDocumentRevisionPorts)
+          .readCharacterDocumentVersioned(
+            _access,
+            idOrName,
+            revision,
+            fields: validatedFields,
+          );
+      if (result['unchanged'] == true) {
+        return _resourceMap(result, maxBytes: null);
+      }
+      return Map<String, Object?>.unmodifiable(result);
+    });
   }
 
   /// 返回当前角色 ID、会话 revision 与已完成条件、模板和格式化的 statusHud。
@@ -146,4 +163,23 @@ final class NyxPluginCharacterDocuments {
       }
     }, write);
   }
+}
+
+final _projectionFieldPattern = RegExp(
+  r'^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+){0,7}$',
+);
+
+List<String>? _validateProjectionFields(List<String>? fields) {
+  if (fields == null) return null;
+  if (fields.isEmpty || fields.length > 32) {
+    throw ArgumentError('投影字段列表无效');
+  }
+  for (final path in fields) {
+    if (path.isEmpty ||
+        path.length > 128 ||
+        !_projectionFieldPattern.hasMatch(path)) {
+      throw ArgumentError('投影字段路径无效: $path');
+    }
+  }
+  return List<String>.unmodifiable(fields);
 }

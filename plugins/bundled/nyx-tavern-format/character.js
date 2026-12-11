@@ -93,7 +93,7 @@ function characterResources(card) {
     const rule = importRegex([raw], `${card.name} 的正则 ${index + 1}`, {
       newId: () => `character-regex-${index}`,
     })[0];
-    return rule ? {...rule, scriptType: 'scoped'} : null;
+    return rule ? {...rule, scriptType: 'scoped', enabled: raw?.disabled !== true} : null;
   });
   return {version: 1, worldbook, regexRules};
 }

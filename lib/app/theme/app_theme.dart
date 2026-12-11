@@ -80,19 +80,19 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     animationDuration: Duration(milliseconds: 140),
   );
   final inputBorder = OutlineInputBorder(
-    borderRadius: const BorderRadius.all(Radius.circular(14)),
-    borderSide: BorderSide(color: inputStroke, width: 1),
+    borderRadius: const BorderRadius.all(Radius.circular(12)),
+    borderSide: BorderSide(color: inputStroke, width: 0.8),
   );
 
-  final menuShadow = nyx.text.withValues(alpha: isDark ? 0.45 : 0.12);
+  final menuShadow = nyx.text.withValues(alpha: isDark ? 0.42 : 0.1);
   final menuShape = RoundedRectangleBorder(
     borderRadius: const BorderRadius.all(Radius.circular(14)),
-    side: BorderSide(color: nyx.border),
+    side: BorderSide(color: nyx.border.withValues(alpha: 0.72), width: 0.75),
   );
   final menuStyle = MenuStyle(
     backgroundColor: WidgetStatePropertyAll(nyx.surface),
     surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-    elevation: const WidgetStatePropertyAll(6),
+    elevation: const WidgetStatePropertyAll(4),
     shadowColor: WidgetStatePropertyAll(menuShadow),
     padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
     shape: WidgetStatePropertyAll(menuShape),
@@ -212,9 +212,11 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: inputFill,
-      hoverColor: nyx.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      hintStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
+      hoverColor: nyx.surfaceAlt,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      hintStyle: textTheme.bodyMedium?.copyWith(
+        color: nyx.muted.withValues(alpha: 0.82),
+      ),
       labelStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
       floatingLabelStyle: textTheme.labelMedium?.copyWith(
         color: nyx.accent,
@@ -223,10 +225,42 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       border: inputBorder,
       enabledBorder: inputBorder,
       disabledBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: nyx.border.withValues(alpha: 0.65)),
+        borderSide: BorderSide(
+          color: nyx.border.withValues(alpha: 0.45),
+          width: 0.75,
+        ),
       ),
       focusedBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: nyx.accent, width: 1.7),
+        borderSide: BorderSide(color: nyx.accent, width: 1.5),
+      ),
+      errorBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: scheme.error, width: 1),
+      ),
+      focusedErrorBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: scheme.error, width: 1.5),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: nyx.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 4,
+      shadowColor: menuShadow,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(18)),
+        side: BorderSide(
+          color: nyx.border.withValues(alpha: 0.65),
+          width: 0.75,
+        ),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: nyx.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      dragHandleColor: nyx.muted.withValues(alpha: 0.35),
+      dragHandleSize: const Size(36, 4),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
     ),
     textSelectionTheme: TextSelectionThemeData(

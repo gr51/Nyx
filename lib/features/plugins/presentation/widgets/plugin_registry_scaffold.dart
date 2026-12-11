@@ -1,9 +1,9 @@
 // 组合插件中心标题、本地与链接安装菜单、搜索栏与列表，忙碌时阻止重复导入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/theme/nyx_icons.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
-
-enum _PluginInstallSource { localFile, url }
 
 class PluginRegistryScaffold extends StatelessWidget {
   const PluginRegistryScaffold({
@@ -32,74 +32,50 @@ class PluginRegistryScaffold extends StatelessWidget {
     title: '插件中心',
     actions: [
       if (onImportFromUrl != null)
-        PopupMenuButton<_PluginInstallSource>(
+        MenuAnchor(
           key: const Key('plugins-install-menu'),
-          enabled: !busy,
-          tooltip: '安装插件',
-          onSelected: (source) {
-            switch (source) {
-              case _PluginInstallSource.localFile:
-                onImport();
-              case _PluginInstallSource.url:
-                onImportFromUrl!();
-            }
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(
-              value: _PluginInstallSource.localFile,
-              child: Row(
-                children: [
-                  Icon(Icons.folder_open_rounded, size: 18),
-                  SizedBox(width: 10),
-                  Flexible(child: Text('从本地文件安装')),
-                ],
-              ),
+          menuChildren: [
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.folder_open_rounded, size: 18),
+              onPressed: busy ? null : onImport,
+              child: const Text('从本地文件安装 (.tpg)'),
             ),
-            PopupMenuItem(
-              value: _PluginInstallSource.url,
-              child: Row(
-                children: [
-                  Icon(Icons.link_rounded, size: 18),
-                  SizedBox(width: 10),
-                  Flexible(child: Text('从链接安装 (.tpg)')),
-                ],
-              ),
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.link_rounded, size: 18),
+              onPressed: busy ? null : onImportFromUrl,
+              child: const Text('从链接安装 (.tpg)'),
             ),
           ],
-          child: IgnorePointer(
-            child: FilledButton.tonalIcon(
-              onPressed: busy ? null : () {},
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('安装'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
+          builder: (context, controller, _) => NyxAppBarPrimaryAction(
+            icon: NyxIcons.addAction,
+            label: '安装',
+            onPressed: busy
+                ? null
+                : () {
+                    if (controller.isOpen) {
+                      controller.close();
+                    } else {
+                      controller.open();
+                    }
+                  },
           ),
         )
       else
-        FilledButton.tonalIcon(
+        NyxAppBarPrimaryAction(
+          icon: NyxIcons.addAction,
+          label: '安装',
           onPressed: busy ? null : onImport,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('安装'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 36),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
         ),
     ],
     body: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: searchField,
         ),
         if (error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
             child: NyxNoticeBanner(
               message: error!,
               actions: [

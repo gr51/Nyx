@@ -1,6 +1,7 @@
 // 提供模型、路由与供应商管理入口，以工坊主卡展示当前模型连接状态；窄屏大字号时将管理动作移到状态下方。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 /// Navigation to model management with the current model as hero card.
 class StudioModelSummary extends StatelessWidget {
@@ -138,7 +139,9 @@ class StudioModelSummary extends StatelessWidget {
                                   shape: BoxShape.circle,
                                   color: needsSetup
                                       ? nyx.accent
-                                      : const Color(0xFF10B981),
+                                      : NyxBasePalette.successFor(
+                                          nyx.brightness,
+                                        ),
                                 ),
                               ),
                           ],

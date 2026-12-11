@@ -109,12 +109,25 @@ String readableInlineCardText(String source) {
       .trim();
 }
 
-String readableCharacterCardText(String source) =>
-    _readableCharacterCardText(source, embeddedCardText)
+final _duplicateEmbeddedCard = RegExp(
+  '${RegExp.escape(embeddedCardText)}(?:\\s+${RegExp.escape(embeddedCardText)})+',
+);
+
+({String text, bool hasCard}) readableCharacterCardPreview(String source) {
+  final collapsed = _readableCharacterCardText(source, embeddedCardText);
+  return (
+    text: collapsed
         .replaceAll(_comment, '')
         .replaceAll(_control, '')
         .replaceAll(_markers, '')
-        .trim();
+        .replaceAll(_duplicateEmbeddedCard, embeddedCardText)
+        .trim(),
+    hasCard: collapsed != source,
+  );
+}
+
+String readableCharacterCardText(String source) =>
+    readableCharacterCardPreview(source).text;
 
 String _readableCharacterCardText(String source, String replacement) {
   if (!source.contains('<')) return source;

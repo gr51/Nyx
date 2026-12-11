@@ -1,6 +1,7 @@
 // 呈现本机会话读取、失败、损坏记录提示与空列表状态。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 class ChatHistoryState extends StatelessWidget {
@@ -25,9 +26,17 @@ class ChatHistoryState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
-    final message = loading
-        ? '正在读取本机对话…'
-        : loadFailed
+    if (loading) {
+      return Semantics(
+        label: '正在读取本机对话',
+        child: const NyxListSkeleton(
+          itemCount: 4,
+          showLeadingAvatar: true,
+          padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
+        ),
+      );
+    }
+    final message = loadFailed
         ? '无法读取本机对话。请重试，原有记录不会被覆盖。'
         : hasUnreadableRecords
         ? '部分对话无法读取，原文件已保留。仍可打开其他对话。'
@@ -51,13 +60,11 @@ class ChatHistoryState extends StatelessWidget {
       child: NyxStatusBanner(
         message: message,
         tone: loadFailed ? NyxStatusTone.error : NyxStatusTone.info,
-        icon: loading
-            ? Icons.hourglass_top_rounded
-            : loadFailed
+        icon: loadFailed
             ? Icons.error_outline_rounded
             : Icons.info_outline_rounded,
         actions: [
-          if (loadFailed && !loading)
+          if (loadFailed)
             TextButton(
               onPressed: onRetryLoad,
               style: nyxBannerActionStyle(context),

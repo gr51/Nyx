@@ -43,12 +43,71 @@ export function createNyxSdk(transport, legacyGeneration) {
         });
     }
   }
-  const wire = (operation, args = {}, control = false, beforeSend, allowClosing = false) => new Promise((resolve, reject) => {
+  const transferMarker = '$nyxTransfer';
+  const isTransferReference = value => value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === 1 && Object.prototype.hasOwnProperty.call(value, transferMarker);
+  const wireRaw = (operation, args = {}, control = false, beforeSend, allowClosing = false) => new Promise((resolve, reject) => {
     if (closed || (closing && !allowClosing)) { reject(makeError('stale_context')); return; }
     const queue = control ? controlQueue : normalQueue;
     if (queue.length >= 128) { reject(makeError('pending_limit')); return; }
     queue.push({operation, args, resolve, reject, beforeSend, allowClosing}); drain();
   });
+  const readTransferFallback = async (token, length) => {
+    const chunks = [];
+    let offset = 0;
+    while (offset < length) {
+      check();
+      const chunk = await wireRaw('transfer.read', {token, offset}, true);
+      check();
+      if (!chunk || typeof chunk.data !== 'string' || !Number.isSafeInteger(chunk.offset) ||
+          chunk.offset <= offset || chunk.offset > length) throw makeError('invalid_response');
+      const binary = globalThis.atob(chunk.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      if (offset + bytes.length !== chunk.offset) throw makeError('invalid_response');
+      chunks.push(bytes);
+      offset = chunk.offset;
+      if (chunk.done === true) break;
+    }
+    if (offset !== length) throw makeError('invalid_response');
+    const merged = new Uint8Array(length);
+    let cursor = 0;
+    for (const part of chunks) { merged.set(part, cursor); cursor += part.length; }
+    try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(merged)); }
+    catch (_) { throw makeError('invalid_response'); }
+  };
+  const materializeTransfer = async value => {
+    if (!isTransferReference(value)) return value;
+    const descriptor = value[transferMarker];
+    if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor) ||
+        typeof descriptor.url !== 'string' || typeof descriptor.token !== 'string' ||
+        !Number.isSafeInteger(descriptor.length) || descriptor.length < 0) {
+      throw makeError('invalid_response');
+    }
+    let parsedUrl;
+    try { parsedUrl = new URL(descriptor.url); } catch (_) { throw makeError('invalid_response'); }
+    if (parsedUrl.origin !== globalThis.location?.origin ||
+        !parsedUrl.pathname.startsWith('/_nyx-transfer/')) {
+      throw makeError('invalid_response');
+    }
+    if (typeof globalThis.fetch === 'function') {
+      try {
+        const response = await globalThis.fetch(parsedUrl.href, {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'omit',
+        });
+        if (response && response.ok) {
+          return await response.json();
+        }
+      } catch (_) {
+        // fetch 不可用或未消费前失败时回退到原生分块 transfer.read。
+      }
+    }
+    return readTransferFallback(descriptor.token, descriptor.length);
+  };
+  const wire = (operation, args = {}, control = false, beforeSend, allowClosing = false) =>
+    wireRaw(operation, args, control, beforeSend, allowClosing).then(materializeTransfer);
   // 任意领域API均以异步任务执行，避免IO、用户确认或脚本回调占满短请求槽。
   const call = (operation, args = {}) => operation === 'callbacks.complete' || operation === 'tasks.cancel' || operation === 'generation.stop' || operation.startsWith('bytes.')
     ? wire(operation, args, true) : operation === 'tasks.start' ? wire(operation, args) : startTask(operation, args);
@@ -611,6 +670,7 @@ export function createNyxSdk(transport, legacyGeneration) {
           encoded(value) ? readDocument(value) : value);
       },
       setDraft(text) { return call('chat.setDraft', {text}); },
+      sendMessage(text) { return call('chat.sendMessage', textArgument(text)); },
       insertMessage(message, beforeIndex) { return call('chat.insertMessage', {message, beforeIndex}); },
       updateMessage(messageId, message) { return call('chat.updateMessage', {messageId, message}); },
       deleteMessage(messageId) { return call('chat.deleteMessage', {messageId}); },

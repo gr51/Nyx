@@ -59,7 +59,7 @@ export function createScopedVariables() {
   const check = context => { context.check(); if (closed) fail('stale_context'); };
   const read = async context => {
     check(context);
-    const document = await context.characterDocument('current');
+    const document = await (context.characterExtensions ?? context.characterDocument)('current');
     const scripts = flatten(document?.content ? helperEntry(document.content)?.trees ?? [] : []);
     const entries = [];
     for (const script of scripts) {
@@ -81,34 +81,24 @@ export function createScopedVariables() {
   const snapshot = async (context, base) => {
     check(context);
     const before = base ?? object(await context.document('conversation.snapshot'));
-    const first = await read(context), second = await read(context);
-    const signature = value => value.entries.map(([key, scope]) => [key, scope.owner, scope.revision, scope.values]);
-    if (await digest(signature(first)) !== await digest(signature(second))) fail('conflict');
-    const [after, selection] = await Promise.all([
-      context.document('conversation.snapshot'),
-      before.presetCatalogRevision != null
-        ? context.document('resources.selection')
-        : Promise.resolve(null),
-    ]);
-    if (object(after).revision !== before.revision || after.context?.sessionId !== before.context?.sessionId ||
-        after.context?.characterId !== before.context?.characterId ||
-        second.document && second.document.characterId !== before.context?.characterId) fail('conflict');
-    if (before.presetCatalogRevision != null) {
-      if (object(selection).catalogRevision !== before.presetCatalogRevision || selection.sessionRevision !== before.revision) fail('conflict');
-    }
-    const result = clone(before);
+    const data = await read(context);
+    if (data.document && data.document.characterId !== before.context?.characterId) fail('conflict');
+    const result = {
+      ...before,
+      variables: {...(before.variables ?? {})},
+      scopeRevisions: {...(before.scopeRevisions ?? {})},
+      scopeOwners: {...(before.scopeOwners ?? {})},
+    };
     for (const collection of ['variables', 'scopeRevisions', 'scopeOwners']) {
-      result[collection] ??= {};
       for (const key of Object.keys(result[collection])) if (/^(script|extension):/.test(key)) delete result[collection][key];
     }
-    for (const [key, scope] of second.entries) {
+    for (const [key, scope] of data.entries) {
       result.variables[key] = scope.values;
       result.scopeRevisions[key] = scope.revision;
       result.scopeOwners[key] = scope.owner;
     }
-    const trees = second.document?.content ? helperEntry(second.document.content)?.trees ?? [] : [];
+    const trees = data.document?.content ? helperEntry(data.document.content)?.trees ?? [] : [];
     result.scriptTrees = {character: trees};
-    result.scripts = flatten(trees);
     check(context);
     return result;
   };

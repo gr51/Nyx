@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 
 /// 工坊行尾值；为空表示尚未读取或读取失败，行尾不显示。
 typedef StudioSummary = ({
@@ -15,16 +16,26 @@ typedef StudioSummary = ({
   int? worldbookCount,
   int? regexCount,
   int? quickPhraseCount,
+  int? enabledPluginCount,
 });
 
 class StudioSummaryViewModel extends ChangeNotifier {
-  StudioSummaryViewModel({this.models, this.personas, this.resources}) {
+  StudioSummaryViewModel({
+    this.models,
+    this.personas,
+    this.resources,
+    this.plugins,
+  }) {
     _changes = resources?.changes.listen((_) => unawaited(_loadResources()));
+    if (plugins case final ChangeNotifier listenable) {
+      listenable.addListener(_onPluginsChanged);
+    }
   }
 
   final ModelConnectionRepository? models;
   final PersonaRepository? personas;
   final ResourceCatalogRepository? resources;
+  final PluginInstallationRepository? plugins;
   StreamSubscription<void>? _changes;
   bool _disposed = false;
 
@@ -36,12 +47,40 @@ class StudioSummaryViewModel extends ChangeNotifier {
     worldbookCount: null,
     regexCount: null,
     quickPhraseCount: null,
+    enabledPluginCount: null,
   );
   StudioSummary get value => _value;
 
   /// 每次回到工坊时调用，以显示二级页面里的最新修改。
-  Future<void> load() =>
-      Future.wait([_loadModels(), _loadPersonas(), _loadResources()]);
+  Future<void> load() => Future.wait([
+    _loadModels(),
+    _loadPersonas(),
+    _loadResources(),
+    _loadPlugins(),
+  ]);
+
+  void _onPluginsChanged() {
+    if (!_disposed) unawaited(_loadPlugins());
+  }
+
+  Future<void> _loadPlugins() async {
+    final repository = plugins;
+    if (repository == null) return;
+    try {
+      final entries = await repository.listRegistryEntries();
+      final enabled = entries.where((e) => e.installed && e.enabled).length;
+      _publish((
+        modelConfigured: _value.modelConfigured,
+        modelLabel: _value.modelLabel,
+        personaLabel: _value.personaLabel,
+        presetLabel: _value.presetLabel,
+        worldbookCount: _value.worldbookCount,
+        regexCount: _value.regexCount,
+        quickPhraseCount: _value.quickPhraseCount,
+        enabledPluginCount: enabled,
+      ));
+    } catch (_) {}
+  }
 
   Future<void> _loadModels() async {
     final repository = models;
@@ -56,6 +95,7 @@ class StudioSummaryViewModel extends ChangeNotifier {
         worldbookCount: _value.worldbookCount,
         regexCount: _value.regexCount,
         quickPhraseCount: _value.quickPhraseCount,
+        enabledPluginCount: _value.enabledPluginCount,
       ));
     } catch (_) {
       // 读取失败时不显示当前值，进入模型页后由该页给出原因。
@@ -75,6 +115,7 @@ class StudioSummaryViewModel extends ChangeNotifier {
         worldbookCount: _value.worldbookCount,
         regexCount: _value.regexCount,
         quickPhraseCount: _value.quickPhraseCount,
+        enabledPluginCount: _value.enabledPluginCount,
       ));
     } catch (_) {}
   }
@@ -96,6 +137,7 @@ class StudioSummaryViewModel extends ChangeNotifier {
         worldbookCount: catalog.worldbooks.length,
         regexCount: catalog.regexRules.length,
         quickPhraseCount: catalog.quickPhrases.length,
+        enabledPluginCount: _value.enabledPluginCount,
       ));
     } catch (_) {}
   }
@@ -110,6 +152,9 @@ class StudioSummaryViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_changes?.cancel());
+    if (plugins case final ChangeNotifier listenable) {
+      listenable.removeListener(_onPluginsChanged);
+    }
     super.dispose();
   }
 }

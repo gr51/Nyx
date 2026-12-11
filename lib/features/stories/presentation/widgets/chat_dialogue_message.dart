@@ -1,7 +1,9 @@
 // 以气泡或小说排版展示单条对话、替代回复与状态，并承接消息操作。
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
@@ -27,7 +29,6 @@ import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_image_strip.dart';
 import '../../domain/models/chat_image_attachment.dart';
-import 'chat_reasoning_panel.dart';
 import 'chat_compatibility_surface.dart';
 import 'chat_search_text.dart';
 import 'chat_speech_scope.dart';
@@ -363,7 +364,19 @@ class ChatDialogueMessage extends StatelessWidget {
     final searching =
         context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
         null;
-    final pluginData = buildPluginContext(context);
+    final pluginScope = PluginSlotScope.maybeOf(context);
+    final showInlineCardSlot =
+        pluginScope != null &&
+        hasInlineCardSlot &&
+        !isHidden &&
+        !isFolded &&
+        !isStreaming &&
+        !searching;
+    final needsPluginContext =
+        pluginScope != null && (!novel || showInlineCardSlot);
+    final pluginData = needsPluginContext
+        ? buildPluginContext(context)
+        : const <String, Object?>{};
     final userBubble = isUser && !novel;
     final style = nyx.layoutMode == NyxLayoutMode.bubble
         ? CustomStyleScope.maybeOf(context)?.style
@@ -450,7 +463,7 @@ class ChatDialogueMessage extends StatelessWidget {
                     isStreaming &&
                     reasoning != null &&
                     reasoning!.isNotEmpty)
-                  ChatReasoningPanel(
+                  _ChatStreamingReasoningPanel(
                     text: reasoning!,
                     isStreaming: visibleBody.isEmpty,
                   ),
@@ -507,25 +520,14 @@ class ChatDialogueMessage extends StatelessWidget {
                     },
                   ),
                 if (isStreaming &&
+                    visibleBody.isEmpty &&
                     !isHidden &&
                     !isFolded &&
                     !searching &&
-                    !(reasoning != null &&
-                        reasoning!.isNotEmpty &&
-                        visibleBody.isEmpty))
-                  Padding(
-                    padding: EdgeInsets.only(
-                      top: visibleBody.isNotEmpty ? 4 : 0,
-                    ),
-                    child: NyxStreamingIndicator(
-                      compact: visibleBody.isNotEmpty,
-                      label: visibleBody.isNotEmpty
-                          ? '正在生成回复'
-                          : nonStreaming
-                          ? '正在等待完整回复（非流式）'
-                          : '正在等待模型响应',
-                      showElapsed: visibleBody.isEmpty,
-                    ),
+                    !(reasoning != null && reasoning!.isNotEmpty))
+                  NyxStreamingIndicator(
+                    label: nonStreaming ? '正在等待完整回复' : '正在思考',
+                    showElapsed: true,
                   ),
                 if (statusLabel != null)
                   Container(
@@ -544,11 +546,7 @@ class ChatDialogueMessage extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (hasInlineCardSlot &&
-                    !isHidden &&
-                    !isFolded &&
-                    !isStreaming &&
-                    !searching)
+                if (showInlineCardSlot)
                   PluginSlotHost(
                     slot: PluginSlotId.messageInlineCard,
                     contextData: pluginData,
@@ -768,91 +766,79 @@ class ChatDialogueMessage extends StatelessWidget {
             ),
           )
         : bubbleBox;
+    // 同一会话内普通消息、流式消息、内联卡片和用户消息采用统一宽度上限：
+    // 默认自适应手机/平板全宽，用户手动调窄气泡最大宽度时全会话同步生效。
+    final bubbleMaxWidth = nyx.bubbleMaxWidth >= maxBubbleMaxWidth
+        ? double.infinity
+        : nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0);
     return RepaintBoundary(
-      child: LayoutBuilder(
-        builder: (context, constraints) => Align(
-          alignment: atEnd
-              ? AlignmentDirectional.centerEnd
-              : AlignmentDirectional.centerStart,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: hasInlineCard
-                  ? constraints.maxWidth
-                  : math.min(
-                      isUser
-                          ? nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0)
-                          : math.max(
-                              nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0),
-                              constraints.maxWidth * 0.96,
-                            ),
-                      constraints.maxWidth * (isUser ? 0.90 : 0.96),
-                    ),
-            ),
-            child: Row(
-              // 角色回复从首个增量起占用稳定行宽，避免每批文字重新撑开边框。
-              mainAxisSize: !isUser || hasInlineCard
-                  ? MainAxisSize.max
-                  : MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: nyx.showAvatar ? 10 : 0,
-              children: [
-                if (nyx.showAvatar && !atEnd)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: avatar,
-                  ),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: atEnd
-                        ? CrossAxisAlignment.end
-                        : hasInlineCard
-                        ? CrossAxisAlignment.stretch
-                        : CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
-                        _speaker(theme, nyx),
-                      if (isUser)
-                        bubbleSurface
-                      else
-                        SizedBox(width: double.infinity, child: bubbleSurface),
-                      if (greetingBar != null ||
-                          pager != null ||
-                          quickActions != null ||
-                          stopSpeaking != null)
-                        Wrap(
-                          alignment: atEnd
-                              ? WrapAlignment.end
-                              : WrapAlignment.start,
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            ?greetingBar,
-                            ?pager,
-                            ?quickActions,
-                            ?stopSpeaking,
+      child: Align(
+        alignment: atEnd
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
+          child: Row(
+            // 全部消息占用同一稳定行宽，避免普通回复、用户气泡与内联卡片忽宽忽窄。
+            mainAxisSize: MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: nyx.showAvatar ? 10 : 0,
+            children: [
+              if (nyx.showAvatar && !atEnd)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: avatar,
+                ),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: atEnd
+                      ? CrossAxisAlignment.end
+                      : hasInlineCard
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
+                      _speaker(theme, nyx),
+                    SizedBox(width: double.infinity, child: bubbleSurface),
+                    if (greetingBar != null ||
+                        pager != null ||
+                        quickActions != null ||
+                        stopSpeaking != null)
+                      Wrap(
+                        alignment: atEnd
+                            ? WrapAlignment.end
+                            : WrapAlignment.start,
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ?greetingBar,
+                          ?pager,
+                          ?quickActions,
+                          ?stopSpeaking,
+                          if (pluginScope != null)
                             PluginSlotHost(
                               slot: PluginSlotId.messageActionMenu,
                               contextData: pluginData,
                             ),
-                          ],
-                        ),
+                        ],
+                      ),
+                    if (pluginScope != null)
                       PluginSlotHost(
                         slot: PluginSlotId.messageAfterContent,
                         contextData: pluginData,
                       ),
-                    ],
-                  ),
+                  ],
                 ),
-                if (nyx.showAvatar && atEnd)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: avatar,
-                  ),
-              ],
-            ),
+              ),
+              if (nyx.showAvatar && atEnd)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: avatar,
+                ),
+            ],
           ),
         ),
       ),
@@ -886,10 +872,10 @@ class _MessageReplyPager extends StatelessWidget {
     final pagerButtonStyle = IconButton.styleFrom(
       foregroundColor: nyx.muted,
       disabledForegroundColor: nyx.muted.withValues(alpha: 0.35),
-      minimumSize: const Size(34, 32),
-      fixedSize: const Size(34, 32),
+      minimumSize: const Size(44, 40),
+      fixedSize: const Size(44, 40),
       padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      tapTargetSize: MaterialTapTargetSize.padded,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
     return Wrap(
@@ -1038,4 +1024,368 @@ String _stripVisibleThoughtTags(String source) {
     out = out.replaceFirst(_visibleThoughtOrphanClosePattern, '');
   }
   return out.trimLeft();
+}
+
+/// 流式思考折叠面板：展开后自动跟随最新思考内容滚到底部，用户手动上滑时停止拉回。
+class _ChatStreamingReasoningPanel extends StatefulWidget {
+  const _ChatStreamingReasoningPanel({
+    required this.text,
+    this.isStreaming = false,
+  });
+
+  final String text;
+  final bool isStreaming;
+
+  @override
+  State<_ChatStreamingReasoningPanel> createState() =>
+      _ChatStreamingReasoningPanelState();
+}
+
+class _ChatStreamingReasoningPanelState
+    extends State<_ChatStreamingReasoningPanel>
+    with SingleTickerProviderStateMixin {
+  static const double _bottomThreshold = 24;
+
+  final ScrollController _scrollController = ScrollController();
+  late final AnimationController _pulse;
+  final Stopwatch _stopwatch = Stopwatch();
+  Timer? _elapsedTimer;
+  int _elapsedSeconds = 0;
+  bool _animating = false;
+  bool _expanded = false;
+  bool _stickToBottom = true;
+  bool _userDragging = false;
+  bool _scrollScheduled = false;
+
+  void _syncTiming() {
+    if (widget.isStreaming && widget.text.isNotEmpty) {
+      if (!_stopwatch.isRunning) {
+        _stopwatch
+          ..reset()
+          ..start();
+        _elapsedSeconds = 0;
+      }
+      _elapsedTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted || !_stopwatch.isRunning) return;
+        final seconds = _stopwatch.elapsed.inSeconds;
+        if (seconds != _elapsedSeconds) {
+          setState(() => _elapsedSeconds = seconds);
+        }
+      });
+    } else {
+      _elapsedTimer?.cancel();
+      _elapsedTimer = null;
+      if (_stopwatch.isRunning) {
+        _stopwatch.stop();
+        _elapsedSeconds = _stopwatch.elapsed.inSeconds;
+      }
+    }
+  }
+
+  void _syncPulse() {
+    _syncTiming();
+    final shouldAnimate =
+        widget.isStreaming &&
+        widget.text.isNotEmpty &&
+        NyxMotion.ambient(context);
+    if (shouldAnimate && !_animating) {
+      _animating = true;
+      _pulse.repeat();
+    } else if (!shouldAnimate && _animating) {
+      _animating = false;
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
+  void _scheduleScrollToBottom() {
+    if (!_expanded || !_stickToBottom || _userDragging || _scrollScheduled) {
+      return;
+    }
+    _scrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
+      if (!mounted ||
+          !_expanded ||
+          !_stickToBottom ||
+          _userDragging ||
+          !_scrollController.hasClients) {
+        return;
+      }
+      final position = _scrollController.position;
+      final gap = position.maxScrollExtent - position.pixels;
+      if (gap.abs() > 0.5) {
+        _scrollController.jumpTo(position.maxScrollExtent);
+      }
+    });
+  }
+
+  void _ensureOuterVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_expanded || Scrollable.maybeOf(context) == null) {
+        return;
+      }
+      Scrollable.ensureVisible(
+        context,
+        alignment: 1.0,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  void _toggleExpanded() {
+    final nextExpanded = !_expanded;
+    setState(() {
+      _expanded = nextExpanded;
+      if (nextExpanded) {
+        _stickToBottom = true;
+        _userDragging = false;
+      }
+    });
+    if (nextExpanded) {
+      _scheduleScrollToBottom();
+      _ensureOuterVisible();
+    }
+  }
+
+  bool _onInnerScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _userDragging = true;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      _stickToBottom = notification.metrics.extentAfter < _bottomThreshold;
+    } else if (notification is ScrollEndNotification) {
+      _userDragging = false;
+      if (notification.metrics.extentAfter < _bottomThreshold) {
+        _stickToBottom = true;
+      }
+    }
+    return false;
+  }
+
+  bool _onInnerMetricsNotification(ScrollMetricsNotification notification) {
+    if (notification.depth != 0 || !_expanded || _userDragging) return false;
+    if (_stickToBottom && notification.metrics.extentAfter > 0.5) {
+      _scheduleScrollToBottom();
+    }
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatStreamingReasoningPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isStreaming != widget.isStreaming ||
+        oldWidget.text.isEmpty != widget.text.isEmpty) {
+      _syncPulse();
+    }
+    if (oldWidget.text != widget.text &&
+        _expanded &&
+        _stickToBottom &&
+        !_userDragging) {
+      _scheduleScrollToBottom();
+    }
+  }
+
+  @override
+  void dispose() {
+    _elapsedTimer?.cancel();
+    _stopwatch.stop();
+    _pulse.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.text.isEmpty) return const SizedBox.shrink();
+    final nyx = context.nyx;
+    final theme = Theme.of(context);
+    final reduced = NyxMotion.reduced(context);
+    final icon = Icon(Icons.chevron_right_rounded, size: 17, color: nyx.muted);
+    final bodyStyle = theme.textTheme.bodySmall?.copyWith(
+      color: nyx.muted,
+      fontSize: nyx.readingSize,
+      fontFamily: nyx.readingFontFamily,
+      height: nyx.lineHeight ?? 1.55,
+    );
+    final content = !_expanded
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsetsDirectional.only(start: 14, bottom: 10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: nyx.border, width: 2),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 176),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onInnerScrollNotification,
+                    child: NotificationListener<ScrollMetricsNotification>(
+                      onNotification: _onInnerMetricsNotification,
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        primary: false,
+                        child: widget.isStreaming
+                            ? Text(widget.text, style: bodyStyle)
+                            : SelectableText(widget.text, style: bodyStyle),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          expanded: _expanded,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _toggleExpanded,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (reduced)
+                        RotatedBox(
+                          quarterTurns: _expanded ? 1 : 0,
+                          child: icon,
+                        )
+                      else
+                        AnimatedRotation(
+                          turns: _expanded ? 0.25 : 0,
+                          duration: NyxMotion.short,
+                          curve: NyxMotion.curve,
+                          child: icon,
+                        ),
+                      const SizedBox(width: 5),
+                      RepaintBoundary(
+                        child: SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: AnimatedBuilder(
+                            animation: _pulse,
+                            builder: (context, _) {
+                              final t = _animating ? _pulse.value : 0.0;
+                              final ringScale = 0.65 + 0.7 * t;
+                              final ringAlpha = _animating
+                                  ? (1.0 - t).clamp(0.0, 0.55)
+                                  : 0.0;
+                              final dotScale = _animating
+                                  ? 0.86 + 0.2 * math.sin(t * 2 * math.pi)
+                                  : 1.0;
+                              return Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (ringAlpha > 0)
+                                    Transform.scale(
+                                      scale: ringScale,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: nyx.accent.withValues(
+                                              alpha: ringAlpha,
+                                            ),
+                                            width: 1.3,
+                                          ),
+                                        ),
+                                        child: const SizedBox(
+                                          width: 11,
+                                          height: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  Transform.scale(
+                                    scale: dotScale,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: nyx.accent.withValues(
+                                          alpha: widget.isStreaming
+                                              ? 0.9
+                                              : 0.65,
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const SizedBox(
+                                        width: 6,
+                                        height: 6,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '思考过程',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: widget.isStreaming ? nyx.text : nyx.muted,
+                            fontWeight: widget.isStreaming
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (_elapsedSeconds > 0) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '${_elapsedSeconds}s',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: nyx.muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (reduced)
+          content
+        else
+          AnimatedSize(
+            duration: NyxMotion.medium,
+            curve: NyxMotion.curve,
+            alignment: AlignmentDirectional.topStart,
+            child: content,
+          ),
+      ],
+    );
+  }
 }

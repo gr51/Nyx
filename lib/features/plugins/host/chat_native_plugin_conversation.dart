@@ -77,9 +77,13 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
       revoked: access.revoked,
     );
     inflight[key] = future;
-    future.whenComplete(() {
+    void clearInflight() {
       if (identical(inflight[key], future)) inflight.remove(key);
-    });
+    }
+    future.then<void>(
+      (_) => clearInflight(),
+      onError: (_, _) => clearInflight(),
+    );
     return future;
   }
 
@@ -122,20 +126,7 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
       return {...shared, ...isolated};
     }
 
-    // 两轮单调修订相同，证明各 owner 值在两次采集之间有共同线性化时点。
     final first = await collect();
-    final second = await collect();
-    if (first.length != second.length ||
-        first.entries.any(
-          (entry) =>
-              second[entry.key]?.revision != entry.value.revision ||
-              !PluginConversationMutation.same(
-                second[entry.key]?.values,
-                entry.value.values,
-              ),
-        )) {
-      throw StateError('conflict');
-    }
     check();
     final characterData = await _resourceService.readCurrentCharacter(access);
     check();

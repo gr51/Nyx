@@ -35,6 +35,7 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/services/table_prompt_formatter.dart';
+import 'package:nyx/features/chat_resources/data/services/native_character_resources.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -3532,6 +3533,7 @@ final class ChatViewModel extends ChangeNotifier
     if (previous != null) unawaited(_saveStable(previous));
     _catalog.current = next;
     _notify();
+    unawaited(_reconcileSessionCharacterRegexes(next));
   }
 
   /// 仅调试构建：按角色 ID 直接创建会话，供端到端验证使用。
@@ -3693,6 +3695,38 @@ final class ChatViewModel extends ChangeNotifier
     _notify();
   }
 
+  final _reconcilingSessionRegexIds = <String>{};
+
+  Future<void> _reconcileSessionCharacterRegexes(ChatSession session) async {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        session.resources.regexRuleIds.isNotEmpty ||
+        !session.character.isLibraryManaged ||
+        !_reconcilingSessionRegexIds.add(session.id)) {
+      return;
+    }
+    try {
+      final rules = await _characterScopedRegexRules(session.character);
+      if (_disposed ||
+          _writesFrozen ||
+          _retiredAfterRestore ||
+          !identical(currentSession, session) ||
+          session.resources.regexRuleIds.isNotEmpty ||
+          rules.isEmpty) {
+        return;
+      }
+      session.resources = session.resources.withIds(ResourceKind.regex, [
+        for (final rule in rules) rule.id,
+      ]);
+      _changed(session);
+    } on Exception {
+      // 补挂失败不影响当前会话阅读。
+    } finally {
+      _reconcilingSessionRegexIds.remove(session.id);
+    }
+  }
+
   Future<List<RegexRule>> _characterScopedRegexRules(
     CharacterCard character,
   ) async {
@@ -3702,15 +3736,89 @@ final class ChatViewModel extends ChangeNotifier
       return const [];
     }
     try {
-      final catalog = await repository.read();
+      var catalog = await repository.read();
+      var scoped = [
+        for (final rule in catalog.regexRules)
+          if (rule.scriptType == RegexScriptType.scoped &&
+              characterRegexRuleIndex(character.id, rule.id) != null)
+            rule,
+      ];
+      // 早期导入因整批校验失败漏掉角色正则时，从角色源文档补收编正则子集。
+      final sourceRepo = _characters is CharacterSourceDocumentRepository
+          ? _characters as CharacterSourceDocumentRepository
+          : null;
+      if (scoped.isEmpty && character.isLibraryManaged && sourceRepo != null) {
+        final document = await sourceRepo.readCardSourceDocument(character.id);
+        if (document != null && document.isNotEmpty) {
+          try {
+            final decoded = await readNativeCharacterResources(
+              document,
+              character.id,
+            );
+            final rulesToAdopt = decoded.resources
+                .whereType<RegexRule>()
+                .toList(growable: false);
+            if (rulesToAdopt.isNotEmpty) {
+              for (var attempt = 0; attempt < 3; attempt++) {
+                final current = await repository.load();
+                final existingIds = {
+                  for (final kind in ResourceKind.values)
+                    for (final item in current.resources(kind)) item.id,
+                };
+                final missing = [
+                  for (final rule in rulesToAdopt)
+                    if (!existingIds.contains(rule.id)) rule,
+                ];
+                if (missing.isEmpty) {
+                  catalog = current;
+                  break;
+                }
+                try {
+                  catalog = await repository.appendGuarded(
+                    missing,
+                    expectedRevision: current.revision,
+                    checkCurrent: () {},
+                  );
+                  break;
+                } on ResourceCatalogException catch (failure) {
+                  if (failure.issue != ResourceCatalogIssue.conflict) break;
+                }
+              }
+              scoped = [
+                for (final rule in catalog.regexRules)
+                  if (rule.scriptType == RegexScriptType.scoped &&
+                      characterRegexRuleIndex(character.id, rule.id) != null)
+                    rule,
+              ];
+            }
+          } catch (_) {
+            // 非原生卡或无法解析附带资源时跳过补收编。
+          }
+        }
+      }
+      // 修复早期导入器将未手动改过的角色附带正则误存为关闭状态的问题。
+      var repaired = false;
+      for (final rule in scoped) {
+        if (!shouldRestoreScopedRegexEnabled(rule)) continue;
+        try {
+          catalog = await repository.update(rule.copyWith(enabled: true));
+          repaired = true;
+        } catch (_) {
+          // 单条修复失败不阻塞其余规则。
+        }
+      }
+      if (repaired) {
+        scoped = [
+          for (final rule in catalog.regexRules)
+            if (rule.scriptType == RegexScriptType.scoped &&
+                characterRegexRuleIndex(character.id, rule.id) != null)
+              rule,
+        ];
+      }
       final ordered =
           [
-            for (final rule in catalog.regexRules)
-              if (rule.scriptType == RegexScriptType.scoped &&
-                  rule.enabled &&
-                  rule.canExecute &&
-                  characterRegexRuleIndex(character.id, rule.id) != null)
-                rule,
+            for (final rule in scoped)
+              if (rule.enabled && rule.canExecute) rule,
           ]..sort(
             (a, b) => characterRegexRuleIndex(
               character.id,

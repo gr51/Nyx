@@ -24,17 +24,29 @@ final _mvuMarkers = RegExp(
 );
 
 /// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
+/// 当 [includeBackgroundDock] 为真且最新可见消息本身不含内嵌 HTML 文档时，
+/// 仍将后台脚本停靠区挂到该最新消息楼层，避免悬浮控件留在已滚出视口的旧楼层或离屏隐藏。
 ChatSandboxDocumentProjection projectChatSandboxDocuments(
   ChatSession session, {
   ChatDisplayText? display,
+  bool includeBackgroundDock = false,
 }) {
   final mvuHit = _latestMvuHit(session);
+  String? latestDockKey;
+  String? latestDockMessageId;
   for (final turn in session.turns.reversed) {
     if (turn.assistantVisibility != ChatMessageVisibility.visible ||
         turn.status == ChatTurnStatus.generating) {
       continue;
     }
     final key = ChatDisplayText.replyKey(session.id, turn.id);
+    if (latestDockKey == null) {
+      latestDockKey = key;
+      latestDockMessageId = session.messageStream.turnLinks
+          .where((link) => link.state.id == turn.id)
+          .firstOrNull
+          ?.assistantMessageId;
+    }
     final projection = _projectMessage(
       session,
       key,
@@ -48,6 +60,14 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
         messageId: projection.messageId,
         mvuHit: mvuHit,
         projection: projection.projection,
+      );
+    }
+    if (includeBackgroundDock && latestDockMessageId != null) {
+      return (
+        messageKey: latestDockKey,
+        messageId: latestDockMessageId,
+        mvuHit: mvuHit,
+        projection: SandboxProjection(messages: const [], renderDepth: 1),
       );
     }
   }
@@ -66,6 +86,15 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
         messageId: projection.messageId,
         mvuHit: mvuHit,
         projection: projection.projection,
+      );
+    }
+    final openingId = session.messageStream.openingMessageId;
+    if (includeBackgroundDock && openingId != null) {
+      return (
+        messageKey: key,
+        messageId: openingId,
+        mvuHit: mvuHit,
+        projection: SandboxProjection(messages: const [], renderDepth: 1),
       );
     }
   }

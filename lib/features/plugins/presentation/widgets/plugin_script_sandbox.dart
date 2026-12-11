@@ -502,18 +502,33 @@ $source
     if (!mounted) return;
     final surface = _surface;
     final heights = surface?.documents.map((item) => item.height).nonNulls;
-    final height = heights == null || heights.isEmpty
-        ? _height
-        : heights.fold<double>(0, (sum, value) => sum + value);
-    // 卡内有可滚动容器时把纵向拖动交给平台视图，否则手势会先被聊天列表吞掉。
+    final dockOnly =
+        (heights == null || heights.isEmpty) &&
+        widget.document.useConversationDocuments &&
+        (widget.conversationProjection?.frames.isEmpty ?? false);
+    final dockHeight = surface?.floatingDockHeight ?? 0;
+    const maxInlineFrameHeight = 1200.0;
+    final clampedHeights = heights?.map(
+      (value) => value.clamp(40.0, maxInlineFrameHeight).toDouble(),
+    );
+    final anyClamped =
+        heights?.any((value) => value > maxInlineFrameHeight) ?? false;
+    final height = clampedHeights != null && clampedHeights.isNotEmpty
+        ? clampedHeights.fold<double>(0, (sum, value) => sum + value)
+        : (dockOnly ? dockHeight : _height);
+    // 卡内有可滚动容器或单帧超限启用内部滚动时把纵向拖动交给平台视图，否则手势会先被聊天列表吞掉。
     final interactiveScroll =
-        surface?.documents.any((item) => item.interactiveScroll) ?? false;
+        anyClamped ||
+        (surface?.documents.any((item) => item.interactiveScroll) ?? false) ||
+        (dockOnly && dockHeight > 120);
     if (kDebugMode) {
       debugPrint('[NyxPluginSandbox] changed state=${surface?.state.value} docs=${surface?.documents.length} '
-          'heights=${surface?.documents.map((d) => d.height).toList()} height=$height scroll=$interactiveScroll');
+          'heights=${surface?.documents.map((d) => d.height).toList()} dock=$dockHeight height=$height scroll=$interactiveScroll');
     }
     setState(() {
-      _height = height.clamp(40, 8192).toDouble();
+      _height = dockOnly
+          ? height.clamp(0, 4096).toDouble()
+          : height.clamp(40, 8192).toDouble();
       _interactiveScroll = interactiveScroll;
       _setFailed(surface?.state.value == SandboxSurfaceState.failed);
     });

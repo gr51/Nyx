@@ -1,10 +1,11 @@
 // 启用酒馆助手公开运行时；初始化数据与桥接源码独立通过公开字节通道返回。
 import {createPublicDispatcher} from './public-dispatch.js';
+import {extensionDocumentFields} from './character-documents.js';
 import {buildHelperBridge} from './runtime-bridge.js';
 import {fail} from './protocol.js';
 import {resolveStaticCardReply} from './static-card-reply.js';
 import {renderStaticCardDocument} from './static-document.js';
-import {backgroundScripts} from './scripts.js';
+import {backgroundScripts, scriptButtons} from './scripts.js';
 import {createWorldbookPromptProcessor} from './worldbook-prompt.js';
 import {createRegexRewriter} from './regex-rewrite.js';
 
@@ -21,17 +22,38 @@ export async function activate({sdk: nyx, root}) {
   let closed = false, semanticsTakeover = false, attachedCardId = null;
   let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
   const eventUnsubscribers = [];
+  const buttonBindings = new Map();
   let settingsTail = Promise.resolve();
   const check = request => {
     if (closed) fail('stale_context');
     if (!protocols.includes(request.protocol)) fail('unsupported');
   };
-  const dispatch = createPublicDispatcher(() => !closed);
+  const syncButtons = async document => {
+    if (closed || typeof nyx.buttons?.set !== 'function') return;
+    const entries = scriptButtons(document);
+    buttonBindings.clear();
+    const hostButtons = [];
+    for (const entry of entries) {
+      const existing = buttonBindings.get(entry.name);
+      if (existing) {
+        if (!existing.includes(entry.event)) existing.push(entry.event);
+      } else if (hostButtons.length < 64) {
+        buttonBindings.set(entry.name, [entry.event]);
+        hostButtons.push({name: entry.name, visible: true});
+      }
+    }
+    try { await nyx.buttons.set(hostButtons); } catch (_) {}
+  };
+  const dispatch = createPublicDispatcher(() => !closed, {
+    onScriptsChanged: document => { void syncButtons(document); },
+  });
   const worldbooks = createWorldbookPromptProcessor(nyx, () => !closed && semanticsTakeover, () => attachedCardId);
   const rewriteTexts = createRegexRewriter(nyx, () => !closed && semanticsTakeover);
   const dispose = async () => {
     if (closed) return;
     closed = true;
+    buttonBindings.clear();
+    try { await nyx.buttons?.set?.([]); } catch (_) {}
     dispatch.dispose();
     for (const unsub of eventUnsubscribers.splice(0)) {
       try { await unsub?.(); } catch (_) {}
@@ -78,16 +100,12 @@ export async function activate({sdk: nyx, root}) {
           if (typeof scopedCall !== 'function' || typeof guard !== 'function') fail('stale_context');
           const current = () => { guard(); check(request); return !signal?.aborted; };
           const scopedSdk = {call: scopedCall};
-          const [seed, documentBytes] = await Promise.all([
-            dispatch.preload(scopedSdk, current),
-            scopedCall('characters.documents.read', {idOrName: request.cardId}),
-          ]);
+          const seed = await dispatch.preload(scopedSdk, current);
           if (!current()) fail('stale_context');
-          let document = documentBytes;
-          if (documentBytes instanceof Uint8Array || Array.isArray(documentBytes)) {
-            try { document = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(documentBytes))); }
-            catch (_) { fail('invalid_response'); }
-          }
+          const document = await dispatch.readCharacterDocument(scopedSdk, current, request.cardId, extensionDocumentFields);
+          if (!current()) fail('stale_context');
+          await syncButtons(document?.content ?? document);
+          if (!current()) fail('stale_context');
           const source = buildHelperBridge();
           if (!current()) fail('stale_context');
           return {
@@ -142,9 +160,20 @@ export async function activate({sdk: nyx, root}) {
       registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置'}));
     } catch (_) {}
     try {
-      for (const topic of ['conversation.changed', 'variables.changed', 'resources.changed',
-        'chat.session.changed', 'chat.swipe.changed', 'chat.message.accepted', 'chat.reply.completed',
+      const unsubButtons = nyx.buttons?.onPress?.(name => {
+        const events = buttonBindings.get(name);
+        if (events?.length) dispatch.recordButtonPress(events);
+      });
+      if (typeof unsubButtons === 'function') eventUnsubscribers.push(unsubButtons);
+    } catch (_) {}
+    try {
+      for (const topic of ['conversation.changed', 'variables.changed',
+        'chat.swipe.changed', 'chat.message.accepted', 'chat.reply.completed',
         'chat.message.edited', 'chat.message.deleted', 'chat.reply.regenerated', 'chat.generation.cancelled']) {
+        const unsub = await nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidateState());
+        if (typeof unsub === 'function') eventUnsubscribers.push(unsub);
+      }
+      for (const topic of ['resources.changed', 'chat.session.changed']) {
         const unsub = await nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidate());
         if (typeof unsub === 'function') eventUnsubscribers.push(unsub);
       }

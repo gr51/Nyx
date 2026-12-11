@@ -1,5 +1,6 @@
 // 展示当前会话书签与失效目标移除，不展示隐藏或删除的正文。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_skeleton.dart';
 
 import '../../domain/models/chat_bookmark.dart';
 import '../view_models/chat_bookmarks_view_model.dart';
@@ -56,7 +57,10 @@ class ChatBookmarksSheet extends StatelessWidget {
               ),
             Expanded(
               child: model.loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const NyxListSkeleton(
+                      itemCount: 4,
+                      showLeadingAvatar: false,
+                    )
                   : model.bookmarks.isEmpty
                   ? const Center(child: Text('暂无书签'))
                   : ListView.builder(

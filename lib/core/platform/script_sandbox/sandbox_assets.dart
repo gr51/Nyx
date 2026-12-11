@@ -5,8 +5,8 @@ import 'sandbox_failure.dart';
 import 'sandbox_script_assets.dart';
 
 const compatibilityAssetOrigin = 'https://nyx-compat-assets.invalid';
-const compatibilityMaxAssetBytes = 512 * 1024;
-const compatibilityMaxTotalAssetBytes = 4 * 1024 * 1024;
+const compatibilityMaxAssetBytes = 16 * 1024 * 1024;
+const compatibilityMaxTotalAssetBytes = 64 * 1024 * 1024;
 
 final _assetPath = RegExp(
   r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
@@ -18,6 +18,9 @@ const compatibilityAssetMimeTypes = {
   'jpeg': 'image/jpeg',
   'gif': 'image/gif',
   'webp': 'image/webp',
+  'svg': 'image/svg+xml',
+  'ttf': 'font/ttf',
+  'otf': 'font/otf',
   'woff': 'font/woff',
   'woff2': 'font/woff2',
 };
@@ -108,7 +111,7 @@ class SandboxAssets {
   }
 
   static Map<String, Uint8List> _copyFiles(Map<String, Uint8List> files) {
-    if (files.length > 64) {
+    if (files.length > 256) {
       throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     var total = 0;
@@ -123,10 +126,7 @@ class SandboxAssets {
       }
     }
     return Map.unmodifiable(
-      files.map(
-        (key, value) =>
-            MapEntry(key, Uint8List.fromList(value).asUnmodifiableView()),
-      ),
+      files.map((key, value) => MapEntry(key, value.asUnmodifiableView())),
     );
   }
 

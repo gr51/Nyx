@@ -55,10 +55,11 @@ internal class NyxWebAssetRouter(
         if (!authorized() || request.method != "GET" || request.isForMainFrame || request.isRedirect ||
             request.requestHeaders.keys.any {
                 it.equals("Cookie", true) || it.equals("Authorization", true) ||
-                    it.equals("Proxy-Authorization", true) || it.equals("Range", true)
+                    it.equals("Proxy-Authorization", true)
             }) return denied()
         val local = localPath(request.url)
         if (local != null) return localResponse(request.url, responseHeaders)
+        if (request.requestHeaders.keys.any { it.equals("Range", true) }) return denied()
         // 非 https 页面（例如不透明 sandbox 的 null origin）不能直接携带虚拟源子资源；
         // 仍在当前主帧准入闭包内接受对精确 assets URL 的外网请求。
         if (request.url.scheme != "https") return denied()
@@ -130,8 +131,8 @@ internal class NyxWebAssetRouter(
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
-                connection.connectTimeout = 12000
-                connection.readTimeout = 25000
+                connection.connectTimeout = 6000
+                connection.readTimeout = 15000
                 connection.setRequestProperty("Accept", "*/*")
                 connection.setRequestProperty("Accept-Encoding", "gzip, identity")
                 if (!externalAllowed(currentUrl)) {

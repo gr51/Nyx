@@ -278,10 +278,12 @@ class _PreviewBubbleRow extends StatelessWidget {
       nyx: nyx,
       size: 28,
     );
-    final clampedMaxWidth = math.min(
-      nyx.bubbleMaxWidth + (nyx.showAvatar ? 36 : 0),
-      maxWidth * 0.94,
-    );
+    final clampedMaxWidth = nyx.bubbleMaxWidth >= maxBubbleMaxWidth
+        ? maxWidth
+        : math.min(
+            nyx.bubbleMaxWidth + (nyx.showAvatar ? 36 : 0),
+            maxWidth,
+          );
 
     return Align(
       alignment: atEnd
@@ -290,7 +292,7 @@ class _PreviewBubbleRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: clampedMaxWidth),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: nyx.showAvatar ? 8 : 0,
           children: [
@@ -315,7 +317,7 @@ class _PreviewBubbleRow extends StatelessWidget {
                         color: nyx.muted,
                       ),
                     ),
-                  bubbleSurface,
+                  SizedBox(width: double.infinity, child: bubbleSurface),
                 ],
               ),
             ),

@@ -114,20 +114,20 @@ class NyxStatusBanner extends StatelessWidget {
                   IconButton(
                     tooltip: dismissTooltip,
                     onPressed: onDismiss,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
                     visualDensity: VisualDensity.compact,
                     style: IconButton.styleFrom(
                       foregroundColor: nyx.muted,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    icon: const Icon(Icons.close_rounded, size: 16),
+                    icon: const Icon(Icons.close_rounded, size: 18),
                   ),
                 ],
               ],

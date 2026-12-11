@@ -31,9 +31,13 @@ class ChatMarkdownDocument {
   static const maxInlineDepth = 8;
   final List<ChatMarkdownBlock> blocks;
 
+  static String stripHtmlComments(String text) =>
+      text.contains('<!--') ? _stripHtmlCommentsOutsideFences(text) : text;
+
   static ChatMarkdownDocument? parse(String text) {
     if (text.length > maxCodeUnits) return null;
-    final lines = text.split('\n');
+    final sanitized = stripHtmlComments(text);
+    final lines = sanitized.split('\n');
     if (lines.length > maxLines) return null;
     final blocks = <ChatMarkdownBlock>[];
     final paragraph = <String>[];
@@ -65,7 +69,7 @@ class ChatMarkdownDocument {
           offset += lines[index].length + (index + 1 < lines.length ? 1 : 0);
           index++;
         }
-        final code = text.substring(start, offset);
+        final code = sanitized.substring(start, offset);
         if (index < lines.length) {
           offset += lines[index].length + (index + 1 < lines.length ? 1 : 0);
           index++;
@@ -110,6 +114,65 @@ class ChatMarkdownDocument {
     flush();
     if (blocks.length > maxBlocks || inline.limited) return null;
     return ChatMarkdownDocument(blocks);
+  }
+
+  static String _stripHtmlCommentsOutsideFences(String source) {
+    final buffer = StringBuffer();
+    final lines = source.split('\n');
+    ({int marker, int length})? activeFence;
+    var inComment = false;
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final trimmed = line.endsWith('\r')
+          ? line.substring(0, line.length - 1)
+          : line;
+      if (activeFence != null) {
+        buffer.write(line);
+        if (i + 1 < lines.length) buffer.write('\n');
+        if (_closes(trimmed, activeFence)) activeFence = null;
+        continue;
+      }
+      if (!inComment) {
+        final fence = _fence(trimmed);
+        if (fence != null) {
+          activeFence = fence;
+          buffer.write(line);
+          if (i + 1 < lines.length) buffer.write('\n');
+          continue;
+        }
+      }
+      var cursor = 0;
+      var wroteAny = false;
+      while (cursor < line.length) {
+        if (inComment) {
+          final end = line.indexOf('-->', cursor);
+          if (end < 0) {
+            cursor = line.length;
+          } else {
+            cursor = end + 3;
+            inComment = false;
+          }
+        } else {
+          final start = line.indexOf('<!--', cursor);
+          if (start < 0) {
+            buffer.write(line.substring(cursor));
+            wroteAny = true;
+            cursor = line.length;
+          } else {
+            if (start > cursor) {
+              buffer.write(line.substring(cursor, start));
+              wroteAny = true;
+            }
+            cursor = start + 4;
+            inComment = true;
+          }
+        }
+      }
+      if (wroteAny || !inComment) {
+        if (i + 1 < lines.length) buffer.write('\n');
+      }
+    }
+    return buffer.toString();
   }
 
   static int _prefix(String line) {

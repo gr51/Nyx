@@ -1,6 +1,7 @@
 // 为编辑草稿的页面提供统一骨架：保存按钮、保存中禁用、失败原因，以及有修改时的离开确认。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/confirm_discard.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
@@ -64,9 +65,9 @@ class DraftPageScaffold extends StatelessWidget {
       title: title,
       actions: [
         ...actions,
-        TextButton(
+        NyxAppBarPrimaryAction(
+          label: saveLabel,
           onPressed: busy || !saveEnabled ? null : onSave,
-          child: Text(saveLabel),
         ),
       ],
       body: AbsorbPointer(

@@ -122,6 +122,8 @@ final class _ChatConversationSandboxState
       next = projectChatSandboxDocuments(
         session,
         display: widget.request.display,
+        includeBackgroundDock:
+            _authorized && widget.document.backgroundScripts.isNotEmpty,
       );
     } on SandboxException {
       // 超限的文档保留聊天正文，并撤销上一投影的帧请求。
@@ -382,7 +384,8 @@ final class _ChatConversationSandboxState
         if (kDebugMode) {
           debugPrint('[NyxConversationSandbox] build key=$messageKey inline=$inline '
               'authorized=$authorized hasDoc=${document != null} resources=${resources != null} '
-              'state=${snapshot.connectionState} err=${snapshot.hasError} current=$_current '
+              'state=${snapshot.connectionState} err=${snapshot.hasError}'
+              '${snapshot.hasError ? ' (${snapshot.error})' : ''} current=$_current '
               'slot=${_slot?.$1} mountedInline=$mountedInline canMount=$canMountInline '
               'bg=${widget.document.backgroundScripts.length}');
         }

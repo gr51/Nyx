@@ -162,7 +162,7 @@ RulePack _decodeRulePack(Object raw) {
 }
 
 /// 旧 value/bar/badge 项沿用默认值；坏项独立跳过，拒绝嵌套分组。
-/// 沿用 24 个被检查节点的预算（含坏项）；达到上限时记录首个未读取位置。
+/// 沿用 64 个被检查节点的预算（含坏项）；达到上限时记录首个未读取位置。
 List<NyxCardStatusHudItem> _decodeHudItems(
   Object? raw, {
   required _HudDecodeBudget budget,
@@ -442,7 +442,7 @@ final class _HudDecodeBudget {
     diagnostics.add(
       NyxCardStatusHudDiagnosticCode.nodeLimitReached,
       path,
-      '状态 HUD 达到 24 个节点的读取上限，此位置及后续项未读取',
+      '状态 HUD 达到 ${NyxCardNativeBlueprint.maxStatusHudItems} 个节点的读取上限，此位置及后续项未读取',
     );
   }
 }

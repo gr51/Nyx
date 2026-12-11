@@ -15,7 +15,7 @@ final class PluginsViewModel extends ChangeNotifier {
     DownloadPluginPackage? downloader,
   }) : _downloader = downloader ?? downloadPluginPackage {
     if (_repository case final ChangeNotifier listenable) {
-      listenable.addListener(_notify);
+      listenable.addListener(_onRepositoryChanged);
     }
   }
 
@@ -62,12 +62,14 @@ final class PluginsViewModel extends ChangeNotifier {
     return _searchTerms.every(normalized.contains);
   }
 
+  int get totalCount => _entries.length;
+
   List<PluginRegistryEntry> get entries => List.unmodifiable(
     _entries.where((entry) {
       final matchesFilter = switch (_filter) {
         PluginRegistryFilter.all => true,
         PluginRegistryFilter.enabled => entry.enabled,
-        PluginRegistryFilter.disabled => !entry.enabled,
+        PluginRegistryFilter.disabled => entry.installed && !entry.enabled,
         PluginRegistryFilter.installed => entry.installed,
         PluginRegistryFilter.attention =>
           entry.isAppProvided &&
@@ -76,7 +78,7 @@ final class PluginsViewModel extends ChangeNotifier {
       };
       return matchesFilter &&
           _matches(
-            '${entry.record.name} ${entry.record.id} ${entry.record.version}',
+            '${entry.record.name} ${entry.record.id} ${entry.record.version} ${entry.summary ?? ''}',
           );
     }),
   );
@@ -87,9 +89,21 @@ final class PluginsViewModel extends ChangeNotifier {
       _pendingBuiltinInstallChanges.contains(id);
   bool builtinInstallFailed(String id) =>
       _failedBuiltinInstallChanges.containsKey(id);
+  bool isEntryBusy(String id) =>
+      isBuiltinBusy(id) || isBuiltinInstallBusy(id);
+  bool isEntryFailed(String id) =>
+      builtinSaveFailed(id) || builtinInstallFailed(id);
   bool get hasBuiltinFailures =>
       _failedBuiltinChanges.isNotEmpty ||
       _failedBuiltinInstallChanges.isNotEmpty;
+
+  Future<void> retryEntry(String id) async {
+    if (builtinInstallFailed(id)) {
+      await retryBuiltinInstallChange(id);
+    } else if (builtinSaveFailed(id)) {
+      await retryBuiltinChange(id);
+    }
+  }
 
   Future<void> setBuiltinEnabled(String id, bool enabled) async {
     final controller = pluginRepository;
@@ -143,9 +157,9 @@ final class PluginsViewModel extends ChangeNotifier {
   }
 
   Future<void> reload() => _run(() async {
-    _loadingPackages = true;
+    _loadingPackages = _entries.isEmpty;
     _packageLoadError = null;
-    _notify();
+    if (_loadingPackages) _notify();
     try {
       await _refreshPackages();
     } on PluginPackageException catch (error) {
@@ -298,6 +312,19 @@ final class PluginsViewModel extends ChangeNotifier {
     }
   }
 
+  void _onRepositoryChanged() {
+    if (_disposed) return;
+    if (_busy ||
+        _pendingBuiltins.isNotEmpty ||
+        _pendingBuiltinInstallChanges.isNotEmpty) {
+      _notify();
+      return;
+    }
+    _refreshPackages()
+        .then((_) => _notify())
+        .catchError((Object _) => _notify());
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -306,7 +333,7 @@ final class PluginsViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     if (_repository case final ChangeNotifier listenable) {
-      listenable.removeListener(_notify);
+      listenable.removeListener(_onRepositoryChanged);
     }
     super.dispose();
   }

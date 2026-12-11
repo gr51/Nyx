@@ -1,4 +1,4 @@
-// 展示流式生成中的脉冲光环、文字扫光、三点波浪动效与可选等待计时，并在禁用动画或测试环境下平稳降级。
+// 以克制的呼吸圆点与静谧文案提示模型首字等待状态，无 ShaderMask 逐帧开销。
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -10,7 +10,7 @@ class NyxStreamingIndicator extends StatefulWidget {
   const NyxStreamingIndicator({
     super.key,
     this.compact = false,
-    this.label = '正在思考回复',
+    this.label = '正在思考',
     this.showElapsed = false,
     this.animateInTests = false,
   });
@@ -70,7 +70,7 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1450),
+      duration: const Duration(milliseconds: 1100),
     );
   }
 
@@ -109,149 +109,51 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final text = _displayLabel;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = _animating ? _controller.value : 0.35;
-        final pulse = _animating ? t : 0.35;
-        final ringScale = 0.65 + 0.7 * pulse;
-        final ringOpacity = _animating ? (1.0 - pulse).clamp(0.0, 0.55) : 0.28;
-        final coreScale = 0.85 + 0.22 * math.sin(t * 2 * math.pi);
-        final labelStyle = theme.textTheme.labelMedium?.copyWith(
-          color: nyx.text,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.15,
-        );
-        final baseLabel = Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: labelStyle,
-        );
-        final shimmerStart = -0.65 + t * 2.3;
-        final labelWidget = !_animating
-            ? baseLabel
-            : ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    nyx.text.withValues(alpha: 0.68),
-                    nyx.text,
-                    nyx.text.withValues(alpha: 0.68),
-                  ],
-                  stops: [
-                    (shimmerStart - 0.28).clamp(0.0, 1.0),
-                    shimmerStart.clamp(0.0, 1.0),
-                    (shimmerStart + 0.28).clamp(0.0, 1.0),
-                  ],
-                ).createShader(bounds),
-                child: baseLabel,
-              );
-
-        return Semantics(
-          liveRegion: true,
-          label: text,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.compact ? 9 : 11,
-              vertical: widget.compact ? 4.5 : 6,
-            ),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? nyx.surfaceAlt.withValues(alpha: 0.88)
-                  : nyx.surface.withValues(alpha: 0.96),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: nyx.border.withValues(alpha: isDark ? 0.85 : 0.9),
-                width: 0.8,
+    return Semantics(
+      liveRegion: true,
+      label: text,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: widget.compact ? 2 : 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  final wave = _animating
+                      ? 0.5 + 0.5 * math.sin(_controller.value * 2 * math.pi)
+                      : 0.7;
+                  final dotAlpha = 0.32 + 0.62 * wave;
+                  final dotScale = 0.88 + 0.2 * wave;
+                  return Transform.scale(
+                    scale: dotScale,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: nyx.accent.withValues(alpha: dotAlpha),
+                      ),
+                      child: const SizedBox(width: 8, height: 8),
+                    ),
+                  );
+                },
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Transform.scale(
-                        scale: ringScale,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: nyx.accent.withValues(alpha: ringOpacity),
-                              width: 1.4,
-                            ),
-                          ),
-                          child: const SizedBox(width: 12, height: 12),
-                        ),
-                      ),
-                      Transform.scale(
-                        scale: coreScale,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: nyx.accent,
-                          ),
-                          child: const SizedBox(width: 5.5, height: 5.5),
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: nyx.muted,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: 0.15,
                 ),
-                if (!widget.compact) ...[
-                  const SizedBox(width: 7),
-                  Flexible(child: labelWidget),
-                ],
-                const SizedBox(width: 7),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < 3; i++) ...[
-                      if (i > 0) const SizedBox(width: 3.5),
-                      _WaveDot(
-                        progress: (t + (2 - i) * 0.17) % 1.0,
-                        color: nyx.accent,
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _WaveDot extends StatelessWidget {
-  const _WaveDot({required this.progress, required this.color});
-
-  final double progress;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final wave = 0.5 + 0.5 * math.sin(progress * 2 * math.pi);
-    final scale = 0.65 + 0.48 * wave;
-    final alpha = 0.28 + 0.72 * wave;
-    return Transform.translate(
-      offset: Offset(0, 0.8 - 3.2 * wave),
-      child: Transform.scale(
-        scale: scale,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: alpha),
-          ),
-          child: const SizedBox(width: 4.5, height: 4.5),
+          ],
         ),
       ),
     );

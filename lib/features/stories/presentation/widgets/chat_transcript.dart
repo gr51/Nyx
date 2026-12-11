@@ -1,6 +1,7 @@
 // 渲染可滚动对话记录，保留上翻位置并提供返回最新消息的入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class ChatTranscript extends StatefulWidget {
   const ChatTranscript({
@@ -161,19 +162,24 @@ class _ChatTranscriptState extends State<ChatTranscript> {
         if (widget.messages.isEmpty)
           SliverFillRemaining(hasScrollBody: false, child: widget.emptyState)
         else
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
-              16,
-              context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
-              10,
-            ),
-            sliver: SliverList.separated(
-              itemCount: widget.messages.length,
-              itemBuilder: (context, index) => widget.messages[index],
-              separatorBuilder: (context, index) =>
-                  SizedBox(height: context.nyx.messageSpacing),
-            ),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final basePad =
+                  context.nyx.layoutMode == NyxLayoutMode.novel ? 18.0 : 12.0;
+              final extra = constraints.crossAxisExtent > 820
+                  ? (constraints.crossAxisExtent - 820) / 2
+                  : 0.0;
+              final horizontal = basePad + extra;
+              return SliverPadding(
+                padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 10),
+                sliver: SliverList.separated(
+                  itemCount: widget.messages.length,
+                  itemBuilder: (context, index) => widget.messages[index],
+                  separatorBuilder: (context, index) =>
+                      SizedBox(height: context.nyx.messageSpacing),
+                ),
+              );
+            },
           ),
         if (widget.status != null) SliverToBoxAdapter(child: widget.status),
       ],
@@ -205,20 +211,32 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                   ),
           ),
         ),
-        if (!_follow)
-          PositionedDirectional(
-            start: 16,
-            end: 16,
-            bottom: 8,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: FilledButton.tonalIcon(
-                onPressed: _returnToLatest,
-                icon: const Icon(Icons.arrow_downward_rounded, size: 16),
-                label: const Text('回到最新'),
+        PositionedDirectional(
+          start: 16,
+          end: 16,
+          bottom: 8,
+          child: IgnorePointer(
+            ignoring: _follow,
+            child: AnimatedSlide(
+              duration: NyxMotion.duration(context, NyxMotion.short),
+              curve: Curves.easeOutCubic,
+              offset: _follow ? const Offset(0, 0.35) : Offset.zero,
+              child: AnimatedOpacity(
+                duration: NyxMotion.duration(context, NyxMotion.short),
+                curve: Curves.easeOutCubic,
+                opacity: _follow ? 0.0 : 1.0,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: FilledButton.tonalIcon(
+                    onPressed: _returnToLatest,
+                    icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                    label: const Text('回到最新'),
+                  ),
+                ),
               ),
             ),
           ),
+        ),
       ],
     );
   }

@@ -2391,7 +2391,12 @@ function installHelper(installScope) {
           useGroupScoring: 'use_group_scoring', overflowAlert: 'overflow_alert',
         };
         for (const [key, value] of Object.entries(raw)) {
-          mapped[mapping[key] ?? key] = clone(value);
+          const target = mapping[key] ?? key;
+          const mappedValue = target === 'insertion_strategy'
+            ? (value === 'character_lore_first' ? 'character_first'
+              : value === 'global_lore_first' ? 'global_first' : value)
+            : value;
+          mapped[target] = clone(mappedValue);
         }
         return mapped;
       },
@@ -2409,7 +2414,12 @@ function installHelper(installScope) {
         check();
         const settings = {...(current?.settings ?? {})};
         for (const [key, value] of Object.entries(input)) {
-          settings[mapping[key] ?? key] = value;
+          const target = mapping[key] ?? key;
+          const normalized = target === 'insertionStrategy'
+            ? (value === 'character_first' ? 'character_lore_first'
+              : value === 'global_first' ? 'global_lore_first' : value)
+            : value;
+          settings[target] = normalized;
         }
         await request('worldbook.settings.set', {
           settings,

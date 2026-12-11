@@ -130,7 +130,12 @@ final class NyxThemeTokens {
     backgroundBlur: _clampFinite(backgroundBlur, 0, 20, 'backgroundBlur'),
     bubbleRadius: _clampFinite(bubbleRadius, 4, 26, 'bubbleRadius'),
     bubbleBlur: _clampFinite(bubbleBlur, 0, 24, 'bubbleBlur'),
-    bubbleMaxWidth: _clampFinite(bubbleMaxWidth, 160, 560, 'bubbleMaxWidth'),
+    bubbleMaxWidth: _clampFinite(
+      bubbleMaxWidth,
+      minBubbleMaxWidth,
+      maxBubbleMaxWidth,
+      'bubbleMaxWidth',
+    ),
     messageSpacing: _clampFinite(messageSpacing, 0, 32, 'messageSpacing'),
     bubbleAlignment: bubbleAlignment,
     showAvatar: showAvatar,
@@ -344,8 +349,8 @@ abstract final class ThemeTokenExchange {
       bubbleBlur: _clampedNum(decoded['bubbleBlur'], 0, 24, 'bubbleBlur'),
       bubbleMaxWidth: _clampedNum(
         decoded['bubbleMaxWidth'],
-        160,
-        560,
+        minBubbleMaxWidth,
+        maxBubbleMaxWidth,
         'bubbleMaxWidth',
       ),
       messageSpacing: _clampedNum(

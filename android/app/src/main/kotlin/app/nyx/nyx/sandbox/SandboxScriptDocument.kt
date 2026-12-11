@@ -530,9 +530,9 @@ internal fun compatibilityScriptPrelude(
       }
     }
     if (!Number.isFinite(natural)) return;
-    // 仅定位壳或超出原生安全上限的超长文档才转为帧内滚动，常规卡片按真实内容高度展开避免被截断或虚高。
+    // 仅定位壳或超出单帧安全上限的超长文档才转为帧内滚动，常规卡片按真实内容高度展开避免被截断或虚高。
     const viewport = Math.max(1, Math.min(maxViewport, lastViewport || window.innerHeight || 1));
-    const maxInline = 32768;
+    const maxInline = 1200;
     const overflowing = !positionedRoot && natural > maxInline;
     const height = positionedRoot ? viewport : overflowing ? maxInline : Math.max(1, Math.ceil(natural));
     const nextRootScroll = positionedRoot || overflowing;

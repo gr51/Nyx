@@ -3,12 +3,14 @@ package app.nyx.nyx.plugins
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Message
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import android.webkit.*
 import android.widget.FrameLayout
@@ -31,7 +33,10 @@ import org.json.JSONTokener
 
 private const val maxGenerationText = 1024 * 1024
 private const val maxHostMessageBytes = 32 * 1024 * 1024
+// generationChunk 接收端在 PluginBootstrap 中固定上限 16384 码元，保持原值。
 private const val hostChunkUnits = 16 * 1024
+private const val sdkTransferThresholdUnits = 64 * 1024
+private const val sdkTransferFallbackChunkBytes = 256 * 1024
 private const val storageDeadlineMillis = 29_000L
 private const val maxSdkResultUnits = 16 * 1024 * 1024
 // 本地文档走一次性回执；预算只挡住异常超大负载。
@@ -223,7 +228,10 @@ internal class LocalPluginRuntime(
                 cb.onReceiveValue(null); return true
             }
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.w("NyxPluginConsole", "${r.scope.getString("instanceId")}: ${message.message()} @${message.sourceId()}:${message.lineNumber()}")
+                val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                if (debuggable) {
+                    Log.w("NyxPluginConsole", "${r.scope.getString("instanceId")}: ${message.message()} @${message.sourceId()}:${message.lineNumber()}")
+                }
                 return true
             }
             override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
@@ -407,6 +415,28 @@ internal class LocalPluginRuntime(
             transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
             return
         }
+        if (operation == "transfer.read") {
+            val args = request.optJSONObject("arguments")
+            val token = args?.opt("token") as? String
+            val offset = args?.opt("offset") as? Int
+            val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", false)
+            val chunk = if (token != null && offset != null) {
+                r.readTransferChunk(token, offset, sdkTransferFallbackChunkBytes)
+            } else null
+            if (chunk == null) {
+                wire.put("error", if (token == null || offset == null) "invalid_arguments" else "invalid_response")
+            } else {
+                wire.put("ok", true).put(
+                    "value",
+                    JSONObject()
+                        .put("data", Base64.encodeToString(chunk.bytes, Base64.NO_WRAP))
+                        .put("offset", chunk.nextOffset)
+                        .put("done", chunk.done),
+                )
+            }
+            transport.success(wire.toString())
+            return
+        }
         if (pending.size >= 16) {
             transport.fail(NyxWebMessageBridge.ReplyError.BUSY)
             return
@@ -462,36 +492,58 @@ internal class LocalPluginRuntime(
         }
         val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", false)
         val raw = outcome.getOrNull()
+        val rawBytes = raw?.toByteArray(Charsets.UTF_8)
         when {
             outcome.isFailure -> wire.put("error", sdkFailureCode(outcome.exceptionOrNull()))
-            raw == null -> wire.put("error", "invalid_response")
-            raw.length > maxSdkResultUnits || raw.toByteArray(Charsets.UTF_8).size > maxSdkResultBytes ->
+            raw == null || rawBytes == null || raw.isEmpty() -> wire.put("error", "invalid_response")
+            raw.length > maxSdkResultUnits || rawBytes.size > maxSdkResultBytes ->
                 wire.put("error", "response_too_large")
-            else -> {
-                // 用固定单字段对象复用严格扫描器，使标量、数组与 JSON null 同样接受完整语法校验。
-                // 深度和节点预留外层传输信封，不扩大共享桥原有上限。
-                val parsed = NyxWebMessageBridge.parseObject(
-                    "{\"value\":$raw}",
-                    maxBytes = maxSdkResultBytes + 10,
-                    maxDepth = maxPluginJsonDepth - 1,
-                    maxNodes = maxPluginJsonNodes - 32,
-                )
-                if (parsed == null || parsed.length() != 1 || !parsed.has("value")) wire.put("error", "invalid_response")
-                else {
-                    // 单字段包装仍须恰好包含一个根值，不能由原始文本闭合包装后追加成员。
-                    val tokener = JSONTokener(raw)
-                    val value = runCatching {
-                        val decoded = tokener.nextValue()
-                        if (tokener.nextClean() != '\u0000') null else decoded
-                    }.getOrNull()
+            raw.length > sdkTransferThresholdUnits -> {
+                val transfer = r.registerTransfer(rawBytes)
+                if (transfer != null) {
+                    wire.put("ok", true).put(
+                        "value",
+                        JSONObject().put(
+                            "\$nyxTransfer",
+                            JSONObject()
+                                .put("url", transfer.second)
+                                .put("token", transfer.first)
+                                .put("length", rawBytes.size),
+                        ),
+                    )
+                } else {
+                    val value = parseInlineSdkValue(raw)
                     if (value == null) wire.put("error", "invalid_response")
                     else wire.put("ok", true).put("value", value)
                 }
+            }
+            else -> {
+                val value = parseInlineSdkValue(raw)
+                if (value == null) wire.put("error", "invalid_response")
+                else wire.put("ok", true).put("value", value)
             }
         }
         val json = wire.toString()
         if (SystemClock.elapsedRealtime() >= lease.expiresAt) lease.reply.fail(NyxWebMessageBridge.ReplyError.TIMEOUT)
         else if (current(r) && r.isDocumentReady()) lease.reply.success(json)
+    }
+
+    private fun parseInlineSdkValue(raw: String): Any? {
+        // 用固定单字段对象复用严格扫描器，使标量、数组与 JSON null 同样接受完整语法校验。
+        // 深度和节点预留外层传输信封，不扩大共享桥原有上限。
+        val parsed = NyxWebMessageBridge.parseObject(
+            "{\"value\":$raw}",
+            maxBytes = maxSdkResultBytes + 10,
+            maxDepth = maxPluginJsonDepth - 1,
+            maxNodes = maxPluginJsonNodes - 32,
+        )
+        if (parsed == null || parsed.length() != 1 || !parsed.has("value")) return null
+        // 单字段包装仍须恰好包含一个根值，不能由原始文本闭合包装后追加成员。
+        val tokener = JSONTokener(raw)
+        return runCatching {
+            val decoded = tokener.nextValue()
+            if (tokener.nextClean() != '\u0000') null else decoded
+        }.getOrNull()
     }
 
     private fun sdkFailureCode(error: Throwable?): String =

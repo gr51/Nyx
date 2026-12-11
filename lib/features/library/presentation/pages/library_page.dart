@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
+import 'package:nyx/features/library/data/services/nyx_default_characters.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_export.dart';
@@ -67,6 +68,12 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void initState() {
     super.initState();
+    NyxDefaultCharacters.seededRevision.addListener(_onDefaultCharactersSeeded);
+    unawaited(_viewModel.loadImported());
+  }
+
+  void _onDefaultCharactersSeeded() {
+    if (!mounted) return;
     unawaited(_viewModel.loadImported());
   }
 
@@ -77,7 +84,7 @@ class _LibraryPageState extends State<LibraryPage> {
     _importing = true;
     try {
       final saved = await widget.onImport();
-      if (mounted && saved != null) await _viewModel.loadImported();
+      if (mounted && saved != null) _viewModel.upsertImported(saved.card);
     } finally {
       _importing = false;
     }
@@ -225,6 +232,9 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    NyxDefaultCharacters.seededRevision.removeListener(
+      _onDefaultCharactersSeeded,
+    );
     _viewModel.dispose();
     super.dispose();
   }

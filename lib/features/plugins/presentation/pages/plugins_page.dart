@@ -119,14 +119,15 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Future<void> _remove(PluginRegistryEntry entry) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('卸载「${entry.record.name}」？'),
         content: Text(
           entry.isAppProvided
-              ? '卸载后插件不会参与新会话运行；重新安装即可恢复。'
-              : '卸载后需要重新安装，并在会话中重新授权。',
+              ? '卸载后插件不会参与新会话运行，随时可在此重新安装。'
+              : '卸载后需要重新导入安装包，并在会话中重新启用。',
         ),
         actions: [
           TextButton(
@@ -135,12 +136,36 @@ class _PluginsPageState extends State<PluginsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
             child: const Text('确认卸载'),
           ),
         ],
       ),
     );
     if (mounted && confirmed == true) await _viewModel.remove(entry);
+  }
+
+  void _openDetail(PluginRegistryEntry entry) {
+    final id = entry.record.id;
+    final entryBusy = _viewModel.busy || _viewModel.isEntryBusy(id);
+    final failed = _viewModel.isEntryFailed(id);
+    showPluginDetailSheet(
+      context,
+      entry: entry,
+      busy: entryBusy,
+      failed: failed,
+      onToggle: entry.isAppProvided && entry.installed
+          ? (enabled) => _viewModel.setBuiltinEnabled(id, enabled)
+          : null,
+      onInstall: entry.isAppProvided && !entry.installed
+          ? () => _viewModel.setBuiltinInstalled(id, true)
+          : null,
+      onRemove: entry.installed ? () => _remove(entry) : null,
+      onRetry: failed ? () => _viewModel.retryEntry(id) : null,
+    );
   }
 
   @override
@@ -166,7 +191,7 @@ class _PluginsPageState extends State<PluginsPage> {
             onChanged: _viewModel.updateQuery,
             onSubmitted: (_) => _searchFocus.unfocus(),
             decoration: InputDecoration(
-              labelText: '搜索插件名称或 ID',
+              hintText: '搜索插件',
               prefixIcon: const ExcludeSemantics(
                 child: Icon(Icons.search_rounded),
               ),
@@ -179,11 +204,7 @@ class _PluginsPageState extends State<PluginsPage> {
                   : null,
             ),
           ),
-          if (_viewModel
-              .pluginRepository
-              .bundledCatalog
-              .entries
-              .isNotEmpty) ...[
+          if (_viewModel.totalCount > 0) ...[
             const SizedBox(height: 10),
             PluginRegistryFilters(
               filter: _viewModel.filter,
@@ -206,27 +227,12 @@ class _PluginsPageState extends State<PluginsPage> {
         onRemove: _remove,
         onToggle: (entry, enabled) =>
             _viewModel.setBuiltinEnabled(entry.record.id, enabled),
-        onPreview: (entry) {
-          final builtin = _viewModel.pluginRepository.bundledCatalog.byId(
-            entry.record.id,
-          );
-          if (builtin == null) return null;
-          return () => showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(builtin.manifest.name),
-              content: Text(builtin.summary),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('关闭'),
-                ),
-              ],
-            ),
-          );
-        },
         onInstall: (entry) =>
             _viewModel.setBuiltinInstalled(entry.record.id, true),
+        isEntryBusy: (entry) => _viewModel.isEntryBusy(entry.record.id),
+        isEntryFailed: (entry) => _viewModel.isEntryFailed(entry.record.id),
+        onRetryEntry: (entry) => _viewModel.retryEntry(entry.record.id),
+        onOpenDetail: _openDetail,
       ),
     ),
   );

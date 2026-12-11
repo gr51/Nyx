@@ -52,6 +52,7 @@ import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/storage_stats/presentation/pages/storage_management_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
+import 'package:nyx/features/settings/presentation/pages/crash_log_page.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/trash/presentation/pages/trash_page.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
@@ -64,6 +65,7 @@ abstract final class NyxRoutes {
   static const settings = '/settings';
   static const backup = '/settings/backup';
   static const restoreDiagnosis = '/settings/restore-diagnosis';
+  static const crashLogs = '/settings/crash-logs';
   static const trash = '/settings/trash';
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
@@ -195,6 +197,7 @@ abstract final class NyxRoutes {
       if (backupViewModel != null)
         restoreDiagnosis: (context) =>
             RestoreDiagnosisPage(backup: backupViewModel),
+      crashLogs: (context) => const CrashLogPage(),
       if (trashRepository != null)
         trash: (context) => TrashPage(
           repository: trashRepository,
@@ -247,6 +250,7 @@ abstract final class NyxRoutes {
         modelRepository: modelConnectionRepository,
         personaRepository: personaRepository,
         resourceRepository: resources,
+        pluginRepository: pluginPackageRepository,
       ),
       modelSettings: (context) => ModelSettingsPage(
         repository: modelConnectionRepository,

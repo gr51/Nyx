@@ -223,9 +223,13 @@ class _SettingSliderState extends State<_SettingSlider> {
     }
   }
 
-  String _label(double value) => value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsPrecision(4);
+  String _label(double value) {
+    if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+    return value
+        .toStringAsPrecision(4)
+        .replaceFirst(RegExp(r'(\.\d*?[1-9])0+$'), r'$1')
+        .replaceFirst(RegExp(r'\.0+$'), '');
+  }
 
   @override
   Widget build(BuildContext context) {

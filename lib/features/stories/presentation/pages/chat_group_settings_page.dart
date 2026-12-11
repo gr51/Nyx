@@ -1,6 +1,8 @@
 // 编辑会话内群聊快照；成员顺序、静音和触发开关彼此独立，保存前不修改会话。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
@@ -34,21 +36,17 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
     final choices = widget.availableCharacters
         .where((card) => _group.member(card.id) == null)
         .toList();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('群聊成员'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(_group),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+    return NyxPageScaffold(
+      title: '群聊成员',
+      actions: [
+        NyxAppBarPrimaryAction(
+          label: '保存',
+          onPressed: () => Navigator.of(context).pop(_group),
+        ),
+      ],
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
             NyxSelectField<ChatGroupTurnMode>(
               label: '发言方式',
               value: _group.turnMode,
@@ -72,19 +70,30 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                 _group.members.length < ChatGroup.maxMembers)
               Card(
                 clipBehavior: Clip.antiAlias,
-                child: PopupMenuButton<String>(
-                  tooltip: '从角色库添加成员',
-                  onSelected: (id) => setState(
-                    () => _group = _group.withMember(
-                      ChatGroupMember(
-                        character: choices.firstWhere((card) => card.id == id),
+                child: InkWell(
+                  onTap: () async {
+                    final id = await showNyxSelectSheet<String>(
+                      context: context,
+                      title: '从角色库添加成员',
+                      options: [
+                        for (final card in choices)
+                          NyxSelectOption<String>(
+                            value: card.id,
+                            label: card.name,
+                          ),
+                      ],
+                    );
+                    if (id == null || !mounted) return;
+                    setState(
+                      () => _group = _group.withMember(
+                        ChatGroupMember(
+                          character: choices.firstWhere(
+                            (card) => card.id == id,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  itemBuilder: (_) => [
-                    for (final card in choices)
-                      PopupMenuItem(value: card.id, child: Text(card.name)),
-                  ],
+                    );
+                  },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     child: Row(
@@ -112,7 +121,6 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
               ),
           ],
         ),
-      ),
     );
   }
 

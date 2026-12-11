@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_query.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
@@ -96,9 +97,23 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
           ],
           const SizedBox(height: 16),
           if (_model.loading && report == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
+            const NyxSkeletonShimmer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: NyxSkeletonBox(height: 84, radius: 14)),
+                      SizedBox(width: 12),
+                      Expanded(child: NyxSkeletonBox(height: 84, radius: 14)),
+                    ],
+                  ),
+                  SizedBox(height: 12),
+                  NyxSkeletonBox(height: 180, radius: 14),
+                  SizedBox(height: 12),
+                  NyxSkeletonBox(height: 96, radius: 14),
+                ],
+              ),
             )
           else if (_model.error != null)
             NyxNoticeBanner(

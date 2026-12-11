@@ -1,4 +1,5 @@
 // 提供统一的扁平圆角矩形分段选择器与紧凑选项条，替代默认球形 SegmentedButton 与零散芯片。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -80,9 +81,14 @@ class NyxSegmentedControl<T> extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: enabled ? () => onChanged!(segment.value) : null,
+              onTap: enabled
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      onChanged!(segment.value);
+                    }
+                  : null,
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: compact ? 34 : 38),
+                constraints: BoxConstraints(minHeight: compact ? 38 : 44),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: compact ? 8 : 10,

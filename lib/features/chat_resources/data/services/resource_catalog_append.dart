@@ -15,7 +15,7 @@ ResourceCatalogSnapshot prepareCatalogAppend(
   if (current.revision >= ResourceCatalogLimits.revision) {
     throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
   }
-  ResourceCatalogMapper.validate(current);
+  ResourceCatalogMapper.validateCatalogInvariants(current);
   if (drafts.isEmpty || drafts.any((resource) => resource.revision != 0)) {
     throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
   }
@@ -24,6 +24,7 @@ ResourceCatalogSnapshot prepareCatalogAppend(
       for (final resource in current.resources(kind)) resource.id,
   };
   for (final resource in drafts) {
+    ResourceCatalogMapper.validateResource(resource);
     if (!ids.add(resource.id)) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
@@ -39,6 +40,6 @@ ResourceCatalogSnapshot prepareCatalogAppend(
     regexRules: [...current.regexRules, ...added.whereType<RegexRule>()],
     quickPhrases: [...current.quickPhrases, ...added.whereType<QuickPhrase>()],
   );
-  ResourceCatalogMapper.encode(next);
+  ResourceCatalogMapper.validateCatalogInvariants(next);
   return next;
 }

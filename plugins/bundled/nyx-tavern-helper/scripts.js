@@ -37,8 +37,8 @@ function inventory(trees) {
   return scripts;
 }
 
-// 顶层 import/export 只能按 ES 模块执行；其余按经典脚本保留非严格模式语义。
-const moduleSource = source => /^\s*(?:import|export)\b/m.test(source);
+// 顶层 import/export/await 只能按 ES 模块执行；其余按经典脚本保留非严格模式语义。
+const moduleSource = source => /(?:^\s*(?:import|export|await)\b|\bawait\s+import\s*\()/m.test(source);
 
 export function backgroundScripts(document) {
   if (!document) return [];
@@ -53,6 +53,28 @@ export function backgroundScripts(document) {
       initialData: entry.data ?? {},
       module: moduleSource(entry.content),
     }));
+}
+
+export function scriptButtons(document) {
+  if (!document) return [];
+  const settings = helperSettings(document, true);
+  if (settings?.trees == null) return [];
+  const result = [];
+  for (const script of inventory(settings.trees)) {
+    if (!script.enabled || script.entry.button?.enabled !== true) continue;
+    const list = Array.isArray(script.entry.button.buttons) ? script.entry.button.buttons : [];
+    for (const button of list) {
+      if (!button || typeof button !== 'object' || button.visible !== true) continue;
+      const name = typeof button.name === 'string' ? button.name.trim() : '';
+      if (!name || name.length > 256) continue;
+      result.push({
+        scriptId: script.entry.id,
+        name: button.name,
+        event: `nyx_script_button:${encodeURIComponent(script.entry.id)}:${encodeURIComponent(button.name)}`,
+      });
+    }
+  }
+  return result;
 }
 
 export async function scriptOperation(context, sourceId, method, args) {

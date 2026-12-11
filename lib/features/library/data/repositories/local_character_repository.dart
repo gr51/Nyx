@@ -55,6 +55,8 @@ final class LocalCharacterRepository
         CharacterOfflineAssetRepository,
         CharacterPublicDataRepository,
         CharacterDocumentRepository,
+        CharacterSourceDocumentRepository,
+        CharacterProjectedDocumentRepository,
         CharacterNativeBlueprintRepository,
         CharacterNativeScriptRepository,
         CharacterPortraitEditRepository,
@@ -76,12 +78,17 @@ final class LocalCharacterRepository
   // 目录列举与插件文档读取会反复解码同一张卡；按文档和头像的文件状态复用已解析结果。
   static final _readCardCache = <String, _CardCacheEntry>{};
   static final _publicDataCache = <String, _PublicDataCacheEntry>{};
+  static final _publicDocumentCache = <String, _PublicDocumentCacheEntry>{};
+  static final _projectedDocumentCache =
+      <String, _ProjectedDocumentCacheEntry>{};
   static final _variableSnapshotCache =
       <String, _VariableSnapshotCacheEntry>{};
 
   /// Backup publication replaces files outside this repository's write path.
   static void invalidateAfterRestore() {
     _publicDataCache.clear();
+    _publicDocumentCache.clear();
+    _projectedDocumentCache.clear();
     _variableSnapshotCache.clear();
   }
   bool _validId(String id) =>
@@ -375,24 +382,22 @@ final class LocalCharacterRepository
             (await _removalState(directory))?.single == 49) {
           return const {};
         }
-        final source = await _storage(directory).read();
-        if (source == null) return const {};
-        final selection = CharacterOfflineAssetSelection();
         final stored = await _readOptionalAssetDocument(
           _offlineAssetStorage(directory),
         );
-        if (stored != null) {
+        final assets = <String, Uint8List>{};
+        if (stored != null && stored.isNotEmpty) {
           try {
-            final assets = CharacterOfflineAssetDocument.decode(stored, source);
-            for (final entry in assets.entries) {
-              selection.add(entry.key, entry.value);
-            }
+            final decoded = stored.length >= 32 * 1024
+                ? await _decodeOfflineAssetBundleAsync(stored)
+                : _decodeOfflineAssetBundleFast(stored);
+            assets.addAll(decoded);
           } on FormatException {
             // 侧车损坏时仍可显示合规的托管头像。
           }
         }
-        // 声明素材优先；额外的头像别名只读固定私有文件，并使用剩余配额。
-        if (!selection.isFull) {
+        // 声明素材优先；额外的头像别名只读固定私有文件。
+        if (!assets.containsKey(_portraitFileName)) {
           final portrait = await _readOptionalAssetDocument(
             _storage(
               directory,
@@ -400,12 +405,11 @@ final class LocalCharacterRepository
               maxBytes: CharacterOfflineAssetSelection.maxEntryBytes,
             ),
           );
-          if (portrait != null &&
-              isStaticCharacterOfflineImage(_portraitFileName, portrait)) {
-            selection.add(_portraitFileName, portrait);
+          if (portrait != null && portrait.isNotEmpty) {
+            assets[_portraitFileName] = portrait;
           }
         }
-        return selection.toMap();
+        return Map.unmodifiable(assets);
       });
     } on FileSystemException {
       return const {};
@@ -467,7 +471,7 @@ final class LocalCharacterRepository
   }
 
   @override
-  Future<Uint8List?> readCardDocument(String characterId) async {
+  Future<Uint8List?> readCardSourceDocument(String characterId) async {
     if (!_validId(characterId)) return null;
     try {
       return await _exclusive(characterId, (directory) async {
@@ -475,10 +479,51 @@ final class LocalCharacterRepository
             (await _removalState(directory))?.single == 49) {
           return null;
         }
+        return _storage(directory).read();
+      });
+    } on DocumentTooLargeException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> readCardDocument(String characterId) async {
+    if (!_validId(characterId)) return null;
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          _publicDocumentCache.remove(directory.path);
+          return null;
+        }
+        final stat = await _document(directory).stat();
+        if (stat.type != FileSystemEntityType.file) {
+          _publicDocumentCache.remove(directory.path);
+          return null;
+        }
+        final cacheKey = directory.path;
+        final cached = _publicDocumentCache[cacheKey];
+        if (cached != null &&
+            cached.size == stat.size &&
+            cached.modifiedMicros == stat.modified.microsecondsSinceEpoch) {
+          return cached.bytes;
+        }
         final source = await _storage(directory).read();
-        return source == null
-            ? null
+        if (source == null) return null;
+        final bytes = source.length >= 64 * 1024
+            ? await _projectPublicDocumentAsync(source, characterId)
             : projectCharacterPublicDocument(source, characterId: characterId);
+        if (_publicDocumentCache.length >= 8) {
+          _publicDocumentCache.remove(_publicDocumentCache.keys.first);
+        }
+        _publicDocumentCache[cacheKey] = _PublicDocumentCacheEntry(
+          size: stat.size,
+          modifiedMicros: stat.modified.microsecondsSinceEpoch,
+          bytes: bytes,
+        );
+        return bytes;
       });
     } on CharacterSaveException {
       return null;
@@ -493,6 +538,141 @@ final class LocalCharacterRepository
     } on FormatException {
       return null;
     }
+  }
+
+  @override
+  Future<Map<String, Object?>?> readCardDocumentProjection(
+    String characterId,
+    List<String> fields,
+  ) async {
+    if (!_validId(characterId) || fields.isEmpty) return null;
+    final normalizedFields = List<String>.unmodifiable(fields);
+    final fieldsKey = _projectionFieldsHash(normalizedFields);
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return null;
+        }
+        final stat = await _document(directory).stat();
+        if (stat.type != FileSystemEntityType.file) {
+          return null;
+        }
+        final size = stat.size;
+        final modifiedMicros = stat.modified.microsecondsSinceEpoch;
+        final memKey = '${directory.path}#$fieldsKey';
+        final memHit = _projectedDocumentCache[memKey];
+        if (memHit != null &&
+            memHit.size == size &&
+            memHit.modifiedMicros == modifiedMicros) {
+          return memHit.content;
+        }
+        final sidecar = File.fromUri(
+          directory.uri.resolve('.card-proj-$fieldsKey.json'),
+        );
+        try {
+          if (await sidecar.exists()) {
+            final raw = await sidecar.readAsString();
+            final parsed = jsonDecode(raw);
+            if (parsed is Map &&
+                parsed['size'] == size &&
+                parsed['modifiedMicros'] == modifiedMicros &&
+                parsed['content'] is Map) {
+              final content = (parsed['content'] as Map)
+                  .cast<String, Object?>();
+              _rememberProjectedDocument(
+                memKey,
+                size: size,
+                modifiedMicros: modifiedMicros,
+                content: content,
+              );
+              return content;
+            }
+          }
+        } catch (_) {
+          // 旁路缓存损坏或不可读时静默回退到主文档重建。
+        }
+        final cachedPublic = _publicDocumentCache[directory.path];
+        final Map<String, Object?>? projected;
+        if (cachedPublic != null &&
+            cachedPublic.size == size &&
+            cachedPublic.modifiedMicros == modifiedMicros) {
+          projected = cachedPublic.bytes.length >= 64 * 1024
+              ? await _projectFieldsFromPublicBytesAsync(
+                  cachedPublic.bytes,
+                  normalizedFields,
+                )
+              : _projectFieldsFromPublicBytes(
+                  cachedPublic.bytes,
+                  normalizedFields,
+                );
+        } else {
+          final source = await _storage(directory).read();
+          if (source == null) return null;
+          projected = source.length >= 64 * 1024
+              ? await _projectPublicAndFieldsAsync(
+                  source,
+                  characterId,
+                  normalizedFields,
+                )
+              : _projectPublicAndFields(
+                  source,
+                  characterId,
+                  normalizedFields,
+                );
+        }
+        if (projected == null) return null;
+        _rememberProjectedDocument(
+          memKey,
+          size: size,
+          modifiedMicros: modifiedMicros,
+          content: projected,
+        );
+        try {
+          final encodedSidecar = jsonEncode({
+            'size': size,
+            'modifiedMicros': modifiedMicros,
+            'content': projected,
+          });
+          final tmp = File.fromUri(
+            directory.uri.resolve('.card-proj-$fieldsKey.tmp'),
+          );
+          await tmp.writeAsString(encodedSidecar, flush: false);
+          await tmp.rename(sidecar.path);
+        } catch (_) {
+          // 旁路缓存写入失败不影响主流程返回。
+        }
+        return projected;
+      });
+    } on CharacterSaveException {
+      return null;
+    } on CharacterImportException {
+      return null;
+    } on CharacterExportException {
+      return null;
+    } on DocumentTooLargeException {
+      return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static void _rememberProjectedDocument(
+    String key, {
+    required int size,
+    required int modifiedMicros,
+    required Map<String, Object?> content,
+  }) {
+    if (_projectedDocumentCache.length >= 16) {
+      _projectedDocumentCache.remove(_projectedDocumentCache.keys.first);
+    }
+    _projectedDocumentCache[key] = _ProjectedDocumentCacheEntry(
+      size: size,
+      modifiedMicros: modifiedMicros,
+      content: content,
+    );
   }
 
   @override
@@ -603,7 +783,7 @@ final class LocalCharacterRepository
         if (offlineAssets != null) {
           CharacterOfflineAssetDocument.decode(offlineAssets, next);
         }
-        final decoded = decodeCharacterDocument(next, id: characterId);
+        final decoded = await _decodeCharacterDocumentAsync(next, characterId);
         final card = image == null
             ? await _withPortrait(decoded, directory)
             : decoded.withPortraitPath(_portrait(directory).path);
@@ -1165,7 +1345,7 @@ final class LocalCharacterRepository
     } on FormatException {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
     }
-    final card = decodeCharacterDocument(snapshot, id: id);
+    final card = await _decodeCharacterDocumentAsync(snapshot, id);
     // 本地身份由仓储参数绑定；根 id 是作者文档的一部分，参与完整比较。
     final expected = _restoreJson(snapshot);
     if (!_validRestoreIdentity(expected, id)) {
@@ -1185,7 +1365,7 @@ final class LocalCharacterRepository
         }
         final state = await _removalState(directory);
         final source = await _readRequiredSource(directory);
-        final current = decodeCharacterDocument(source, id: id);
+        final current = await _decodeCharacterDocumentAsync(source, id);
         if (!_sameRestoreDocument(expected, _restoreJson(source), id)) {
           throw const CharacterSaveException(CharacterSaveIssue.conflict);
         }
@@ -1674,7 +1854,7 @@ final class LocalCharacterRepository
       final state = await _removalState(destination);
       final source = await _readRequiredSource(destination);
       final card = await _withPortrait(
-        decodeCharacterDocument(source, id: id),
+        await _decodeCharacterDocumentAsync(source, id),
         destination,
       );
       // 重导同一旧 CHARX 时补齐新支持的素材，不覆盖已编辑卡片或已有素材。
@@ -1715,7 +1895,7 @@ final class LocalCharacterRepository
     // 先写完整记录，再统一发布角色目录。
     final staging = await root.createTemp('.import-');
     try {
-      final source = CharacterVariableDocument.prepareImport(
+      final source = await _prepareImportDocumentAsync(
         draft.sourceDocument,
         id,
       );
@@ -1762,42 +1942,26 @@ final class LocalCharacterRepository
     final storage = _nativeScriptStorage(directory);
     final expected = backfill ? await storage.read() : null;
     if (files.isEmpty) {
-      if (!backfill &&
-          CharacterNativeScriptDocument.blueprintOf(source) == null) {
-        return;
-      }
-      if (!backfill) {
-        final bytes = CharacterNativeScriptDocument.encode(files, source);
-        await storage.replace(
-          expected: expected,
-          next: bytes,
-          isCurrent: isCurrent,
-        );
-      }
+      if (backfill) return;
+      final bytes = await _encodeEmptyNativeScriptFilesAsync(source);
+      if (bytes == null) return;
+      await storage.replace(
+        expected: expected,
+        next: bytes,
+        isCurrent: isCurrent,
+      );
       return;
     }
-    final Uint8List bytes;
+    final Uint8List? bytes;
     try {
-      var next = files;
-      if (backfill) {
-        final existing = expected == null
-            ? const <String, Uint8List>{}
-            : CharacterNativeScriptDocument.decode(expected, source);
-        final script = CharacterNativeScriptDocument.blueprintOf(source);
-        final selection = <String, Uint8List>{...existing};
-        for (final entry in files.entries) {
-          if (script?.files.contains(entry.key) ?? false) {
-            selection.putIfAbsent(entry.key, () => entry.value);
-          }
-        }
-        next = selection;
-        if (next.length == existing.length) return;
-      }
-      bytes = CharacterNativeScriptDocument.encode(next, source);
+      bytes = backfill
+          ? await _backfillNativeScriptFilesAsync(source, expected, files)
+          : await _encodeNativeScriptFilesAsync(source, files);
     } on FormatException {
       if (backfill) return;
       rethrow;
     }
+    if (bytes == null) return;
     await storage.replace(
       expected: expected,
       next: bytes,
@@ -1815,36 +1979,17 @@ final class LocalCharacterRepository
     if (assets.isEmpty) return;
     final storage = _offlineAssetStorage(directory);
     final expected = backfill ? await storage.read() : null;
-    final Uint8List bytes;
+    final Uint8List? bytes;
     try {
-      var next = assets;
-      if (backfill) {
-        final existing = expected == null
-            ? const <String, Uint8List>{}
-            : CharacterOfflineAssetDocument.decode(expected, source);
-        final declared = CharacterOfflineAssetDocument.declaredPaths(source)
-            .toSet();
-        final selection = CharacterOfflineAssetSelection();
-        for (final entry in existing.entries) {
-          selection.add(entry.key, entry.value);
-        }
-        for (final entry in assets.entries) {
-          // 保留已有同路径素材；只补现存卡仍声明且放得下的缺项。
-          if (declared.contains(entry.key) &&
-              selection.canAdd(entry.key, entry.value.length) &&
-              isUsableCharacterOfflineAsset(entry.key, entry.value)) {
-            selection.add(entry.key, entry.value);
-          }
-        }
-        next = selection.toMap();
-        if (next.length == existing.length) return;
-      }
-      bytes = CharacterOfflineAssetDocument.encode(next, source);
+      bytes = backfill
+          ? await _backfillOfflineAssetsAsync(source, expected, assets)
+          : await _encodeOfflineAssetsAsync(source, assets);
     } on FormatException {
       // 原记录可能不再含导入时的声明；重导不改写现存卡来强行匹配。
       if (backfill) return;
       rethrow;
     }
+    if (bytes == null) return;
     await storage.replace(
       expected: expected,
       next: bytes,
@@ -1885,7 +2030,7 @@ final class LocalCharacterRepository
     }
     final bytes = await _readRequiredSource(directory);
     final card = await _withPortrait(
-      decodeCharacterDocument(bytes, id: id),
+      await _decodeCharacterDocumentAsync(bytes, id),
       directory,
     );
     if (stat.type == FileSystemEntityType.file) {
@@ -1953,6 +2098,112 @@ final class _PublicDataCacheEntry {
   final Map<String, Object?> data;
 }
 
+final class _PublicDocumentCacheEntry {
+  const _PublicDocumentCacheEntry({
+    required this.size,
+    required this.modifiedMicros,
+    required this.bytes,
+  });
+  final int size;
+  final int modifiedMicros;
+  final Uint8List bytes;
+}
+
+Future<Uint8List> _projectPublicDocumentAsync(
+  Uint8List source,
+  String characterId,
+) => Isolate.run(
+  () => projectCharacterPublicDocument(source, characterId: characterId),
+);
+
+final class _ProjectedDocumentCacheEntry {
+  const _ProjectedDocumentCacheEntry({
+    required this.size,
+    required this.modifiedMicros,
+    required this.content,
+  });
+  final int size;
+  final int modifiedMicros;
+  final Map<String, Object?> content;
+}
+
+String _projectionFieldsHash(List<String> fields) {
+  var hash = 0x811c9dc5;
+  for (final field in fields) {
+    for (final unit in field.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    hash ^= 0x1f;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
+}
+
+Map<String, Object?>? _projectDecodedMapFields(
+  Object? decoded,
+  List<String> fields,
+) {
+  if (decoded is! Map) return null;
+  final projected = <String, Object?>{};
+  for (final path in fields) {
+    final segments = path.split('.');
+    Object? cursor = decoded;
+    var found = true;
+    for (final segment in segments) {
+      if (cursor is Map && cursor.containsKey(segment)) {
+        cursor = cursor[segment];
+      } else {
+        found = false;
+        break;
+      }
+    }
+    if (!found) continue;
+    var target = projected;
+    for (var i = 0; i < segments.length - 1; i++) {
+      final segment = segments[i];
+      final existing = target[segment];
+      if (existing is Map<String, Object?>) {
+        target = existing;
+      } else {
+        final next = <String, Object?>{};
+        target[segment] = next;
+        target = next;
+      }
+    }
+    target[segments.last] = cursor;
+  }
+  return projected;
+}
+
+Map<String, Object?>? _projectFieldsFromPublicBytes(
+  Uint8List publicBytes,
+  List<String> fields,
+) => _projectDecodedMapFields(jsonDecode(utf8.decode(publicBytes)), fields);
+
+Future<Map<String, Object?>?> _projectFieldsFromPublicBytesAsync(
+  Uint8List publicBytes,
+  List<String> fields,
+) => Isolate.run(() => _projectFieldsFromPublicBytes(publicBytes, fields));
+
+Map<String, Object?>? _projectPublicAndFields(
+  Uint8List source,
+  String characterId,
+  List<String> fields,
+) {
+  final publicBytes = projectCharacterPublicDocument(
+    source,
+    characterId: characterId,
+  );
+  return _projectFieldsFromPublicBytes(publicBytes, fields);
+}
+
+Future<Map<String, Object?>?> _projectPublicAndFieldsAsync(
+  Uint8List source,
+  String characterId,
+  List<String> fields,
+) => Isolate.run(() => _projectPublicAndFields(source, characterId, fields));
+
 final class _VariableSnapshotCacheEntry {
   const _VariableSnapshotCacheEntry({
     required this.size,
@@ -1988,3 +2239,105 @@ Map<String, Object?>? _extractPublicData(Uint8List source) {
       'character_book': fields['character_book'],
   };
 }
+
+/// 独立 isolate 解码角色离线素材侧车（跳过重复读取角色主文档与逐图魔数重检）。
+Future<Map<String, Uint8List>> _decodeOfflineAssetBundleAsync(
+  Uint8List stored,
+) => Isolate.run(() => _decodeOfflineAssetBundleFast(stored));
+
+Map<String, Uint8List> _decodeOfflineAssetBundleFast(Uint8List stored) {
+  final raw = jsonDecode(utf8.decode(stored));
+  if (raw is! Map<String, dynamic>) {
+    throw const FormatException('Invalid character offline asset bundle');
+  }
+  final result = <String, Uint8List>{};
+  for (final entry in raw.entries) {
+    final text = entry.value;
+    if (text is! String) continue;
+    final bytes = base64Decode(text);
+    if (bytes.isNotEmpty) {
+      result[entry.key] = bytes;
+    }
+  }
+  return result;
+}
+
+const _asyncDocumentThresholdBytes = 64 * 1024;
+const _asyncPrepareImportThresholdBytes = 16 * 1024;
+
+Future<CharacterCard> _decodeCharacterDocumentAsync(
+  Uint8List bytes,
+  String id,
+) => bytes.length >= _asyncDocumentThresholdBytes
+    ? Isolate.run(() => decodeCharacterDocument(bytes, id: id))
+    : Future.value(decodeCharacterDocument(bytes, id: id));
+
+Future<Uint8List> _prepareImportDocumentAsync(Uint8List bytes, String id) =>
+    bytes.length >= _asyncPrepareImportThresholdBytes
+    ? Isolate.run(() => CharacterVariableDocument.prepareImport(bytes, id))
+    : Future.value(CharacterVariableDocument.prepareImport(bytes, id));
+
+Future<Uint8List> _encodeOfflineAssetsAsync(
+  Uint8List source,
+  Map<String, Uint8List> assets,
+) => Isolate.run(() => CharacterOfflineAssetDocument.encode(assets, source));
+
+Future<Uint8List?> _backfillOfflineAssetsAsync(
+  Uint8List source,
+  Uint8List? expected,
+  Map<String, Uint8List> assets,
+) => Isolate.run(() {
+  final existing = expected == null
+      ? const <String, Uint8List>{}
+      : CharacterOfflineAssetDocument.decode(expected, source);
+  final declared = CharacterOfflineAssetDocument.declaredPaths(source).toSet();
+  final selection = CharacterOfflineAssetSelection();
+  for (final entry in existing.entries) {
+    selection.add(entry.key, entry.value);
+  }
+  for (final entry in assets.entries) {
+    // 保留已有同路径素材；只补现存卡仍声明且放得下的缺项。
+    if (declared.contains(entry.key) &&
+        selection.canAdd(entry.key, entry.value.length) &&
+        isUsableCharacterOfflineAsset(entry.key, entry.value)) {
+      selection.add(entry.key, entry.value);
+    }
+  }
+  final next = selection.toMap();
+  if (next.length == existing.length) return null;
+  return CharacterOfflineAssetDocument.encode(next, source);
+});
+
+Future<Uint8List?> _encodeEmptyNativeScriptFilesAsync(Uint8List source) =>
+    source.length >= _asyncDocumentThresholdBytes
+    ? Isolate.run(() => _encodeEmptyNativeScriptFiles(source))
+    : Future.value(_encodeEmptyNativeScriptFiles(source));
+
+Uint8List? _encodeEmptyNativeScriptFiles(Uint8List source) {
+  if (CharacterNativeScriptDocument.blueprintOf(source) == null) return null;
+  return CharacterNativeScriptDocument.encode(const {}, source);
+}
+
+Future<Uint8List> _encodeNativeScriptFilesAsync(
+  Uint8List source,
+  Map<String, Uint8List> files,
+) => Isolate.run(() => CharacterNativeScriptDocument.encode(files, source));
+
+Future<Uint8List?> _backfillNativeScriptFilesAsync(
+  Uint8List source,
+  Uint8List? expected,
+  Map<String, Uint8List> files,
+) => Isolate.run(() {
+  final existing = expected == null
+      ? const <String, Uint8List>{}
+      : CharacterNativeScriptDocument.decode(expected, source);
+  final script = CharacterNativeScriptDocument.blueprintOf(source);
+  final selection = <String, Uint8List>{...existing};
+  for (final entry in files.entries) {
+    if (script?.files.contains(entry.key) ?? false) {
+      selection.putIfAbsent(entry.key, () => entry.value);
+    }
+  }
+  if (selection.length == existing.length) return null;
+  return CharacterNativeScriptDocument.encode(selection, source);
+});

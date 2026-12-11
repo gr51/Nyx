@@ -1,6 +1,7 @@
 // 提供独立设置页面，切换主题模式、沉浸模式、发送键、确认项与性能选项，并协调系统栏外观。
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_icons.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
@@ -102,7 +103,7 @@ class SettingsPage extends StatelessWidget {
                   title: Text(option.$2),
                   subtitle: Text(option.$3),
                   trailing: sendKey == option.$1
-                      ? Icon(Icons.check_rounded, color: colors.primary)
+                      ? Icon(NyxIcons.check, color: colors.primary)
                       : null,
                   onTap: () => Navigator.of(context).pop(option.$1),
                 ),
@@ -127,20 +128,13 @@ class SettingsPage extends StatelessWidget {
     final colors = theme.colorScheme;
     final openTrash =
         onOpenTrash ?? _registeredRoute(context, '/settings/trash');
+    final openCrashLogs = _registeredRoute(context, '/settings/crash-logs');
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value:
-          (theme.brightness == Brightness.dark
-                  ? SystemUiOverlayStyle.light
-                  : SystemUiOverlayStyle.dark)
-              .copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: Colors.transparent,
-              ),
-      child: Scaffold(
-        appBar: AppBar(title: const Text('设置')),
-        body: SafeArea(
-          top: false,
+    return NyxPageScaffold(
+      title: '设置',
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
           child: ListTileTheme(
             data: ListTileTheme.of(context)
                 .copyWith(titleAlignment: ListTileTitleAlignment.center),
@@ -274,7 +268,7 @@ class SettingsPage extends StatelessWidget {
                             ),
                             title: const Text('发送键'),
                             subtitle: Text(sendKeyLabel(sendKey)),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: () => _pickSendKey(context),
                           ),
                         if (onSendKeyChanged != null &&
@@ -378,12 +372,12 @@ class SettingsPage extends StatelessWidget {
                         vertical: 4,
                       ),
                       leading: Icon(
-                        Icons.hub_outlined,
+                        NyxIcons.models,
                         color: colors.onSurfaceVariant,
                       ),
                       title: const Text('模型配置'),
                       subtitle: const Text('连接、路由与上下文预算'),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const Icon(NyxIcons.chevronRight),
                       onTap: _registeredRoute(context, '/model-settings'),
                     ),
                   ),
@@ -410,7 +404,7 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('备份与恢复'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenBackup,
                           ),
                         if (_registeredRoute(
@@ -431,7 +425,7 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('恢复诊断'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: open,
                           ),
                         ],
@@ -450,7 +444,7 @@ class SettingsPage extends StatelessWidget {
                             ),
                             title: const Text('回收站'),
                             subtitle: const Text('30 天内可恢复已删除项'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: openTrash,
                           ),
                         ],
@@ -468,7 +462,7 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('存储管理'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenStorage,
                           ),
                         ],
@@ -488,7 +482,7 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('用量统计'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenUsageStats,
                           ),
                         ],
@@ -497,7 +491,8 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ],
                 if (onOpenOnboarding != null ||
-                    onOpenKernelDiagnosis != null) ...[
+                    onOpenKernelDiagnosis != null ||
+                    openCrashLogs != null) ...[
                   const SizedBox(height: 20),
                   const _SettingsSectionHeader(title: '支持与诊断'),
                   Card(
@@ -516,7 +511,7 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('查看新手引导'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenOnboarding,
                           ),
                         if (onOpenOnboarding != null &&
@@ -533,9 +528,29 @@ class SettingsPage extends StatelessWidget {
                               color: colors.onSurfaceVariant,
                             ),
                             title: const Text('内核诊断'),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenKernelDiagnosis,
                           ),
+                        if (openCrashLogs != null) ...[
+                          if (onOpenOnboarding != null ||
+                              onOpenKernelDiagnosis != null)
+                            const Divider(height: 1, indent: 52),
+                          ListTile(
+                            key: const Key('settings-crash-logs'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
+                            leading: Icon(
+                              Icons.bug_report_outlined,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            title: const Text('崩溃与诊断日志'),
+                            subtitle: const Text('查看或导出本机异常记录'),
+                            trailing: const Icon(NyxIcons.chevronRight),
+                            onTap: openCrashLogs,
+                          ),
+                        ],
                       ],
                     ),
                   ),

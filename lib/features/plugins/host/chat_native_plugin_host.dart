@@ -1,6 +1,7 @@
 // 协调真实聊天会话的原生插件租约、变量、提示与槽位，并转交表格功能。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -117,6 +118,46 @@ final class ChatNativePluginScriptBinding {
   final Set<String>? explicitPermissions;
 }
 
+/// 在独立 Isolate 中完成 JSON 解码与可选点分路径投影，避免将数 MB 完整文档跨 Isolate 传回主线程。
+Object? _decodeAndProjectCharacterDocument(
+  Uint8List bytes,
+  List<String>? fields,
+) {
+  final decoded = jsonDecode(utf8.decode(bytes));
+  if (fields == null || fields.isEmpty || decoded is! Map) {
+    return decoded;
+  }
+  final projected = <String, Object?>{};
+  for (final path in fields) {
+    final segments = path.split('.');
+    Object? cursor = decoded;
+    var found = true;
+    for (final segment in segments) {
+      if (cursor is Map && cursor.containsKey(segment)) {
+        cursor = cursor[segment];
+      } else {
+        found = false;
+        break;
+      }
+    }
+    if (!found) continue;
+    var target = projected;
+    for (var i = 0; i < segments.length - 1; i++) {
+      final segment = segments[i];
+      final existing = target[segment];
+      if (existing is Map<String, Object?>) {
+        target = existing;
+      } else {
+        final next = <String, Object?>{};
+        target[segment] = next;
+        target = next;
+      }
+    }
+    target[segments.last] = cursor;
+  }
+  return projected;
+}
+
 /// 按应用注入的目录或入口启动插件，业务端口不构造或识别具体插件。
 final class ChatNativePluginHost
     implements
@@ -133,6 +174,7 @@ final class ChatNativePluginHost
         NyxPluginConversationRevisionPorts,
         NyxPluginConversationHistoryPorts,
         NyxPluginExtendedChatPorts,
+        NyxPluginChatSendPorts,
         NyxPluginTurnPorts,
         NyxPluginTokenPorts,
         NyxPluginPromptPorts,
@@ -1658,40 +1700,112 @@ final class ChatNativePluginHost
         .readCardDocument(id);
     _check(access);
     if (bytes == null) return null;
-    final content = jsonDecode(utf8.decode(bytes));
+    final content = bytes.length >= 64 * 1024
+        ? await Isolate.run(() => jsonDecode(utf8.decode(bytes)))
+        : jsonDecode(utf8.decode(bytes));
+    _check(access);
     if (content is! Map<String, Object?>) {
       throw const FormatException('角色文档无效');
     }
-    return NyxPluginCharacterDocument(characterId: id, content: content);
+    return NyxPluginCharacterDocument.decoded(characterId: id, content: content);
   }
 
   @override
   Future<Map<String, Object?>> readCharacterDocumentVersioned(
     NyxPluginAccess access,
     String idOrName,
-    String? revision,
-  ) async {
+    String? revision, {
+    List<String>? fields,
+  }) async {
     _check(access);
+    final total = Stopwatch()..start();
     final repository = characters;
     if (repository is! CharacterDocumentRepository) {
       throw UnsupportedError('宿主未提供公开角色文档端口');
     }
     final id = await _characterDocumentId(access, idOrName);
+    final statWatch = Stopwatch()..start();
     final stat = await (repository as CharacterDocumentRepository)
         .readCardDocumentStat(id);
+    statWatch.stop();
     _check(access);
     final token = stat == null
         ? null
         : '${stat.length}:${stat.modifiedMicros}';
     if (token != null && revision == token) {
+      debugPrint(
+        '[nyx-perf] readCharacterDocumentVersioned id=$id unchanged=true '
+        'fields=${fields?.length ?? 0} statMs=${statWatch.elapsedMilliseconds}',
+      );
       return {'unchanged': true, 'revision': token};
     }
-    final document = await readCharacterDocument(access, id);
+    final requestedFields = fields == null || fields.isEmpty
+        ? null
+        : List<String>.unmodifiable(fields);
+    if (requestedFields != null &&
+        repository is CharacterProjectedDocumentRepository) {
+      final readWatch = Stopwatch()..start();
+      final projected = await (repository as CharacterProjectedDocumentRepository)
+          .readCardDocumentProjection(id, requestedFields);
+      readWatch.stop();
+      _check(access);
+      if (projected == null) {
+        return {'unchanged': false, 'revision': token, 'document': null};
+      }
+      final document = NyxPluginCharacterDocument.decoded(
+        characterId: id,
+        content: projected,
+      );
+      total.stop();
+      debugPrint(
+        '[nyx-perf] readCharacterDocumentVersioned id=$id unchanged=false '
+        'sidecar=true fields=${requestedFields.join(",")} '
+        'statMs=${statWatch.elapsedMilliseconds} readProjectMs=${readWatch.elapsedMilliseconds} '
+        'totalMs=${total.elapsedMilliseconds}',
+      );
+      return {
+        'unchanged': false,
+        'revision': token,
+        'document': document.toJson(),
+      };
+    }
+    final readWatch = Stopwatch()..start();
+    final bytes = await (repository as CharacterDocumentRepository)
+        .readCardDocument(id);
+    readWatch.stop();
     _check(access);
+    if (bytes == null) {
+      return {'unchanged': false, 'revision': token, 'document': null};
+    }
+    final decodeWatch = Stopwatch()..start();
+    final Object? decoded;
+    if (bytes.length >= 64 * 1024) {
+      decoded = await Isolate.run(
+        () => _decodeAndProjectCharacterDocument(bytes, requestedFields),
+      );
+    } else {
+      decoded = _decodeAndProjectCharacterDocument(bytes, requestedFields);
+    }
+    decodeWatch.stop();
+    _check(access);
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('角色文档无效');
+    }
+    final document = NyxPluginCharacterDocument.decoded(
+      characterId: id,
+      content: decoded,
+    );
+    total.stop();
+    debugPrint(
+      '[nyx-perf] readCharacterDocumentVersioned id=$id unchanged=false '
+      'fields=${requestedFields?.join(",") ?? "*"} rawBytes=${bytes.length} '
+      'statMs=${statWatch.elapsedMilliseconds} readMs=${readWatch.elapsedMilliseconds} '
+      'decodeProjectMs=${decodeWatch.elapsedMilliseconds} totalMs=${total.elapsedMilliseconds}',
+    );
     return {
       'unchanged': false,
       'revision': token,
-      'document': document?.toJson(),
+      'document': document.toJson(),
     };
   }
 
@@ -1971,6 +2085,23 @@ final class ChatNativePluginHost
     _check(access);
     if (text.length > maxDraftLength) throw const FormatException('草稿过长');
     model.setDraft(text);
+  }
+
+  @override
+  Future<bool> sendMessage(NyxPluginAccess access, String text) async {
+    _check(access);
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || text.length > maxDraftLength) {
+      throw const FormatException('消息内容无效或过长');
+    }
+    if (!model.canSend) {
+      throw const NyxPluginRpcException('busy');
+    }
+    final sent = model.send(trimmed);
+    if (!sent) {
+      throw const NyxPluginRpcException('busy');
+    }
+    return true;
   }
 
   @override

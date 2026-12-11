@@ -47,52 +47,58 @@ class ChatDraftField extends StatelessWidget {
     final theme = Theme.of(context);
     final fillHeight = expanded || ChatDraftLayout.fillsHeightOf(context);
     final sendKey = chatSendKeyBehavior(context, onSend, controller);
+    final field = TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      keyboardType: TextInputType.multiline,
+      textInputAction: sendKey.action,
+      onSubmitted: sendKey.onSubmitted,
+      onEditingComplete: sendKey.onEditingComplete,
+      minLines: fillHeight ? null : 1,
+      maxLines: fillHeight ? null : 4,
+      expands: fillHeight,
+      textAlignVertical: fillHeight
+          ? TextAlignVertical.top
+          : TextAlignVertical.center,
+      onTapOutside: (_) => focusNode.unfocus(),
+      decoration: InputDecoration(
+        hintText: '输入对话或 *动作*…',
+        hintStyle: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
+          fontSize: expanded ? 16 : 14,
+        ),
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: expanded ? 16 : 8,
+          vertical: expanded ? 12 : (fillHeight ? 10 : 8),
+        ),
+        isDense: true,
+      ),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: expanded ? 16 : 14,
+        height: 1.45,
+        color: theme.colorScheme.onSurface,
+      ),
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: sendKey.onKeyEvent,
       child: Semantics(
         label: '消息',
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          enabled: enabled,
-          keyboardType: TextInputType.multiline,
-          textInputAction: sendKey.action,
-          onSubmitted: sendKey.onSubmitted,
-          onEditingComplete: sendKey.onEditingComplete,
-          minLines: fillHeight ? null : 1,
-          maxLines: fillHeight ? null : 4,
-          expands: fillHeight,
-          textAlignVertical: fillHeight
-              ? TextAlignVertical.top
-              : TextAlignVertical.center,
-          onTapOutside: (_) => focusNode.unfocus(),
-          decoration: InputDecoration(
-            hintText: '输入对话或 *动作*…',
-            hintStyle: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
-              fontSize: expanded ? 16 : 14,
-            ),
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            disabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            errorBorder: InputBorder.none,
-            focusedErrorBorder: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: expanded ? 16 : 8,
-              vertical: expanded ? 12 : 6,
-            ),
-            isDense: true,
-          ),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: expanded ? 16 : 14,
-            height: 1.45,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
+        child: fillHeight
+            ? field
+            : ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38),
+                child: Align(alignment: Alignment.centerLeft, child: field),
+              ),
       ),
     );
   }

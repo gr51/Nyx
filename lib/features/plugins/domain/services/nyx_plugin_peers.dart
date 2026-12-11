@@ -37,11 +37,12 @@ Object? _peerJson(Object? value, {bool response = false}) {
   Never invalid() => throw NyxPluginRpcException(
     response ? 'response_too_large' : 'invalid_arguments',
   );
+  final maxUnits = response ? 512 * 1024 : 65536;
   Object? copy(Object? item, int depth) {
     if (++nodes > 8192 || depth > 32) invalid();
     if (item is String) {
       units += item.length;
-      if (units > 65536) invalid();
+      if (units > maxUnits) invalid();
       return item;
     }
     if (item == null || item is bool) return item;

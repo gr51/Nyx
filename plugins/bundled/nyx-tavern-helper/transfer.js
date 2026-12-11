@@ -4,7 +4,8 @@ import {bounded, fail, integer, keys, object, text} from './protocol.js';
 export function createTransfers() {
   const reads = new Map(), writes = new Map();
   let sequence = 0, closed = false;
-  const chunkSize = 48000;
+  // 响应经 _peerJson（response 限额 512K 码元）与原生通道回传，单块取 240k 字符以大幅减少分页往返。
+  const chunkSize = 240000;
   const release = (map, handle) => { map.delete(handle); };
   const prune = () => {
     const now = Date.now();
@@ -82,7 +83,9 @@ export function createTransfers() {
 }
 
 export function createTransferClient(transport, check, fail) {
-  const chunkSize = 48000;
+  // 请求从沙箱发往原生受 SandboxScriptDocument 256 KiB UTF-8 上限约束，单块控制在 48k 字符（含 JSON 转义与中文仍远低于 256 KiB）。
+  const requestChunkSize = 48000;
+  const responseChunkSize = 16000;
   const raw = async (method, params) => {
     check(); const value = await transport.request({method, params}); check(); return value;
   };
@@ -95,7 +98,7 @@ export function createTransferClient(transport, check, fail) {
       if (typeof handle !== 'string' || !Number.isSafeInteger(first.total) || first.total < 1) fail('invalid_response');
       for (;;) {
         if (page.handle !== handle || page.total !== first.total || page.offset !== offset ||
-            typeof page.chunk !== 'string' || page.chunk.length > chunkSize || !page.chunk.length ||
+            typeof page.chunk !== 'string' || page.chunk.length > responseChunkSize || !page.chunk.length ||
             offset + page.chunk.length > first.total) fail('invalid_response');
         chunks.push(page.chunk); offset += page.chunk.length;
         if (page.done !== (offset === first.total)) fail('invalid_response');
@@ -109,13 +112,13 @@ export function createTransferClient(transport, check, fail) {
   return async (method, params = {}) => {
     const encoded = JSON.stringify(params);
     if (typeof encoded !== 'string') fail('invalid');
-    if (encoded.length <= chunkSize) return unpack(await raw(method, params));
+    if (encoded.length <= requestChunkSize) return unpack(await raw(method, params));
     let handle;
     try {
       handle = (await raw('transfer.begin', {method, total: encoded.length}))?.handle;
       if (typeof handle !== 'string' || !handle) fail('invalid_response');
-      for (let offset = 0; offset < encoded.length; offset += chunkSize) {
-        const chunk = encoded.slice(offset, offset + chunkSize), receipt = await raw('transfer.write', {handle, offset, chunk});
+      for (let offset = 0; offset < encoded.length; offset += requestChunkSize) {
+        const chunk = encoded.slice(offset, offset + requestChunkSize), receipt = await raw('transfer.write', {handle, offset, chunk});
         if (receipt?.offset !== offset + chunk.length) fail('invalid_response');
       }
       return unpack(await raw('transfer.commit', {handle}));

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
@@ -64,7 +65,7 @@ class ChatHeader extends StatelessWidget {
               children: [
                 _HeaderButton(
                   tooltip: '打开对话抽屉',
-                  icon: Icons.menu_rounded,
+                  icon: NyxIcons.drawer,
                   onPressed: onOpenHistory,
                 ),
                 if (portrait case final image?) ...[
@@ -163,7 +164,7 @@ class ChatHeader extends StatelessWidget {
                   ),
                 _HeaderButton(
                   tooltip: '打开当前会话侧栏',
-                  icon: Icons.tune_rounded,
+                  icon: NyxIcons.sessionPanel,
                   onPressed: onOpenSessionContext,
                 ),
               ],
@@ -251,11 +252,11 @@ class _HeaderButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
         foregroundColor: foreground,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        tapTargetSize: MaterialTapTargetSize.padded,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       icon: Icon(icon, size: 20, color: foreground),
