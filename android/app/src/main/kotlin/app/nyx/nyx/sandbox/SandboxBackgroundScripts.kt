@@ -42,7 +42,7 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         fun finishStartup(state: String): Boolean {
             if (terminal || !permit.get()) return false
             val reachedPhase = when (state) {
-                "ready" -> moduleServed && dataServed
+                "ready" -> moduleServed && bootstrapServed
                 "failed" -> bootstrapServed
                 "timeout" -> true // 文档请求也可能没有到达资源拦截器。
                 else -> false
@@ -60,15 +60,16 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         fun csp(externalResourcesEnabled: Boolean): String {
             // 模块依赖和 fetch 共用本次会话的外链授权；实际请求仍由资源路由逐次校验。
             val localScripts = (listOf(bootstrapUrl, moduleUrl, transportUrl, bridgeUrl, dataUrl) + libraryUrls.values).joinToString(" ")
-            val scripts = if (externalResourcesEnabled) "$localScripts https:" else localScripts
-            val connect = if (externalResourcesEnabled) "https:" else "'none'"
+            val scripts = if (externalResourcesEnabled) "$localScripts 'unsafe-inline' 'unsafe-eval' https: blob:" else "$localScripts 'unsafe-inline'"
+            val connect = if (externalResourcesEnabled) "https: wss: data: blob:" else "'none'"
             val media = if (externalResourcesEnabled) "https: data: blob:" else "data: blob:"
-            val fonts = if (externalResourcesEnabled) "https: data:" else "data:"
-            // 后台脚本自行构建状态栏等节点，内联样式与本地图片是酒馆运行时的常规输出。
-            return "default-src 'none'; script-src $scripts; connect-src $connect; worker-src 'none'; " +
-                "style-src 'unsafe-inline'; img-src $media; font-src $fonts; media-src $media; " +
-                "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
-                "sandbox allow-scripts allow-same-origin allow-modals allow-forms; webrtc 'block'"
+            val fonts = if (externalResourcesEnabled) "https: data: blob:" else "data:"
+            val styles = if (externalResourcesEnabled) "'unsafe-inline' https: data: blob:" else "'unsafe-inline'"
+            // 后台脚本自行构建状态栏等节点，内联样式与本地图片是运行时的常规输出。
+            return "default-src 'none'; script-src $scripts; connect-src $connect; worker-src 'self' blob:; " +
+                "style-src $styles; img-src $media; font-src $fonts; media-src $media; " +
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; " +
+                "sandbox allow-scripts allow-same-origin allow-modals allow-forms allow-popups"
         }
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
@@ -88,15 +89,54 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
               Object.defineProperty(window, '__nyxBackgroundInitialData', {
                 value:freeze(JSON.parse(${sandboxQuote(initialData)})), configurable:false, writable:false
               });
-              // 初始化文件先于所有运行时模块完成加载；不把完整数据拼入 bootstrap。
-              await import(${sandboxQuote(dataUrl)});
+              // 优先复用同源父页已解析的 initialData 与离线库，减少多帧重复解析；未就绪或失败时回退本帧独立拉取。
+              let reusedData = false;
+              try {
+                if (parent && parent.__nyxHostInitialDataReady) {
+                  const ok = await Promise.race([
+                    parent.__nyxHostInitialDataReady,
+                    new Promise(r => setTimeout(() => r(false), 4000)),
+                  ]);
+                  if (ok && parent.__nyxSandboxInitialData !== undefined) {
+                    Object.defineProperty(window, '__nyxSandboxInitialData', {
+                      value: parent.__nyxSandboxInitialData, writable: false, configurable: false,
+                    });
+                    reusedData = true;
+                  }
+                }
+              } catch (_) {}
+              if (!reusedData) {
+                // 初始化文件先于所有运行时模块完成加载；不把完整数据拼入 bootstrap。
+                await import(${sandboxQuote(dataUrl)});
+              }
               // 只加载可信调用方提供的运行时；语义由插件脚本定义，平台只安装通用传输。
               const libraries = JSON.parse(${sandboxQuote(JSONObject(libraryUrls).toString())});
+              let shared = null;
+              try {
+                if (parent && parent.__nyxHostOfflineModulesReady) {
+                  shared = await Promise.race([
+                    parent.__nyxHostOfflineModulesReady,
+                    new Promise(r => setTimeout(() => r(null), 4000)),
+                  ]);
+                }
+              } catch (_) {}
+              // jQuery 绑定当前帧的 window/document，在本帧独立加载；其余无状态库复用父页已解析模块。
               const loaded = Object.create(null);
-              await Promise.all(Object.entries(libraries).map(async ([name, url]) => {
-                loaded[name] = await import(url);
-              }));
-              Object.defineProperty(window, '__nyxPreloadedOfflineModules', {value:Object.freeze(loaded), configurable:true});
+              const missing = [];
+              for (const [name, url] of Object.entries(libraries)) {
+                if (name !== '$' && name !== 'jQuery' && shared && shared[name] !== undefined) {
+                  loaded[name] = shared[name];
+                } else {
+                  missing.push([name, url]);
+                }
+              }
+              if (missing.length > 0) {
+                await Promise.all(missing.map(async ([name, url]) => {
+                  loaded[name] = await import(url);
+                }));
+              }
+              Object.freeze(loaded);
+              Object.defineProperty(window, '__nyxPreloadedOfflineModules', {value:loaded, configurable:true});
               await import(${sandboxQuote(transportUrl)});
               await import(${sandboxQuote(bridgeUrl)});
               // 脚本类别由插件声明：ES 模块按模块加载，其余用经典脚本保留非严格模式语义。
@@ -129,9 +169,6 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
             rejectUnless(scriptsEnabled && compatibilityInteger(input[PROTOCOL], 1) == VERSION.toLong())
             revision = compatibilityInteger(input[REVISION], 1).also { rejectUnless(it == 1L) }
             val entries = input["backgroundScripts"] as? List<*> ?: throw SandboxRejection("invalid_input")
-            rejectUnless(entries.size <= MAX_SCRIPTS, "input_too_large")
-            var sourceBytes = 0L
-            var dataBytes = 0L
             val ids = mutableSetOf<String>()
             scripts = entries.map { raw ->
                 val entry = raw as? Map<*, *> ?: throw SandboxRejection("invalid_input")
@@ -139,14 +176,9 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
                 val id = entry["id"] as? String ?: throw SandboxRejection("invalid_input")
                 rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id))
                 val content = entry["content"] as? String ?: throw SandboxRejection("invalid_input")
-                rejectUnless(content.length <= MAX_SCRIPT_BYTES, "input_too_large")
                 val bytes = content.toByteArray(Charsets.UTF_8)
-                sourceBytes += bytes.size
-                rejectUnless(bytes.size <= MAX_SCRIPT_BYTES && sourceBytes <= MAX_TOTAL_SCRIPT_BYTES, "input_too_large")
                 val data = entry["initialData"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
                 val encoded = initialData(data)
-                dataBytes += encoded.toByteArray(Charsets.UTF_8).size
-                rejectUnless(dataBytes <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
                 Script(id, bytes, encoded, entry["module"] == true)
             }
         } else {
@@ -205,29 +237,17 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
         const val PROTOCOL = "backgroundScriptProtocol"
         const val REVISION = "backgroundScriptsRevision"
         const val VERSION = 1
-        private const val MAX_SCRIPTS = 32
-        private const val MAX_SCRIPT_BYTES = 16 * 1024 * 1024
-        private const val MAX_TOTAL_SCRIPT_BYTES = 32 * 1024 * 1024
         private val blockedKeys = setOf("__proto__", "prototype", "constructor")
 
         private fun initialData(data: Map<*, *>): String {
-            var nodes = 0
-            var textBytes = 0L
-            fun text(value: String) {
-                rejectUnless(value.length <= SandboxScriptProtocol.MAX_BYTES - textBytes, "input_too_large")
-                textBytes += value.toByteArray(Charsets.UTF_8).size
-                rejectUnless(textBytes <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
-            }
             fun inspect(value: Any?, depth: Int) {
-                rejectUnless(depth <= 24 && ++nodes <= 65536, "input_too_large")
+                rejectUnless(depth <= 256, "input_too_large")
                 when (value) {
-                    null, is Boolean -> Unit
-                    is String -> text(value)
+                    null, is Boolean, is String -> Unit
                     is Number -> rejectUnless(value.toDouble().isFinite())
                     is List<*> -> value.forEach { inspect(it, depth + 1) }
                     is Map<*, *> -> for ((key, child) in value) {
-                        rejectUnless(key is String && key.length <= 4096 && key !in blockedKeys)
-                        text(key as String)
+                        rejectUnless(key is String && key !in blockedKeys)
                         inspect(child, depth + 1)
                     }
                     else -> throw SandboxRejection("invalid_input")
@@ -280,7 +300,7 @@ internal val compatibilityBackgroundHost = """
     }
   };
   const setBackgroundFrames = args => {
-    if (!initial.backgroundStatusPrompt || !Array.isArray(args.frames) || args.frames.length > 32) return false;
+    if (!initial.backgroundStatusPrompt || !Array.isArray(args.frames)) return false;
     clearBackground();
     for (const entry of args.frames) {
       const frame = document.createElement('iframe');

@@ -1409,8 +1409,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openSession(String id) async {
-    if (!_ready) return;
-    await _afterDrawer(() => _model?.openSession(id));
+    if (!_ready || !_routeCurrent) return;
+    if (_drawerNavigating) {
+      _scaffoldKey.currentState?.closeDrawer();
+      _scaffoldKey.currentState?.closeEndDrawer();
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    // 先立即切换会话并启动新会话插件/卡片加载，再并行关闭侧栏动画，避免空等抽屉退场。
+    _model?.openSession(id);
+    _scaffoldKey.currentState?.closeDrawer();
   }
 
   Widget _withNativeScriptButtons(Widget panels) {

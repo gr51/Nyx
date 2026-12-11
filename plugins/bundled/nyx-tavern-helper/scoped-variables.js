@@ -67,7 +67,7 @@ export function createScopedVariables() {
       entries.push([`script:${script.id}`, scope]);
     }
     const rows = await context.document('sharedDocuments.list', {namespace});
-    if (!Array.isArray(rows) || rows.length > 256) fail('invalid_response');
+    if (!Array.isArray(rows)) fail('invalid_response');
     const ids = new Set();
     for (const row of rows) {
       object(row); identity(row.id);

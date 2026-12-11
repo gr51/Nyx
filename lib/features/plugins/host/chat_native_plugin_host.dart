@@ -199,6 +199,7 @@ final class ChatNativePluginHost
         NyxPluginResourceDocumentPorts,
         NyxPluginResourceCollectionPorts,
         NyxPluginResourceSelectionPorts,
+        NyxPluginRegexSelectionPorts,
         NyxPluginCharacterReadPorts,
         NyxPluginPersonaPorts,
         NyxPluginCharacterPorts,
@@ -2075,7 +2076,7 @@ final class ChatNativePluginHost
     required int limit,
     required int offset,
   }) {
-    RangeError.checkValueInInterval(limit, 1, 256, 'limit');
+    RangeError.checkValueInInterval(limit, 1, 4096, 'limit');
     RangeError.checkNotNegative(offset, 'offset');
     final messages = model.currentSession!.messageStream.messages;
     final end = (messages.length - offset).clamp(0, messages.length);
@@ -3362,6 +3363,17 @@ final class ChatNativePluginHost
   }
 
   @override
+  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<String> ids,
+    NyxResourceScope scope,
+  ) {
+    _require(access, 'resources.read');
+    return _resourceService.readResourceDocuments(access, kind, ids, scope);
+  }
+
+  @override
   Future<NyxPluginResourceDocument> createResourceDocument(
     NyxPluginAccess access,
     NyxResourceKind kind,
@@ -3448,15 +3460,12 @@ final class ChatNativePluginHost
   ) async {
     _require(access, 'resources.read');
     final selection = await _resourceService.readResourceSelection(access);
-    final regex = await readRegexRules(access);
     final worldbook = readWorldbookSettings(access);
-    if (selection['sessionRevision'] != regex['revision'] ||
-        selection['sessionRevision'] != worldbook['sessionRevision']) {
+    if (selection['sessionRevision'] != worldbook['sessionRevision']) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
     return {
       ...selection,
-      'regexRules': regex['rules'],
       'worldbookSettings': worldbook['settings'],
     };
   }
@@ -3968,16 +3977,32 @@ final class ChatNativePluginHost
   Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) =>
       _resourceService.readCurrentCharacter(access);
 
+  @override
   Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access) async {
     _require(access, 'resources.read');
     final session = model.currentSession!;
     final selection = session.resources;
     final revision = session.revision;
-    final catalog = await _loadResources(access, selection);
+    final repository = model.resources;
+    if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
+    final List<RegexRule> effectiveRules;
+    if (repository is ResourceCatalogQueryRepository) {
+      final baseRules = (await (repository as ResourceCatalogQueryRepository)
+              .loadByKind(ResourceKind.regex))
+          .whereType<RegexRule>()
+          .toList(growable: false);
+      _check(access);
+      effectiveRules = selection
+          .effectiveCatalog(ResourceCatalogSnapshot(regexRules: baseRules))
+          .regexRules;
+    } else {
+      final catalog = await _loadResources(access, selection);
+      effectiveRules = catalog.regexRules;
+    }
     _checkRegexRevision(access, session, selection, revision);
     final privateRules =
         selection.bodyOverrides?.regexRules ?? const <RegexRule>[];
-    final rules = {for (final rule in catalog.regexRules) rule.id: rule};
+    final rules = {for (final rule in effectiveRules) rule.id: rule};
     return {
       'revision': revision,
       'rules': [

@@ -342,14 +342,9 @@ final class AndroidSandboxWebHost
     }
     final Map<String, Object?> payload;
     try {
-      const maxBytes = 256 * 1024;
-      if (event.payloadJson.length > maxBytes) {
-        throw const FormatException('Event payload too large');
-      }
       final decoded = decodeStrictJson(
         utf8.encode(event.payloadJson),
-        maxBytes: maxBytes,
-        maxDepth: 24,
+        maxDepth: 256,
       );
       if (decoded is! Map<String, Object?>) throw const FormatException();
       payload = decoded;
@@ -709,8 +704,7 @@ final class AndroidSandboxWebHost
     if (viewport.width != 0 ||
         viewport.devicePixelRatio != 1 ||
         !viewport.visible ||
-        viewport.height < 1 ||
-        viewport.height > 8192) {
+        viewport.height < 1) {
       return Future.value(false);
     }
     return _adapter(instance)?.updateViewport(instance, viewport) ??
@@ -1193,7 +1187,7 @@ final class AndroidSandboxWebHost
 
   @override
   Future<bool> setViewportHeight(WebHostScope scope, double height) async {
-    if (!_ownsScope(scope) || !height.isFinite || height < 1 || height > 8192) {
+    if (!_ownsScope(scope) || !height.isFinite || height < 1) {
       return false;
     }
     final accepted = await _accepted(

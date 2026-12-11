@@ -1,20 +1,14 @@
-// 安全呈现聊天 Markdown、代码复制与按需展开的阅读卡片，保留搜索原文与主题语义色。
-import 'package:flutter/services.dart';
+// 安全呈现聊天 Markdown、按需展开的阅读卡片与内嵌卡片路由，保留搜索原文与主题语义色。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
-import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/core/widgets/nyx_streaming_fade_text.dart';
 
+import 'chat_markdown_ast.dart';
 import 'chat_markdown_document.dart';
 import 'chat_search_text.dart';
 import '../../data/services/chat_readable_preview.dart';
 import 'chat_compatibility_surface.dart';
-
-/// 匹配角色扮演正文中的中英文引号对白，不跨越换行，避免失配污染整段。
-final _dialogueQuotePattern = RegExp(
-  r'「[^「」\n]+」|『[^『』\n]+』|“[^“”\n]+”|"[^"\n]+"',
-);
 
 class ChatMarkdownBody extends StatefulWidget {
   const ChatMarkdownBody(
@@ -56,9 +50,7 @@ class ChatMarkdownBody extends StatefulWidget {
 class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
   String? _source;
   String? _displayText;
-  ChatMarkdownDocument? _document;
   _ReadingLayout? _layout;
-  bool _parsed = false;
 
   @override
   void didUpdateWidget(ChatMarkdownBody oldWidget) {
@@ -129,9 +121,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         nyx.layoutMode == NyxLayoutMode.galgame) {
       _source = null;
       _displayText = null;
-      _document = null;
       _layout = null;
-      _parsed = false;
       if (widget.isStreaming && !searching && match == null) {
         final streamingText = ChatMarkdownDocument.stripHtmlComments(
           effectiveText,
@@ -143,9 +133,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     if (!identical(_source, effectiveText)) {
       _source = effectiveText;
       _displayText = _readableEmbeddedHtml(effectiveText);
-      _document = null;
       _layout = null;
-      _parsed = false;
     }
     final displayText = _displayText ?? effectiveText;
     final threshold = widget.collapseThreshold;
@@ -186,38 +174,11 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       if (after.trim().isNotEmpty) children.add(_section(after));
       return _column(children, nyx);
     }
-    if (!_parsed) {
-      _document = ChatMarkdownDocument.parse(displayText);
-      _parsed = true;
-    }
-    final document = _document;
-    if (document == null || document.blocks.isEmpty) {
-      return Text(displayText, style: widget.style);
-    }
-    if (document.blocks.length == 1) {
-      final block = document.blocks.single;
-      if (block.kind == ChatMarkdownBlockKind.paragraph &&
-          block.runs.every((run) => !run.bold && !run.italic && !run.code) &&
-          (!widget.useSemanticTones ||
-              !_dialogueQuotePattern.hasMatch(displayText))) {
-        return Text(displayText, style: widget.style);
-      }
-    }
-    var codeIndex = 0;
-    return _column([
-      for (final block in document.blocks)
-        if (block.kind == ChatMarkdownBlockKind.code)
-          _codeBlock(
-            context,
-            block.text,
-            nyx,
-            language: codeIndex < layout.languages.length
-                ? layout.languages[codeIndex++]
-                : '代码',
-          )
-        else
-          _block(context, block, nyx),
-    ], nyx);
+    return ChatMarkdownAstView(
+      text: displayText,
+      style: widget.style,
+      useSemanticTones: widget.useSemanticTones,
+    );
   }
 
   Widget _section(
@@ -245,227 +206,6 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       ],
     );
   }
-
-  Widget _block(BuildContext context, ChatMarkdownBlock block, NyxTheme nyx) =>
-      switch (block.kind) {
-        ChatMarkdownBlockKind.paragraph => Text.rich(
-          _span(block.runs, nyx, semanticTones: widget.useSemanticTones),
-          style: widget.style,
-        ),
-        ChatMarkdownBlockKind.quote => Container(
-          padding: const EdgeInsetsDirectional.only(start: 12),
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(
-                color: widget.useSemanticTones
-                    ? nyx.accent
-                    : (widget.style?.color ?? nyx.accent).withValues(
-                        alpha: 0.65,
-                      ),
-                width: 2.5,
-              ),
-            ),
-          ),
-          child: Text.rich(
-            _span(block.runs, nyx, semanticTones: widget.useSemanticTones),
-            // 用户气泡与自定义正文保留自己的前景色，不能套用浅色表面的次级色。
-            style: widget.useSemanticTones
-                ? (widget.style ?? DefaultTextStyle.of(context).style)
-                      .copyWith(color: nyx.muted)
-                : widget.style,
-          ),
-        ),
-        ChatMarkdownBlockKind.listItem => Padding(
-          padding: const EdgeInsetsDirectional.only(start: 8),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: '${block.marker} '),
-                _span(block.runs, nyx, semanticTones: widget.useSemanticTones),
-              ],
-            ),
-            style: widget.style,
-          ),
-        ),
-        ChatMarkdownBlockKind.code => _codeBlock(
-          context,
-          block.text,
-          nyx,
-          language: '代码',
-        ),
-      };
-
-  static TextSpan _span(
-    List<ChatMarkdownRun> runs,
-    NyxTheme nyx, {
-    required bool semanticTones,
-  }) {
-    final children = <InlineSpan>[];
-    for (final run in runs) {
-      if (run.code) {
-        children.add(
-          TextSpan(
-            text: run.text,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              backgroundColor: nyx.border.withValues(alpha: 0.38),
-              fontWeight: run.bold ? FontWeight.w700 : null,
-              fontStyle: run.italic ? FontStyle.italic : null,
-            ),
-          ),
-        );
-        continue;
-      }
-      if (run.italic && !run.bold && semanticTones) {
-        children.add(
-          TextSpan(
-            text: run.text,
-            style: TextStyle(fontStyle: FontStyle.italic, color: nyx.emColor),
-          ),
-        );
-        continue;
-      }
-      if (semanticTones &&
-          !run.italic &&
-          _dialogueQuotePattern.hasMatch(run.text)) {
-        var cursor = 0;
-        for (final match in _dialogueQuotePattern.allMatches(run.text)) {
-          if (match.start > cursor) {
-            children.add(
-              TextSpan(
-                text: run.text.substring(cursor, match.start),
-                style: run.bold
-                    ? const TextStyle(fontWeight: FontWeight.w700)
-                    : null,
-              ),
-            );
-          }
-          children.add(
-            TextSpan(
-              text: match.group(0),
-              style: TextStyle(
-                color: nyx.quoteColor,
-                fontWeight: run.bold ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          );
-          cursor = match.end;
-        }
-        if (cursor < run.text.length) {
-          children.add(
-            TextSpan(
-              text: run.text.substring(cursor),
-              style: run.bold
-                  ? const TextStyle(fontWeight: FontWeight.w700)
-                  : null,
-            ),
-          );
-        }
-        continue;
-      }
-      children.add(
-        TextSpan(
-          text: run.text,
-          style: TextStyle(
-            fontWeight: run.bold ? FontWeight.w700 : null,
-            fontStyle: run.italic ? FontStyle.italic : null,
-          ),
-        ),
-      );
-    }
-    return TextSpan(children: children);
-  }
-
-  Widget _codeBlock(
-    BuildContext context,
-    String code,
-    NyxTheme nyx, {
-    String language = '代码',
-  }) => Container(
-    width: double.infinity,
-    padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 8),
-    decoration: BoxDecoration(
-      color: nyx.surface,
-      border: Border.all(color: nyx.border),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Container(
-              constraints: const BoxConstraints(maxWidth: 144),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 7,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: nyx.border.withValues(alpha: 0.38),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                language,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: nyx.muted,
-                  fontFamily: 'monospace',
-                ),
-              ),
-            ),
-            Tooltip(
-              message: '复制代码',
-              child: TextButton.icon(
-                onPressed: () async {
-                  var label = '代码已复制';
-                  try {
-                    await Clipboard.setData(ClipboardData(text: code));
-                  } on PlatformException {
-                    label = '无法复制代码，请重试';
-                  } on MissingPluginException {
-                    label = '无法复制代码，请重试';
-                  }
-                  if (!context.mounted) return;
-                  showNyxNotice(
-                    context,
-                    label,
-                    isError: label.startsWith('无法'),
-                  );
-                },
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('复制代码'),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 40),
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                  textStyle: Theme.of(context).textTheme.labelMedium,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          primary: false,
-          padding: const EdgeInsetsDirectional.only(end: 8),
-          child: SelectionArea(
-            child: Text(
-              code,
-              softWrap: false,
-              style: (widget.style ?? DefaultTextStyle.of(context).style)
-                  .copyWith(color: nyx.text, fontFamily: 'monospace'),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 final _embeddedHtmlStyle = RegExp(

@@ -209,7 +209,7 @@ function installRuntime(seed, factories, version) {
     },
     async uploadTavernFile(path, value) {
       check();
-      if (typeof path !== 'string' || !(value instanceof Blob) || value.size > 16 * 1024 * 1024) fail('invalid');
+      if (typeof path !== 'string' || !(value instanceof Blob)) fail('invalid');
       const bytes = Array.from(new Uint8Array(await value.arrayBuffer()));
       await request('file.write', {path, bytes, mimeType: value.type || 'application/octet-stream'});
     },
@@ -231,6 +231,8 @@ function installRuntime(seed, factories, version) {
   const close = () => {
     if (closed) return;
     clearTimeout(timer);
+    pollHub.listeners.delete(pollEntry);
+    if (pollHub.leader === pollEntry) pollHub.leader = null;
     documentRuntime.dispose();
     generation.dispose(); resources.dispose?.(); local.dispose(); state.dispose(); coordinator.dispose(); author.dispose();
     closed = true;
@@ -247,26 +249,68 @@ function installRuntime(seed, factories, version) {
     value.context?.generation?.completedSerial,
   ].join(':');
   let refreshCount = 0;
+  const pollKey = Symbol.for('nyx.helper.poll.v1');
+  const pollHost = (() => {
+    try { return window.parent?.document ? window.parent : window; } catch (_) { return window; }
+  })();
+  const pollHub = (() => {
+    try {
+      if (!pollHost[pollKey]) {
+        Object.defineProperty(pollHost, pollKey, {value: {leader: null, listeners: new Set()}, configurable: true});
+      }
+      return pollHost[pollKey];
+    } catch (_) {
+      return {leader: null, listeners: new Set()};
+    }
+  })();
+  const onPollSnapshot = snapshot => {
+    if (closed) return;
+    if (snapshot?.unchanged) {
+      dispatchButtonEvents(snapshot.buttonEventSerial, snapshot.buttonEvents);
+    } else {
+      coordinator.update(snapshot);
+      stCompat.syncComposerDraft(snapshot?.context?.composer?.text);
+      stCompat.syncChatDom(snapshot?.messages);
+    }
+  };
+  const onPollResource = resource => {
+    if (closed || !resource || resource.unchanged) return;
+    state.mergeSnapshot({resources: resource});
+  };
+  const pollEntry = {onSnapshot: onPollSnapshot, onResource: onPollResource};
+  pollHub.listeners.add(pollEntry);
+  const electLeader = () => {
+    if (!pollHub.leader || !pollHub.listeners.has(pollHub.leader)) {
+      pollHub.leader = pollEntry;
+    }
+    return pollHub.leader === pollEntry;
+  };
   async function refresh() {
     if (closed || refreshing) return;
+    if (!electLeader()) {
+      timer = setTimeout(refresh, 1200);
+      return;
+    }
     refreshing = true;
     let stage = 'state.read';
     try {
-      // state.read 无主体变化时只回传轻量标记与增量按钮事件，避免每次按键重复搬运整份会话快照。
+      // 同父页多帧共享一个轮询主节点，收到状态或资源更新后统一广播，避免 N 帧重复发 IPC。
       const sig = stateSignature(state.readSnapshot());
       const params = sig ? {signature: sig, buttonEventSerial: lastButtonEventSerial} : {buttonEventSerial: lastButtonEventSerial};
       const snapshot = await request('state.read', params); check();
-      if (snapshot?.unchanged) {
-        dispatchButtonEvents(snapshot.buttonEventSerial, snapshot.buttonEvents);
-      } else {
-        coordinator.update(snapshot);
-        stCompat.syncComposerDraft(snapshot?.context?.composer?.text);
+      for (const listener of Array.from(pollHub.listeners)) {
+        try { listener.onSnapshot(snapshot); } catch (_) {}
       }
       refreshCount += 1;
       if (refreshCount % 5 === 0) {
         stage = 'resource.snapshot';
         const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
-        check(); if (!resource?.unchanged) state.mergeSnapshot({resources: resource});
+        check();
+        if (!resource?.unchanged) {
+          for (const listener of Array.from(pollHub.listeners)) {
+            try { listener.onResource(resource); } catch (_) {}
+          }
+        }
       }
     } catch (error) {
       // 文档首次挂载时宿主注册存在短暂窗口，失败的快照读取按周期重试即可。
@@ -278,6 +322,11 @@ function installRuntime(seed, factories, version) {
   }
   apiRef = api;
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
+  try {
+    if (window.parent && window.parent !== window && window.parent.document) {
+      window.parent.TavernHelper = Object.assign(window.parent.TavernHelper ?? {}, api);
+    }
+  } catch (_) {}
   window.Nyx = Object.freeze({apiVersion: '1.0.0', call: request, flush, supports: method => !closed &&
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',
       'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'chat.selectSwipe', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
@@ -290,6 +339,5 @@ export function buildHelperBridge(version = '1.0.0') {
 state:${createStateApi.toString()},local:${createLocalApi.toString()},scripts:${createScriptApi.toString()},generation:${createGenerationApi.toString()},slash:${createSlashApi.toString()},
 resources:${createResourceApi.toString()},document:${createDocumentRuntime.toString()},st:${createSillyTavernCompat.toString()}}`;
   const source = `;(${installRuntime.toString()})(window.NyxSandbox.initialData,${factories},${JSON.stringify(version)});`;
-  if (new TextEncoder().encode(source).length > 2 * 1024 * 1024) throw Object.assign(new Error('limit'), {code: 'limit'});
   return source;
 }

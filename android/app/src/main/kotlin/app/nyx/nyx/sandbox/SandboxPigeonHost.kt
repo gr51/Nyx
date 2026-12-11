@@ -298,7 +298,7 @@ internal class SandboxPigeonHost(
                     val height = (value["height"] as? Number)?.toDouble()
                     val viewport = (value["viewportHeight"] as? Number)?.toDouble()
                     val valid = height?.isFinite() == true && viewport?.isFinite() == true &&
-                        height in 1.0..32768.0 && viewport in 1.0..8192.0
+                        height >= 1.0 && viewport >= 1.0
                     callback(Result.success(WebHostFrameMeasurementResult(WebHostCommandResult(scope,
                         if (valid) WebHostCommandOutcome.ACCEPTED else WebHostCommandOutcome.FAILED,
                         if (valid) null else WebHostFailureMessage(WebHostFailureCode.FAILED)), height, viewport)))

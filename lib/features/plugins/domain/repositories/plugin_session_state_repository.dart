@@ -68,6 +68,11 @@ abstract interface class PluginSessionStateMergeMissing
   });
 }
 
+/// 可选批量只读端口；迁移多个历史摘要时一次扫描目录，避免 N 次空文件探测。
+abstract interface class PluginSessionStateBatchRead {
+  Future<List<Map<String, String>>> readMany(List<PluginStateScope> scopes);
+}
+
 abstract interface class PluginSessionStateRepository {
   Future<Map<String, String>> read(PluginStateScope scope);
   Future<String?> get(PluginStateScope scope, String key);

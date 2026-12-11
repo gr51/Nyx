@@ -166,26 +166,8 @@ internal class NyxWebAssetRouter(
                     return null
                 }
                 val length = if (isGzip) null else connection.contentLengthLong.takeIf { it >= 0 }
-                if (length != null && length > MAX_EXTERNAL_RESPONSE_BYTES) {
-                    connection.disconnect()
-                    return null
-                }
                 val rawStream = if (isGzip) GZIPInputStream(connection.inputStream) else connection.inputStream
                 val stream = object : FilterInputStream(rawStream) {
-                    private var count = 0L
-                    override fun read(): Int {
-                        val value = super.read()
-                        if (value >= 0 && ++count > MAX_EXTERNAL_RESPONSE_BYTES) throw IOException("External response exceeds limit")
-                        return value
-                    }
-                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                        val value = super.read(buffer, offset, length)
-                        if (value > 0) {
-                            count += value
-                            if (count > MAX_EXTERNAL_RESPONSE_BYTES) throw IOException("External response exceeds limit")
-                        }
-                        return value
-                    }
                     override fun close() {
                         try { super.close() } finally { connection.disconnect() }
                     }

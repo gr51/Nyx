@@ -7,8 +7,6 @@ import 'sandbox_failure.dart';
 import 'frontend_document_detector.dart';
 
 final _identifier = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
-const _maxFrames = 16;
-const _maxProjectionBytes = 1024 * 1024;
 
 /// 移动端（mobile-safe）默认投影深度与原生活跃帧预算一致：最多 8 个活跃帧，
 /// 超出预算的文档由宿主保留占位高度，滚动回收不伪造业务事件。
@@ -28,23 +26,12 @@ class SandboxMessage {
        variablesJson = _encodeVariables(variables) {
     if (!isCompatibilityIdentifier(id) ||
         selection < 0 ||
-        selection > 1023 ||
-        (messageIndex != null &&
-            (messageIndex! < 0 || messageIndex! > 1000000))) {
+        (messageIndex != null && messageIndex! < 0)) {
       throw const SandboxException(SandboxIssue.invalidInput);
     }
-    _boundedMessageBytes(text);
     final blocks = this.documents;
     if (blocks != null) {
-      if (blocks.length > _maxFrames) {
-        throw const SandboxException(SandboxIssue.inputTooLarge);
-      }
-      var bytes = 0;
       for (final block in blocks) {
-        bytes += _boundedMessageBytes(block);
-        if (bytes > _maxProjectionBytes) {
-          throw const SandboxException(SandboxIssue.inputTooLarge);
-        }
         final normalized = block
             .replaceAll('\r\n', '\n')
             .replaceAll('\r', '\n');
@@ -114,36 +101,10 @@ class SandboxProjection {
     this.renderDepth = compatibilityMobileMaxActiveFrames,
     this.forwardStaticClickHandlers = false,
   }) : messages = List.unmodifiable(messages) {
-    if (this.messages.length > 128) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
     if (renderDepth < 0 ||
-        renderDepth > 16 ||
         this.messages.map((message) => message.id).toSet().length !=
             this.messages.length) {
       throw const SandboxException(SandboxIssue.invalidInput);
-    }
-    var textBytes = 0;
-    var payloadBytes = 0;
-    for (final message in this.messages) {
-      final messageBytes = utf8.encode(message.text).length;
-      final variableBytes = utf8.encode(message.variablesJson).length;
-      textBytes += messageBytes;
-      // 显式空文档列表仍持有正文和变量；有文档时按每帧的快照计价。
-      final blocks = message.documents;
-      if (blocks == null) {
-        payloadBytes += messageBytes + variableBytes;
-      } else if (blocks.isEmpty) {
-        payloadBytes += variableBytes;
-      } else {
-        for (final block in blocks) {
-          payloadBytes += utf8.encode(block).length + variableBytes;
-        }
-      }
-      if (textBytes > _maxProjectionBytes ||
-          payloadBytes > _maxProjectionBytes) {
-        throw const SandboxException(SandboxIssue.inputTooLarge);
-      }
     }
   }
 
@@ -162,17 +123,11 @@ class SandboxProjection {
         : 0;
     final frames = <SandboxFrame>[];
     final ids = <String>{};
-    var bytes = 0;
     for (final message in messages.skip(start)) {
       final documents =
           message.documents ?? detectFrontendDocuments(message.text);
-      final variableBytes = utf8.encode(message.variablesJson).length;
       for (var index = 0; index < documents.length; index++) {
         final document = documents[index];
-        bytes += utf8.encode(document).length + variableBytes;
-        if (frames.length >= _maxFrames || bytes > _maxProjectionBytes) {
-          throw const SandboxException(SandboxIssue.inputTooLarge);
-        }
         // 首块沿用既有帧地址；其余地址按源消息和块序号派生，正文更新不改地址。
         final id = index == 0
             ? message.id
@@ -229,25 +184,13 @@ class SandboxProjection {
   }
 }
 
-int _boundedMessageBytes(String text) {
-  if (text.length > compatibilityMaxMessageBytes) {
-    throw const SandboxException(SandboxIssue.inputTooLarge);
-  }
-  final bytes = utf8.encode(text).length;
-  if (bytes > compatibilityMaxMessageBytes) {
-    throw const SandboxException(SandboxIssue.inputTooLarge);
-  }
-  return bytes;
-}
-
 String _encodeVariables(Map<String, Map<String, Object?>> tables) {
   const scopes = {'global', 'character', 'chat', 'message'};
   if (!tables.keys.every(scopes.contains)) {
     throw const SandboxException(SandboxIssue.invalidInput);
   }
-  var count = 0;
   Object? copy(Object? value, int depth) {
-    if (depth > 16 || ++count > 8192) {
+    if (depth > 256) {
       throw const SandboxException(SandboxIssue.inputTooLarge);
     }
     if (value == null ||

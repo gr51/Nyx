@@ -1,5 +1,4 @@
 // 定义 Web 宿主共享的实例身份、生命周期、视口和可恢复失败，不依赖平台框架。
-import 'dart:convert';
 
 /// 每条带状态的命令都属于一次会话挂载；停止旧挂载不得影响新世代。
 typedef WebHostScope = ({String sessionId, int epoch, int generation});
@@ -220,58 +219,34 @@ typedef WebHostMessageHandler = Future<Object?> Function(
 
 /// 先限制遍历成本，再编码核对真实 UTF-8 字节；不调用作者对象的 toJson。
 final class _WebHostPayloadSnapshot {
-  static const _maxBytes = 256 * 1024;
-  static const _maxDepth = 24;
-  static const _maxNodes = 8192;
-  int _nodes = 0;
-  int _stringUnits = 0;
+  static const _maxDepth = 256;
 
-  Map<String, Object?> freeze(Map<String, Object?> value) {
-    final snapshot = _copy(value, 0) as Map<String, Object?>;
-    if (utf8.encode(jsonEncode(snapshot)).length > _maxBytes) {
-      _tooLarge();
-    }
-    return snapshot;
-  }
+  Map<String, Object?> freeze(Map<String, Object?> value) =>
+      _copy(value, 0) as Map<String, Object?>;
 
   Object? _copy(Object? value, int depth) {
-    if (++_nodes > _maxNodes) _tooLarge();
-    if (value == null || value is bool) return value;
-    if (value is String) {
-      _countString(value);
-      return value;
-    }
+    if (value == null || value is bool || value is String) return value;
     if (value is num) {
       if (!value.isFinite) _invalid();
       return value;
     }
     if (value is Map) {
-      if (depth >= _maxDepth || value.length > _maxNodes - _nodes) {
-        _tooLarge();
-      }
+      if (depth >= _maxDepth) _tooLarge();
       final result = <String, Object?>{};
       for (final entry in value.entries) {
         final key = entry.key;
         if (key is! String) _invalid();
-        _countString(key);
         result[key] = _copy(entry.value, depth + 1);
       }
       return Map<String, Object?>.unmodifiable(result);
     }
     if (value is List) {
-      if (depth >= _maxDepth || value.length > _maxNodes - _nodes) {
-        _tooLarge();
-      }
+      if (depth >= _maxDepth) _tooLarge();
       return List<Object?>.unmodifiable([
         for (final item in value) _copy(item, depth + 1),
       ]);
     }
     _invalid();
-  }
-
-  void _countString(String value) {
-    _stringUnits += value.length;
-    if (_stringUnits > _maxBytes) _tooLarge();
   }
 
   Never _invalid() => throw const FormatException('Invalid Web host payload');

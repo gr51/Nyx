@@ -8,10 +8,14 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/repositories/plugin_session_state_repository.dart';
+import '../services/bundled_plugin_state_migration.dart';
 import '../services/plugin_session_state_codec.dart';
 
 final class LocalPluginSessionStateRepository
-    implements PluginSessionStateRepository, PluginSessionStateMergeMissing {
+    implements
+        PluginSessionStateRepository,
+        PluginSessionStateMergeMissing,
+        PluginSessionStateBatchRead {
   LocalPluginSessionStateRepository({
     Future<Directory> Function()? directoryProvider,
     this._beforePublish,
@@ -25,7 +29,6 @@ final class LocalPluginSessionStateRepository
   static const _maxGenerations = 256;
   static int _sequence = 0;
   static const directoryName = 'plugin-session-state-v1';
-  static const _readLimit = PluginSessionStateCodec.maxBytes + 1;
 
   /// 停止新增操作后调用；目录解析、排队、发布及失败清理都纳入排空。
   static Future<void> drainWrites() async {
@@ -34,6 +37,7 @@ final class LocalPluginSessionStateRepository
     }
     // 恢复可能换入同字节快照，排空后也不允许沿用恢复前的代际。
     _generations.clear();
+    clearBundledPluginStateMigrationCache();
   }
 
   Future<Directory> _root({required bool create}) async {
@@ -160,18 +164,12 @@ final class LocalPluginSessionStateRepository
     return file.open();
   }
 
-  static Uint8List _checkedBytes(Uint8List bytes) {
-    if (bytes.length > PluginSessionStateCodec.maxBytes) {
-      throw const PluginStateException(PluginStateIssue.limit);
-    }
-    return bytes;
-  }
-
   static Future<Uint8List?> _bytes(Directory root, String name) async {
     final handle = await _openForRead(root, name);
     if (handle == null) return null;
     try {
-      return _checkedBytes(await handle.read(_readLimit));
+      final length = await handle.length();
+      return await handle.read(length);
     } finally {
       await handle.close();
     }
@@ -180,6 +178,55 @@ final class LocalPluginSessionStateRepository
   @override
   Future<Map<String, String>> read(PluginStateScope scope) async =>
       (await readSnapshot(scope)).values;
+
+  @override
+  Future<List<Map<String, String>>> readMany(
+    List<PluginStateScope> scopes,
+  ) async {
+    if (scopes.isEmpty) return const <Map<String, String>>[];
+    final settled = Completer<void>();
+    _pendingOperations.add(settled.future);
+    try {
+      final root = await _root(create: false);
+      final type = await FileSystemEntity.type(root.path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        await _requireAbsent(root.parent, root.path);
+        return List<Map<String, String>>.filled(
+          scopes.length,
+          const <String, String>{},
+        );
+      }
+      await _directoryAsync(root);
+      final existingNames = <String>{};
+      await for (final entity in root.list(followLinks: false)) {
+        final name = entity.uri.pathSegments.lastWhere(
+          (segment) => segment.isNotEmpty,
+          orElse: () => '',
+        );
+        if (name.isNotEmpty) {
+          existingNames.add(Platform.isWindows ? name.toLowerCase() : name);
+        }
+      }
+      final results = List<Map<String, String>>.filled(
+        scopes.length,
+        const <String, String>{},
+      );
+      for (var i = 0; i < scopes.length; i++) {
+        final name = _name(scopes[i]);
+        final lookup = Platform.isWindows ? name.toLowerCase() : name;
+        if (!existingNames.contains(lookup)) continue;
+        results[i] = await read(scopes[i]);
+      }
+      return results;
+    } on PluginStateException {
+      rethrow;
+    } catch (_) {
+      _unavailable();
+    } finally {
+      _pendingOperations.remove(settled.future);
+      settled.complete();
+    }
+  }
 
   @override
   Future<PluginStateSnapshot> readSnapshot(PluginStateScope scope) =>
@@ -281,6 +328,7 @@ final class LocalPluginSessionStateRepository
     } catch (_) {
       _unavailable();
     } finally {
+      clearBundledPluginStateMigrationCache(this);
       _pendingOperations.remove(settled.future);
       settled.complete();
     }

@@ -10,7 +10,6 @@ export function createEventScope() {
   if (!parent[registryKey]) Object.defineProperty(parent, registryKey, {value: new Map(), configurable: true});
   const registry = parent[registryKey];
   if (!registry.has(key)) {
-    if (registry.size >= 16) fail('limit');
     registry.set(key, {owners: new Set(), events: new Map(), globals: new Map(), bindings: new Map(), waiters: new Map(), receipts: new Map()});
   }
   const scope = registry.get(key), owner = {}, localBindings = new Map(), cancels = new Set();
@@ -69,7 +68,6 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
     const found = rows.find(entry => entry.owner === owner && entry.listener === listener);
     if (found && !order) return {stop: () => eventRemoveListener(type, listener)};
     if (found) remove(type, found);
-    if (!found && [...scope.events.values()].reduce((sum, entries) => sum + entries.length, 0) >= 512) fail('limit');
     const entry = found ?? {owner, listener, once, live: () => !closed};
     if (order === 'first') rows.unshift(entry); else rows.push(entry);
     scope.events.set(type, rows);
@@ -159,7 +157,6 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
     },
     initializeGlobal(name, value) {
       check(); if (!validGlobal(name)) fail('invalid');
-      if (!scope.globals.has(name) && scope.globals.size >= 128) fail('limit');
       bind(window, name, false); if (parent !== window) bind(parent, name, true);
       const entries = scope.globals.get(name) ?? [];
       const index = entries.findIndex(entry => entry.owner === owner); if (index >= 0) entries.splice(index, 1);
@@ -170,7 +167,6 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
     async waitGlobalInitialized(name, timeoutMs) {
       check(); if (!validGlobal(name) || timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) fail('invalid');
       if (current(name) === undefined && parentGlobal(name) === undefined) {
-        if ([...scope.waiters.values()].reduce((sum, rows) => sum + rows.size, 0) >= 128) fail('limit');
         await new Promise((resolve, reject) => {
           let timer, listener;
           const rows = scope.waiters.get(name) ?? new Set();

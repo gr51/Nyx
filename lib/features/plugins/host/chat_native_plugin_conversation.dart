@@ -365,7 +365,9 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
           return receipt;
         }
         checkTarget();
-        if (state.receipts.length >= 256) throw StateError('limit');
+        while (state.receipts.length >= 256) {
+          state.receipts.remove(state.receipts.keys.first);
+        }
         var committed = false;
         void didCommit({int? sessionRevision}) {
           if (sessionRevision != null) {

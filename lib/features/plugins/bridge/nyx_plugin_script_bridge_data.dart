@@ -178,7 +178,7 @@ extension _ScriptData on NyxPluginScriptBridge {
         final limit = RangeError.checkValueInInterval(
           _integer(a, 'limit') ?? 100,
           1,
-          256,
+          4096,
           'limit',
         );
         final offset = RangeError.checkNotNegative(
@@ -287,6 +287,14 @@ extension _ScriptData on NyxPluginScriptBridge {
         ];
       case 'regex.read':
         if (a.isNotEmpty) throw _failure('invalid_arguments');
+        final direct = await _host.resources.regexRules();
+        _check();
+        if (direct != null) {
+          return _encodeResourceDocument({
+            'revision': _resourceRevision(direct, 'revision'),
+            'rules': _list(direct, 'rules'),
+          });
+        }
         final selection = await _host.resources.selection();
         _check();
         if (!selection.containsKey('regexRules')) {

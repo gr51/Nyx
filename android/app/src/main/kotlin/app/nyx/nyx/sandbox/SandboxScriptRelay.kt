@@ -41,8 +41,6 @@ internal class SandboxScriptRelay(
         if (!hostLive() || url != current.page || !message.startsWith(current.promptPrefix)) return false
         return try {
             val raw = message.substring(current.promptPrefix.length)
-            rejectUnless(raw.length <= SandboxScriptProtocol.MAX_BYTES &&
-                raw.toByteArray(Charsets.UTF_8).size <= SandboxScriptProtocol.MAX_BYTES, "input_too_large")
             // 先做有界深度扫描，避免 org.json 构树前出现深递归。
             var depth = 0; var quoted = false; var escaped = false
             for (char in raw) {
@@ -50,7 +48,7 @@ internal class SandboxScriptRelay(
                     if (escaped) escaped = false else if (char == '\\') escaped = true else if (char == '"') quoted = false
                 } else when (char) {
                     '"' -> quoted = true
-                    '[', '{' -> { depth++; rejectUnless(depth <= 24) }
+                    '[', '{' -> { depth++; rejectUnless(depth <= 256) }
                     ']', '}' -> { depth--; rejectUnless(depth >= 0) }
                 }
             }
@@ -115,7 +113,6 @@ internal class SandboxScriptRelay(
             finish(lease.requestId, null, reason, reason)
             return true
         }
-        rejectUnless(++windowCount <= 1024 && pending.size < SandboxScriptProtocol.MAX_PENDING, "busy")
         val method = body.get("method") as? String ?: throw SandboxRejection("invalid_input")
         val params = body.get("params") as? JSONObject ?: throw SandboxRejection("invalid_input")
         rejectUnless(method in enabledMethods, "unavailable")
@@ -244,7 +241,6 @@ internal class SandboxScriptRelay(
         val result = when (reply.outcome) {
             app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> {
                 val raw = reply.resultJson ?: return false
-                if (raw.length > SandboxScriptProtocol.MAX_BYTES || raw.toByteArray(Charsets.UTF_8).size > SandboxScriptProtocol.MAX_BYTES) return false
                 runCatching { JSONTokener(raw).nextValue() }.getOrNull() ?: return false
             }
             else -> null

@@ -31,13 +31,13 @@ export function createScriptApi({check, fail, clone, request, readSnapshot, merg
     fail('not_found');
   };
   const normalize = (values, previous) => {
-    if (!Array.isArray(values) || values.length > 256) fail('invalid');
+    if (!Array.isArray(values)) fail('invalid');
     const old = new Map(flatten(previous).map(entry => [entry.id, entry])), ids = new Set();
     const read = (entry, folder = false) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('invalid');
       const type = entry.type ?? 'script';
       const id = entry.id ?? `helper-script-${Date.now().toString(36)}-${++sequence}`;
-      if (typeof id !== 'string' || !id || id.length > 128 || ids.has(id) || ids.size >= 256) fail('invalid');
+      if (typeof id !== 'string' || !id || ids.has(id)) fail('invalid');
       ids.add(id);
       const base = old.get(id) ?? {};
       if (type === 'folder' && !folder) {
@@ -88,7 +88,7 @@ export function createScriptApi({check, fail, clone, request, readSnapshot, merg
     },
     replaceScriptInfo(info) {
       const {type, script} = find();
-      if (typeof info !== 'string' || info.length > 65536) fail('invalid');
+      if (typeof info !== 'string') fail('invalid');
       const trees = clone(readSnapshot().scriptTrees[type]);
       const update = values => values.forEach(entry => entry.type === 'folder' ? update(entry.scripts) : entry.id === script.id ? entry.info = info : null);
       update(trees); replace(trees, {type});

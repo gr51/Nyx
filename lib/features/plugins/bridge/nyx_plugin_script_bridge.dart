@@ -51,11 +51,6 @@ final class NyxPluginScriptBridge {
     unawaited(host.revoked.then((_) => dispose()));
   }
 
-  static const _maxPending = 64;
-  static const _maxCallbacks = 128;
-  // 本地文档与快照按一次性结果返回；上限只用于挡住异常超大负载，不参与分页。
-  static const _maxBytes = 16 * 1024 * 1024;
-  static const _maxUnits = 16 * 1024 * 1024;
   final NyxPluginHostContext _host;
   final Future<bool> Function(Map<String, Object?>) _publishEvent;
   final bool Function()? _documentIsCurrent;
@@ -70,12 +65,9 @@ final class NyxPluginScriptBridge {
   final _interactionCancellation = NyxPluginCancellationToken();
   bool _disposed = false;
   int _sequence = 0;
-  int _queuedEvents = 0;
-  final _eventCapacityWaiters = <Completer<void>>[];
 
   bool get _current =>
       !_disposed && _host.isCurrent && (_documentIsCurrent?.call() ?? true);
-  int get _pending => _calls.length + _tasks.length + _callbackCalls.length;
   void _check() {
     if (!_current) throw _failure('stale_context');
     (Zone.current[_scriptTaskZone] as _ScriptTask?)?.check();
@@ -141,7 +133,6 @@ final class NyxPluginScriptBridge {
       }
       if (!current()) throw _failure('stale_context');
       args.remove('callbackLeaseId');
-      if (_pending >= _maxPending) throw _failure('pending_limit');
       call = Completer<Object?>();
       _calls.add(call);
       final active = call;
@@ -315,7 +306,6 @@ final class NyxPluginScriptBridge {
   Object _subscribe(Map<String, Object?> args, {required bool settings}) {
     final id = _string(args, 'id');
     if (_subscriptions.containsKey(id)) throw _failure('duplicate_id');
-    if (_subscriptions.length >= 128) throw _failure('subscription_limit');
     final Stream<Object?> source = settings
         ? _host.settings.changes
         : _host.events.subscribe(
@@ -399,7 +389,6 @@ final class NyxPluginScriptBridge {
   _ScriptTask _newTask(String id, {void Function()? cancel}) {
     _check();
     if (_tasks.containsKey(id)) throw _failure('duplicate_id');
-    if (_pending >= _maxPending) throw _failure('pending_limit');
     final task = _ScriptTask(cancel);
     _tasks[id] = task;
     return task;
@@ -465,25 +454,10 @@ final class NyxPluginScriptBridge {
   }) async {
     _check();
     final copy = _json(event) as Map<String, Object?>;
-    while (_queuedEvents >= 64) {
-      if (_eventCapacityWaiters.length >= 128) throw _failure('pending_limit');
-      final waiter = Completer<void>();
-      _eventCapacityWaiters.add(waiter);
-      await waiter.future;
-      _check();
-    }
     if (isPending?.call() == false) return;
-    _queuedEvents++;
-    try {
-      final delivered = await _publishEvent(copy);
-      _check();
-      if (!delivered) throw _failure('transport_unavailable');
-    } finally {
-      _queuedEvents--;
-      if (_eventCapacityWaiters.isNotEmpty) {
-        _eventCapacityWaiters.removeAt(0).complete();
-      }
-    }
+    final delivered = await _publishEvent(copy);
+    _check();
+    if (!delivered) throw _failure('transport_unavailable');
   }
 
   void _sendQuiet(Map<String, Object?> event) {
@@ -493,7 +467,6 @@ final class NyxPluginScriptBridge {
   void _claimCallback(String id) {
     _check();
     if (_callbacks.contains(id)) throw _failure('duplicate_id');
-    if (_callbacks.length >= _maxCallbacks) throw _failure('callback_limit');
     _callbacks.add(id);
   }
 
@@ -507,7 +480,6 @@ final class NyxPluginScriptBridge {
   }) async {
     _check();
     if (!_callbacks.contains(callbackId)) throw _failure('callback_revoked');
-    if (_pending >= _maxPending) throw _failure('pending_limit');
     final id = 'native-${++_sequence}';
     final pending = _ScriptCallbackCall(
       callbackId,
@@ -646,10 +618,6 @@ final class NyxPluginScriptBridge {
     _disposed = true;
     _interactionCancellation.cancel();
     final error = _failure('stale_context');
-    for (final waiter in _eventCapacityWaiters) {
-      waiter.completeError(error);
-    }
-    _eventCapacityWaiters.clear();
     for (final call in _calls) {
       if (!call.isCompleted) call.completeError(error);
     }
@@ -849,9 +817,8 @@ Map<String, Object?> _errorJson(Object error) {
 }
 
 Object? _json(Object? value, {bool input = false}) {
-  int nodes = 0;
   Object? copy(Object? v, int depth) {
-    if (++nodes > 262144 || depth > 48) {
+    if (depth > 256) {
       throw _failure(input ? 'invalid_arguments' : 'response_too_large');
     }
     if (v == null || v is bool || v is String || v is int) return v;
@@ -866,13 +833,7 @@ Object? _json(Object? value, {bool input = false}) {
     throw _failure('invalid_arguments');
   }
 
-  final result = copy(value, 0);
-  final encoded = jsonEncode(result);
-  if (encoded.length > NyxPluginScriptBridge._maxUnits ||
-      utf8.encode(encoded).length > NyxPluginScriptBridge._maxBytes) {
-    throw _failure(input ? 'invalid_arguments' : 'response_too_large');
-  }
-  return result;
+  return copy(value, 0);
 }
 
 Map<String, Object?> _map(Object? v) {

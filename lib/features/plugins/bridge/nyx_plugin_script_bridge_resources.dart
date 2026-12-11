@@ -79,11 +79,9 @@ extension _ScriptResources on NyxPluginScriptBridge {
           throw _failure('invalid_arguments');
         }
         final ids = rawIds.cast<String>();
-        final documents = await Future.wait([
-          for (final id in ids) resources.get(kind, id, scope: scope),
-        ]);
+        final documents = await resources.getMany(kind, ids, scope: scope);
         _check();
-        return _encodeResourceDocument({
+        return _encodeResourceDocumentAsync({
           'items': [for (final document in documents) document?.toJson()],
         });
       case 'resources.create':

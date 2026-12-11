@@ -18,8 +18,6 @@ internal data class SandboxDocument(
 
 internal fun compatibilityDocuments(raw: Any?): List<SandboxDocument> {
     val frames = raw as? List<*> ?: throw SandboxRejection("invalid_input")
-    rejectUnless(frames.size <= 16, "input_too_large")
-    var bytes = 0L
     val ids = mutableSetOf<String>()
     return frames.map { entry ->
         val frame = entry as? Map<*, *> ?: throw SandboxRejection("invalid_input")
@@ -28,21 +26,15 @@ internal fun compatibilityDocuments(raw: Any?): List<SandboxDocument> {
         val html = frame["document"] as? String ?: throw SandboxRejection("invalid_input")
         val selection = compatibilityInteger(frame["selection"] ?: 0, 0)
         val variables = frame["variables"] as? String ?: "{}"
-        rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id) && selection <= 1023)
-        rejectUnless(html.length <= MAX_DOCUMENT_BATCH_BYTES && variables.length <= MAX_VARIABLE_BYTES, "input_too_large")
-        val htmlSize = html.toByteArray(Charsets.UTF_8).size
-        val variableSize = variables.toByteArray(Charsets.UTF_8).size
-        bytes += htmlSize + variableSize
-        rejectUnless(bytes <= MAX_DOCUMENT_BATCH_BYTES && variableSize <= MAX_VARIABLE_BYTES, "input_too_large")
+        rejectUnless(SandboxResources.identifier.matches(id) && ids.add(id))
         val trimmed = html.trim()
         rejectUnless(completeStart.containsMatchIn(trimmed) && compatibilityDocumentEnd.containsMatchIn(trimmed) &&
             bodyOrHead.containsMatchIn(trimmed))
         val tables = try { JSONObject(variables) } catch (_: Exception) {
             throw SandboxRejection("invalid_input")
         }
-        var nodes = 0
         fun check(value: Any?, depth: Int) {
-            rejectUnless(depth <= 64 && ++nodes <= 262144, "input_too_large")
+            rejectUnless(depth <= 256, "input_too_large")
             when (value) {
                 is JSONObject -> value.keys().forEach { check(value.get(it), depth + 1) }
                 is JSONArray -> for (index in 0 until value.length()) check(value.get(index), depth + 1)
@@ -65,8 +57,6 @@ internal fun compatibilityInteger(value: Any?, minimum: Long): Long {
     return (value as Number).toLong().also { rejectUnless(it in minimum..9007199254740991L) }
 }
 
-private const val MAX_DOCUMENT_BATCH_BYTES = 8 * 1024 * 1024
-private const val MAX_VARIABLE_BYTES = 64 * 1024
 // 标签属性里的 > 不结束起始标签，桥不能插进作者的引号属性中。
 private val completeStart = Regex("""^(?:<!doctype\s+html\b[^>]*>\s*)?<html(?=[\t\n\r\u000C />])(?:[^<>"']++|"[^"]*"|'[^']*')*+>""", RegexOption.IGNORE_CASE)
 internal val compatibilityDocumentEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)

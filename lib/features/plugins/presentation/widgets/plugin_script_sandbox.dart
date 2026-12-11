@@ -97,8 +97,10 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       if (!mounted || !identical(widget.registry, registry)) return;
       if (kDebugMode) debugPrint('[NyxPluginSandbox] registry change current=${widget.isCurrent()} conn=${_connection?.isCurrent}');
       if (!widget.isCurrent()) {
-        _release();
-        setState(() {});
+        if (_connection != null || _surface != null || _staticBatch != null) {
+          _release();
+          setState(() {});
+        }
       } else if (_connection?.isCurrent != true) {
         setState(_prepare);
       }
@@ -127,10 +129,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         oldWidget.protocol != widget.protocol ||
         oldWidget.staticMode != widget.staticMode ||
         !identical(oldWidget.document, widget.document) ||
-        !mapEquals(
-          oldWidget.conversationMessageIds,
-          widget.conversationMessageIds,
-        ) ||
+        (widget.staticMode &&
+            !mapEquals(
+              oldWidget.conversationMessageIds,
+              widget.conversationMessageIds,
+            )) ||
         !identical(oldWidget.conversationAssets, widget.conversationAssets) ||
         !identical(oldWidget.conversationScripts, widget.conversationScripts) ||
         !_current) {
@@ -162,6 +165,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   }
 
   void _release() {
+    if (_connection == null && _surface == null && _staticBatch == null) return;
     if (kDebugMode) debugPrint('[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}');
     _epoch++;
     _cancelStaticBatch();

@@ -843,6 +843,9 @@ final class LocalCharacterRepository
     }
   }
 
+  static final _blueprintCache =
+      <String, ({int modifiedMicros, int size, NyxCardNativeBlueprint? value})>{};
+
   @override
   Future<NyxCardNativeBlueprint?> loadNativeBlueprint(
     String characterId,
@@ -850,11 +853,49 @@ final class LocalCharacterRepository
     if (!_validId(characterId)) return null;
     try {
       return await _exclusive(characterId, (directory) async {
+        final cacheKey = directory.path;
         if (await _type(directory) != FileSystemEntityType.directory ||
             (await _removalState(directory))?.single == 49) {
+          _blueprintCache.remove(cacheKey);
           return null;
         }
-        final source = await _storage(directory).read();
+        final storage = _storage(directory);
+        final file = _document(directory);
+        FileStat? stat;
+        try {
+          stat = await file.stat();
+        } on Object {
+          stat = null;
+        }
+        if (stat != null && stat.type == FileSystemEntityType.file) {
+          final cached = _blueprintCache[cacheKey];
+          final modifiedMicros = stat.modified.microsecondsSinceEpoch;
+          if (cached != null &&
+              cached.modifiedMicros == modifiedMicros &&
+              cached.size == stat.size) {
+            return cached.value;
+          }
+          final source = await storage.read();
+          if (source == null) {
+            _blueprintCache.remove(cacheKey);
+            return null;
+          }
+          final envelope = decodeNyxCardDocument(source);
+          final value = envelope is NyxCardDocumentSuccess
+              ? decodeNyxCardNativeBlueprint(envelope)
+              : null;
+          if (_blueprintCache.length >= 64) {
+            _blueprintCache.remove(_blueprintCache.keys.first);
+          }
+          _blueprintCache[cacheKey] = (
+            modifiedMicros: modifiedMicros,
+            size: stat.size,
+            value: value,
+          );
+          return value;
+        }
+        _blueprintCache.remove(cacheKey);
+        final source = await storage.read();
         if (source == null) return null;
         final envelope = decodeNyxCardDocument(source);
         if (envelope is! NyxCardDocumentSuccess) return null;

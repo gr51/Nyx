@@ -17,8 +17,12 @@ internal fun compatibilityScriptDocument(
     fun script(source: String) = "<script>" +
         source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
     val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    // 数据使用解析阻塞的独立资源；前导、初始化数据与桥依次完成后才解析作者脚本。
-    val prefix = injectedClassicScript(prelude) + "<script src='$initialDataUrl'></script>" +
+    // 数据优先复用同源父页已解析的 __nyxSandboxInitialData，未就绪时再回退到本帧独立解析阻塞脚本。
+    val dataLoader = "(()=>{if(window.__nyxSandboxInitialData!==undefined)return;" +
+        "try{if(window.parent&&window.parent!==window&&window.parent.__nyxSandboxInitialData!==undefined){" +
+        "Object.defineProperty(window,'__nyxSandboxInitialData',{value:window.parent.__nyxSandboxInitialData,writable:false,configurable:false});return;}}catch(_){}" +
+        "document.write('<script src='+${compatibilityHtmlString(initialDataUrl)}+'><'+'/script>');})()"
+    val prefix = injectedClassicScript(prelude) + script(dataLoader) +
         injectedClassicScript(bridgeScript) + link
     // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
     val html = document.html.trim()
@@ -29,7 +33,7 @@ internal fun compatibilityScriptDocument(
     val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
     if (offlineLibraries.isEmpty()) return content
 
-    // 先在同一个沙箱文档加载审核过的 ESM，再把原文交还 HTML 解析器。
+    // 先在同一个沙箱文档加载审核过的 ESM（优先复用同源父页预载模块与 initialData），再把原文交还 HTML 解析器。
     // 保留作者脚本的解析顺序及 document.write 语义，不改写作者标签或库字节。
     val preload = """
 (() => {
@@ -37,13 +41,20 @@ internal fun compatibilityScriptDocument(
   const libraries = JSON.parse(${compatibilityHtmlString(JSONObject(offlineLibraries).toString())});
   const loaded = Object.create(null);
   let finished = false;
-  const finish = () => {
+  const finish = (shared) => {
     if (finished) return;
     finished = true;
     clearTimeout(deadline);
     window.removeEventListener('pagehide', cancel);
+    try {
+      if (window.parent && window.parent !== window && window.parent.__nyxSandboxInitialData !== undefined) {
+        Object.defineProperty(window, '__nyxSandboxInitialData', {
+          value: window.parent.__nyxSandboxInitialData, writable: false, configurable: false,
+        });
+      }
+    } catch (_) {}
     Object.defineProperty(window, '__nyxPreloadedOfflineModules', {
-      value: Object.freeze(loaded), configurable: true,
+      value: shared || Object.freeze(loaded), configurable: true,
     });
     document.open();
     document.write(${compatibilityHtmlString(content)});
@@ -53,14 +64,50 @@ internal fun compatibilityScriptDocument(
     finished = true;
     clearTimeout(deadline);
   };
-  const deadline = setTimeout(finish, 5000);
+  const deadline = setTimeout(() => finish(null), 5000);
   window.addEventListener('pagehide', cancel, {once: true});
-  Promise.all(Object.entries(libraries).map(async ([name, url]) => {
+  const waitInitialData = async () => {
     try {
-      const module = await import(url);
-      if (!finished) loaded[name] = module;
-    } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
-  })).then(() => { if (!finished) setTimeout(finish, 0); });
+      if (window.parent && window.parent !== window && window.parent.__nyxHostInitialDataReady) {
+        await Promise.race([
+          window.parent.__nyxHostInitialDataReady,
+          new Promise(r => setTimeout(r, 4000)),
+        ]);
+      }
+    } catch (_) {}
+  };
+  const loadLibs = async () => {
+    let shared = null;
+    try {
+      if (window.parent && window.parent !== window && window.parent.__nyxHostOfflineModulesReady) {
+        shared = await Promise.race([
+          window.parent.__nyxHostOfflineModulesReady,
+          new Promise(r => setTimeout(() => r(null), 4000)),
+        ]);
+      }
+    } catch (_) {}
+    // jQuery 依赖当前帧的 window/document，始终在本帧独立加载；其余无状态库复用父页已解析模块。
+    const missing = [];
+    for (const [name, url] of Object.entries(libraries)) {
+      if (name !== '$' && name !== 'jQuery' && shared && shared[name] !== undefined) {
+        loaded[name] = shared[name];
+      } else {
+        missing.push([name, url]);
+      }
+    }
+    if (missing.length > 0) {
+      await Promise.all(missing.map(async ([name, url]) => {
+        try {
+          const module = await import(url);
+          if (!finished) loaded[name] = module;
+        } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
+      }));
+    }
+    return null;
+  };
+  Promise.all([waitInitialData(), loadLibs()]).then(([, shared]) => {
+    if (!finished) setTimeout(() => finish(shared), 0);
+  });
 })();
 """.trimIndent()
     return "<!doctype html><meta charset='utf-8'>" + script(preload)
@@ -192,7 +239,7 @@ internal fun compatibilityScriptPrelude(
   };
   const bridge = {closeTransport: close, request(method, params = {}, options) {
     if (closed) return Promise.reject(error('unavailable'));
-    if (pending.size >= 16 || sequence >= Number.MAX_SAFE_INTEGER) return Promise.reject(error('busy'));
+    if (sequence >= Number.MAX_SAFE_INTEGER) return Promise.reject(error('busy'));
     const signal = options?.signal;
     if (signal && (typeof signal.addEventListener !== 'function' ||
         typeof signal.removeEventListener !== 'function')) return Promise.reject(error('invalid'));
@@ -202,7 +249,6 @@ internal fun compatibilityScriptPrelude(
     let clean;
     try {
       const json = JSON.stringify(params);
-      if (json.length > 262144 || new TextEncoder().encode(json).length > 262144) throw 0;
       clean = JSON.parse(json);
     } catch (_) { return Promise.reject(error('invalid')); }
     const requestId = ++sequence;

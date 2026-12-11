@@ -1,6 +1,5 @@
 // 定义局部插件的文本生成提案和只属于当前渲染实例的取消与回流接口。
 const localPluginGenerationCapability = 'chat.generate';
-const localPluginGenerationOutputLimit = 1024 * 1024;
 
 typedef PluginPrompt = ({String role, String content});
 
@@ -21,9 +20,6 @@ final class PluginGenerationRequest {
 final class PluginGenerationSpec {
   const PluginGenerationSpec._(this.userInput, this.rawPrompts, this.stream);
 
-  static const _inputLimit = 8192;
-  static const _promptLimit = 16;
-
   final String userInput;
   final List<PluginPrompt>? rawPrompts;
   final bool stream;
@@ -36,7 +32,7 @@ final class PluginGenerationSpec {
     }
     final input = value['user_input'];
     if (value.containsKey('user_input') &&
-        (input is! String || input.length > _inputLimit || input.contains('\u0000'))) {
+        (input is! String || input.contains('\u0000'))) {
       throw invalid;
     }
     final stream = value['should_stream'];
@@ -46,12 +42,11 @@ final class PluginGenerationSpec {
       return PluginGenerationSpec._(userText.trim(), null, stream == true);
     }
     final ordered = value['ordered_prompts'];
-    if (ordered is! List || ordered.isEmpty || ordered.length > _promptLimit) {
+    if (ordered is! List || ordered.isEmpty) {
       throw invalid;
     }
     final messages = <PluginPrompt>[];
     var usedInput = false;
-    var size = 0;
     for (final item in ordered) {
       final String role;
       final String content;
@@ -71,8 +66,6 @@ final class PluginGenerationSpec {
           content.trim().isEmpty || content.contains('\u0000')) {
         throw invalid;
       }
-      size += content.length;
-      if (size > _inputLimit) throw invalid;
       messages.add((role: role, content: content));
     }
     if (input != null && !usedInput) throw invalid;

@@ -49,7 +49,6 @@ export function createNyxSdk(transport, legacyGeneration) {
   const wireRaw = (operation, args = {}, control = false, beforeSend, allowClosing = false) => new Promise((resolve, reject) => {
     if (closed || (closing && !allowClosing)) { reject(makeError('stale_context')); return; }
     const queue = control ? controlQueue : normalQueue;
-    if (queue.length >= 128) { reject(makeError('pending_limit')); return; }
     queue.push({operation, args, resolve, reject, beforeSend, allowClosing}); drain();
   });
   const readTransferFallback = async (token, length) => {
@@ -206,17 +205,11 @@ export function createNyxSdk(transport, legacyGeneration) {
 
   // 在 WebView 序列化前检查并冻结沙箱回执，避免非法值被隐式转换。
   const copySandboxResult = value => {
-    let nodes = 0;
-    let units = 0;
     const invalid = () => { throw makeError('invalid_response'); };
-    const countText = text => {
-      units += text.length;
-      if (units > 65536) invalid();
-    };
     const copy = (item, depth) => {
-      if (++nodes > 8192 || depth > 32) invalid();
+      if (depth > 256) invalid();
       if (item === null || typeof item === 'boolean') return item;
-      if (typeof item === 'string') { countText(item); return item; }
+      if (typeof item === 'string') return item;
       if (typeof item === 'number') {
         if (!Number.isFinite(item) || (Number.isInteger(item) && !Number.isSafeInteger(item))) invalid();
         return item;
@@ -229,7 +222,6 @@ export function createNyxSdk(transport, legacyGeneration) {
       if (item && typeof item === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(item))) {
         const result = Object.create(null);
         for (const key of Object.keys(item)) {
-          countText(key);
           result[key] = copy(item[key], depth + 1);
         }
         return result;
@@ -335,7 +327,6 @@ export function createNyxSdk(transport, legacyGeneration) {
   const startTask = (operation, argumentsValue = {}, taskId = fresh('task'), options = {}) => {
     check();
     if (tasks.has(taskId)) return Promise.reject(makeError('duplicate_id'));
-    if (tasks.size >= 48) return Promise.reject(makeError('pending_limit'));
     let resolve, reject;
     const result = new Promise((yes, no) => { resolve = yes; reject = no; });
     result.catch(() => {});
@@ -382,7 +373,6 @@ export function createNyxSdk(transport, legacyGeneration) {
   const registerCallback = (callback, prefix = 'callback') => {
     check();
     if (typeof callback !== 'function') throw makeError('invalid_arguments');
-    if (callbacks.size >= 128) throw makeError('callback_limit');
     const id = fresh(prefix);
     callbacks.set(id, callback);
     return id;
@@ -392,7 +382,6 @@ export function createNyxSdk(transport, legacyGeneration) {
     check();
     const id = args.id || fresh('subscription');
     if (subscriptions.has(id)) return Promise.reject(makeError('duplicate_id'));
-    if (subscriptions.size >= 128) return Promise.reject(makeError('subscription_limit'));
     subscriptions.set(id, handler || (() => {}));
     return call(operation, {...args, id}).then(() => () => {
       subscriptions.delete(id);
@@ -550,7 +539,6 @@ export function createNyxSdk(transport, legacyGeneration) {
     const notify = () => { const resolve = wake; wake = null; if (resolve) resolve(); };
     const receive = delta => {
       if (typeof handler === 'function') { handler(delta); return; }
-      if (chunks.length >= 128 || units + delta.length > 1048576) throw makeError('consumer_too_slow');
       chunks.push(delta); units += delta.length; notify();
     };
     const done = startTask(operation, {request}, taskId, {onDelta: receive, onReasoning});

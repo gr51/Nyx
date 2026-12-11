@@ -99,7 +99,7 @@ internal val compatibilityScriptHost = """
     if (!slot.background && data.kind === 'reload') { requestFrameReload(slot); return; }
     if (slot.background && ['height', 'ready', 'diagnostic'].includes(data.kind)) return;
     if (data.kind === 'height') {
-      if (!Number.isFinite(data.height) || data.height < 1 || data.height > 32768) return;
+      if (!Number.isFinite(data.height) || data.height < 1) return;
       const height = Math.ceil(data.height);
       const interactive = data.interactiveScroll === true;
       if (slot.interactiveScroll !== interactive) { slot.interactiveScroll = interactive; dirty = true; }
@@ -138,14 +138,13 @@ internal val compatibilityScriptHost = """
     if (data.requestId <= (scriptChildHighWater.get(event.source) || 0)) { reject('stale'); return; }
     scriptChildHighWater.set(event.source, data.requestId);
     const now = scriptNow(); if (now - scriptWindow >= 1000) { scriptWindow = now; scriptCount = 0; }
-    if (scriptPending.size >= 16 || ++scriptCount > 1024 || scriptSequence >= Number.MAX_SAFE_INTEGER) { reject('busy'); return; }
+    if (scriptSequence >= Number.MAX_SAFE_INTEGER) { reject('busy'); return; }
     const requestId = ++scriptSequence;
     let encoded;
     try {
       encoded = JSON.stringify({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
         id: slot.id, documentUrl: slot.url, revision: slot.background ? slot.revision : revision,
         mount: slot.mount, requestId, method: data.method, params: data.params});
-      if (encoded.length > 16 * 1024 * 1024 || new TextEncoder().encode(encoded).length > 16 * 1024 * 1024) throw 0;
     } catch (_) { reject('invalid'); return; }
     const expiresAt = now + scriptTimeoutMs;
     const timer = setTimeout(() => {

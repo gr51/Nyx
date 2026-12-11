@@ -17,6 +17,11 @@ abstract interface class NyxPluginResourceSelectionPorts {
   });
 }
 
+/// 可选独立正则读取端口，避免 `resources.selection()` 附带全量正则正文。
+abstract interface class NyxPluginRegexSelectionPorts {
+  Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access);
+}
+
 extension NyxPluginResourceSelectionApi on NyxPluginResources {
   Future<Map<String, Object?>> selection() {
     _requireSelection('resources.read');
@@ -24,6 +29,18 @@ extension NyxPluginResourceSelectionApi on NyxPluginResources {
     return _access._call(
       () async => _resourceMap(await ports.readResourceSelection(_access)),
     );
+  }
+
+  Future<Map<String, Object?>?> regexRules() {
+    _requireSelection('resources.read');
+    final ports = _ports;
+    if (ports is NyxPluginRegexSelectionPorts) {
+      final regexPorts = ports as NyxPluginRegexSelectionPorts;
+      return _access._call(
+        () async => _resourceMap(await regexPorts.readRegexRules(_access)),
+      );
+    }
+    return Future<Map<String, Object?>?>.value(null);
   }
 
   Future<void> setSelection(

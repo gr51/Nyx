@@ -47,13 +47,28 @@ async function replaceScripts(context, envelope, method, args) {
 }
 export async function preloadHelper(nyx, isCurrent = () => true, presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments(), resourceDocCache = new Map()) {
   const check = () => { if (!isCurrent()) fail('stale_context'); };
+  const inflightDocs = new Map();
+  const rawDocument = async (operation, args = {}) => {
+    check(); const value = await nyx.call(operation, args); check();
+    if (value instanceof Uint8Array || Array.isArray(value)) {
+      try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); } catch (_) { fail('invalid_response'); }
+    }
+    return value;
+  };
+  const dedupedOps = new Set(['resources.selection', 'resources.currentPreset']);
   const context = {check, resourceDocCache, call: async (operation, args = {}) => { check(); const value = await nyx.call(operation, args); check(); return value; },
     document: async (operation, args = {}) => {
-      check(); const value = await nyx.call(operation, args); check();
-      if (value instanceof Uint8Array || Array.isArray(value)) {
-        try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); } catch (_) { fail('invalid_response'); }
+      if (dedupedOps.has(operation) && Object.keys(args).length === 0) {
+        let task = inflightDocs.get(operation);
+        if (!task) {
+          task = rawDocument(operation, args).finally(() => {
+            if (inflightDocs.get(operation) === task) inflightDocs.delete(operation);
+          });
+          inflightDocs.set(operation, task);
+        }
+        return await task;
       }
-      return value;
+      return rawDocument(operation, args);
     }};
   context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
   context.characterExtensions = idOrName => characterDocuments.read(context, idOrName, extensionDocumentFields);
@@ -321,7 +336,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         return null;
       case 'resources.replaceCollection': {
         keys(args, ['kind', 'scope', 'items', 'expectedCatalogRevision']);
-        if (args.kind !== 'regex' || args.scope !== 'global' || !Array.isArray(args.items) || args.items.length > 128) fail('invalid');
+        if (args.kind !== 'regex' || args.scope !== 'global' || !Array.isArray(args.items)) fail('invalid');
         for (const item of args.items) object(item);
         invalidateReadCaches();
         return document('resources.replaceCollection', {kind: 'regex', scope: 'global',

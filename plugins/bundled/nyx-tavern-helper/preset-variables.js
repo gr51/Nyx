@@ -22,15 +22,10 @@ async function digestText(value) {
 export const digest = value => digestText(canonicalJson(value));
 export function variableValues(values) {
   object(values);
-  let nodes = 0;
   const active = new Set();
   const copy = (value, depth) => {
-    if (++nodes > 8192 || depth > 16) fail('limit');
-    if (value === null || typeof value === 'boolean') return value;
-    if (typeof value === 'string') {
-      if (value.length > 65536) fail('limit');
-      return value;
-    }
+    if (depth > 256) fail('limit');
+    if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
     if (typeof value === 'number') {
       if (!Number.isFinite(value)) fail('invalid');
       return value;
@@ -39,24 +34,19 @@ export function variableValues(values) {
     active.add(value);
     try {
       if (Array.isArray(value)) {
-        if (value.length > 1024) fail('limit');
         return value.map(item => copy(item, depth + 1));
       }
       if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail('invalid');
       const names = Object.keys(value).sort();
-      if (names.length > 1024) fail('limit');
       const result = {};
       for (const key of names) {
-        if (key.length > 256) fail('limit');
         if (!key || ['__proto__', 'prototype', 'constructor'].includes(key) || /[\x00-\x1f\x7f]/.test(key)) fail('invalid');
         result[key] = copy(value[key], depth + 1);
       }
       return result;
     } finally { active.delete(value); }
   };
-  const result = copy(values, 0);
-  if (documentBytes(result).length > 256 * 1024) fail('limit');
-  return result;
+  return copy(values, 0);
 }
 function presetIdentity(document) {
   object(document);

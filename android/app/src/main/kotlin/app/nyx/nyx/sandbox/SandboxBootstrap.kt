@@ -25,6 +25,32 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   'use strict';
   if (window !== window.top) return;
   const initial = JSON.parse(${sandboxQuote(configuration.toString())});
+  // 父页提前一次性解析 initialData 与离线库，同源子帧直接复用内存对象，避免 N 帧重复解析数 MB 数据与 ESM 模块。
+  if (initial.scriptsEnabled && typeof initial.hostInitialDataUrl === 'string') {
+    const initialDataReady = new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = initial.hostInitialDataUrl;
+      s.onload = () => resolve(window.__nyxSandboxInitialData !== undefined);
+      s.onerror = () => resolve(false);
+      (document.head || document.documentElement).appendChild(s);
+    });
+    Object.defineProperty(window, '__nyxHostInitialDataReady', {value: initialDataReady, configurable: true});
+  }
+  if (initial.scriptsEnabled && initial.offlineLibraries && typeof initial.offlineLibraries === 'object') {
+    const entries = Object.entries(initial.offlineLibraries).filter(([name]) => name !== '$' && name !== 'jQuery');
+    if (entries.length > 0) {
+      const libsReady = Promise.all(entries.map(async ([name, url]) => {
+        try { return [name, await import(url)]; } catch (_) { return null; }
+      })).then(pairs => {
+        const loaded = Object.create(null);
+        for (const pair of pairs) { if (pair) loaded[pair[0]] = pair[1]; }
+        Object.freeze(loaded);
+        Object.defineProperty(window, '__nyxHostOfflineModules', {value: loaded, configurable: true});
+        return loaded;
+      });
+      Object.defineProperty(window, '__nyxHostOfflineModulesReady', {value: libsReady, configurable: true});
+    }
+  }
   const root = document.getElementById('frames'), slots = new Map();
   // 兼容外壳固定 #nyx-root；作者脚本运行期插入顶层的节点在换卡或关闭时按此根清理，不重载宿主页。
   const shellRoot = document.getElementById('nyx-root') || root;
@@ -54,7 +80,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
         !['host.ready', 'script.request', 'script.cancel'].includes(method) ||
         typeof requestId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,95}$/.test(requestId) ||
         !params || typeof params !== 'object' || Array.isArray(params) ||
-        nativeReplies.has(requestId) || (typeof onReply === 'function' && nativeReplies.size >= 32)) return false;
+        nativeReplies.has(requestId) || (typeof onReply === 'function' && nativeReplies.size >= 128)) return false;
     let raw;
     try {
       const nested = JSON.stringify(params);
@@ -240,8 +266,31 @@ ${compatibilityScriptHost}
     const nextDockHeight = dockItems.length
       ? Math.ceil(Math.max(...dockItems.map(item => item.rect.height))) + 16
       : 0;
-    if (nextDockHeight !== floatingDockHeight) {
-      floatingDockHeight = nextDockHeight;
+    let flowDockHeight = 0;
+    if (contentBottom <= 0) {
+      const measureFlow = node => {
+        if (!node || node === root || overlayFrames.has(node) || node.getAttribute?.('aria-hidden') === 'true') return;
+        const style = getComputedStyle(node);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed') return;
+        if (style.display === 'contents') {
+          for (const child of Array.from(node.children || [])) measureFlow(child);
+          return;
+        }
+        const rect = node.getBoundingClientRect();
+        const h = Math.max(rect.height, node.scrollHeight || 0);
+        if (h > 2) flowDockHeight = Math.max(flowDockHeight, Math.ceil(Math.max(rect.bottom, h)) + 8);
+      };
+      for (const topNode of topLevelNodes()) {
+        if (shellNodes.has(topNode) || topNode === shellRoot || topNode.contains(shellRoot)) continue;
+        measureFlow(topNode);
+      }
+      if (shellRoot && shellRoot !== root) {
+        for (const child of Array.from(shellRoot.children || [])) measureFlow(child);
+      }
+    }
+    const combinedDockHeight = Math.max(nextDockHeight, flowDockHeight);
+    if (combinedDockHeight !== floatingDockHeight) {
+      floatingDockHeight = combinedDockHeight;
       dirty = true;
     }
     if (!nextDockHeight) return;
@@ -277,14 +326,16 @@ ${compatibilityScriptHost}
   };
   const fitSurfaceOverlays = bounds => {
     if (!scriptsEnabled) return;
-    if (!bounds || !Number.isFinite(bounds.width) || bounds.width <= 0 ||
-        !Number.isFinite(bounds.top) || !Number.isFinite(bounds.height) || bounds.height <= 0) {
-      fitFloatingControls();
-      return;
+    const collapsed = !bounds || !Number.isFinite(bounds.width) || bounds.width <= 0 ||
+      !Number.isFinite(bounds.top) || !Number.isFinite(bounds.height) || bounds.height <= 0;
+    const ratio = !collapsed ? innerWidth / bounds.width : 1;
+    const top = !collapsed ? Math.max(0, bounds.top * ratio) : 0;
+    const height = !collapsed
+      ? Math.max(1, bounds.height * ratio)
+      : Math.max(viewport, screen.availHeight || 0, 640);
+    if (!collapsed) {
+      visibleTop = top; visibleHeight = height;
     }
-    const ratio = innerWidth / bounds.width;
-    const top = Math.max(0, bounds.top * ratio), height = Math.max(1, bounds.height * ratio);
-    visibleTop = top; visibleHeight = height;
     const set = (node, name, value) => {
       if (node.style.getPropertyValue(name) !== value)
         node.style.setProperty(name, value, 'important');
@@ -315,11 +366,19 @@ ${compatibilityScriptHost}
     for (const node of candidates) {
       const style = getComputedStyle(node), rect = node.getBoundingClientRect();
       if (style.display === 'none' || style.visibility === 'hidden' || style.position !== 'fixed' ||
-          parseFloat(style.opacity) <= 0.01 || style.pointerEvents === 'none' ||
-          !rect.width || !rect.height) continue;
-      if (!overlayFrames.has(node) && (rect.width < innerWidth * 0.6 || rect.height < height * 0.6)) continue;
+          parseFloat(style.opacity) <= 0.01 || style.pointerEvents === 'none') continue;
+      const collapsedOverlay = collapsed && (
+        rect.width >= innerWidth * 0.6 ||
+        (style.left === '0px' && style.right === '0px') ||
+        (style.top === '0px' && style.bottom === '0px')
+      );
+      if (!collapsedOverlay) {
+        if (!rect.width || !rect.height) continue;
+        if (!overlayFrames.has(node) && (rect.width < innerWidth * 0.6 || rect.height < height * 0.6)) continue;
+      }
       overlayFrames.add(node);
       nextOverlayOpen = true;
+      if (collapsed) continue;
       // 平台视图随聊天列表裁剪；作者挂到父页的全屏弹层只使用屏幕上真正可见的片段。
       set(node, 'top', top + 'px'); set(node, 'bottom', 'auto');
       set(node, 'height', height + 'px'); set(node, 'max-height', height + 'px');
@@ -727,7 +786,7 @@ ${compatibilityBackgroundHost}
             typeof args.id !== 'string' ||
             typeof args.documentUrl !== 'string' || typeof args.eventId !== 'string' ||
             typeof args.event !== 'string' || typeof args.listenerId !== 'string' ||
-            !Array.isArray(args.args) || args.args.length > 64) return false;
+            !Array.isArray(args.args)) return false;
         if (args.eventId.length < 1 || args.eventId.length > 128 ||
             args.event.length < 1 || args.event.length > 128 ||
             args.listenerId.length < 1 || args.listenerId.length > 128) return false;
@@ -736,7 +795,6 @@ ${compatibilityBackgroundHost}
             slot.url !== args.documentUrl || !Number.isSafeInteger(args.mount) || args.mount !== slot.mount) return false;
         let encoded;
         try { encoded = JSON.stringify(args.args); } catch (_) { return false; }
-        if (new TextEncoder().encode(encoded).length > 65536) return false;
         scriptPost(slot, {kind: 'hostEvent', eventId: args.eventId, event: args.event,
           listenerId: args.listenerId, args: JSON.parse(encoded)});
         return true;

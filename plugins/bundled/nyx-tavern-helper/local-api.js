@@ -102,12 +102,11 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
         if (typeof result !== 'string') fail('invalid');
         return result;
       });
-      if (output.length > 16 * 1024 * 1024) fail('limit');
     }
     return output;
   }
   const macroKey = regex => {
-    if (!(regex instanceof RegExp) || regex.source.length > 8192) fail('invalid');
+    if (!(regex instanceof RegExp)) fail('invalid');
     return `${regex.source}\0${regex.flags}`;
   };
   const flattenScripts = (trees, inherited = true, out = []) => {
@@ -125,11 +124,11 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
   };
   const currentScript = () => scripts().find(item => item.id === script()) ?? fail('not_found');
   const buttons = value => {
-    if (!Array.isArray(value) || value.length > 64) fail('invalid');
+    if (!Array.isArray(value)) fail('invalid');
     const names = new Set();
     return value.map(item => {
       record(item);
-      if (typeof item.name !== 'string' || !item.name.trim() || item.name.length > 256 ||
+      if (typeof item.name !== 'string' || !item.name.trim() ||
           typeof item.visible !== 'boolean' || names.has(item.name)) fail('invalid');
       names.add(item.name); return {name: item.name, visible: item.visible};
     });
@@ -232,12 +231,10 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     if (typeof content === 'string') bytes = new TextEncoder().encode(content);
     else if (content instanceof Uint8Array) bytes = new Uint8Array(content);
     else if (typeof Blob !== 'undefined' && content instanceof Blob) {
-      if (content.size > 16 * 1024 * 1024) fail('limit');
       contentType = content.type;
       bytes = new Uint8Array(await content.arrayBuffer()); check();
     } else fail('invalid');
     if (!bytes.length) fail('invalid');
-    if (bytes.length > 16 * 1024 * 1024) fail('limit');
     const mimeType = option.mimeType ?? (contentType || defaultMime[kind]);
     if (typeof mimeType !== 'string' || !mimeType || mimeType.length > 128 || /[\x00-\x1f\x7f]/.test(mimeType)) fail('invalid');
     if (typeof refreshResources !== 'function') fail('unavailable');
@@ -281,7 +278,6 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     registerMacroLike(regex, replace) {
       check(); if (typeof replace !== 'function') fail('invalid');
       const key = macroKey(regex);
-      if (!macros.has(key) && macros.size >= 128) fail('limit');
       macros.set(key, {regex, replace});
       return {unregister() { if (macros.get(key)?.replace === replace) macros.delete(key); }};
     },
@@ -309,17 +305,17 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     getAudioList(type) { return clone(audioType(type).list); },
     replaceAudioList(type, values) {
       const state = audioType(type);
-      if (!Array.isArray(values) || values.length > 256) fail('limit');
+      if (!Array.isArray(values)) fail('invalid');
       const next = values.map(audioItem);
       if (state.element) { state.element.pause(); state.element.removeAttribute('src'); state.element.load(); }
       state.list = next; state.index = -1;
     },
     appendAudioList(type, values) {
       const state = audioType(type);
-      if (!Array.isArray(values) || values.length > 256) fail('limit');
+      if (!Array.isArray(values)) fail('invalid');
       const next = [...state.list];
       for (const item of values.map(audioItem)) if (!next.some(previous => previous.title === item.title || previous.url === item.url)) next.push(item);
-      if (next.length > 256) fail('limit'); state.list = next;
+      state.list = next;
     },
     getAudioSettings(type) { return clone(audioType(type).settings); },
     setAudioSettings,
@@ -332,7 +328,7 @@ export function createLocalApi({check, fail, clone, request, readSnapshot, updat
     playAudio(type, value) {
       const state = audioType(type), item = audioItem(value);
       let index = state.list.findIndex(previous => previous.title === item.title || previous.url === item.url);
-      if (index < 0) { if (state.list.length >= 256) fail('limit'); index = state.list.push(item) - 1; }
+      if (index < 0) { index = state.list.push(item) - 1; }
       state.index = index; playSelected(state);
     },
     pauseAudio(type) { audioType(type).element?.pause(); },

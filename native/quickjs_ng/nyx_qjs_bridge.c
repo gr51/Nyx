@@ -10,7 +10,7 @@
 
 #include "quickjs.h"
 
-#define NYX_QJS_MAX_STACK_BYTES (512 * 1024)
+#define NYX_QJS_MAX_STACK_BYTES (1024 * 1024)
 #define NYX_QJS_DEFAULT_MAX_JOBS 4096
 
 typedef struct NyxQjsModuleEntry {
@@ -71,6 +71,12 @@ static char *nyx_strdup_len(const char *src, size_t len) {
 static char *nyx_strdup(const char *src) {
     if (!src) return NULL;
     return nyx_strdup_len(src, strlen(src));
+}
+
+static inline void nyx_refresh_stack(NyxQjsRuntime *h) {
+    if (h && h->rt) {
+        JS_UpdateStackTop(h->rt);
+    }
 }
 
 static void nyx_arm_deadline(NyxQjsRuntime *h) {
@@ -435,6 +441,7 @@ NYX_QJS_EXPORT char *nyx_qjs_eval(
     const char *fname = (filename && filename[0] != '\0') ? filename : "<eval>";
     int flags = is_module ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL;
 
+    nyx_refresh_stack(handle);
     nyx_arm_deadline(handle);
     JSValue val = JS_Eval(handle->ctx, code, code_len, fname, flags);
     nyx_clear_deadline(handle);
@@ -468,6 +475,7 @@ NYX_QJS_EXPORT int nyx_qjs_execute_pending_jobs(
     int limit = max_jobs > 0 ? max_jobs : NYX_QJS_DEFAULT_MAX_JOBS;
     int executed = 0;
 
+    nyx_refresh_stack(handle);
     nyx_arm_deadline(handle);
     while (executed < limit) {
         JSContext *ctx1 = NULL;
@@ -529,6 +537,7 @@ NYX_QJS_EXPORT int nyx_qjs_resolve_host_call(
     NyxQjsPendingPromise *pending = nyx_take_promise(handle, request_id);
     if (!pending) return -1;
 
+    nyx_refresh_stack(handle);
     nyx_arm_deadline(handle);
     JSValue arg = JS_UNDEFINED;
     if (result_json && result_json[0] != '\0') {
@@ -572,6 +581,7 @@ NYX_QJS_EXPORT int nyx_qjs_reject_host_call(
     JS_SetPropertyStr(handle->ctx, err, "message", JS_NewString(handle->ctx, msg));
     JS_SetPropertyStr(handle->ctx, err, "code", JS_NewString(handle->ctx, code));
 
+    nyx_refresh_stack(handle);
     nyx_arm_deadline(handle);
     JSValue call_res = JS_Call(handle->ctx, pending->reject, JS_UNDEFINED, 1, &err);
     nyx_clear_deadline(handle);
@@ -590,6 +600,7 @@ NYX_QJS_EXPORT int nyx_qjs_dispatch_event(
     if (out_error) *out_error = NULL;
     if (!handle || !event_json) return -1;
 
+    nyx_refresh_stack(handle);
     JSValue global = JS_GetGlobalObject(handle->ctx);
     JSValue receiver = JS_GetPropertyStr(handle->ctx, global, "__nyxReceive");
     JS_FreeValue(handle->ctx, global);

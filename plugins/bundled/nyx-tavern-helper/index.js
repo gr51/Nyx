@@ -17,8 +17,6 @@ const protocols = Object.freeze(['tavernCompatibility']);
 
 export async function activate({sdk: nyx, root}) {
   const registrations = [];
-  const step = async value => { try { await nyx.storage.set('debug.step', value); } catch (_) {} };
-  await step('start');
   let closed = false, semanticsTakeover = false, attachedCardId = null;
   let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
   const eventUnsubscribers = [];
@@ -37,7 +35,7 @@ export async function activate({sdk: nyx, root}) {
       const existing = buttonBindings.get(entry.name);
       if (existing) {
         if (!existing.includes(entry.event)) existing.push(entry.event);
-      } else if (hostButtons.length < 64) {
+      } else {
         buttonBindings.set(entry.name, [entry.event]);
         hostButtons.push({name: entry.name, visible: true});
       }
@@ -123,7 +121,6 @@ export async function activate({sdk: nyx, root}) {
         }
       },
     };
-    await step('card');
     const applySettings = async () => {
       const enabled = (await nyx.settings.get('semanticsTakeover')) !== false;
       if (closed || cardRegistration && enabled === semanticsTakeover) return;
@@ -157,36 +154,50 @@ export async function activate({sdk: nyx, root}) {
       try { await oldCard?.dispose(); } catch (_) {}
     };
     try {
-      registrations.push(await nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置'}));
-    } catch (_) {}
-    try {
       const unsubButtons = nyx.buttons?.onPress?.(name => {
         const events = buttonBindings.get(name);
         if (events?.length) dispatch.recordButtonPress(events);
       });
       if (typeof unsubButtons === 'function') eventUnsubscribers.push(unsubButtons);
     } catch (_) {}
-    try {
-      for (const topic of ['conversation.changed', 'variables.changed',
-        'chat.swipe.changed', 'chat.message.accepted', 'chat.reply.completed',
-        'chat.message.edited', 'chat.message.deleted', 'chat.reply.regenerated', 'chat.generation.cancelled']) {
-        const unsub = await nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidateState());
-        if (typeof unsub === 'function') eventUnsubscribers.push(unsub);
-      }
-      for (const topic of ['resources.changed', 'chat.session.changed']) {
-        const unsub = await nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidate());
-        if (typeof unsub === 'function') eventUnsubscribers.push(unsub);
-      }
-    } catch (_) {}
-    try {
-      unsubscribeSettings = await nyx.settings.subscribe(() => {
+    const stateTopics = ['conversation.changed', 'variables.changed',
+      'chat.swipe.changed', 'chat.message.accepted', 'chat.reply.completed',
+      'chat.message.edited', 'chat.message.deleted', 'chat.reply.regenerated', 'chat.generation.cancelled'];
+    const resourceTopics = ['resources.changed', 'chat.session.changed'];
+    await Promise.all([
+      Promise.resolve().then(() => nyx.ui.register({id: 'settings', slot: 'pluginSettings', label: '酒馆助手设置'}))
+        .then(reg => {
+          if (!reg) return;
+          if (closed) { reg.dispose?.(); return; }
+          registrations.push(reg);
+        }).catch(() => {}),
+      ...stateTopics.map(topic => Promise.resolve()
+        .then(() => nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidateState()))
+        .then(unsub => {
+          if (typeof unsub !== 'function') return;
+          if (closed) { unsub(); return; }
+          eventUnsubscribers.push(unsub);
+        })
+        .catch(() => {})),
+      ...resourceTopics.map(topic => Promise.resolve()
+        .then(() => nyx.events?.subscribe?.(topic, {}, () => dispatch.invalidate()))
+        .then(unsub => {
+          if (typeof unsub !== 'function') return;
+          if (closed) { unsub(); return; }
+          eventUnsubscribers.push(unsub);
+        })
+        .catch(() => {})),
+      Promise.resolve().then(() => nyx.settings.subscribe(() => {
         const cleared = worldbooks.clear();
         settingsTail = settingsTail.then(() => cleared).then(applySettings).catch(() => {});
-      });
-    } catch (_) {}
+      })).then(unsub => {
+        if (typeof unsub !== 'function') return;
+        if (closed) { unsub(); return; }
+        unsubscribeSettings = unsub;
+      }).catch(() => {}),
+    ]);
     settingsTail = settingsTail.then(applySettings);
     await settingsTail;
-    await step('ready');
     return {dispose};
   } catch (error) {
     console.error('[nyx-tavern-helper] activate failed', error);

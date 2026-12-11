@@ -417,6 +417,126 @@ final class ChatPluginResourceService
         : _document(resource, kind, scope, _revision(catalog, scope));
   }
 
+  @override
+  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<String> ids,
+    NyxResourceScope scope,
+  ) async {
+    if (ids.isEmpty) return const <NyxPluginResourceDocument?>[];
+    final query = _queryRepository;
+    if (query != null) {
+      final catalogKind = NyxPluginResourceMapper.catalogKind(kind);
+      checkCurrent(access);
+      final session = model.currentSession!;
+      final selection = session.resources;
+      final characterId = session.promptCharacter.id;
+      if (scope == NyxResourceScope.global) {
+        final meta = await _loadMeta(access, scope);
+        final allowedIds = <String>{
+          for (final item in meta.summaries)
+            if (item.kind == catalogKind) item.id,
+        };
+        final fetchIds = <String>{
+          for (final id in ids)
+            if (allowedIds.contains(id)) id,
+        };
+        final loaded = fetchIds.isEmpty
+            ? const <CatalogResource>[]
+            : await query.loadItems(fetchIds);
+        checkCurrent(access);
+        if (!identical(model.currentSession, session)) {
+          throw StateError('stale');
+        }
+        final byId = <String, CatalogResource>{
+          for (final item in loaded)
+            if (item.kind == catalogKind) item.id: item,
+        };
+        return [
+          for (final id in ids)
+            byId[id] == null
+                ? null
+                : _document(byId[id]!, kind, scope, meta.revision),
+        ];
+      }
+      final overrideById = <String, CatalogResource>{
+        for (final item
+            in selection.bodyOverrides?.resources(catalogKind) ??
+                const <CatalogResource>[])
+          item.id: item,
+      };
+      final fetchIds = <String>{
+        for (final id in ids)
+          if (!selection.hiddenResourceIds.contains(id) &&
+              !overrideById.containsKey(id))
+            id,
+      };
+      final loaded = fetchIds.isEmpty
+          ? const <CatalogResource>[]
+          : await query.loadItems(fetchIds);
+      checkCurrent(access);
+      if (!identical(model.currentSession, session) ||
+          session.resources != selection) {
+        throw StateError('stale');
+      }
+      final byId = <String, CatalogResource>{
+        ...overrideById,
+        for (final item in loaded)
+          if (item.kind == catalogKind) item.id: item,
+      };
+      String? targetPresetId;
+      if (kind == NyxResourceKind.preset) {
+        switch (selection.presetMode) {
+          case ChatPresetMode.none:
+            targetPresetId = null;
+          case ChatPresetMode.selected:
+            targetPresetId = selection.presetId;
+          case ChatPresetMode.inherit:
+            final meta = await _loadMeta(access, scope);
+            targetPresetId = selection.hiddenResourceIds.contains(
+              meta.defaultPresetId,
+            )
+                ? null
+                : meta.defaultPresetId;
+        }
+      }
+      final revision = selection.bodyOverrides?.revision ?? 0;
+      final results = <NyxPluginResourceDocument?>[];
+      for (final id in ids) {
+        if (selection.hiddenResourceIds.contains(id)) {
+          results.add(null);
+          continue;
+        }
+        var resource = byId[id];
+        if (resource == null) {
+          results.add(null);
+          continue;
+        }
+        if (resource is Preset && targetPresetId == resource.id) {
+          resource = await _projectSinglePreset(
+            access,
+            resource,
+            characterId: characterId,
+            session: session,
+            selection: selection,
+          );
+        }
+        results.add(_document(resource, kind, scope, revision));
+      }
+      return results;
+    }
+    final catalog = await _catalog(access, scope);
+    final byId = <String, CatalogResource>{
+      for (final item in _available(catalog, kind)) item.id: item,
+    };
+    final revision = _revision(catalog, scope);
+    return [
+      for (final id in ids)
+        byId[id] == null ? null : _document(byId[id]!, kind, scope, revision),
+    ];
+  }
+
   Never _conflict() =>
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
 

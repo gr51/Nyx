@@ -50,6 +50,12 @@ abstract interface class NyxPluginResourceDocumentPorts {
     String id,
     NyxResourceScope scope,
   );
+  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<String> ids,
+    NyxResourceScope scope,
+  );
   Future<NyxPluginResourceDocument> createResourceDocument(
     NyxPluginAccess access,
     NyxResourceKind kind,

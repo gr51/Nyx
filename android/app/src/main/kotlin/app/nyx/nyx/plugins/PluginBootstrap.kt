@@ -16,7 +16,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
   const wireRequests = new Map();
   const send = (method, capability, fields = {}) => {
     if (closed) throw new Error('plugin_closed');
-    if (wireRequests.size >= 32 || !Number.isSafeInteger(transportSequence + 1))
+    if (wireRequests.size >= 128 || !Number.isSafeInteger(transportSequence + 1))
       throw new Error('request_busy');
     const params = {
       ...fields, method, capability, sessionId: cfg.sessionId, instanceId: cfg.instanceId,
@@ -78,8 +78,8 @@ internal fun pluginBootstrap(config: JSONObject) = """
   };
   const storage = (operation, key, value) => new Promise((resolve, reject) => {
     if (closed) { reject(new Error('plugin_closed')); return; }
-    if (pending.size >= 16 || typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
-        (operation === 'set' && (typeof value !== 'string' || value.length > 8192))) {
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
+        (operation === 'set' && typeof value !== 'string')) {
       reject(new Error('invalid storage request')); return;
     }
     const id = ++sequence;
@@ -139,7 +139,10 @@ internal fun pluginBootstrap(config: JSONObject) = """
         if (!cfg.sdk || msg.name !== 'sdk.event' || !msg.payload ||
             typeof msg.payload !== 'object' || Array.isArray(msg.payload)) return;
         const payloadJson = JSON.stringify(msg.payload);
-        if (payloadJson.length > 262144 || new TextEncoder().encode(payloadJson).length > 245760) return;
+        if (payloadJson.length > 16777216 || new TextEncoder().encode(payloadJson).length > 16777216) {
+          try { console.warn('[nyx-plugin] dropped oversized sdk.event', payloadJson.length); } catch (_) {}
+          return;
+        }
         for (const fn of [...sdkListeners]) {
           Promise.resolve().then(() => { if (!closed && sdkListeners.has(fn)) return fn(msg.payload); })
             .catch(() => { if (!closed) send('failed','runtime.lifecycle'); });

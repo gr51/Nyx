@@ -1,6 +1,8 @@
 // 基于 QuickJS-NG 独立 Isolate 的无头插件执行引擎，对齐 WebView 插件生命周期与 SDK RPC 协议。
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -82,7 +84,8 @@ final class QuickJsLocalPluginRuntime {
 
   QuickJsIsolateRuntime? _runtime;
   final Map<int, Timer> _timers = <int, Timer>{};
-  final List<Map<String, Object?>> _pendingSdkEvents = <Map<String, Object?>>[];
+  final Queue<Map<String, Object?>> _pendingSdkEvents =
+      Queue<Map<String, Object?>>();
   final Completer<void> _activationCompleter = Completer<void>();
 
   bool _sdkReady = false;
@@ -287,20 +290,30 @@ final class QuickJsLocalPluginRuntime {
     }
     final runtime = _runtime;
     if (runtime == null || runtime.isDisposed) return false;
-    await runtime
-        .dispatchEvent(<String, Object?>{
-          'kind': 'event',
-          'capability': 'chat.read',
-          'name': name,
-          'payload': payload,
-        })
-        .timeout(const Duration(seconds: 10));
+    try {
+      await runtime
+          .dispatchEvent(<String, Object?>{
+            'kind': 'event',
+            'capability': 'chat.read',
+            'name': name,
+            'payload': payload,
+          })
+          .timeout(const Duration(seconds: 10));
+    } catch (error) {
+      debugPrint(
+        '[nyx-qjs] plugin=$instanceId chat event=$name failed: $error',
+      );
+      if (!_disposed && isCurrent()) {
+        onFailed('event_failed');
+      }
+      rethrow;
+    }
     return !_disposed && isCurrent();
   }
 
   Future<void> _flushPendingSdkEvents() async {
     while (!_disposed && _sdkReady && _pendingSdkEvents.isNotEmpty) {
-      final next = _pendingSdkEvents.removeAt(0);
+      final next = _pendingSdkEvents.removeFirst();
       final runtime = _runtime;
       if (runtime == null || runtime.isDisposed) return;
       try {
@@ -382,6 +395,38 @@ final class QuickJsLocalPluginRuntime {
         final inputBytes = base64Decode(dataBase64);
         final digest = sha256.convert(inputBytes);
         return base64Encode(digest.bytes);
+
+      case 'bytes.inflate':
+        final format = (arguments['format'] as String?)?.trim().toLowerCase();
+        final dataBase64 = arguments['dataBase64'];
+        if (dataBase64 is! String) {
+          throw const QuickJsHostError('invalid_parameters');
+        }
+        final Uint8List compressed;
+        try {
+          compressed = base64Decode(dataBase64);
+        } on FormatException {
+          throw const QuickJsHostError('invalid_parameters', 'invalid_base64');
+        }
+        final Converter<List<int>, List<int>> decoder;
+        switch (format) {
+          case 'gzip':
+            decoder = GZipCodec().decoder;
+            break;
+          case 'deflate':
+            decoder = ZLibDecoder(raw: false);
+            break;
+          case 'deflate-raw':
+            decoder = ZLibDecoder(raw: true);
+            break;
+          default:
+            throw QuickJsHostError('unsupported_compression_format', format);
+        }
+        try {
+          return base64Encode(decoder.convert(compressed));
+        } catch (error) {
+          throw QuickJsHostError('decompression_failed', error.toString());
+        }
 
       case 'runtime.sdkReady':
         _sdkReady = true;
@@ -477,7 +522,7 @@ final class QuickJsLocalPluginRuntime {
     if ((op != 'get' && op != 'set') ||
         key is! String ||
         !_storageKeyPattern.hasMatch(key) ||
-        (op == 'set' && (value is! String || value.length > 8192))) {
+        (op == 'set' && value is! String)) {
       throw const QuickJsHostError('unsupported_request');
     }
     try {
@@ -487,7 +532,7 @@ final class QuickJsLocalPluginRuntime {
         op == 'set' ? value as String : null,
         () => !_disposed && isCurrent(),
       );
-      if (_disposed || !isCurrent() || (result?.length ?? 0) > 8192) {
+      if (_disposed || !isCurrent()) {
         throw StateError('invalid result');
       }
       return op == 'get' ? result : null;
@@ -567,9 +612,6 @@ final class QuickJsLocalPluginRuntime {
         ),
       ]);
       if (!current()) throw const QuickJsHostError('generation_cancelled');
-      if (text.length > localPluginGenerationOutputLimit) {
-        throw const QuickJsHostError('response_too_large');
-      }
       return text;
     } on QuickJsHostError {
       rethrow;

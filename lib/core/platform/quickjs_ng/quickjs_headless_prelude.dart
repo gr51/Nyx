@@ -558,6 +558,144 @@ const String quickJsWebApiPrelude = r'''
 
   if (!globalThis.crypto) globalThis.crypto = cryptoShim;
 
+  // --- 7.5 Blob / ReadableStream / DecompressionStream ---
+  function concatUint8Arrays(chunks) {
+    let total = 0;
+    for (let i = 0; i < chunks.length; i++) total += chunks[i].length;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], offset);
+      offset += chunks[i].length;
+    }
+    return out;
+  }
+
+  function normalizeBlobParts(parts) {
+    if (!Array.isArray(parts)) return new Uint8Array(0);
+    const encoder = new globalThis.TextEncoder();
+    const chunks = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part instanceof Uint8Array) {
+        chunks.push(part);
+      } else if (ArrayBuffer.isView(part)) {
+        chunks.push(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
+      } else if (part instanceof ArrayBuffer) {
+        chunks.push(new Uint8Array(part));
+      } else if (part && part._nyxBlobBytes instanceof Uint8Array) {
+        chunks.push(part._nyxBlobBytes);
+      } else if (part !== null && part !== undefined) {
+        chunks.push(encoder.encode(String(part)));
+      }
+    }
+    return concatUint8Arrays(chunks);
+  }
+
+  class DecompressionStreamShim {
+    constructor(format) {
+      const norm = String(format || '').trim().toLowerCase();
+      if (norm !== 'gzip' && norm !== 'deflate' && norm !== 'deflate-raw') {
+        throw new TypeError(`Unsupported decompression format: ${format}`);
+      }
+      this._nyxDecompressionFormat = norm;
+    }
+  }
+
+  class ReadableStreamShim {
+    constructor(producer) {
+      this._producer = producer;
+      this._locked = false;
+    }
+    get locked() { return this._locked; }
+    pipeThrough(transform) {
+      if (!transform || typeof transform._nyxDecompressionFormat !== 'string') {
+        throw new TypeError('Unsupported transform stream');
+      }
+      const format = transform._nyxDecompressionFormat;
+      const source = this._producer;
+      return new ReadableStreamShim(async () => {
+        const input = await source();
+        const inflatedB64 = await invoke('bytes.inflate', {
+          format,
+          dataBase64: bytesToBase64(input),
+        });
+        return base64ToBytes(inflatedB64);
+      });
+    }
+    getReader() {
+      if (this._locked) throw new TypeError('ReadableStream is locked');
+      this._locked = true;
+      const stream = this;
+      let loaded = null;
+      let offset = 0;
+      let cancelled = false;
+      const CHUNK_SIZE = 65536;
+      return {
+        async read() {
+          if (cancelled) return { done: true, value: undefined };
+          if (loaded === null) {
+            loaded = await stream._producer();
+          }
+          if (cancelled || offset >= loaded.length) {
+            return { done: true, value: undefined };
+          }
+          const end = Math.min(offset + CHUNK_SIZE, loaded.length);
+          const value = loaded.subarray(offset, end);
+          offset = end;
+          return { done: false, value };
+        },
+        async cancel() {
+          cancelled = true;
+        },
+        releaseLock() {
+          stream._locked = false;
+        },
+      };
+    }
+  }
+
+  class BlobShim {
+    constructor(parts = [], options = {}) {
+      this._nyxBlobBytes = normalizeBlobParts(parts);
+      this.type = options && typeof options.type === 'string'
+        ? options.type.toLowerCase()
+        : '';
+    }
+    get size() { return this._nyxBlobBytes.length; }
+    async arrayBuffer() {
+      const copy = new Uint8Array(this._nyxBlobBytes.length);
+      copy.set(this._nyxBlobBytes);
+      return copy.buffer;
+    }
+    async bytes() {
+      const copy = new Uint8Array(this._nyxBlobBytes.length);
+      copy.set(this._nyxBlobBytes);
+      return copy;
+    }
+    async text() {
+      return new globalThis.TextDecoder().decode(this._nyxBlobBytes);
+    }
+    slice(start = 0, end = this._nyxBlobBytes.length, contentType = '') {
+      const sliced = this._nyxBlobBytes.slice(start, end);
+      return new BlobShim([sliced], { type: contentType });
+    }
+    stream() {
+      const bytes = this._nyxBlobBytes;
+      return new ReadableStreamShim(async () => bytes);
+    }
+  }
+
+  if (typeof globalThis.DecompressionStream !== 'function') {
+    globalThis.DecompressionStream = DecompressionStreamShim;
+  }
+  if (typeof globalThis.ReadableStream !== 'function') {
+    globalThis.ReadableStream = ReadableStreamShim;
+  }
+  if (typeof globalThis.Blob !== 'function') {
+    globalThis.Blob = BlobShim;
+  }
+
   // --- 8. Global lifecycle event listeners (pagehide for nyx-sdk.js) ---
   const globalListeners = new Map();
   if (typeof globalThis.addEventListener !== 'function') {
@@ -725,7 +863,7 @@ if (cfg.storage) {
     set(key, value) {
       if (state.closed) return Promise.reject(new Error('plugin_closed'));
       if (typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
-          typeof value !== 'string' || value.length > 8192) {
+          typeof value !== 'string') {
         return Promise.reject(new Error('invalid storage request'));
       }
       return invoke('storage', { method: 'set', key, value }).then(() => undefined);

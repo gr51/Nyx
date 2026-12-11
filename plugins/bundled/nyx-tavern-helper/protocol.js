@@ -14,8 +14,8 @@ export function keys(value, allowed) {
   if (Object.keys(value).some(key => !allowed.includes(key))) fail('unsupported');
   return value;
 }
-export function text(value, max = 65536, empty = true) {
-  if (typeof value !== 'string' || value.length > max || (!empty && !value.trim())) fail('invalid');
+export function text(value, _max = Infinity, empty = true) {
+  if (typeof value !== 'string' || (!empty && !value.trim())) fail('invalid');
   return value;
 }
 export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {

@@ -163,7 +163,7 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     const value = dto.avatar;
     const isTyped = value instanceof Uint8Array;
     if (!isTyped && !Array.isArray(value)) return dto;
-    if (!value.length || value.length > 16 * 1024 * 1024) fail('invalid');
+    if (!value.length) fail('invalid');
     const bytes = isTyped ? value : new Uint8Array(value.map(byte => {
       if (!Number.isInteger(byte) || byte < 0 || byte > 255) fail('invalid');
       return byte;

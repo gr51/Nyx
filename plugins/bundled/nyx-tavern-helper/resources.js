@@ -36,13 +36,12 @@ export function characterDto(document, details = {}) {
   return result;
 }
 export function avatarBytes(value) {
-  const maxBytes = 16 * 1024 * 1024;
   if (value instanceof Uint8Array) {
-    if (!value.length || value.length > maxBytes) fail('invalid');
+    if (!value.length) fail('invalid');
     return value;
   }
   if (Array.isArray(value)) {
-    if (!value.length || value.length > maxBytes || value.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) fail('invalid');
+    if (!value.length || value.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) fail('invalid');
     return new Uint8Array(value);
   }
   if (typeof value === 'string') {
@@ -50,10 +49,10 @@ export function avatarBytes(value) {
     const match = /^data:image\/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(value);
     if (!match) fail('invalid');
     const cleaned = match[1].replace(/\s+/g, '');
-    if (!cleaned || cleaned.length > Math.ceil(maxBytes / 3) * 4 + 4) fail('limit');
+    if (!cleaned) fail('limit');
     let binary;
     try { binary = globalThis.atob(cleaned); } catch (_) { fail('invalid'); }
-    if (!binary.length || binary.length > maxBytes) fail('limit');
+    if (!binary.length) fail('limit');
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
     return bytes;

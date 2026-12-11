@@ -290,6 +290,53 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
     getCurrentLocale: () => 'zh-cn',
     getChatCompletionModel: () => '',
   });
+  const syncChatDom = messages => {
+    try {
+      const doc = host.document;
+      const root = doc?.body || doc?.documentElement;
+      if (!doc || !root) return;
+      const list = Array.isArray(messages) ? messages : [];
+      let chat = doc.getElementById('chat');
+      if (!chat) {
+        chat = doc.createElement('div');
+        chat.id = 'chat';
+        chat.setAttribute('data-nyx-st-chat', '1');
+        chat.style.cssText = 'width:100%;margin:0;padding:0;box-sizing:border-box;';
+        root.appendChild(chat);
+      }
+      const existing = new Map();
+      for (const node of Array.from(chat.children || [])) {
+        const mesid = node.getAttribute?.('mesid');
+        if (mesid != null) existing.set(mesid, node);
+      }
+      for (let i = 0; i < list.length; i++) {
+        const key = String(i);
+        const isUser = list[i]?.role === 'user' ? 'true' : 'false';
+        let mes = existing.get(key);
+        if (!mes) {
+          mes = doc.createElement('div');
+          mes.className = 'mes';
+          mes.setAttribute('mesid', key);
+          mes.setAttribute('is_user', isUser);
+          const mesText = doc.createElement('div');
+          mesText.className = 'mes_text';
+          mes.appendChild(mesText);
+          chat.appendChild(mes);
+        } else {
+          if (mes.getAttribute('is_user') !== isUser) mes.setAttribute('is_user', isUser);
+          if (!mes.querySelector('.mes_text')) {
+            const mesText = doc.createElement('div');
+            mesText.className = 'mes_text';
+            mes.insertBefore(mesText, mes.firstChild);
+          }
+          existing.delete(key);
+        }
+      }
+      for (const staleNode of existing.values()) {
+        staleNode.remove();
+      }
+    } catch (_) {}
+  };
   const syncComposerDraft = value => {
     try {
       const textarea = host.document?.getElementById('send_textarea');
@@ -492,6 +539,7 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
       patchEval(host);
       patchFetch(host);
       ensureComposerDom();
+      try { syncChatDom(snapshot().messages); } catch (_) {}
       if (host !== window) {
         define(window, 'SillyTavern', facade);
         define(window, 'swipe', swipeTo);
@@ -500,5 +548,6 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
       }
     },
     syncComposerDraft,
+    syncChatDom,
   };
 }

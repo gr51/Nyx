@@ -76,6 +76,9 @@ internal class SandboxResources(
     private val firstPage = AtomicBoolean(true)
     // 同源卡帧可读取宿主来源的资源；含提示前缀的宿主脚本只交付给首次加载的外壳页。
     private val firstHostScript = AtomicBoolean(true)
+    private val hostInitialDataUrl: String
+    private val hostInitialDataPermit = AtomicBoolean(true)
+    private var hostInitialDataServed = false
 
     init {
         val required = setOf("sessionId", "epoch", "generation", "frames", "files", "aliases")
@@ -103,15 +106,10 @@ internal class SandboxResources(
         background = SandboxBackgroundScripts(input, scriptsEnabled)
         val rawBackground = if (backgroundRequested) null else input["backgroundScripts"]
         backgroundScripts = if (rawBackground == null) emptyList() else {
-            rejectUnless(rawBackground is List<*> && rawBackground.size <= 32, "input_too_large")
-            var totalBytes = 0L
+            rejectUnless(rawBackground is List<*>, "invalid_input")
             (rawBackground as List<*>).map { item ->
-                rejectUnless(item is String && item.length <= MAX_BACKGROUND_SCRIPT_BYTES, "input_too_large")
-                val bytes = (item as String).toByteArray(Charsets.UTF_8)
-                totalBytes += bytes.size
-                rejectUnless(bytes.size <= MAX_BACKGROUND_SCRIPT_BYTES && totalBytes <= MAX_BACKGROUND_TOTAL_BYTES,
-                    "input_too_large")
-                bytes
+                rejectUnless(item is String, "invalid_input")
+                (item as String).toByteArray(Charsets.UTF_8)
             }
         }
         bridgeScript = SandboxScriptProtocol.bridgeScript(input["bridgeScript"] ?: "")
@@ -125,6 +123,7 @@ internal class SandboxResources(
         // 同一会话的兼容页沿用稳定来源，持久 Profile 中按来源分区的存储才能在重开后找回。
         origin = stableOrigin(sessionId)
         page = "$origin/surface"
+        hostInitialDataUrl = "$origin/host-initial-data-${UUID.randomUUID()}.js"
         epoch = compatibilityInteger(input["epoch"], 0)
         generation = compatibilityInteger(input["generation"], 1)
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
@@ -207,13 +206,6 @@ internal class SandboxResources(
                 type == SCRIPT_MIME && version.length <= 128 && scriptIdentifier.matches(version) &&
                 license.length <= 128 && scriptIdentifier.matches(license) &&
                 hash.length == 64 && scriptHash.matches(hash) && bytes.isNotEmpty())
-            totalBytes += bytes.size
-            rejectUnless(bytes.size <= MAX_SCRIPT_BYTES && totalBytes <= MAX_TOTAL_SCRIPT_BYTES,
-                "input_too_large")
-            totalAliases += urls.size
-            rejectUnless(urls.size <= MAX_SCRIPT_ALIASES && totalAliases <= MAX_SCRIPT_ALIASES,
-                "input_too_large")
-            rejectUnless(mediaBytes + totalBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
             val script = RegisteredScript(type, bytes, hash)
             rejectUnless(result.put("$SCRIPT_ORIGIN/assets/$name", script) == null)
             for (rawUrl in urls) {
@@ -355,6 +347,8 @@ internal class SandboxResources(
         })
         .put("stylesheet", if ("nyx/document-v1.css" in files)
             "$ASSET_ORIGIN/assets/nyx/document-v1.css" else JSONObject.NULL)
+        .put("hostInitialDataUrl", if (scriptsEnabled) hostInitialDataUrl else JSONObject.NULL)
+        .put("offlineLibraries", if (scriptsEnabled) JSONObject(offlineLibraries) else JSONObject())
 
     @Synchronized fun activateBackground() = if (!closed && backgroundRequested) {
         background.activate(
@@ -447,7 +441,11 @@ internal class SandboxResources(
     fun serve(request: WebResourceRequest): WebResourceResponse {
         if (request.method != "GET") return denied()
         val url = request.url.toString()
-        val externalPolicy: String? = synchronized(this) {
+        var localAssetUri: Uri? = null
+        var sharedAssetRequest = false
+        var localAssetRequest = false
+        var deferredPolicy: String? = null
+        val immediate: WebResourceResponse? = synchronized(this) {
             if (!resourceSessionAdmitted()) return denied()
             if (request.isForMainFrame) {
                 return if (url == page && firstPage.compareAndSet(true, false)) {
@@ -458,6 +456,21 @@ internal class SandboxResources(
             if (url == "$origin/host.js") {
                 if (!firstHostScript.compareAndSet(true, false)) return denied()
                 return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
+            }
+            if (scriptsEnabled && url == hostInitialDataUrl) {
+                val dest = request.requestHeaders.entries
+                    .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+                if (hostInitialDataServed || request.isRedirect || (dest != null && dest != "script") ||
+                    request.requestHeaders.keys.any {
+                        it.equals("Cookie", true) || it.equals("Authorization", true)
+                    }) return denied()
+                val data = runCatching { initialDataSource?.open() }.getOrNull() ?: return denied()
+                hostInitialDataServed = true
+                return response(
+                    SCRIPT_MIME,
+                    revocableScriptStream(data, hostInitialDataPermit),
+                    hostPolicy,
+                )
             }
             if (url == "$origin/host.css") {
                 return response("text/css", surfaceCss.toByteArray(Charsets.UTF_8), hostPolicy)
@@ -503,32 +516,41 @@ internal class SandboxResources(
             }
             val script = scripts[url]
             if (script != null) {
-                val loaded = routes.values.any { !it.unloaded.get() } || background.descriptors().length() > 0
+                val loaded = !firstHostScript.get() || routes.values.any { !it.unloaded.get() } || background.descriptors().length() > 0
                 if (!scriptRequest || !loaded) return denied()
                 return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy())
             }
             val name = resolve(url)
             if (name != null) {
-                val policy = documentPolicy()
-                val routed = when {
-                    url.startsWith("$origin/assets/") -> assetRouter.shouldInterceptRequest(request)
-                    url.startsWith("$ASSET_ORIGIN/assets/") -> sharedAssetRouter.shouldInterceptRequest(request)
-                    else -> assetRouter.shouldInterceptRequest(Uri.parse("$origin/assets/$name"))
+                deferredPolicy = documentPolicy()
+                when {
+                    url.startsWith("$origin/assets/") -> localAssetRequest = true
+                    url.startsWith("$ASSET_ORIGIN/assets/") -> sharedAssetRequest = true
+                    else -> localAssetUri = Uri.parse("$origin/assets/$name")
                 }
-                return routedResponse(routed, policy)
+                null
+            } else if (url.startsWith("$ASSET_ORIGIN/assets/")) {
+                deferredPolicy = documentPolicy()
+                sharedAssetRequest = true
+                null
+            } else if (externalResourcesEnabled && !request.isForMainFrame && url.startsWith("https://")) {
+                // 外网 URL 经共享授权、重定向与响应流预算；拒绝响应不会落回 WebView 网络栈。
+                deferredPolicy = documentPolicy()
+                localAssetRequest = true
+                null
+            } else {
+                denied()
             }
-            if (url.startsWith("$ASSET_ORIGIN/assets/")) {
-                return routedResponse(sharedAssetRouter.shouldInterceptRequest(request), documentPolicy())
-            }
-            // 外网 URL 经共享授权、重定向与响应流预算；拒绝响应不会落回 WebView 网络栈。
-            if (externalResourcesEnabled && !request.isForMainFrame && url.startsWith("https://")) {
-                documentPolicy()
-            } else null
         }
-        if (externalPolicy != null) {
-            return routedResponse(assetRouter.shouldInterceptRequest(request), externalPolicy)
+        if (immediate != null) return immediate
+        val policy = deferredPolicy ?: return denied()
+        val routed = when {
+            sharedAssetRequest -> sharedAssetRouter.shouldInterceptRequest(request)
+            localAssetUri != null -> assetRouter.shouldInterceptRequest(localAssetUri!!)
+            localAssetRequest -> assetRouter.shouldInterceptRequest(request)
+            else -> return denied()
         }
-        return denied()
+        return routedResponse(routed, policy)
     }
 
     private fun routedResponse(routed: WebResourceResponse, policy: String): WebResourceResponse {
@@ -579,39 +601,53 @@ internal class SandboxResources(
         scripts = emptyMap()
         offlineLibraries = emptyMap()
         scriptReadPermit.set(false)
+        hostInitialDataPermit.set(false)
         bridgeScript = ""
         initialDataSource?.close()
         initialDataSource = null
     }
 
-    private val commonPolicy = "default-src 'none'; connect-src 'none'; worker-src 'none'; " +
-        "object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'; " +
-        "manifest-src 'none'; webrtc 'block'; "
     private val resourceSources get() = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") +
         if (externalResourcesEnabled) " https:" else ""
     // 获准脚本可在父页原模块环境导入已登记的本地模块；静态卡片保持静态策略。
-    private val hostPolicy get() = commonPolicy +
-        "script-src 'self'${if (scriptsEnabled) " 'unsafe-eval'" else ""}; style-src 'unsafe-inline' $resourceSources data:; " +
-        "img-src $resourceSources data: blob:; font-src $resourceSources data: blob:; " +
-        "frame-src 'self'; frame-ancestors 'none'"
+    private val hostPolicy get() = run {
+        val connect = if (externalResourcesEnabled) "https: wss: data: blob:" else "'none'"
+        val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
+        val worker = if (scriptsEnabled) "'self' blob:" else "'none'"
+        val frame = if (externalResourcesEnabled) "'self' https: data: blob:" else "'self' data: blob:"
+        val script = if (scriptsEnabled) {
+            "'self' 'unsafe-inline' 'unsafe-eval' ${scripts.keys.joinToString(" ")}" +
+                if (externalResourcesEnabled) " https: blob:" else ""
+        } else {
+            "'self'"
+        }
+        "default-src 'none'; connect-src $connect; worker-src $worker; " +
+            "object-src 'none'; media-src $media; base-uri 'none'; form-action 'none'; " +
+            "manifest-src 'none'; " +
+            "script-src $script; style-src 'unsafe-inline' $resourceSources data: blob:; " +
+            "img-src $resourceSources data: blob:; font-src $resourceSources data: blob:; " +
+            "frame-src $frame; child-src $frame; frame-ancestors 'none'"
+    }
     // Vue 模板编译只在登记了固定审核版本的脚本文档放行，与外链开关无关。
     private fun documentPolicy(moduleUrls: List<String> = emptyList(), reviewedVue: Boolean = false): String {
         val net = if (externalResourcesEnabled) " https:" else ""
         val sources = resourceSources
         val inline = if (scriptsEnabled) "'unsafe-inline'" else "'none'"
-        val eval = if (scriptsEnabled && reviewedVue) " 'unsafe-eval'" else ""
+        val eval = if (scriptsEnabled && (reviewedVue || externalResourcesEnabled)) " 'unsafe-eval'" else ""
         val blob = if (scriptsEnabled && externalResourcesEnabled) " blob:" else ""
         val script = (listOf(inline) + scripts.keys + moduleUrls).joinToString(" ") + eval + blob + net
         // 脚本帧与兼容父页同源，作者可按酒馆习惯访问 window.parent；表单提交按酒馆运行时放行。
-        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin allow-modals allow-forms" else "allow-same-origin"
-        val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
+        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin allow-modals allow-forms allow-popups" else "allow-same-origin"
+        val connect = if (externalResourcesEnabled) "https: wss: data: blob:" else "'none'"
         val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
-        return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
+        val worker = if (scriptsEnabled) "'self' blob:" else "'none'"
+        val frame = if (externalResourcesEnabled) "'self' https: data: blob:" else "'self' data: blob:"
+        return "default-src 'none'; connect-src $connect; worker-src $worker; " +
             "object-src 'none'; media-src $media; base-uri 'none'; form-action 'none'; " +
-            "manifest-src 'none'; webrtc 'block'; " +
-            "script-src $script; script-src-elem $script; style-src 'unsafe-inline' $sources data:; " +
-            "img-src $sources data: blob:; font-src $sources data: blob:; frame-src 'none'; child-src 'none'; frame-ancestors 'self'; " +
-            "navigate-to 'none'; sandbox $sandbox"
+            "manifest-src 'none'; " +
+            "script-src $script; script-src-elem $script; style-src 'unsafe-inline' $sources data: blob:; " +
+            "img-src $sources data: blob:; font-src $sources data: blob:; frame-src $frame; child-src $frame; frame-ancestors 'self'; " +
+            "sandbox $sandbox"
     }
 
     // WebResourceRequest 没有发起 iframe 的身份；任一文档被撤销时，保守地中止全部未读完的脚本响应。
@@ -672,7 +708,12 @@ internal class SandboxResources(
         ), data,
     )
 
-    private fun denied() = response("text/plain", byteArrayOf(), commonPolicy + "script-src 'none'", 403)
+    private fun denied() = response(
+        "text/plain",
+        byteArrayOf(),
+        "default-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'none'; script-src 'none'",
+        403,
+    )
 
     companion object {
         private const val NATIVE_TRANSPORT_UNAVAILABLE = "unavailable"

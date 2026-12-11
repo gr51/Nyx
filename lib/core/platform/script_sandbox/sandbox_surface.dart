@@ -136,7 +136,7 @@ class SandboxSurface {
     this.onBackgroundScriptRequest,
     this.onSystemUiChanged,
     this.onReloadRequested,
-    this.externalResourcesEnabled = false,
+    this.externalResourcesEnabled = true,
     List<String> backgroundScripts = const [],
     this.backgroundScriptSet,
     this.backgroundScriptsInitiallyActive = true,
@@ -203,11 +203,8 @@ class SandboxSurface {
       (onScriptRequest != null || onLeasedScriptRequest != null);
   String _bridgeSource() {
     final value = buildBridgeScript!();
-    const limit = 2 * 1024 * 1024;
-    if (value.isEmpty ||
-        value.length > limit ||
-        utf8.encode(value).length > limit) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
+    if (value.isEmpty) {
+      throw const SandboxException(SandboxIssue.invalidInput);
     }
     return value;
   }
@@ -451,10 +448,6 @@ class SandboxSurface {
             final state = readScriptState!();
             final encoded = jsonEncode(state);
             if (encoded == _sentScriptState) break;
-            if (encoded.length > 1024 * 1024 ||
-                utf8.encode(encoded).length > 1024 * 1024) {
-              throw const SandboxException(SandboxIssue.inputTooLarge);
-            }
             final acceptedByHost = await host
                 .syncScriptState(
                   _scope,
@@ -1175,12 +1168,11 @@ class SandboxSurface {
         listenerId.length > 128 ||
         documentUrl.isEmpty ||
         documentUrl.length > 512 ||
-        !isCompatibilityLeaseId(documentLeaseId) ||
-        args.length > 64) {
+        !isCompatibilityLeaseId(documentLeaseId)) {
       return false;
     }
     try {
-      if (utf8.encode(jsonEncode(args)).length > 65536) return false;
+      jsonEncode(args);
     } catch (_) {
       return false;
     }
@@ -1361,7 +1353,7 @@ class SandboxSurface {
   }
 
   Future<bool> setViewportHeight(double height) async {
-    if (!height.isFinite || height < 1 || height > 8192) {
+    if (!height.isFinite || height < 1) {
       throw const SandboxException(SandboxIssue.invalidInput);
     }
     return await _command((host, scope) {
@@ -1389,9 +1381,7 @@ class SandboxSurface {
     if (!height.isFinite ||
         !viewport.isFinite ||
         height < 1 ||
-        height > 32768 ||
-        viewport < 1 ||
-        viewport > 8192) {
+        viewport < 1) {
       return null;
     }
     return SandboxFrameMeasurement(

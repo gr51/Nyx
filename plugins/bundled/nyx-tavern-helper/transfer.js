@@ -13,7 +13,7 @@ export function createTransfers() {
   };
   const admit = total => {
     prune();
-    if (closed || !Number.isSafeInteger(total) || total < 1 || reads.size + writes.size >= 512) fail('limit');
+    if (closed || !Number.isSafeInteger(total) || total < 1) fail('limit');
   };
   const owner = envelope => text(envelope.documentId, 256, false);
   const find = (map, handle, envelope) => {

@@ -87,22 +87,72 @@ internal class NyxWebResourceCache(
                 if (!validMime(source.mimeType) || !isActive(owner) || !permitted(allowRead)) return null
                 val length = source.contentLength
                 if (length != null && (length < 0 || length > inFlightByteLimit)) return null
-                val bytes = ByteArray(length?.toInt() ?: responseByteLimit)
+                val bytes: ByteArray
                 var count = 0
-                while (count < bytes.size) {
-                    if (!isActive(owner) || !permitted(allowRead)) return null
-                    val read = source.input.read(bytes, count, bytes.size - count)
-                    if (read < 0) break
-                    if (read == 0) {
-                        val next = source.input.read()
-                        if (next < 0) break
-                        bytes[count++] = next.toByte()
-                    } else count += read
+                if (length != null) {
+                    bytes = ByteArray(length.toInt())
+                    while (count < bytes.size) {
+                        if (!isActive(owner) || !permitted(allowRead)) return null
+                        val read = source.input.read(bytes, count, bytes.size - count)
+                        if (read < 0) break
+                        if (read == 0) {
+                            val next = source.input.read()
+                            if (next < 0) break
+                            bytes[count++] = next.toByte()
+                        } else count += read
+                    }
+                    // 同时拒绝伪造 Content-Length 与截断响应。
+                    if (!isActive(owner) || !permitted(allowRead) || source.input.read() != -1 ||
+                        count.toLong() != length) return null
+                } else {
+                    // 未知长度响应按块读取并合并为紧凑数组，避免固定分配 8MB 缓冲区浪费缓存与在途预算。
+                    val chunks = mutableListOf<ByteArray>()
+                    val chunkSizes = mutableListOf<Int>()
+                    var nextChunkSize = 16 * 1024
+                    while (count < responseByteLimit) {
+                        if (!isActive(owner) || !permitted(allowRead)) return null
+                        val remaining = responseByteLimit - count
+                        val buf = ByteArray(minOf(nextChunkSize, remaining))
+                        var filled = 0
+                        var eof = false
+                        while (filled < buf.size) {
+                            if (!isActive(owner) || !permitted(allowRead)) return null
+                            val read = source.input.read(buf, filled, buf.size - filled)
+                            if (read < 0) {
+                                eof = true
+                                break
+                            }
+                            if (read == 0) {
+                                val next = source.input.read()
+                                if (next < 0) {
+                                    eof = true
+                                    break
+                                }
+                                buf[filled++] = next.toByte()
+                            } else filled += read
+                        }
+                        if (filled > 0) {
+                            chunks.add(buf)
+                            chunkSizes.add(filled)
+                            count += filled
+                        }
+                        if (eof) break
+                        nextChunkSize = minOf(nextChunkSize * 2, 256 * 1024)
+                    }
+                    // 拒绝超过上限的未知长度流。
+                    if (!isActive(owner) || !permitted(allowRead) || source.input.read() != -1) return null
+                    bytes = if (chunks.size == 1 && chunkSizes[0] == chunks[0].size) {
+                        chunks[0]
+                    } else {
+                        ByteArray(count).also { merged ->
+                            var pos = 0
+                            for (i in chunks.indices) {
+                                System.arraycopy(chunks[i], 0, merged, pos, chunkSizes[i])
+                                pos += chunkSizes[i]
+                            }
+                        }
+                    }
                 }
-                // 同时拒绝伪造 Content-Length、截断响应和超过上限的未知长度流。
-                if (!isActive(owner) || !permitted(allowRead) || source.input.read() != -1 ||
-                    (length != null && count.toLong() != length)) return null
-                // 未知长度响应保留上限缓冲区；按实际数组容量计费，避免截断复制暂时突破在途预算。
                 Body(source.mimeType, bytes, count)
             } ?: return null
             if (!permitted(allowRead)) return null

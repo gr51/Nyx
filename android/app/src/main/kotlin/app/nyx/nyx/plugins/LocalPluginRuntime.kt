@@ -365,11 +365,11 @@ internal class LocalPluginRuntime(
                 val key = m.opt("key") as? String
                 val value = m.opt("value") as? String
                 if (id == null || !ready || key == null || !PluginResources.kvKey.matches(key) ||
-                    (method == "set" && (value == null || value.length > 8192))) {
+                    (method == "set" && value == null)) {
                     transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
                     return
                 }
-                if (pending.size >= 16 || id == generationId) {
+                if (id == generationId) {
                     transport.fail(NyxWebMessageBridge.ReplyError.BUSY)
                     return
                 }
@@ -390,7 +390,7 @@ internal class LocalPluginRuntime(
                         val lease = pending.remove(id) ?: return@storage
                         main.removeCallbacks(lease.deadline)
                         val result = outcome.getOrNull()
-                        val ok = outcome.isSuccess && (result == null || result.length <= 8192)
+                        val ok = outcome.isSuccess
                         val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", ok)
                             .put("value", if (ok) result ?: JSONObject.NULL else JSONObject.NULL)
                         if (!ok) wire.put("error", "storage_unavailable")

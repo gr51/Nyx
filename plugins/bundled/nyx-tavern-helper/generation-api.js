@@ -9,8 +9,8 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
   const validatePrompt = value => {
     record(value);
     const result = {id: `helper-prompt-${++sequence}`, role: 'system', content: '', position: 'in_chat', depth: 0, ...value};
-    if (typeof result.id !== 'string' || !result.id || result.id.length > 128 ||
-        typeof result.content !== 'string' || result.content.length > 65536 || !['system', 'user', 'assistant'].includes(result.role) ||
+    if (typeof result.id !== 'string' || !result.id ||
+        typeof result.content !== 'string' || !['system', 'user', 'assistant'].includes(result.role) ||
         !['in_chat', 'none'].includes(result.position) || !Number.isSafeInteger(result.depth) || result.depth < 0 ||
         result.filter !== undefined && typeof result.filter !== 'function') fail('invalid');
     return result;
@@ -45,7 +45,7 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
     let order = config.ordered_prompts;
     if (order == null) order = ['persona_description', 'world_info_before', 'char_description', 'char_personality',
       'scenario', 'world_info_after', 'dialogue_examples', 'chat_history', 'user_input'];
-    if (!Array.isArray(order) || order.length > 1024) fail('invalid');
+    if (!Array.isArray(order)) fail('invalid');
     const messages = order.flatMap((item, index) => {
       if (typeof item === 'string') {
         if (!own(builtins, item)) fail('invalid'); return builtins[item];
@@ -70,8 +70,7 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
     if (input.preset_name != null && input.preset_name !== 'in_use' || input.should_silence === true) fail('unavailable');
     const config = {...input};
     const id = config.generation_id ?? `helper-generation-${++sequence}`;
-    if (typeof id !== 'string' || !id || id.length > 128 || jobs.has(id)) fail('invalid');
-    if (jobs.size >= 4) fail('busy');
+    if (typeof id !== 'string' || !id || jobs.has(id)) fail('invalid');
     config.generation_id = id;
     let rejectCancel;
     const cancellation = new Promise((_, reject) => { rejectCancel = reject; });
@@ -144,7 +143,7 @@ export function createGenerationApi({check, fail, clone, request, readSnapshot, 
     },
     injectPrompts(values, options = {}) {
       live(); record(options);
-      if (!Array.isArray(values) || values.length > 128 || prompts.size + values.length > 128 ||
+      if (!Array.isArray(values) ||
           options.once !== undefined && typeof options.once !== 'boolean') fail('invalid');
       const entries = values.map(value => ({...validatePrompt(value), once: options.once === true}));
       for (const entry of entries) prompts.set(entry.id, entry);

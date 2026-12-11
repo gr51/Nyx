@@ -247,7 +247,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         protocol: request.protocol,
         useConversationDocuments: true,
         staticFallback: true,
-        externalResourcesEnabled: false,
+        externalResourcesEnabled: true,
       ),
     );
     _fallbackContent = fallback;

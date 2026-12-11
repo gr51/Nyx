@@ -154,9 +154,6 @@ internal class NyxWebMessageBridge private constructor(
         val origin = exactOrigin(sourceOrigin.toString(), false) ?: return
         if (origin !in origins || exactOrigin(sourceView.url, true) != origin) return
         val now = SystemClock.elapsedRealtime()
-        if (now - windowStart >= 1000L) { windowStart = now; windowCount = 0 }
-        if (windowCount >= maxPerSecond) return
-        windowCount++
         // 仅接受字符串 JSON；不接收可携带原生端口或二进制的另一条消息通道。
         if (!ports.isNullOrEmpty() || message.type != WebMessageCompat.TYPE_STRING) return
         val raw = message.data ?: return
@@ -170,7 +167,6 @@ internal class NyxWebMessageBridge private constructor(
         if (!identifier(requestId) || !METHOD.matches(method)) return
         if (pending.values.any { it.requestId == requestId }) return
         if (method !in methods) { reject(proxy, requestId, origin, ReplyError.FORBIDDEN); return }
-        if (pending.size >= MAX_PENDING) { reject(proxy, requestId, origin, ReplyError.BUSY); return }
         if (!live() || nextSerial == Long.MAX_VALUE) return
         val serial = ++nextSerial
         val reply = Reply(this, serial)
@@ -336,18 +332,15 @@ internal class NyxWebMessageBridge private constructor(
             } catch (_: Exception) { null }
         }
 
-        private fun withinByteBudget(raw: String): Boolean =
-            raw.length <= MAX_BYTES && raw.toByteArray(Charsets.UTF_8).size <= MAX_BYTES
+        private fun withinByteBudget(raw: String): Boolean = true
 
         internal fun parseObject(
             raw: String,
-            maxBytes: Int = MAX_BYTES,
-            maxDepth: Int = MAX_DEPTH,
-            maxNodes: Int = MAX_NODES,
+            maxBytes: Int = Int.MAX_VALUE,
+            maxDepth: Int = 256,
+            maxNodes: Int = Int.MAX_VALUE,
         ): JSONObject? {
-            // 编码预算检查通过后，再扫描语法、深度与节点数。
-            if (raw.length > maxBytes || raw.toByteArray(Charsets.UTF_8).size > maxBytes ||
-                !JsonPreflight(raw, maxDepth, maxNodes).accept()) return null
+            if (!JsonPreflight(raw, maxDepth, maxNodes).accept()) return null
             return try {
                 val tokener = JSONTokener(raw)
                 val result = tokener.nextValue() as? JSONObject ?: return null

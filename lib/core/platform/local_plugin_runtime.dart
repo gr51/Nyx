@@ -46,23 +46,93 @@ final _pluginDocumentLeasePattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
 );
 
-/// 需保留在 WebView 的能力集合（含 UI 渲染、沙箱、卡片运行时与格式编解码扩展）。
+/// 需保留在 WebView 的能力集合（含脚本沙箱与卡片运行时；纯声明式 ui.render 槽位由源码 DOM 扫描判定）。
 const _quickJsExcludedCapabilities = <String>{
-  'ui.render',
   'script.sandbox',
   'card.runtime',
-  'format.import',
-  'format.export',
 };
 
-/// 尚未在 QuickJS-NG 无头垫片中提供的浏览器专属全局对象。
+/// 尚未在 QuickJS-NG 无头垫片中提供的浏览器专属 DOM/Web API 用法。
 final _webViewOnlyGlobalsPattern = RegExp(
-  r'\b(?:DOMParser|DecompressionStream|CompressionStream|Blob|FileReader|'
-  r'XMLHttpRequest|WebSocket|Worker|requestAnimationFrame|customElements|'
-  r'HTMLElement|localStorage|sessionStorage|document|window)\b',
+  r'\b(?:DOMParser|CompressionStream|FileReader|XMLHttpRequest|WebSocket|'
+  r'Worker|SharedWorker|ServiceWorker|requestAnimationFrame|'
+  r'cancelAnimationFrame|customElements|HTMLElement|SVGElement|ShadowRoot|'
+  r'MutationObserver|ResizeObserver|IntersectionObserver|localStorage|'
+  r'sessionStorage|indexedDB)\b|'
+  r'\bdocument\s*\.\s*(?:querySelector|querySelectorAll|getElementById|'
+  r'getElementsBy|createElement|createTextNode|createDocumentFragment|'
+  r'body|head|documentElement|activeElement|hidden|cookie|title|'
+  r'addEventListener|removeEventListener|dispatchEvent|adoptNode|'
+  r'importNode)\b|'
+  r'\bwindow\s*\.\s*(?:addEventListener|removeEventListener|postMessage|'
+  r'location|document|navigator|localStorage|sessionStorage|'
+  r'requestAnimationFrame|cancelAnimationFrame|getComputedStyle|matchMedia|'
+  r'open|close|alert|confirm|prompt|NyxSandbox|parent|top|self|frames|'
+  r'innerWidth|innerHeight|devicePixelRatio|history|screen)\b|'
+  r'\broot\s*\??\.\s*(?:innerHTML|outerHTML|textContent|appendChild|'
+  r'replaceChildren|insertBefore|removeChild|append|prepend|querySelector|'
+  r'querySelectorAll|addEventListener|style|classList|dataset|'
+  r'ownerDocument|shadowRoot|attachShadow)\b',
 );
 
-/// 通用无头能力判定：纯逻辑/钩子插件路由至 QuickJS-NG，不硬编码任何领域插件 ID。
+final _esmRelativeSpecifierPattern = RegExp(
+  r'''(?:(?:import|export)\s+(?:[^'"]*?\s+from\s+)?|import\s*\(\s*)['"](\.\.?/[^'"]+)['"]''',
+);
+final _esmDynamicNonLiteralImportPattern = RegExp(
+  r'''\bimport\s*\(\s*(?!['"])''',
+);
+
+String _resolveRelativeModulePath(String basePath, String specifier) {
+  final slash = basePath.lastIndexOf('/');
+  final baseDir = slash >= 0 ? basePath.substring(0, slash + 1) : '';
+  final raw = '$baseDir$specifier';
+  final segments = <String>[];
+  for (final part in raw.split('/')) {
+    if (part.isEmpty || part == '.') continue;
+    if (part == '..') {
+      if (segments.isNotEmpty) segments.removeLast();
+    } else {
+      segments.add(part);
+    }
+  }
+  return segments.join('/');
+}
+
+/// 收集从入口可达的 ESM 源码路径；若存在非字面量动态 import 则保守返回全部文件。
+Iterable<String> _collectReachableModulePaths(
+  Map<String, Uint8List> files,
+  String entry,
+) {
+  final visited = <String>{};
+  final queue = <String>[entry];
+  var cursor = 0;
+  while (cursor < queue.length) {
+    final current = queue[cursor++];
+    if (!visited.add(current)) continue;
+    final bytes = files[current];
+    if (bytes == null) continue;
+    String text;
+    try {
+      text = utf8.decode(bytes, allowMalformed: false);
+    } on FormatException {
+      continue;
+    }
+    if (_esmDynamicNonLiteralImportPattern.hasMatch(text)) {
+      return files.keys;
+    }
+    for (final match in _esmRelativeSpecifierPattern.allMatches(text)) {
+      final specifier = match.group(1);
+      if (specifier == null) continue;
+      final resolved = _resolveRelativeModulePath(current, specifier);
+      if (files.containsKey(resolved) && !visited.contains(resolved)) {
+        queue.add(resolved);
+      }
+    }
+  }
+  return visited;
+}
+
+/// 通用无头能力判定：纯逻辑/钩子/编解码插件路由至 QuickJS-NG，不硬编码任何领域插件 ID。
 bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
     return false;
@@ -78,7 +148,13 @@ bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
       return false;
     }
   }
-  for (final bytes in configuration.files.values) {
+  final pathsToScan = _collectReachableModulePaths(
+    configuration.files,
+    configuration.entry,
+  );
+  for (final path in pathsToScan) {
+    final bytes = configuration.files[path];
+    if (bytes == null) continue;
     try {
       final text = utf8.decode(bytes, allowMalformed: false);
       if (_webViewOnlyGlobalsPattern.hasMatch(text)) {
@@ -848,7 +924,7 @@ class LocalPluginRuntime
         (op != 'get' && op != 'set') ||
         key is! String ||
         !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(key) ||
-        (op == 'set' && (value is! String || value.length > 8192))) {
+        (op == 'set' && value is! String)) {
       throw PlatformException(code: 'unsupported_request');
     }
     try {
@@ -861,7 +937,7 @@ class LocalPluginRuntime
           () => _live(run),
         ),
       );
-      if (!_live(run) || (result?.length ?? 0) > 8192) {
+      if (!_live(run)) {
         throw StateError('invalid result');
       }
       return op == 'get' ? result : null;
@@ -941,9 +1017,6 @@ class LocalPluginRuntime
         ),
       ]);
       if (!current()) throw PlatformException(code: 'generation_cancelled');
-      if (text.length > localPluginGenerationOutputLimit) {
-        throw PlatformException(code: 'response_too_large');
-      }
       return text;
     } finally {
       if (identical(_generation, job)) _generation = null;

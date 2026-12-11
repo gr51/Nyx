@@ -2121,6 +2121,14 @@ final class NyxPluginResources {
     () => _documents.readResourceDocument(_access, kind, id, scope),
   );
 
+  Future<List<NyxPluginResourceDocument?>> getMany(
+    NyxResourceKind kind,
+    List<String> ids, {
+    NyxResourceScope scope = NyxResourceScope.session,
+  }) => _readDocument(
+    () => _documents.readResourceDocuments(_access, kind, ids, scope),
+  );
+
   Future<NyxPluginResourceDocument?> currentPreset() =>
       _readDocument(() => _documents.readCurrentPreset(_access));
   Future<Map<String, Object?>?> currentPersona() =>

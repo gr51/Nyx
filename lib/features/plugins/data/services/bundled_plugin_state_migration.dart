@@ -4,6 +4,20 @@ import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
 import 'plugin_session_state_codec.dart';
 
+final _migratedBundledStateScopes = Expando<Set<String>>('migratedBundledStateScopes');
+int _bundledMigrationEpoch = 0;
+final _migratedBundledStateEpoch = Expando<int>('migratedBundledStateEpoch');
+
+void clearBundledPluginStateMigrationCache([
+  PluginSessionStateRepository? repository,
+]) {
+  if (repository == null) {
+    _bundledMigrationEpoch++;
+    return;
+  }
+  _migratedBundledStateScopes[repository]?.clear();
+}
+
 Future<void> migrateBundledPluginState({
   required PluginSessionStateRepository repository,
   required BundledPluginEntry entry,
@@ -19,6 +33,21 @@ Future<void> migrateBundledPluginState({
   final sources = {...entry.previousDigests, ...entry.legacyStateDigests}
     ..remove(entry.digest);
   if (sources.isEmpty) return;
+  if (_migratedBundledStateEpoch[repository] != _bundledMigrationEpoch) {
+    _migratedBundledStateEpoch[repository] = _bundledMigrationEpoch;
+    _migratedBundledStateScopes[repository]?.clear();
+  }
+  final migrated = _migratedBundledStateScopes[repository] ??= <String>{};
+  final cacheKey = '$sessionId|${entry.id}|${entry.digest}';
+  if (migrated.contains(cacheKey)) {
+    return;
+  }
+  void recordMigrated() {
+    if (migrated.length >= 256) {
+      migrated.remove(migrated.first);
+    }
+    migrated.add(cacheKey);
+  }
   final target = PluginStateScope(
     sessionId: sessionId,
     pluginId: entry.id,
@@ -28,22 +57,38 @@ Future<void> migrateBundledPluginState({
   if (await repository.get(target, PluginSessionStateCodec.migrationKey) ==
       '1') {
     _checkCurrent(isCurrent);
+    recordMigrated();
     return;
   }
   final values = <String, String>{};
-  for (final digest in sources) {
-    _checkCurrent(isCurrent);
-    final old = await repository.read(
+  final sourceScopes = [
+    for (final digest in sources)
       PluginStateScope(
         sessionId: sessionId,
         pluginId: entry.id,
         digest: digest,
       ),
-    );
+  ];
+  if (repository is PluginSessionStateBatchRead) {
     _checkCurrent(isCurrent);
-    for (final entry in old.entries) {
-      if (entry.key == PluginSessionStateCodec.migrationKey) continue;
-      values.putIfAbsent(entry.key, () => entry.value);
+    final snapshots = await (repository as PluginSessionStateBatchRead)
+        .readMany(sourceScopes);
+    _checkCurrent(isCurrent);
+    for (final old in snapshots) {
+      for (final item in old.entries) {
+        if (item.key == PluginSessionStateCodec.migrationKey) continue;
+        values.putIfAbsent(item.key, () => item.value);
+      }
+    }
+  } else {
+    for (final scope in sourceScopes) {
+      _checkCurrent(isCurrent);
+      final old = await repository.read(scope);
+      _checkCurrent(isCurrent);
+      for (final item in old.entries) {
+        if (item.key == PluginSessionStateCodec.migrationKey) continue;
+        values.putIfAbsent(item.key, () => item.value);
+      }
     }
   }
   values[PluginSessionStateCodec.migrationKey] = '1';
@@ -55,7 +100,10 @@ Future<void> migrateBundledPluginState({
     _checkCurrent(isCurrent);
     final before = await atomic.readSnapshot(target);
     _checkCurrent(isCurrent);
-    if (before.values[PluginSessionStateCodec.migrationKey] == '1') return;
+    if (before.values[PluginSessionStateCodec.migrationKey] == '1') {
+      recordMigrated();
+      return;
+    }
     try {
       await atomic.mergeMissing(
         target,
@@ -64,6 +112,7 @@ Future<void> migrateBundledPluginState({
         isCurrent: isCurrent,
       );
       _checkCurrent(isCurrent);
+      recordMigrated();
       return;
     } on PluginStateException catch (error) {
       if (error.issue != PluginStateIssue.stale ||

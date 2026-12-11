@@ -137,7 +137,10 @@ async function resourceSnapshotOnce(context, args) {
   };
   const allBooks = [...globalBooks, ...sessionBooks]
     .filter((row, index, rows) => rows.findIndex(item => item.id === row.id) === index);
-  const result = {revisionToken, catalog: {session, global}, selection, bindings: null,
+  // selection.regexRules 包含宿主全量正则正文，已在下方 result.regexes / globalRegexes 单独提供；
+  // 去掉该重复字段可把 initialData 体积砍半，同时保留 selection 其他元数据。
+  const {regexRules: _omittedRegexRules, ...lightSelection} = selection ?? {};
+  const result = {revisionToken, catalog: {session, global}, selection: lightSelection, bindings: null,
     presets: [], worldbooks: [], regexes: [], globalRegexes: [],
     characters, currentCharacter,
     personas: personaCatalog.items.map(personaDto), persona: personaDto(currentPersona),
@@ -145,7 +148,6 @@ async function resourceSnapshotOnce(context, args) {
     currentPresetId: null};
   const activePresetId = active?.content?.id ?? null;
   const sessionPresetRows = [];
-  const sessionRegexRows = [];
   for (const row of session.resources) {
     if (row.kind === 'worldbook') {
       result.worldbooks.push({id: row.id, name: row.name,
@@ -160,7 +162,6 @@ async function resourceSnapshotOnce(context, args) {
       }
       continue;
     }
-    if (row.kind === 'regex') sessionRegexRows.push(row);
   }
   const fetchDocsMany = async (scope, kind, rows, expectedCatalogRevision) => {
     const out = new Array(rows.length);
@@ -206,18 +207,14 @@ async function resourceSnapshotOnce(context, args) {
     }
   };
   const globalRegexRows = global.resources.filter(item => item.kind === 'regex');
-  // 并发批量拉取非当前预设与 session 正则，随后 global 正则几乎全部命中跨 scope 缓存。
-  const [sessionPresetDocs, sessionRegexDocs] = await Promise.all([
+  // 并发批量拉取非当前预设与 global 正则；客户端仅消费 globalRegexes，跳过无用的 session regexes 拉取。
+  const [sessionPresetDocs, globalRegexDocs] = await Promise.all([
     fetchDocsMany('session', 'preset', sessionPresetRows, session.catalogRevision),
-    fetchDocsMany('session', 'regex', sessionRegexRows, session.catalogRevision),
+    fetchDocsMany('global', 'regex', globalRegexRows, global.catalogRevision),
   ]);
   for (const document of sessionPresetDocs) {
     result.presets.push({...presetDto(document), expected: resourceExpected(document)});
   }
-  for (const document of sessionRegexDocs) {
-    result.regexes.push({...regexDto(document), expected: resourceExpected(document)});
-  }
-  const globalRegexDocs = await fetchDocsMany('global', 'regex', globalRegexRows, global.catalogRevision);
   for (const document of globalRegexDocs) {
     if (document.content.scriptType === 'global') result.globalRegexes.push({...regexDto(document), expected: resourceExpected(document)});
   }

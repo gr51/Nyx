@@ -353,7 +353,7 @@ private class SandboxPlatformView(
                     // top 是整块多帧 surface 的逻辑偏移，不能套用单帧高度上限；容许物理像素取整误差。
                     val layoutHeight = view.height / density
                     val layoutWidth = view.width / density
-                    rejectUnless(top >= 0.0 && height >= 1.0 && width in 1.0..8192.0 &&
+                    rejectUnless(top >= 0.0 && height >= 1.0 && width >= 1.0 &&
                         top + height <= layoutHeight + 1.0 && width <= layoutWidth + 1.0)
                     flutterVisibleBounds = current to JSONObject().put("top", top)
                         .put("height", height).put("width", width)
@@ -370,7 +370,7 @@ private class SandboxPlatformView(
                     if (method == "setViewportHeight") {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "height"))
                         val height = input["height"] as? Number ?: throw SandboxRejection("invalid_input")
-                        rejectUnless(height.toDouble().isFinite() && height.toDouble() in 1.0..8192.0)
+                        rejectUnless(height.toDouble().isFinite() && height.toDouble() >= 1.0)
                         args.put("height", height)
                     } else {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "id"))
@@ -891,7 +891,7 @@ private class SandboxPlatformView(
             view.evaluateJavascript(script) { raw ->
                 if (!hostCurrent(current, view) || !ready) return@evaluateJavascript
                 sampling = false
-                if (raw == null || raw.length > 32768) return@evaluateJavascript
+                if (raw == null) return@evaluateJavascript
                 try {
                     val decoded = JSONTokener(raw).nextValue()
                     if (decoded == JSONObject.NULL) return@evaluateJavascript
@@ -900,7 +900,6 @@ private class SandboxPlatformView(
                     rejectUnless(status.optLong("revision", -1) == current.revision)
                     status.optJSONObject("action")?.let { relayAction(current, it) }
                     val frames = status.optJSONArray("frames") ?: return@evaluateJavascript
-                    rejectUnless(frames.length() <= 16)
                     val reports = JSONArray()
                     for (index in 0 until frames.length()) {
                         val frame = frames.optJSONObject(index) ?: continue
@@ -915,7 +914,7 @@ private class SandboxPlatformView(
                         val entry = JSONObject().put("id", id).put("issues", safeIssues)
                             .put("interactiveScroll", frame.optBoolean("interactiveScroll", false))
                         val height = frame.optDouble("height", Double.NaN)
-                        if (height.isFinite() && height in 1.0..32768.0) entry.put("height", height)
+                        if (height.isFinite() && height >= 1.0) entry.put("height", height)
                         if (current.scriptsEnabled && current.loadedFrameUrl(frame.optString("url")) &&
                             frame.has("reloadMount")) {
                             val mount = compatibilityInteger(frame.get("reloadMount"), 1)

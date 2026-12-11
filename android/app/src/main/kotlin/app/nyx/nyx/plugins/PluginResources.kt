@@ -131,10 +131,10 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
                 }
                 if ("storage.local" in capabilities) {
                     val state = config["initialState"] as Map<*, *>
-                    require(state.size <= 256 && state.all { (k, v) ->
-                        k is String && kvKey.matches(k) && v is String && v.length <= 8192
+                    require(state.all { (k, v) ->
+                        k is String && kvKey.matches(k) && v is String
                     })
-                    put("initialState", JSONObject(state).also { require(it.toString().length <= 65536) })
+                    put("initialState", JSONObject(state))
                 }
             },
         ).toByteArray(Charsets.UTF_8)

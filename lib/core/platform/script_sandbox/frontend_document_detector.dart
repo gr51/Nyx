@@ -1,12 +1,5 @@
-// 从有界消息中识别完整 HTML 或显式围栏片段，交给既有离线渲染器。
-import 'dart:convert';
-
-import 'sandbox_failure.dart';
-
-// 完整的显示正则模板可超过 256 KiB；不扩大 Dart 的整条消息扫描预算。
+// 从消息中识别完整 HTML 或显式围栏片段，交给既有离线渲染器。
 const compatibilityMaxMessageBytes = 1024 * 1024;
-const _maxCorpusBytes = 1024 * 1024;
-const _maxDocuments = 16;
 
 /// 单文档调用方仍取首块；多文档投影使用同一套识别和预算规则。
 String? detectFrontendDocument(
@@ -23,26 +16,6 @@ List<String> detectFrontendDocuments(
   String message, {
   bool extractFromMessage = false,
 }) {
-  // 正文扫描预算与单文档预算分开，超限时绝不渲染截断后的前缀。
-  final scanLimit = extractFromMessage
-      ? _maxCorpusBytes
-      : compatibilityMaxMessageBytes;
-  final prefixEnd = _utf8PrefixEnd(message, scanLimit);
-  if (prefixEnd != message.length) {
-    if (extractFromMessage) {
-      final prefix = _normalizeLines(message.substring(0, prefixEnd));
-      if (!_rawDocumentStart.hasMatch(prefix.trimLeft()) &&
-          !_fencedBlocks(prefix).any(
-            (block) =>
-                block.explicitHtml ||
-                _markupAfterWhitespace.matchAsPrefix(prefix, block.start) !=
-                    null,
-          )) {
-        return const [];
-      }
-    }
-    throw const SandboxException(SandboxIssue.inputTooLarge);
-  }
   final source = _normalizeLines(message);
   final leftTrimmed = source.trimLeft();
   final rawStart = source.length - leftTrimmed.length;
@@ -51,7 +24,7 @@ List<String> detectFrontendDocuments(
     leftTrimmed,
     onStandaloneFence: (index) => fenceStart = rawStart + index,
   );
-  if (raw != null) return List.unmodifiable([_boundedDocument(raw)]);
+  if (raw != null) return List.unmodifiable([raw]);
   // 接连出现或不完整的裸根不能改走围栏分支，误挂载其中的文本。
   final firstFence = fenceStart;
   if (firstFence == null || _rawRootStart.hasMatch(leftTrimmed)) {
@@ -59,7 +32,6 @@ List<String> detectFrontendDocuments(
   }
 
   final documents = <String>[];
-  var bytes = 0;
   for (final block in _fencedBlocks(source, from: firstFence)) {
     final end = block.end;
     if (end == null) continue;
@@ -68,12 +40,7 @@ List<String> detectFrontendDocuments(
       explicitHtml: block.explicitHtml,
     );
     if (document == null) continue;
-    final bounded = _boundedDocument(document);
-    bytes += utf8.encode(bounded).length;
-    if (documents.length >= _maxDocuments || bytes > _maxCorpusBytes) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
-    documents.add(bounded);
+    documents.add(document);
   }
   return List.unmodifiable(documents);
 }
@@ -81,28 +48,10 @@ List<String> detectFrontendDocuments(
 String _normalizeLines(String source) =>
     source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-int _utf8PrefixEnd(String source, int limit) {
-  var bytes = 0;
-  var index = 0;
-  while (index < source.length) {
-    final unit = source.codeUnitAt(index);
-    final paired =
-        unit >= 0xd800 &&
-        unit <= 0xdbff &&
-        index + 1 < source.length &&
-        source.codeUnitAt(index + 1) >= 0xdc00 &&
-        source.codeUnitAt(index + 1) <= 0xdfff;
-    bytes += paired ? 4 : (unit <= 0x7f ? 1 : (unit <= 0x7ff ? 2 : 3));
-    if (bytes > limit) break;
-    index += paired ? 2 : 1;
-  }
-  return index;
-}
 
 final _fenceLine = RegExp(r'^ {0,3}(`{3,}|~{3,})([^\n]*)', multiLine: true);
 final _infoToken = RegExp(r'^[ \t]*([^ \t]+)');
 final _blankFenceSuffix = RegExp(r'^[ \t]*$');
-final _markupAfterWhitespace = RegExp(r'[ \t\n]*<[!a-zA-Z]');
 typedef _FencedBlock = ({int start, int? end, bool explicitHtml});
 
 Iterable<RegExpMatch> _physicalFenceLines(String source, int from) sync* {
@@ -145,10 +94,6 @@ Iterable<_FencedBlock> _fencedBlocks(String source, {int from = 0}) sync* {
 
 final _rawRootStart = RegExp(
   r'^<(?:!doctype(?=[\t\n\f >])|html(?=[\t\n\f />]))',
-  caseSensitive: false,
-);
-final _rawDocumentStart = RegExp(
-  r'^<(?:!doctype|html|body|style)(?=[\t\n\f />])',
   caseSensitive: false,
 );
 final _doctypeStart = RegExp(
@@ -513,12 +458,4 @@ int? _readDoctypeEnd(String source, int index) {
     }
   }
   return null;
-}
-
-String _boundedDocument(String document) {
-  if (document.length > compatibilityMaxMessageBytes ||
-      utf8.encode(document).length > compatibilityMaxMessageBytes) {
-    throw const SandboxException(SandboxIssue.inputTooLarge);
-  }
-  return document;
 }
