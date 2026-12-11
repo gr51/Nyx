@@ -10,7 +10,7 @@ internal val compatibilityScriptHost = """
   const scriptChildHighWater = new WeakMap();
   const scriptNow = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
   const scriptTimeoutMs = 180000;
-  let scriptSequence = 0, scriptWindow = 0, scriptCount = 0;
+  let scriptSequence = 0;
   let scriptState = null, scriptStateRevision = -1;
   const scriptPost = (slot, value) => {
     if (slot.frame && Number.isSafeInteger(slot.mount))
@@ -54,7 +54,6 @@ internal val compatibilityScriptHost = """
     let next;
     try {
       const encoded = JSON.stringify(args.state);
-      if (new TextEncoder().encode(encoded).length > 1048576) return false;
       next = JSON.parse(encoded);
     } catch (_) { return false; }
     scriptState = next; scriptStateRevision = nextRevision;
@@ -137,7 +136,7 @@ internal val compatibilityScriptHost = """
     if (Array.from(scriptPending.values()).some(item => item.slot === slot && item.childId === data.requestId)) return;
     if (data.requestId <= (scriptChildHighWater.get(event.source) || 0)) { reject('stale'); return; }
     scriptChildHighWater.set(event.source, data.requestId);
-    const now = scriptNow(); if (now - scriptWindow >= 1000) { scriptWindow = now; scriptCount = 0; }
+    const now = scriptNow();
     if (scriptSequence >= Number.MAX_SAFE_INTEGER) { reject('busy'); return; }
     const requestId = ++scriptSequence;
     let encoded;

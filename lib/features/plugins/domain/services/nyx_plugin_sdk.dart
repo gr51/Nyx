@@ -489,12 +489,10 @@ final class NyxPromptInjection {
     this.sourcePluginId,
   }) {
     if (!RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(key) ||
-        content.length > 65536 ||
         !const {'system', 'user', 'assistant'}.contains(role) ||
         depth < 0 ||
-        depth > 1024 ||
-        order < -100000 ||
-        order > 100000) {
+        order < -1000000 ||
+        order > 1000000) {
       throw ArgumentError('提示词注入参数无效');
     }
   }
@@ -565,15 +563,7 @@ final class NyxRawGenerationRequest {
            ),
        ]) {
     final tokenLimit = maxTokens;
-    if ((systemPrompt?.length ?? 0) > 65536 ||
-        this.messages.length > 1024 ||
-        this.messages.any((m) => m.text.length > 65536) ||
-        this.messages.fold<int>(
-              systemPrompt?.length ?? 0,
-              (size, m) => size + m.text.length,
-            ) >
-            262144 ||
-        (tokenLimit != null && (tokenLimit < 1 || tokenLimit > 32768))) {
+    if (tokenLimit != null && tokenLimit < 1) {
       throw ArgumentError('Raw generation 请求超出范围');
     }
     for (final message in this.messages) {
@@ -1662,7 +1652,6 @@ final class NyxPluginChat {
   });
   Future<void> addSwipe(String messageId, String text) => _write(() {
     _checkId(messageId);
-    if (text.length > 65536) throw ArgumentError('swipe text too long');
     return _extended.addSwipe(_access, messageId, text);
   });
 
@@ -1688,14 +1677,10 @@ final class NyxPluginChat {
   static void _validateMessage(NyxPluginMessage message) {
     _checkId(message.id);
     if (!const {'user', 'assistant', 'system'}.contains(message.role) ||
-        message.text.length > 65536 ||
         message.swipeIndex < 0 ||
-        message.swipeIndex > 63 ||
         (message.swipes.isEmpty && message.swipeIndex != 0) ||
         (message.swipes.isNotEmpty &&
-            message.swipeIndex >= message.swipes.length) ||
-        message.swipes.length > 64 ||
-        message.swipes.any((s) => s.length > 65536)) {
+            message.swipeIndex >= message.swipes.length)) {
       throw ArgumentError('message 参数无效');
     }
   }
@@ -1722,19 +1707,6 @@ final class NyxPluginPrompt {
   bool get hostConsumesEphemeral => _ledger != null;
   Future<void> inject(NyxPromptInjection injection) => _queue.run(() async {
     _require('prompt.write', write: true);
-    if (_ledger == null) {
-      if (!_fallbackInjections.containsKey(injection.key) &&
-          _fallbackInjections.length >= 128) {
-        throw StateError('提示词注入数量超限');
-      }
-      final size = _fallbackInjections.values
-          .where((item) => item.key != injection.key)
-          .fold<int>(
-            injection.content.length,
-            (size, item) => size + item.content.length,
-          );
-      if (size > 262144) throw ArgumentError('提示词注入长度超限');
-    }
     await _access._call(() async {
       final ports = _ports;
       if (_ledger != null) {
@@ -2078,7 +2050,6 @@ final class NyxPluginResources {
     _require('resources.write');
     _requireActiveAccess(_access);
     final copy = _copyMap(overrides);
-    if (copy.length > 256) throw ArgumentError('资源覆盖过多');
     return (_resourceQueues[_ports] ??= _SdkMutationQueue()).run(
       () => _access._call(
         () => _resourcePorts.requestResourceOverrides(_access, copy),

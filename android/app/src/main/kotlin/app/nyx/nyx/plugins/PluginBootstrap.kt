@@ -16,7 +16,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
   const wireRequests = new Map();
   const send = (method, capability, fields = {}) => {
     if (closed) throw new Error('plugin_closed');
-    if (wireRequests.size >= 128 || !Number.isSafeInteger(transportSequence + 1))
+    if (!Number.isSafeInteger(transportSequence + 1))
       throw new Error('request_busy');
     const params = {
       ...fields, method, capability, sessionId: cfg.sessionId, instanceId: cfg.instanceId,
@@ -28,8 +28,6 @@ internal fun pluginBootstrap(config: JSONObject) = """
       sessionId: cfg.sessionId, epoch: cfg.epoch, generation: cfg.generationId,
       requestId, method: 'plugin.request', params
     });
-    if (packet.length > 16 * 1024 * 1024 || new TextEncoder().encode(packet).length > 16 * 1024 * 1024)
-      throw new Error('request_too_large');
     const request = {id: fields.id, timer: null};
     wireRequests.set(requestId, request);
     request.timer = setTimeout(() => {
@@ -112,13 +110,12 @@ internal fun pluginBootstrap(config: JSONObject) = """
     if (closed || !msg || typeof msg !== 'object' || Array.isArray(msg)) return;
     if (msg.kind === 'generationChunk' && generation && msg.id === generation.id &&
         Number.isSafeInteger(msg.transfer) && Number.isSafeInteger(msg.index) &&
-        typeof msg.value === 'string' && msg.value.length <= 16384) {
+        typeof msg.value === 'string') {
       let transfer = transfers.get(msg.transfer);
       if (!transfer) {
-        if (transfers.size >= 8) return;
         transfer = {next: 0, text: '', id: msg.id}; transfers.set(msg.transfer, transfer);
       }
-      if (transfer.id !== msg.id || transfer.next !== msg.index || transfer.text.length + msg.value.length > 1024 * 1024) {
+      if (transfer.id !== msg.id || transfer.next !== msg.index) {
         transfers.delete(msg.transfer); return;
       }
       transfer.next++; transfer.text += msg.value;
@@ -138,11 +135,6 @@ internal fun pluginBootstrap(config: JSONObject) = """
       if (msg.capability === 'sdk.invoke') {
         if (!cfg.sdk || msg.name !== 'sdk.event' || !msg.payload ||
             typeof msg.payload !== 'object' || Array.isArray(msg.payload)) return;
-        const payloadJson = JSON.stringify(msg.payload);
-        if (payloadJson.length > 16777216 || new TextEncoder().encode(payloadJson).length > 16777216) {
-          try { console.warn('[nyx-plugin] dropped oversized sdk.event', payloadJson.length); } catch (_) {}
-          return;
-        }
         for (const fn of [...sdkListeners]) {
           Promise.resolve().then(() => { if (!closed && sdkListeners.has(fn)) return fn(msg.payload); })
             .catch(() => { if (!closed) send('failed','runtime.lifecycle'); });

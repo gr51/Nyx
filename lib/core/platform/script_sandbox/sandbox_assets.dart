@@ -55,16 +55,6 @@ class SandboxAssets {
     this.scriptManifest = const SandboxScriptManifest.empty(),
   }) : files = _copyFiles(files),
        aliases = Map.unmodifiable(aliases) {
-    if (aliases.length > 64) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
-    var totalBytes = scriptManifest.byteLength;
-    for (final bytes in this.files.values) {
-      totalBytes += bytes.length;
-    }
-    if (totalBytes > compatibilityMaxTotalAssetBytes) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
     if (aliases.entries.any(
       (entry) =>
           !isCompatibilityAlias(entry.key) ||

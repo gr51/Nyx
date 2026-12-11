@@ -86,6 +86,8 @@ final class LocalCharacterRepository
 
   /// Backup publication replaces files outside this repository's write path.
   static void invalidateAfterRestore() {
+    _readCardCache.clear();
+    _blueprintCache.clear();
     _publicDataCache.clear();
     _publicDocumentCache.clear();
     _projectedDocumentCache.clear();

@@ -68,7 +68,6 @@ extension NyxPluginToolGeneration on NyxPluginGeneration {
     final snapshot = List<NyxPluginToolInfo>.unmodifiable(
       tools ?? _host.tools.list(),
     );
-    if (snapshot.length > 32) throw ArgumentError('一次工具循环最多 32 个工具');
     final bindings = <String, NyxPluginToolInfo>{};
     for (final tool in snapshot) {
       _host.tools.resolve(tool.pluginId, tool.serviceId, tool.registrationId);
@@ -157,16 +156,6 @@ extension NyxPluginToolGeneration on NyxPluginGeneration {
           ),
         );
         NyxPluginChat._validateMessage(messages.last);
-        if (messages.fold<int>(
-              0,
-              (size, m) =>
-                  size +
-                  jsonEncode(m.toolCalls).length +
-                  jsonEncode(m.providerParts).length,
-            ) >
-            1048576) {
-          throw const NyxPluginRpcException('agent_history_limit');
-        }
         // 校验本轮历史本身，再执行模型提出的动作。
         nextRequest();
         if (result.toolCalls.isEmpty) {
@@ -197,23 +186,9 @@ extension NyxPluginToolGeneration on NyxPluginGeneration {
             throw const NyxPluginRpcException('tool_unavailable');
           }
           final encoded = function['arguments']! as String;
-          if (encoded.length > 16384) {
-            throw const NyxPluginRpcException('invalid_tool_call');
-          }
           final parsed = _peerJson(jsonDecode(encoded));
           tool.definition.schema.validate(parsed);
           batch.add(_AgentToolCall(id, tool, parsed! as Map<String, Object?>));
-        }
-        // 留出所有工具结果消息位置；历史太大时不先执行有副作用的动作。
-        if (messages.length + batch.length > 1024) {
-          throw const NyxPluginRpcException('agent_history_limit');
-        }
-        final used = messages.fold<int>(
-          request.systemPrompt?.length ?? 0,
-          (n, m) => n + m.text.length,
-        );
-        if (used + batch.length * 32768 > 262144) {
-          throw const NyxPluginRpcException('agent_history_limit');
         }
         final outputs = List<String?>.filled(batch.length, null);
         Future<void> invoke(int i) async {
@@ -229,11 +204,7 @@ extension NyxPluginToolGeneration on NyxPluginGeneration {
                 : budget.toolTimeout,
           );
           check();
-          final encoded = jsonEncode(value);
-          if (encoded.length > 32768) {
-            throw const NyxPluginRpcException('response_too_large');
-          }
-          outputs[i] = encoded;
+          outputs[i] = jsonEncode(value);
         }
 
         // 只读段并发、有副作用动作串行，结果仍按模型原始调用顺序回填。

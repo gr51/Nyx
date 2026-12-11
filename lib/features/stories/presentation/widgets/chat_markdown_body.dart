@@ -130,7 +130,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       }
       return ChatSearchText(effectiveText, style: widget.style);
     }
-    if (!identical(_source, effectiveText)) {
+    if (_source != effectiveText) {
       _source = effectiveText;
       _displayText = _readableEmbeddedHtml(effectiveText);
       _layout = null;

@@ -77,9 +77,6 @@ final class NyxPluginMacros {
     if (priority < -100000 || priority > 100000) {
       throw ArgumentError.value(priority, 'priority');
     }
-    if (!_definitions.containsKey(name) && _definitions.length >= 32) {
-      throw ArgumentError('每个插件最多注册 32 个宏');
-    }
     final definition = _PluginMacroDefinition(handler);
     final previous = _definitions[name];
     _definitions[name] = definition;
@@ -127,7 +124,6 @@ final class NyxPluginMacros {
     _PluginMacroDefinition definition,
     _MacroExpansionBudget budget,
   ) async {
-    if (text.length > 262144) throw ArgumentError('宏输入超过范围');
     final context = NyxPluginMacroContext._(
       _host,
       definition,
@@ -152,16 +148,6 @@ final class NyxPluginMacros {
           context.revoked.then<String>((_) => throw StateError('宏注册已撤销')),
         ]).timeout(remaining);
         context.checkCurrent();
-        if (value.length > 65536 ||
-            output.length +
-                    match.start -
-                    offset +
-                    value.length +
-                    text.length -
-                    match.end >
-                262144) {
-          throw ArgumentError('宏输出超过范围');
-        }
         // 回调结果视为字面量，不在本次宏中递归执行自己。
         output.write(text.substring(offset, match.start));
         output.write(value);
@@ -184,9 +170,7 @@ final class NyxPluginMacros {
 
 final class _MacroExpansionBudget {
   final clock = Stopwatch()..start();
-  int calls = 0;
   Duration next() {
-    if (++calls > 128) throw ArgumentError('宏调用次数超过范围');
     final remaining = const Duration(seconds: 30) - clock.elapsed;
     if (remaining <= Duration.zero) throw TimeoutException('宏展开超时');
     return remaining;
@@ -205,17 +189,10 @@ final class _PluginMacroProcessor implements NyxPromptProcessor {
 
   @override
   Future<List<String>> process(List<String> fragments) async {
-    if (fragments.length > 1024 ||
-        fragments.fold<int>(0, (size, text) => size + text.length) > 1048576) {
-      throw ArgumentError('提示词宏片段超过范围');
-    }
     final output = <String>[];
     final budget = _MacroExpansionBudget();
-    var units = 0;
     for (final text in fragments) {
       final value = await owner._expandOne(text, name, definition, budget);
-      units += value.length;
-      if (units > 1048576) throw ArgumentError('提示词宏输出超过范围');
       output.add(value);
     }
     return List.unmodifiable(output);

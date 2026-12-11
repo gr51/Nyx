@@ -9,8 +9,7 @@ import '../../domain/models/plugin_package.dart';
 
 typedef DownloadPluginPackage = Future<List<int>> Function(Uri url);
 
-/// 远程插件包下载上限（16 MiB），防止恶意或异常响应耗尽内存。
-const int maxPluginPackageDownloadBytes = 16 * 1024 * 1024;
+const int maxPluginPackageDownloadBytes = 1024 * 1024 * 1024;
 const int _maxRedirects = 3;
 
 /// 解析用户输入的插件包链接；仅接受有效 https 公网地址。

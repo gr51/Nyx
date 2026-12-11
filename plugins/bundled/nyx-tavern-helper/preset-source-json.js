@@ -24,7 +24,7 @@ export function readPresetJson(source) {
     fail('invalid');
   };
   const read = (value, depth) => {
-    if (depth > 64) fail('limit');
+    if (depth > 256) fail('limit');
     space();
     const start = offset;
     let members, elements;

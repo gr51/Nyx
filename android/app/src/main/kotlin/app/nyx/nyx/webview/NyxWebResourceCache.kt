@@ -87,6 +87,10 @@ internal class NyxWebResourceCache(
                 if (!validMime(source.mimeType) || !isActive(owner) || !permitted(allowRead)) return null
                 val length = source.contentLength
                 if (length != null && (length < 0 || length > inFlightByteLimit)) return null
+                if (length != null && length > lease.bytes) {
+                    val extra = length - lease.bytes
+                    if (!expandLease(owner, lease, extra, allowRead, waitForBudgetMillis)) return null
+                }
                 val bytes: ByteArray
                 var count = 0
                 if (length != null) {
@@ -212,6 +216,36 @@ internal class NyxWebResourceCache(
             }
         }
         return null
+    }
+
+    private fun expandLease(
+        owner: Owner,
+        lease: Lease,
+        extraBytes: Long,
+        allowRead: () -> Boolean,
+        waitMillis: Long,
+    ): Boolean {
+        val deadline = System.nanoTime() + waitMillis * 1_000_000
+        while (permitted(allowRead)) {
+            synchronized(this) {
+                if (!active(owner) || lease.released) return false
+                if (extraBytes <= inFlightByteLimit - inFlightBytes) {
+                    lease.bytes += extraBytes
+                    inFlightBytes += extraBytes
+                    return true
+                }
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                if (waitMillis == 0L || remaining <= 0) return false
+                try {
+                    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                    (this as java.lang.Object).wait(minOf(remaining, 1000L))
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        return false
     }
 
     @Synchronized fun revoke(owner: Owner) {

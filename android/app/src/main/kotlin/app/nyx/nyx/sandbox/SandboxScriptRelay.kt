@@ -33,7 +33,6 @@ internal class SandboxScriptRelay(
     private val pending = mutableMapOf<Long, Request>()
     private val documents = mutableMapOf<String, SandboxScriptRequestLeases.Lease>()
     private var windowStart = 0L
-    private var windowCount = 0
     private var cancelCount = 0
     private var closed = false
 
@@ -89,7 +88,7 @@ internal class SandboxScriptRelay(
                            bridgeReply: NyxWebMessageBridge.Reply?): Boolean {
         rejectUnless(hostLive(), "stale")
         val now = SystemClock.elapsedRealtime()
-        if (now - windowStart >= 1000) { windowStart = now; windowCount = 0; cancelCount = 0 }
+        if (now - windowStart >= 1000) { windowStart = now; cancelCount = 0 }
         SandboxScriptProtocol.json(body)
         val identityKeys = setOf("sessionId", "epoch", "generation", "id", "documentUrl", "revision", "mount", "requestId")
         rejectUnless(body.keys().asSequence().toSet() == identityKeys +

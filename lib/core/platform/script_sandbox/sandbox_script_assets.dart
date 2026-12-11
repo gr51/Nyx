@@ -58,10 +58,6 @@ final class SandboxScriptAsset {
     required Uint8List bytes,
     List<String> aliases = const [],
   }) {
-    if (bytes.length > compatibilityMaxScriptAssetBytes ||
-        aliases.length > compatibilityMaxScriptAliases) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
     if (bytes.isEmpty ||
         name.length > 240 ||
         !_matches(_name, name) ||
@@ -136,17 +132,11 @@ final class SandboxScriptManifest {
   factory SandboxScriptManifest.reviewed(
     List<SandboxScriptAsset> entries,
   ) {
-    if (entries.length > compatibilityMaxScriptAssets) {
-      throw const SandboxException(SandboxIssue.inputTooLarge);
-    }
     var byteLength = 0;
     final registeredAliases = <String>{};
     final urls = <String, SandboxScriptAsset>{};
     for (final entry in entries) {
       byteLength += entry.bytes.length;
-      if (byteLength > compatibilityMaxTotalScriptAssetBytes) {
-        throw const SandboxException(SandboxIssue.inputTooLarge);
-      }
       for (final url in [entry.url, ...entry.aliases]) {
         if (urls.containsKey(url)) {
           throw const SandboxException(SandboxIssue.invalidInput);
@@ -154,9 +144,6 @@ final class SandboxScriptManifest {
         urls[url] = entry;
       }
       registeredAliases.addAll(entry.aliases);
-      if (registeredAliases.length > compatibilityMaxScriptAliases) {
-        throw const SandboxException(SandboxIssue.inputTooLarge);
-      }
     }
     return SandboxScriptManifest._(
       List.unmodifiable(entries),

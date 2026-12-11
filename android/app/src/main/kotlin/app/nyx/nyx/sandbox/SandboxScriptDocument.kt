@@ -213,7 +213,6 @@ internal fun compatibilityScriptPrelude(
   const error = code => Object.assign(new Error(code), {code});
   const emit = value => {
     if (mount === null) {
-      if (mountQueue.length >= 64) throw error('busy');
       mountQueue.push(value); return;
     }
     send(Object.assign({marker, ...sessionScope, mount}, value), hostOrigin);
@@ -401,7 +400,7 @@ internal fun compatibilityScriptPrelude(
     for (const el of document.querySelectorAll('input[id], textarea[id], select[id]')) {
       if (el.type === 'password' || el.type === 'file') continue;
       if (el.type === 'checkbox' || el.type === 'radio') fields[el.id] = {c: Boolean(el.checked)};
-      else if (typeof el.value === 'string' && el.value.length <= 4096) fields[el.id] = {v: el.value};
+      else if (typeof el.value === 'string') fields[el.id] = {v: el.value};
     }
     if (Object.keys(fields).length > 0) {
       try { window.localStorage.setItem('__nyx_form_state_v1', JSON.stringify(fields)); } catch (_) {}

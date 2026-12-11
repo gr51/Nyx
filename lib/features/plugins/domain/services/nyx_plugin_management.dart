@@ -32,9 +32,8 @@ extension NyxPluginUserFiles on NyxPluginFiles {
   }) {
     _access._check();
     _requireActiveAccess(_access);
-    if (bytes.length > 16 * 1024 * 1024 ||
-        bytes.any((value) => value < 0 || value > 255)) {
-      throw ArgumentError('文件内容无效或超过上限');
+    if (bytes.any((value) => value < 0 || value > 255)) {
+      throw ArgumentError('文件内容无效');
     }
     final copy = List<int>.unmodifiable(bytes);
     return _access._call(

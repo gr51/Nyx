@@ -214,7 +214,11 @@ final class LocalPluginSessionStateRepository
       for (var i = 0; i < scopes.length; i++) {
         final name = _name(scopes[i]);
         final lookup = Platform.isWindows ? name.toLowerCase() : name;
-        if (!existingNames.contains(lookup)) continue;
+        final path = File.fromUri(root.uri.resolve(name)).path;
+        final queueKey = Platform.isWindows ? path.toLowerCase() : path;
+        if (!existingNames.contains(lookup) && !_queues.containsKey(queueKey)) {
+          continue;
+        }
         results[i] = await read(scopes[i]);
       }
       return results;

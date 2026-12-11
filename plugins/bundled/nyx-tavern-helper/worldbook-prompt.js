@@ -148,19 +148,17 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           }
           const history = scanHistory(messages, turn);
           const scanSettings = selection.worldbookSettings?.effective ?? selection.worldbookSettings ?? {};
-          const sessionCharacterLimit = Math.min(budgetLimit(scanSettings.characterBudget, 65536), 65536);
-          const sessionTokenLimit = Math.min(budgetLimit(scanSettings.tokenBudget, 65536), 65536);
-          const defaultCharacterLimit = Math.min(budgetLimit(settings.worldbookBudget, 32768), sessionCharacterLimit);
-          const defaultTokenLimit = Math.min(budgetLimit(settings.worldbookTokenBudget, 8192), sessionTokenLimit);
+          const sessionCharacterLimit = budgetLimit(scanSettings.characterBudget, Number.MAX_SAFE_INTEGER);
+          const sessionTokenLimit = budgetLimit(scanSettings.tokenBudget, Number.MAX_SAFE_INTEGER);
+          const defaultCharacterLimit = Math.min(budgetLimit(settings.worldbookBudget, Number.MAX_SAFE_INTEGER), sessionCharacterLimit);
+          const defaultTokenLimit = Math.min(budgetLimit(settings.worldbookTokenBudget, Number.MAX_SAFE_INTEGER), sessionTokenLimit);
           const hasCharacterOverrides = books.some(book => book.overrides?.budget !== undefined);
           const hasTokenOverrides = books.some(book => book.overrides?.tokenBudget !== undefined);
           const characterLimit = hasCharacterOverrides ? sessionCharacterLimit : defaultCharacterLimit;
           const tokenLimit = hasTokenOverrides ? sessionTokenLimit : defaultTokenLimit;
           const pendingEffects = new Map(effects);
-          // sdk.settings 键：semanticsTakeover 默认开启，显式 false 关闭；worldbookScanDepth=2、worldbookBudget=32768（UTF-16 字符）；
-          // worldbookRecursive=true、worldbookMaxRecursionDepth=8、worldbookMinActivations=0、worldbookMinActivationsDepthMax=0。
           const activationSettings = {
-            scanDepth: settings.worldbookScanDepth ?? scanSettings.scanDepth, budget: 1000000,
+            scanDepth: settings.worldbookScanDepth ?? scanSettings.scanDepth, budget: Number.MAX_SAFE_INTEGER,
             recursive: settings.worldbookRecursive ?? scanSettings.recursive, maxRecursionDepth: settings.worldbookMaxRecursionDepth,
             caseSensitive: settings.worldbookCaseSensitive ?? settings.case_sensitive ?? scanSettings.caseSensitive,
             matchWholeWords: settings.worldbookMatchWholeWords ?? settings.match_whole_words ?? scanSettings.matchWholeWords,
@@ -223,7 +221,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
                 hasTokenOverrides && usage.tokens > usage.tokenLimit) discard(item);
           }
           for (const item of ordered) {
-            if (usedCharacters <= characterLimit && usedTokens <= tokenLimit && blocks.length - discarded.size <= 128) break;
+            if (usedCharacters <= characterLimit && usedTokens <= tokenLimit) break;
             if (!discarded.has(item.block)) discard(item);
           }
           const [latest, latestBookSettings] = await Promise.all([sdk.resources.selection(), readBookSettings()]);

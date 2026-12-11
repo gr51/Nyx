@@ -790,7 +790,7 @@ private class SandboxPlatformView(
         val synchronizing = method == "syncProjection" || method == "syncScriptState"
         val frameId = args.optString("id").takeIf { it.isNotEmpty() }
         val frameToken = frameId?.let { current.frameToken(it) }
-        if (view == null || webOwner?.view !== view || resources !== current || pending.size >= 16) {
+        if (view == null || webOwner?.view !== view || resources !== current) {
             if (synchronizing && resources === current) fail()
             result.error("busy", "Sandbox operation unavailable", null)
             return
@@ -950,10 +950,10 @@ private class SandboxPlatformView(
         val kind = action.opt("kind") as? String ?: return
         val text = action.opt("text") as? String
         when (kind) {
-            "reply" -> if (text.isNullOrBlank() || text.length > 2048 || '\u0000' in text) return
+            "reply" -> if (text.isNullOrBlank() || '\u0000' in text) return
             "continue" -> if (text != null) return
             "clickHandler" -> if (!current.forwardStaticClickHandlers ||
-                text.isNullOrBlank() || text.length > 2304 || '\u0000' in text) return
+                text.isNullOrBlank() || '\u0000' in text) return
             else -> return
         }
         val payload = current.scope + mapOf(

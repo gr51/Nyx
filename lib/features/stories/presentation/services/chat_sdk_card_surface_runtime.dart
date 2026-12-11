@@ -97,6 +97,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   NyxRenderedContent? _convertedContent;
   NyxRenderedContent? _convertedFrom;
   NyxRenderedContent? _fallbackContent;
+  Object? _mvuCacheKey;
+  bool _mvuCachedValue = false;
 
   @override
   void initState() {
@@ -132,7 +134,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
       widget.request.chat.addListener(_load);
     }
     if (!identical(oldWidget.host, widget.host)) _bindRegistry();
-    if (oldWidget.pool?.onHandle != widget.pool?.onHandle) {
+    if (!identical(oldWidget.pool, widget.pool) ||
+        oldWidget.pool?.onHandle != widget.pool?.onHandle) {
       widget.pool?.onHandle(this);
     }
     // chat 是可变宿主，不能通过 oldWidget.chat.currentSession 比较旧身份。
@@ -179,6 +182,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _convertedContent = null;
     _convertedFrom = null;
     _fallbackContent = null;
+    _mvuCacheKey = null;
+    _mvuCachedValue = false;
     if (_content != null && mounted) {
       setState(() => _content = null);
     } else {
@@ -195,16 +200,44 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         session.character.runtimeProtocolId != request.protocol) {
       return false;
     }
+    final lastTurn = session.turns.lastOrNull;
+    final display = widget.request.display;
+    final displayedTail = lastTurn != null
+        ? display?.of(
+            '${session.id}/reply/${lastTurn.id}',
+            lastTurn.assistantText,
+            sessionId: session.id,
+          )
+        : display?.of(
+            '${session.id}/opening',
+            session.openingText,
+            sessionId: session.id,
+          );
+    final key = (
+      session.id,
+      session.character.id,
+      request.protocol,
+      session.turns.length,
+      lastTurn?.id,
+      lastTurn?.assistantText,
+      session.openingText,
+      displayedTail,
+    );
+    if (_mvuCacheKey == key) return _mvuCachedValue;
+    bool hit;
     try {
-      return projectChatSandboxDocuments(
+      hit = projectChatSandboxDocuments(
         session,
         display: widget.request.display,
       ).mvuHit;
     } on Object {
-      return chatMessageHasMvuMarkers(
-        session.turns.lastOrNull?.assistantText ?? session.openingText,
+      hit = chatMessageHasMvuMarkers(
+        lastTurn?.assistantText ?? session.openingText,
       );
     }
+    _mvuCacheKey = key;
+    _mvuCachedValue = hit;
+    return hit;
   }
 
   NyxRenderedContent? _contentForBuild(

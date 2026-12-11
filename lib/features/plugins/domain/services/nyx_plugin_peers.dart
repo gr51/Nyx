@@ -30,22 +30,14 @@ Duration _peerTimeout(Duration timeout) {
   return timeout;
 }
 
-/// 原生和脚本服务使用相同限额及无共享可变引用的 JSON 值。
+/// 原生和脚本服务使用相同的无共享可变引用 JSON 值校验。
 Object? _peerJson(Object? value, {bool response = false}) {
-  var nodes = 0;
-  var units = 0;
   Never invalid() => throw NyxPluginRpcException(
     response ? 'response_too_large' : 'invalid_arguments',
   );
-  final maxUnits = response ? 512 * 1024 : 65536;
-  final maxBytes = response ? 1024 * 1024 : 128 * 1024;
   Object? copy(Object? item, int depth) {
-    if (++nodes > 8192 || depth > 32) invalid();
-    if (item is String) {
-      units += item.length;
-      if (units > maxUnits) invalid();
-      return item;
-    }
+    if (depth > 256) invalid();
+    if (item is String) return item;
     if (item == null || item is bool) return item;
     if (item is num) {
       if (!item.isFinite || (item is int && item.abs() > 9007199254740991)) {
@@ -63,8 +55,6 @@ Object? _peerJson(Object? value, {bool response = false}) {
       for (final entry in item.entries) {
         final key = entry.key;
         if (key is! String) invalid();
-        units += key.length;
-        if (units > maxUnits) invalid();
         result[key] = copy(entry.value, depth + 1);
       }
       return Map<String, Object?>.unmodifiable(result);
@@ -72,9 +62,7 @@ Object? _peerJson(Object? value, {bool response = false}) {
     invalid();
   }
 
-  final result = copy(value, 0);
-  if (utf8.encode(jsonEncode(result)).length > maxBytes) invalid();
-  return result;
+  return copy(value, 0);
 }
 
 /// 一个实例只路由当前会话已激活的插件；服务在 activate 提交后对外可见。
@@ -117,10 +105,6 @@ final class NyxPluginPeers {
 
   NyxPluginServiceRegistration registerService(NyxPluginService service) {
     _require(registering: true);
-    if (!_entry.peerServices.containsKey(service.id) &&
-        _entry.peerServices.length >= 32) {
-      throw const NyxPluginRpcException('rpc_limit');
-    }
     final registration = _PeerServiceRegistration(
       ++_runtime._peerServiceSequence,
       service,
@@ -182,17 +166,6 @@ final class NyxPluginPeers {
     final handler = service.service.methods[method];
     if (handler == null) {
       throw const NyxPluginRpcException('method_unavailable');
-    }
-    if (_runtime._peerCalls.length >= 128 ||
-        _runtime._peerCalls.values
-                .where((c) => identical(c._caller, _entry))
-                .length >=
-            32 ||
-        _runtime._peerCalls.values
-                .where((c) => identical(c._provider, provider))
-                .length >=
-            32) {
-      throw const NyxPluginRpcException('rpc_limit');
     }
     final zoned = Zone.current[_peerInvocationZone];
     final parent = parentRequestId != null

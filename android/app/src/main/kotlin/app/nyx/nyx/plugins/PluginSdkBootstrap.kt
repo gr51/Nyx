@@ -10,7 +10,7 @@ internal fun pluginSdkBootstrap() = """
         if (typeof operation !== 'string' || !args || typeof args !== 'object' || Array.isArray(args)) {
           reject(new Error('invalid_parameters')); return;
         }
-        if (pending.size >= 16 || !Number.isSafeInteger(sequence + 1) || sequence >= 2147483647) {
+        if (!Number.isSafeInteger(sequence + 1) || sequence >= 2147483647) {
           reject(new Error('request_busy')); return;
         }
         const id = ++sequence;

@@ -1,5 +1,4 @@
 // 校验并冻结高级生成的 JSON Schema、函数工具和工具选择，供 SDK 与 HTTP 请求共用。
-import 'dart:convert';
 
 final class NyxGenerationOptions {
   NyxGenerationOptions({
@@ -9,10 +8,6 @@ final class NyxGenerationOptions {
   }) : jsonSchema = jsonSchema == null ? null : _object(jsonSchema),
        tools = List.unmodifiable(tools.map(_object)),
        toolChoice = _freeze(toolChoice) {
-    if (utf8.encode(jsonEncode(toRequestBody())).length > 65536 ||
-        this.tools.length > 64) {
-      throw ArgumentError('高级生成参数超出范围');
-    }
     final schema = this.jsonSchema;
     if (schema != null) {
       if (schema['name'] is! String ||

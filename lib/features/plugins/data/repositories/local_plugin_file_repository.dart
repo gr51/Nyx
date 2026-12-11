@@ -19,7 +19,7 @@ final class LocalPluginFileRepository implements PluginFileRepository {
   /// 宿主默认共享此实例；自定义存储位置时可经构造器注入目录提供者。
   static final instance = LocalPluginFileRepository();
   static const directoryName = 'plugin-user-files-v1';
-  static const _maxStoredBytes = 16 * 1024 * 1024 - 1;
+  static const _maxStoredBytes = 1024 * 1024 * 1024;
   static const _maxHeaderBytes = 8192;
   static const _prefixBytes = 12;
   static const _magic = <int>[

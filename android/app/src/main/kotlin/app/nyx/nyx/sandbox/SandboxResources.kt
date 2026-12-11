@@ -136,7 +136,6 @@ internal class SandboxResources(
         documents = compatibilityDocuments(input["frames"])
         documents.forEach { routes[it.id] = DocumentRoute(nextUrl(it.id), it) }
         val rawFiles = input["files"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
-        rejectUnless(rawFiles.size <= 256, "input_too_large")
         var assetBytes = 0L
         files = rawFiles.entries.associate { (name, value) ->
             rejectUnless(name is String && name.length <= 240 && path.matches(name) &&
@@ -144,11 +143,9 @@ internal class SandboxResources(
             rejectUnless(value is ByteArray)
             val bytes = value as ByteArray
             assetBytes += bytes.size
-            rejectUnless(bytes.size <= MAX_SINGLE_ASSET_BYTES && assetBytes <= MAX_TOTAL_ASSET_BYTES, "input_too_large")
             (name as String) to bytes
         }
         val rawAliases = input["aliases"] as? Map<*, *> ?: throw SandboxRejection("invalid_input")
-        rejectUnless(rawAliases.size <= 64, "input_too_large")
         aliases = rawAliases.entries.associate { (url, name) ->
             rejectUnless(url is String && validAlias(url) && name is String && name in files)
             (url as String) to (name as String)
@@ -728,11 +725,6 @@ internal class SandboxResources(
         const val ASSET_ORIGIN = "https://nyx-compat-assets.invalid"
         const val SCRIPT_ORIGIN = "https://nyx-compat-scripts.invalid"
         private const val SCRIPT_MIME = "text/javascript"
-        private const val MAX_SCRIPT_BYTES = 4 * 1024 * 1024
-        private const val MAX_TOTAL_SCRIPT_BYTES = 16 * 1024 * 1024
-        private const val MAX_SCRIPT_ALIASES = 64
-        private const val MAX_SINGLE_ASSET_BYTES = 16 * 1024 * 1024
-        private const val MAX_TOTAL_ASSET_BYTES = 64 * 1024 * 1024
         @Volatile private var assetManager: AssetManager? = null
         private val bundledVendorCache = ConcurrentHashMap<String, ByteArray>()
 
@@ -769,8 +761,6 @@ internal class SandboxResources(
                 "f2703002fda7bee0a10aa1b91ec594fb94024be8fa071bba4ef115ba1b77291b"),
         )
         private const val BACKGROUND_SUFFIX = "-background-"
-        private const val MAX_BACKGROUND_SCRIPT_BYTES = 16 * 1024 * 1024
-        private const val MAX_BACKGROUND_TOTAL_BYTES = 32 * 1024 * 1024
         val identifier = Regex("[A-Za-z0-9_-]{1,128}")
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
         private val aliasPattern = Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*")

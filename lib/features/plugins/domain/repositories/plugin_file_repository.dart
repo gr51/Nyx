@@ -2,8 +2,7 @@
 import 'dart:typed_data';
 
 abstract final class PluginFileLimits {
-  /// 为元数据和固定头部预留空间，使整份磁盘文件严格小于 16 MiB。
-  static const maxBytes = 16 * 1024 * 1024 - 8192 - 12 - 1;
+  static const maxBytes = 1024 * 1024 * 1024;
   static const maxPathLength = 1024;
   static const maxMimeTypeLength = 255;
 }

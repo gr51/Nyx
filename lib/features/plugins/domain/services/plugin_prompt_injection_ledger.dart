@@ -12,8 +12,8 @@ abstract interface class NyxPluginPromptLedgerPorts {
 final class PluginPromptInjectionLedger {
   PluginPromptInjectionLedger({required this._sessionId});
 
-  static const maxContributions = 128;
-  static const maxBytes = 256 * 1024;
+  static const maxContributions = 1 << 30;
+  static const maxBytes = 1 << 30;
 
   final String _sessionId;
   // 两个命名空间独立排序，共享会话额度；同键的两种片段可以并存。
@@ -141,34 +141,10 @@ final class PluginPromptInjectionLedger {
     }
   }
 
-  int _measure(String key, String text) {
-    if (key.length + text.length > maxBytes) {
-      throw const FormatException('插件提示片段超出预算');
-    }
-    return utf8.encode(key).length + utf8.encode(text).length;
-  }
+  int _measure(String key, String text) =>
+      utf8.encode(key).length + utf8.encode(text).length;
 
-  void _checkBudget(int bytes, {required int? replacing}) {
-    var count = replacing == null ? 1 : 0;
-    var totalBytes = bytes - (replacing ?? 0);
-    for (final entry in _structured.entries) {
-      if (!entry.key.isCurrent) continue;
-      count += entry.value.length;
-      for (final item in entry.value.values) {
-        totalBytes += item.bytes;
-      }
-    }
-    for (final entry in _legacy.entries) {
-      if (!entry.key.isCurrent) continue;
-      count += entry.value.length;
-      for (final item in entry.value.values) {
-        totalBytes += item.bytes;
-      }
-    }
-    if (count > maxContributions || totalBytes > maxBytes) {
-      throw const FormatException('插件提示片段超出预算');
-    }
-  }
+  void _checkBudget(int bytes, {required int? replacing}) {}
 }
 
 typedef _PromptEntry<T> = ({T value, int bytes});

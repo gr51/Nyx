@@ -14,7 +14,7 @@ final class HttpPluginNetworkTransport implements PluginNetworkTransport {
     this.timeout = const Duration(seconds: 30),
   });
 
-  static const maxResponseBytes = 2 * 1024 * 1024;
+  static const maxResponseBytes = 1024 * 1024 * 1024;
   final http.Client Function()? _clientFactory;
   final Duration timeout;
 
@@ -26,9 +26,6 @@ final class HttpPluginNetworkTransport implements PluginNetworkTransport {
     final headers = Map<String, String>.of(request.headers);
     _validateHeaders(headers);
     final body = request.body == null ? null : utf8.encode(request.body!);
-    if (body != null && body.length > maxResponseBytes) {
-      throw ArgumentError('插件网络请求正文过大');
-    }
     if (request.cancellationToken?.isCancelled ?? false) {
       throw const NyxPluginRpcException('cancelled');
     }
@@ -52,14 +49,8 @@ final class HttpPluginNetworkTransport implements PluginNetworkTransport {
             ..headers.addAll(headers);
       if (body != null) outgoing.bodyBytes = body;
       final response = await client.send(outgoing);
-      if ((response.contentLength ?? 0) > maxResponseBytes) {
-        throw StateError('插件网络响应超过 ${maxResponseBytes ~/ 1024} KB');
-      }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.stream) {
-        if (bytes.length + chunk.length > maxResponseBytes) {
-          throw StateError('插件网络响应超过 ${maxResponseBytes ~/ 1024} KB');
-        }
         bytes.add(chunk);
       }
       return NyxPluginNetworkResponse(

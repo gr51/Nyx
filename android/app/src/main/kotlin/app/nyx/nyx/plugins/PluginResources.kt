@@ -119,13 +119,10 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
                 // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
                 if ("chat.read" in capabilities) {
                     val raw = config["contextJson"] as String
-                    require(raw.length <= MAX_CONTEXT_UNITS)
-                    // 先扫描严格语法及深度，再构树；字节预算保留原有 UTF-16 长度契约。
                     val context = NyxWebMessageBridge.parseObject(
                         raw,
-                        maxBytes = 3 * MAX_CONTEXT_UNITS,
-                        maxDepth = 64,
-                        maxNodes = MAX_CONTEXT_UNITS,
+                        maxDepth = 256,
+                        maxNodes = Int.MAX_VALUE,
                     ) ?: throw IllegalArgumentException("invalid_plugin_context")
                     put("context", context)
                 }
@@ -160,16 +157,11 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     }
 
     fun registerTransfer(bytes: ByteArray): Pair<String, String>? {
-        if (!authorized() || !assets.resourceAllowed() || bytes.isEmpty() ||
-            bytes.size.toLong() > MAX_TRANSFER_TOTAL_BYTES) return null
+        if (!authorized() || !assets.resourceAllowed() || bytes.isEmpty()) return null
         val now = SystemClock.elapsedRealtime()
         pruneExpiredTransfers(now)
         synchronized(transfers) {
             if (!authorized() || !assets.resourceAllowed()) return null
-            if (transfers.size >= MAX_TRANSFER_ENTRIES ||
-                transferBytes.get() + bytes.size.toLong() > MAX_TRANSFER_TOTAL_BYTES) {
-                return null
-            }
             val token = nextTransferToken()
             transfers[token] = TransferEntry(bytes, now + TRANSFER_TTL_MILLIS)
             transferBytes.addAndGet(bytes.size.toLong())
@@ -299,10 +291,7 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
     )
 
     companion object {
-        private const val MAX_CONTEXT_UNITS = 262144
         const val TRANSFER_PREFIX = "/_nyx-transfer/"
-        private const val MAX_TRANSFER_ENTRIES = 8
-        private const val MAX_TRANSFER_TOTAL_BYTES = 32L * 1024L * 1024L
         private const val TRANSFER_TTL_MILLIS = 30_000L
         private const val HEX_DIGITS = "0123456789abcdef"
         private val transferTokenPattern = Regex("[0-9a-f]{32}")

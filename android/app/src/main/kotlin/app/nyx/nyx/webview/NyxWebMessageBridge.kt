@@ -46,7 +46,6 @@ internal class NyxWebMessageBridge private constructor(
     private val generation: Long,
     private val origins: Set<String>,
     private val methods: Set<String>,
-    private val maxPerSecond: Int,
     isSessionCurrent: (String, Long, Long) -> Boolean,
     onRequest: (Request, Reply) -> Unit,
 ) {
@@ -99,8 +98,6 @@ internal class NyxWebMessageBridge private constructor(
     private val main = Handler(Looper.getMainLooper())
     private val pending = mutableMapOf<Long, Pending>()
     private var nextSerial = 0L
-    private var windowStart = SystemClock.elapsedRealtime()
-    private var windowCount = 0
     private var closed = false
     private var listenerRemoved = false
 
@@ -211,8 +208,8 @@ internal class NyxWebMessageBridge private constructor(
             } else ReplyError.HOST_FAILURE
         }
         var wire = response(item.requestId, result, failure)
-        // 预算覆盖完整信封，包括会话身份、请求标识和内嵌结果。
-        if (failure == null && (!withinByteBudget(wire) || !JsonPreflight(wire).accept())) {
+        // 校验完整信封的深度合法性，与 parseObject 保持一致。
+        if (failure == null && !JsonPreflight(wire, maxDepth = MAX_DEPTH, maxNodes = Int.MAX_VALUE).accept()) {
             failure = ReplyError.RESPONSE_TOO_LARGE
             wire = response(item.requestId, null, failure)
         }
@@ -252,10 +249,7 @@ internal class NyxWebMessageBridge private constructor(
     }
 
     companion object {
-        private const val MAX_BYTES = 16 * 1024 * 1024
-        private const val MAX_DEPTH = 64
-        private const val MAX_NODES = 262144
-        private const val MAX_PENDING = 32
+        private const val MAX_DEPTH = 256
         private const val MAX_PER_SECOND = 64
         private const val TIMEOUT_MS = 180_000L
         private const val MAX_JS_INTEGER = 9_007_199_254_740_991L
@@ -298,7 +292,7 @@ internal class NyxWebMessageBridge private constructor(
             val names = registered.getOrPut(view) { mutableSetOf() }
             if (!names.add(jsObjectName)) return InstallResult.Failed(InstallFailure.ALREADY_BOUND)
             val bridge = NyxWebMessageBridge(view, jsObjectName, sessionId, epoch, generation, origins.toSet(),
-                allowedMethods.toSet(), maxPerSecond, isSessionCurrent, onRequest)
+                allowedMethods.toSet(), isSessionCurrent, onRequest)
             return try {
                 WebViewCompat.addWebMessageListener(view, jsObjectName, origins, bridge::receive)
                 InstallResult.Installed(bridge)
@@ -353,7 +347,7 @@ internal class NyxWebMessageBridge private constructor(
     private class JsonPreflight(
         private val raw: String,
         private val maxDepth: Int = MAX_DEPTH,
-        private val maxNodes: Int = MAX_NODES,
+        private val maxNodes: Int = Int.MAX_VALUE,
     ) {
         private val frames = IntArray(maxDepth)
         private var depth = 0

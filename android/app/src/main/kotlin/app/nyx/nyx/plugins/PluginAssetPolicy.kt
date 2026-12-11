@@ -35,7 +35,6 @@ internal class PluginAssetPolicy(private val host: String) {
     companion object {
         const val ASSET_PREFIX = "/nyx-assets/"
         const val HOST_SDK = "host/nyx-sdk.js"
-        const val MAX_FILE_BYTES = 4 * 1024 * 1024
         // 与共享资源路由的单段 240 字符上限一致，避免包校验通过但入口无法分发。
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,239}(/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,239})*")
         fun validPath(name: String) = name.length in 1..256 && path.matches(name)

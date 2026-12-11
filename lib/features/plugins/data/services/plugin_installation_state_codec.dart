@@ -8,7 +8,7 @@ import 'plugin_manifest_codec.dart';
 
 abstract final class PluginInstallationStateCodec {
   static const directoryName = 'plugin-state-v1';
-  static const maxBytes = 256 * 1024;
+  static const maxBytes = 1024 * 1024 * 1024;
   static const seedFilename = 'bundled-seed.json';
   static const overridesFilename = 'enabled-overrides.json';
   static const legacyOverridesFilename = 'builtin-plugin-overrides.json';

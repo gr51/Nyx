@@ -209,9 +209,5 @@ String _encodeVariables(Map<String, Map<String, Object?>> tables) {
     throw const SandboxException(SandboxIssue.invalidInput);
   }
 
-  final encoded = jsonEncode(copy(tables, 0));
-  if (utf8.encode(encoded).length > 64 * 1024) {
-    throw const SandboxException(SandboxIssue.inputTooLarge);
-  }
-  return encoded;
+  return jsonEncode(copy(tables, 0));
 }

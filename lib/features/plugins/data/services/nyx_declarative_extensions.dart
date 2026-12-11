@@ -28,16 +28,16 @@ part 'nyx_declarative_hud_syntax.dart';
 /// permits [maxJsonNodes] nodes / [maxJsonDepth] container levels /
 /// [maxInputCodeUnits] string and key units. All lengths count UTF-16 units.
 abstract final class NyxDeclarativeExtensions {
-  static const maxInputCodeUnits = 256 * 1024;
-  static const maxPayloadCodeUnits = 64 * 1024;
-  static const maxBlocks = 64;
-  static const maxJsonDepth = 32;
-  static const maxJsonNodes = 8192;
-  static const maxDeclarations = 256;
-  static const maxReplayTurns = 2048;
-  static const maxReplayRanges = 256;
-  static const maxReplayBlocks = 512;
-  static const maxReplayCodeUnits = 4 * 1024 * 1024;
+  static const maxInputCodeUnits = 1 << 30;
+  static const maxPayloadCodeUnits = 1 << 30;
+  static const maxBlocks = 1 << 30;
+  static const maxJsonDepth = 256;
+  static const maxJsonNodes = 1 << 30;
+  static const maxDeclarations = 1 << 30;
+  static const maxReplayTurns = 1 << 30;
+  static const maxReplayRanges = 1 << 30;
+  static const maxReplayBlocks = 1 << 30;
+  static const maxReplayCodeUnits = 1 << 30;
 
   /// `{id, directivePattern: {prefix, suffix}}`.
   /// Payloads are object-root JSON merge patches: null removes a member, objects

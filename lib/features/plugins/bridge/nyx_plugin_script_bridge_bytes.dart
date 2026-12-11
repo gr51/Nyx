@@ -7,7 +7,6 @@ final class _ScriptByteTransfers {
   // 本地文档一次读完；分块只作为异常大文件的兜底。
   static const readChunkBytes = 8 * 1024 * 1024;
   static const writeChunkBytes = 8 * 1024 * 1024;
-  static const maxTransfers = 16;
   final _entries = <String, _ScriptByteTransfer>{};
   int _sequence = 0;
 
@@ -23,7 +22,6 @@ final class _ScriptByteTransfers {
     if (length < 0 || length > 9007199254740991) {
       throw _failure('invalid_arguments');
     }
-    if (_entries.length >= maxTransfers) throw _failure('pending_limit');
     final id = 'bytes-${++_sequence}';
     final entry = _ScriptByteTransfer(length, bytes: bytes);
     _entries[id] = entry;

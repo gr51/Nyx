@@ -122,6 +122,15 @@ async function resourceSnapshotOnce(context, args) {
   if (args.revisionToken === revisionToken) return {unchanged: true, revisionToken};
   // 已有缓存的同类资源（preset/regex）按 (kind, id, revision) 跨 scope 复用，避免同一正则在 session/global 重复拉取。
   const resourceDocCache = context.resourceDocCache;
+  const storeCachedDoc = (kind, id, revision, document) => {
+    if (!resourceDocCache) return;
+    const prefix = `${kind}:${id}:`;
+    const key = `${prefix}${revision}`;
+    for (const existing of resourceDocCache.keys()) {
+      if (existing !== key && existing.startsWith(prefix)) resourceDocCache.delete(existing);
+    }
+    resourceDocCache.set(key, document);
+  };
   const cachedDoc = async (scope, kind, id, revision, expectedCatalogRevision) => {
     const key = `${kind}:${id}:${revision}`;
     const hit = resourceDocCache?.get(key);
@@ -132,7 +141,7 @@ async function resourceSnapshotOnce(context, args) {
     if (!document || document.catalogRevision !== expectedCatalogRevision || document.content.revision !== revision) {
       return null;
     }
-    resourceDocCache?.set(key, document);
+    storeCachedDoc(kind, id, revision, document);
     return document;
   };
   const allBooks = [...globalBooks, ...sessionBooks]
@@ -187,7 +196,7 @@ async function resourceSnapshotOnce(context, args) {
             expectedCatalogRevision, row.revision);
           fail('conflict');
         }
-        resourceDocCache?.set(`${kind}:${row.id}:${row.revision}`, document);
+        storeCachedDoc(kind, row.id, row.revision, document);
         out[index] = document;
       }
       return out;

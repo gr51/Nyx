@@ -401,21 +401,19 @@ Uint8List? _decodeImageBytes(
   required String base64Key,
   required bool required,
 }) {
-  const maxImageBytes = 64 * 1024 * 1024;
   final hasBytes = args.containsKey(bytesKey) && args[bytesKey] != null;
   final hasBase64 = args.containsKey(base64Key) && args[base64Key] != null;
   if (hasBytes && hasBase64) throw _failure('invalid_arguments');
   if (hasBytes) {
     final bytes = _scriptBytes(args[bytesKey]);
-    if (bytes.isEmpty || bytes.length > maxImageBytes) {
+    if (bytes.isEmpty) {
       throw _failure('invalid_arguments');
     }
     return Uint8List.fromList(bytes);
   }
   if (hasBase64) {
     final raw = _string(args, base64Key).trim();
-    const maxEncodedLength = ((maxImageBytes + 2) ~/ 3) * 4 + 64;
-    if (raw.isEmpty || raw.length > maxEncodedLength) {
+    if (raw.isEmpty) {
       throw _failure('invalid_arguments');
     }
     var payload = raw;
@@ -433,7 +431,7 @@ Uint8List? _decodeImageBytes(
     } on FormatException {
       throw _failure('invalid_arguments');
     }
-    if (decoded.isEmpty || decoded.length > maxImageBytes) {
+    if (decoded.isEmpty) {
       throw _failure('invalid_arguments');
     }
     return decoded;

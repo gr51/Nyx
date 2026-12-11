@@ -118,9 +118,6 @@ extension NyxPluginResourceCollectionApi on NyxPluginResources {
         expectedCatalogRevision > 9007199254740991) {
       throw ArgumentError('资源目录修订无效');
     }
-    if (items.length > NyxPluginResourceCollectionPorts.maxItems) {
-      throw ArgumentError('资源集合最多 128 项');
-    }
     final ports = _ports;
     if (ports is! NyxPluginResourceCollectionPorts ||
         ports is NyxPluginResourceAvailabilityPorts &&
@@ -156,11 +153,10 @@ Map<String, Object?> _resourceMap(
   Map<String, Object?> value, {
   int? maxBytes = 16 * 1024 * 1024,
 }) {
-  var nodes = 0;
   final active = Set<Object>.identity();
   Object? freeze(Object? item, int depth) {
-    if (depth > 48 || ++nodes > 262144) {
-      throw ArgumentError('资源文档嵌套或节点数量超限');
+    if (depth > 256) {
+      throw ArgumentError('资源文档嵌套深度超限');
     }
     if (item == null ||
         item is String ||
@@ -192,9 +188,5 @@ Map<String, Object?> _resourceMap(
     throw ArgumentError('资源文档必须是 JSON');
   }
 
-  final result = freeze(value, 0) as Map<String, Object?>;
-  if (maxBytes != null && utf8.encode(jsonEncode(result)).length > maxBytes) {
-    throw ArgumentError('资源文档超过 $maxBytes 字节');
-  }
-  return result;
+  return freeze(value, 0) as Map<String, Object?>;
 }

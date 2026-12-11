@@ -484,6 +484,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
       if (closed) return;
       closed = true;
       invalidateReadCaches();
+      resourceDocCache.clear();
       inflightSnapshot = null;
       inflightResourceSnapshot = null;
       transfers.dispose();

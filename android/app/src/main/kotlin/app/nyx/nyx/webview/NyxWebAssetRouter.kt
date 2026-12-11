@@ -233,7 +233,6 @@ internal class NyxWebAssetRouter(
         private const val MAX_PATH = 1024
         private const val MAX_ENCODED_PATH = 2048
         private const val MAX_EXTERNAL_URL = 16384
-        private const val MAX_EXTERNAL_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_REDIRECTS = 5
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private val SEGMENT = Regex("[A-Za-z0-9_-][A-Za-z0-9_.@+-]{0,239}")

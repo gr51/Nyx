@@ -253,6 +253,20 @@ String? _extractSingleFencedBody(List<String> lines) {
 }
 
 /// 基于官方 `package:markdown` GFM AST 的聊天正文渲染器。
+sealed class _ParsedMarkdownSegment {
+  const _ParsedMarkdownSegment();
+}
+
+final class _ParsedPanelSegment extends _ParsedMarkdownSegment {
+  const _ParsedPanelSegment(this.content);
+  final String content;
+}
+
+final class _ParsedNodesSegment extends _ParsedMarkdownSegment {
+  const _ParsedNodesSegment(this.nodes);
+  final List<md.Node> nodes;
+}
+
 class ChatMarkdownAstView extends StatelessWidget {
   const ChatMarkdownAstView({
     super.key,
@@ -263,6 +277,37 @@ class ChatMarkdownAstView extends StatelessWidget {
 
   static const maxCodeUnits = 65536;
   static const maxLines = 2048;
+  static const _maxCacheEntries = 128;
+  static final _parseCache = <String, List<_ParsedMarkdownSegment>>{};
+
+  static List<_ParsedMarkdownSegment> _parseCached(String text) {
+    final hit = _parseCache.remove(text);
+    if (hit != null) {
+      _parseCache[text] = hit;
+      return hit;
+    }
+    final segments = normalizeChatMarkdownSegments(text);
+    final document = md.Document(
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+      encodeHtml: false,
+    );
+    final parsed = <_ParsedMarkdownSegment>[
+      for (final segment in segments)
+        switch (segment) {
+          ChatMarkdownPanelSegment(:final content) => _ParsedPanelSegment(
+            content,
+          ),
+          ChatMarkdownTextSegment(:final markdown) => _ParsedNodesSegment(
+            document.parse(markdown),
+          ),
+        },
+    ];
+    if (_parseCache.length >= _maxCacheEntries) {
+      _parseCache.remove(_parseCache.keys.first);
+    }
+    _parseCache[text] = parsed;
+    return parsed;
+  }
 
   final String text;
   final TextStyle? style;
@@ -276,23 +321,17 @@ class ChatMarkdownAstView extends StatelessWidget {
       return Text(text, style: baseStyle);
     }
 
-    final segments = normalizeChatMarkdownSegments(text);
-    if (segments.isEmpty) {
+    final parsed = _parseCached(text);
+    if (parsed.isEmpty) {
       return Text(text, style: baseStyle);
     }
 
     final blocks = <Widget>[];
-    final document = md.Document(
-      extensionSet: md.ExtensionSet.gitHubFlavored,
-      encodeHtml: false,
-    );
-
-    for (final segment in segments) {
+    for (final segment in parsed) {
       switch (segment) {
-        case ChatMarkdownPanelSegment(:final content):
+        case _ParsedPanelSegment(:final content):
           blocks.add(_EnvelopePanel(content: content, style: baseStyle));
-        case ChatMarkdownTextSegment(:final markdown):
-          final nodes = document.parse(markdown);
+        case _ParsedNodesSegment(:final nodes):
           for (final node in nodes) {
             final widget = _buildBlockNode(context, node, baseStyle, nyx);
             if (widget != null) blocks.add(widget);

@@ -12,9 +12,7 @@ final class PluginPopupRequest {
     this.multiline = false,
     Iterable<String> customButtons = const [],
   }) : customButtons = List.unmodifiable(customButtons) {
-    if (message.length > 32768 ||
-        title.length > 240 ||
-        defaultValue.length > 32768 ||
+    if (title.length > 240 ||
         confirmLabel.isEmpty ||
         confirmLabel.length > 80 ||
         cancelLabel.isEmpty ||
@@ -67,7 +65,6 @@ final class PluginNoticeRequest {
     this.id,
   }) {
     if (message.isEmpty ||
-        message.length > 8192 ||
         title.length > 240 ||
         duration < const Duration(milliseconds: 500) ||
         duration > const Duration(seconds: 30) ||

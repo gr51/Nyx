@@ -59,7 +59,7 @@ async function rewriteOne(item, rules, isEdit, expand) {
         if (Number.isFinite(max) && max >= 0 && depth > max) continue;
       }
       out = await replaceText(out, rule, expand);
-    } catch (_) { return text; }
+    } catch (_) { continue; }
   }
   return out;
 }

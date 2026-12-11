@@ -89,11 +89,8 @@ final class NyxPluginRecords {
       }
       final values = Map<String, Object?>.of(current.values);
       change(values);
-      if (values.length > 64) throw ArgumentError('集合最多包含 64 条记录');
       final revision = current.revision + 1;
       final encoded = jsonEncode({'revision': revision, 'values': values});
-      // 复用仓库单值上限；不在 SDK 内提高整个私有存储的配额。
-      if (encoded.length > 8192) throw ArgumentError('集合内容超过 8192 字符');
       try {
         await atomic.compareAndSet(
           _host._access.scope,
@@ -116,7 +113,6 @@ final class NyxPluginRecords {
   static NyxPluginRecordCollection _decode(String? raw) {
     if (raw == null) return NyxPluginRecordCollection._(0, const {});
     try {
-      if (raw.length > 8192) throw const FormatException();
       final data = jsonDecode(raw);
       if (data is! Map<String, Object?> ||
           data.length != 2 ||
@@ -127,7 +123,6 @@ final class NyxPluginRecords {
         throw const FormatException();
       }
       final values = data['values']! as Map<String, Object?>;
-      if (values.length > 64) throw const FormatException();
       for (final id in values.keys) {
         _id(id);
       }

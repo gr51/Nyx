@@ -55,7 +55,6 @@ final class NyxPluginImports {
         name.length > 512 ||
         RegExp(r'[\x00-\x1f\x7f]').hasMatch(name) ||
         bytes.isEmpty ||
-        bytes.length > maxBytes ||
         bytes.any((byte) => byte < 0 || byte > 255) ||
         mimeType != null &&
             (mimeType.isEmpty ||

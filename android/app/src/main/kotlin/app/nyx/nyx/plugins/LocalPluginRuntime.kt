@@ -31,28 +31,19 @@ import io.flutter.plugin.common.BinaryMessenger
 import org.json.JSONObject
 import org.json.JSONTokener
 
-private const val maxGenerationText = 1024 * 1024
-private const val maxHostMessageBytes = 32 * 1024 * 1024
-// generationChunk 接收端在 PluginBootstrap 中固定上限 16384 码元，保持原值。
 private const val hostChunkUnits = 16 * 1024
 private const val sdkTransferThresholdUnits = 64 * 1024
 private const val sdkTransferFallbackChunkBytes = 256 * 1024
 private const val storageDeadlineMillis = 29_000L
-private const val maxSdkResultUnits = 16 * 1024 * 1024
-// 本地文档走一次性回执；预算只挡住异常超大负载。
-private const val maxSdkResultBytes = 16 * 1024 * 1024
-// 分块读写大角色卡二进制会连续触发数百次顺序 RPC，避免触发 64/s 静默限流。
 private const val maxPluginMessagesPerSecond = 1024
-private const val maxPluginJsonDepth = 64
-private const val maxPluginJsonNodes = 262144
+private const val maxPluginJsonDepth = 256
 private val generationErrorCode = Regex("[a-z_]{1,64}")
 
 private fun parsePluginJson(raw: String): JSONObject =
     NyxWebMessageBridge.parseObject(
         raw,
-        maxBytes = maxHostMessageBytes,
         maxDepth = maxPluginJsonDepth,
-        maxNodes = maxPluginJsonNodes,
+        maxNodes = Int.MAX_VALUE,
     ) ?: throw IllegalArgumentException("invalid_plugin_json")
 
 private class PluginStartFailure(val code: String) : IllegalStateException(code)
@@ -143,14 +134,11 @@ internal class LocalPluginRuntime(
         when (capability) {
             "chat.read" -> {
                 require(ready && name in setOf("draft.changed", "turn.saved", "reply.completed"))
-                require(payload.toString().length <= 262144)
                 if (name == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
             }
             "sdk.invoke" -> {
                 // activate 中的注册与读取可同步产生事件；仍须绑定当前文档全部身份字段。
                 require(r.isDocumentReady() && r.matchesDocument(m) && name == "sdk.event")
-                val json = payload.toString()
-                require(json.length <= maxSdkResultUnits && json.toByteArray(Charsets.UTF_8).size <= maxSdkResultBytes)
             }
             else -> error("invalid_plugin_event")
         }
@@ -166,7 +154,7 @@ internal class LocalPluginRuntime(
         val id = m.opt("id") as? Int
         val text = m.opt("text") as? String ?: error("invalid_generation_text")
         if (current(r) && ready && r.matches(m) && "chat.generate" in r.capabilities &&
-            id != null && generationId == id && text.length <= maxGenerationText) {
+            id != null && generationId == id) {
             if (!postPluginPayload(r, JSONObject().put("kind", "generationDelta")
                     .put("id", id).put("text", text))) fail("load_failed")
         }
@@ -295,13 +283,8 @@ internal class LocalPluginRuntime(
                     sessionId == r.sessionId && epoch == r.epoch && generation == r.generation
             },
             onRequest = { request, reply ->
-                // sdk 承载卡脚本文档与插件之间的完整往返（含世界书、资源与回调结果），
-                // 与 SDK 结果上限保持同一个 16MB 帧额度；其余控制消息维持短消息上限。
-                val isSdk = request.params.optString("method") == "sdk"
-                val maxParamsBytes = if (isSdk) maxSdkResultBytes else 65536
                 if (current(r) && r.isDocumentReady() && request.sourceOrigin == r.origin &&
-                    request.method == "plugin.request" && r.matchesDocument(request.params) &&
-                    request.params.toString().toByteArray(Charsets.UTF_8).size <= maxParamsBytes) {
+                    request.method == "plugin.request" && r.matchesDocument(request.params)) {
                     incoming(r, request.params, reply)
                 } else reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
             },
@@ -437,10 +420,6 @@ internal class LocalPluginRuntime(
             transport.success(wire.toString())
             return
         }
-        if (pending.size >= 16) {
-            transport.fail(NyxWebMessageBridge.ReplyError.BUSY)
-            return
-        }
         lateinit var lease: PluginPendingLease
         val timeout = Runnable {
             if (!current(r) || pending[id] !== lease) return@Runnable
@@ -496,8 +475,6 @@ internal class LocalPluginRuntime(
         when {
             outcome.isFailure -> wire.put("error", sdkFailureCode(outcome.exceptionOrNull()))
             raw == null || rawBytes == null || raw.isEmpty() -> wire.put("error", "invalid_response")
-            raw.length > maxSdkResultUnits || rawBytes.size > maxSdkResultBytes ->
-                wire.put("error", "response_too_large")
             raw.length > sdkTransferThresholdUnits -> {
                 val transfer = r.registerTransfer(rawBytes)
                 if (transfer != null) {
@@ -533,9 +510,8 @@ internal class LocalPluginRuntime(
         // 深度和节点预留外层传输信封，不扩大共享桥原有上限。
         val parsed = NyxWebMessageBridge.parseObject(
             "{\"value\":$raw}",
-            maxBytes = maxSdkResultBytes + 10,
             maxDepth = maxPluginJsonDepth - 1,
-            maxNodes = maxPluginJsonNodes - 32,
+            maxNodes = Int.MAX_VALUE,
         )
         if (parsed == null || parsed.length() != 1 || !parsed.has("value")) return null
         // 单字段包装仍须恰好包含一个根值，不能由原始文本闭合包装后追加成员。
@@ -562,7 +538,7 @@ internal class LocalPluginRuntime(
             return
         }
         val config = request.optJSONObject("config")
-        if (config == null || config.toString().toByteArray(Charsets.UTF_8).size > 262144) {
+        if (config == null) {
             transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
             return
         }
@@ -573,12 +549,6 @@ internal class LocalPluginRuntime(
         generationId = id
         if (!transport.success(acknowledgement(r))) { generationId = null; return }
         val outbound = r.transportMessage(request).toString()
-        if (outbound.toByteArray(Charsets.UTF_8).size > maxHostMessageBytes) {
-            generationId = null
-            sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false)
-                .put("error", "request_too_large"))
-            return
-        }
         try {
             callbacks.generation(outbound) { outcome ->
                 if (!current(r) || generationId != id) return@generation
@@ -587,9 +557,9 @@ internal class LocalPluginRuntime(
                 when {
                     outcome.isFailure -> sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false)
                         .put("error", generationFailureCode(outcome.exceptionOrNull())))
-                    text == null || text.length > maxGenerationText ->
+                    text == null ->
                         sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false)
-                            .put("error", "response_too_large"))
+                            .put("error", "invalid_response"))
                     else -> sendPluginText(id, text)
                 }
             }
@@ -630,7 +600,6 @@ internal class LocalPluginRuntime(
             .put("generation", r.generation).put("documentLeaseId", r.documentLeaseId)
             .put("requestId", "host-${++hostMessageId}").put("payload", payload)
         val json = wire.toString()
-        if (json.toByteArray(Charsets.UTF_8).size > maxHostMessageBytes) return false
         return try {
             WebViewCompat.postWebMessage(currentView, WebMessageCompat(json), Uri.parse(r.origin))
             true

@@ -150,12 +150,12 @@ export function activateWorldbook(entries = [], messages = [], userText = '', se
   const result = Object.assign([], {outlets: Object.create(null), skipped: []});
   if (!Array.isArray(entries) || !entries.length) return result;
   settings = settings ?? {};
-  const scanDepth = number(settings.scanDepth, 2, 1000);
-  const budget = number(settings.budget, 32768, 1000000);
-  const maxBlocks = number(settings.maxBlocks, 128, 128);
-  const maxDepth = settings.recursive === false ? 0 : number(settings.maxRecursionDepth, 8, 32);
-  const minimumActivations = number(settings.minimumActivations ?? settings.minActivations ?? settings.min_activations, 0, 128);
-  const minimumDepthMax = number(settings.minimumDepthMax ?? settings.minActivationsDepthMax ?? settings.max_depth, 0, 1000);
+  const scanDepth = number(settings.scanDepth, 2, Number.MAX_SAFE_INTEGER);
+  const budget = number(settings.budget, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  const maxBlocks = number(settings.maxBlocks, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  const maxDepth = settings.recursive === false ? 0 : number(settings.maxRecursionDepth, 8, 256);
+  const minimumActivations = number(settings.minimumActivations ?? settings.minActivations ?? settings.min_activations, 0, Number.MAX_SAFE_INTEGER);
+  const minimumDepthMax = number(settings.minimumDepthMax ?? settings.minActivationsDepthMax ?? settings.max_depth, 0, Number.MAX_SAFE_INTEGER);
   const history = (Array.isArray(messages) ? messages : []).filter(message => message && message.hidden !== true)
     .map(message => typeof message === 'string' ? message : message.text ?? message.content ?? message.mes ?? '')
     .filter(message => typeof message === 'string');

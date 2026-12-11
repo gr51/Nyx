@@ -1,12 +1,8 @@
 // 编译并校验函数工具的有界 JSON Schema 子集，不静默忽略未实现的验证关键字。
-import 'dart:convert';
 
 final class NyxToolSchema {
   NyxToolSchema(Map<String, Object?> value)
     : value = _freeze(value, 0) as Map<String, Object?> {
-    if (jsonEncode(this.value).length > 32768) {
-      throw ArgumentError('工具参数 Schema 超过范围');
-    }
     _compile(this.value, 0);
     if (this.value['type'] != 'object') {
       throw ArgumentError('工具参数根 Schema 必须是 object');

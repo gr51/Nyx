@@ -15,7 +15,7 @@ final class LocalPluginSharedDocumentRepository {
   });
 
   static const fileName = 'nyx-plugin-shared-documents-v1.json';
-  static const maxBytes = 16 * 1024 * 1024;
+  static const maxBytes = 1024 * 1024 * 1024;
   final AtomicDocumentFile file;
   static final _changes = StreamController<void>.broadcast();
   Stream<void> get changes => _changes.stream;

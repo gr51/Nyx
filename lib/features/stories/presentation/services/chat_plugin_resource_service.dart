@@ -843,7 +843,8 @@ final class ChatPluginResourceService
       'catalogRevision': saved.revision,
       'items': [
         for (final rule in rules)
-          {'id': rule.id, 'revision': committed[rule.id]!.revision},
+          if (committed[rule.id] case final savedRule?)
+            {'id': rule.id, 'revision': savedRule.revision},
       ],
     };
   }

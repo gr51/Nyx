@@ -70,9 +70,8 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxSandboxMessages : null;
   // 同源卡帧可读取父页全局；宿主只在闭包内保留桥对象，原生侧仍逐条核对会话、文档、mount 与方法。
   try { delete window.NyxSandboxMessages; } catch (_) {}
-  const nativeReplies = new Map(), nativeMaxBytes = 16 * 1024 * 1024;
-  const nativeFits = raw => typeof raw === 'string' && raw.length <= nativeMaxBytes &&
-    new TextEncoder().encode(raw).length <= nativeMaxBytes;
+  const nativeReplies = new Map();
+  const nativeFits = raw => typeof raw === 'string';
   const nativeForget = requestId => nativeReplies.delete(requestId);
   const nativeSend = (method, params, requestId, onReply) => {
     if ((stopped && method !== 'script.cancel') || !nativeBridge ||
@@ -80,7 +79,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
         !['host.ready', 'script.request', 'script.cancel'].includes(method) ||
         typeof requestId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,95}$/.test(requestId) ||
         !params || typeof params !== 'object' || Array.isArray(params) ||
-        nativeReplies.has(requestId) || (typeof onReply === 'function' && nativeReplies.size >= 128)) return false;
+        nativeReplies.has(requestId)) return false;
     let raw;
     try {
       const nested = JSON.stringify(params);
@@ -547,7 +546,6 @@ ${compatibilityCardActions}
     html.style.setProperty('--nyx-viewport-unit', (viewport / 100) + 'px');
     if (doc.body) doc.body.style.setProperty('overflow', 'hidden', 'important');
     const elements = doc.querySelectorAll('*');
-    if (elements.length > 12000) { issue(slot, 'unsupported_document'); return; }
     for (const element of elements) {
       // 保留作者的内部滚动、textarea 和面板尺寸；只由文档根承担兜底滚动。
       if (element.matches('script:not([type="application/json"]):not([type="application/ld+json"]),iframe,frame,object,embed,form,meta[http-equiv="refresh"]'))

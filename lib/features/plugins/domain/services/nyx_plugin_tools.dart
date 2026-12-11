@@ -64,9 +64,6 @@ final class NyxPluginTools {
         'invoke': (arguments, context) async {
           context.checkCurrent();
           definition.schema.validate(arguments);
-          if (jsonEncode(arguments).length > 16384) {
-            throw ArgumentError('工具参数超过范围');
-          }
           final cancellation = NyxPluginCancellationToken();
           void revoked(String _) => cancellation.cancel();
           context._listeners.add(revoked);

@@ -42,8 +42,7 @@ extension NyxPluginDisplayOperations on NyxPluginDisplay {
         !_permissions.contains('variables.read')) {
       throw const NyxPluginRpcException('permission_denied');
     }
-    if (text.length > 1024 * 1024 ||
-        !const {
+    if (!const {
           'user_input',
           'ai_output',
           'slash_command',
@@ -77,7 +76,7 @@ extension NyxPluginDisplayOperations on NyxPluginDisplay {
   Future<Map<String, Object?>> refresh(int index) async {
     _access.checkCurrent();
     _requireActiveAccess(_access);
-    if (index < 0 || index >= 4096) throw RangeError('messageIndex');
+    if (index < 0) throw RangeError('messageIndex');
     return _access._call(() async {
       final owner = _operations;
       if (!owner.displayRefreshAvailable) {
