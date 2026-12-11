@@ -1414,6 +1414,23 @@ final class ChatNativePluginHost
     _check(access);
     final repository = characters;
     if (repository == null) throw UnsupportedError('宿主未提供角色仓储');
+    if (repository is CharacterSummaryRepository) {
+      final summaries =
+          await (repository as CharacterSummaryRepository).listCardSummaries();
+      _check(access);
+      return List.unmodifiable([
+        for (final item in summaries)
+          <String, Object?>{
+            'id': item.id,
+            'name': item.name,
+            'avatarPath': item.hasPortrait
+                ? 'nyx-asset://characters/${item.id}/portrait.png'
+                : null,
+            'documentRevision':
+                '${item.documentLength}:${item.documentModifiedMicros}',
+          },
+      ]);
+    }
     final items = await repository.loadImported();
     final documents = repository is CharacterDocumentRepository
         ? repository as CharacterDocumentRepository

@@ -19,6 +19,7 @@ export async function activate({sdk: nyx, root}) {
   const registrations = [];
   let closed = false, semanticsTakeover = false, attachedCardId = null;
   let cardRegistration = null, promptRegistration = null, unsubscribeSettings = null;
+  let cachedBridgeBytes = null;
   const eventUnsubscribers = [];
   const buttonBindings = new Map();
   let settingsTail = Promise.resolve();
@@ -104,13 +105,12 @@ export async function activate({sdk: nyx, root}) {
           if (!current()) fail('stale_context');
           await syncButtons(document?.content ?? document);
           if (!current()) fail('stale_context');
-          const source = buildHelperBridge();
-          if (!current()) fail('stale_context');
+          cachedBridgeBytes ??= new TextEncoder().encode(buildHelperBridge());
           return {
             type: 'scriptSandbox', protocol: request.protocol, html: '',
             useConversationDocuments: true,
             staticFallback: true,
-            bridgeScriptBytes: new TextEncoder().encode(source),
+            bridgeScriptBytes: cachedBridgeBytes,
             initialDataBytes: new TextEncoder().encode(JSON.stringify(seed)),
             externalResourcesEnabled: true,
             backgroundScripts: backgroundScripts(document?.content ?? document),

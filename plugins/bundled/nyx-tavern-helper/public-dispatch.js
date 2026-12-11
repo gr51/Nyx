@@ -61,8 +61,9 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
       if (dedupedOps.has(operation) && Object.keys(args).length === 0) {
         let task = inflightDocs.get(operation);
         if (!task) {
-          task = rawDocument(operation, args).finally(() => {
+          task = rawDocument(operation, args).catch(error => {
             if (inflightDocs.get(operation) === task) inflightDocs.delete(operation);
+            throw error;
           });
           inflightDocs.set(operation, task);
         }

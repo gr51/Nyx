@@ -129,6 +129,19 @@ abstract interface class CharacterProjectedDocumentRepository {
   );
 }
 
+typedef CharacterCardSummary = ({
+  String id,
+  String name,
+  bool hasPortrait,
+  int documentLength,
+  int documentModifiedMicros,
+});
+
+/// 可选能力：列举可用角色卡片的轻量摘要（名称、头像状态与文档修订），避免冷启动时整卡解码。
+abstract interface class CharacterSummaryRepository {
+  Future<List<CharacterCardSummary>> listCardSummaries();
+}
+
 /// 可选能力：按本地 ID 读写完整的公开 V2/V3 角色文档，不创建新角色。
 /// 文档沿用导出隐私投影，包含扩展、世界书和未知作者字段，不包含本机私有状态。
 abstract interface class CharacterDocumentRepository {
