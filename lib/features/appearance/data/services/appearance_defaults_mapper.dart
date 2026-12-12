@@ -5,25 +5,17 @@ import '../../domain/models/appearance_defaults.dart';
 
 abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
-  // 旧接口仍可编写不包含输入区设置的第四版文档。
-  static const currentVersion = 4;
-  static const currentSettingsVersion = 9;
-  static const _v1Keys = {
+  static const currentVersion = 1;
+  static const _keys = {
     'version',
     'mode',
     'lightPreset',
     'darkPreset',
     'layout',
     'readingSize',
-  };
-  static const _v2Keys = {
-    ..._v1Keys,
     'background',
     'backgroundDim',
     'backgroundBlur',
-  };
-  static const _v3Keys = {
-    ..._v2Keys,
     'bubbleRadius',
     'bubbleBlur',
     'bubbleMaxWidth',
@@ -31,20 +23,18 @@ abstract final class AppearanceDefaultsMapper {
     'bubbleAlignment',
     'showAvatar',
     'showName',
-  };
-  static const _v4Keys = {..._v3Keys, 'lineHeight', 'readingFont'};
-  static const _v5Keys = {..._v4Keys, 'composerStyle', 'glassDegradeOnLowPerf'};
-  static const _v6Keys = {..._v5Keys, 'sendKey'};
-  static const _v7Keys = {
-    ..._v6Keys,
+    'lineHeight',
+    'readingFont',
+    'composerStyle',
+    'glassDegradeOnLowPerf',
+    'sendKey',
     'immersiveMode',
     'confirmBeforeSend',
     'confirmBeforeRegenerate',
     'confirmBeforeDelete',
     'smoothPriority',
+    'characterExpressions',
   };
-
-  static const _v8Keys = {..._v7Keys, 'characterExpressions'};
 
   static AppearanceDefaults decode(List<int> bytes) =>
       decodeSettings(bytes).defaults;
@@ -56,68 +46,72 @@ abstract final class AppearanceDefaultsMapper {
       utf8.decode(bytes),
       reviver: (key, value) {
         if (key != null &&
-            (key is! String || !_v8Keys.contains(key) || !seen.add(key))) {
+            (key is! String || !_keys.contains(key) || !seen.add(key))) {
           throw const FormatException('未知或重复的外观字段');
         }
         return value;
       },
     );
-    if (json is! Map<String, dynamic> || json['version'] is! int) {
+    if (json is! Map<String, dynamic> || json['version'] != currentVersion) {
       throw const FormatException('外观文档版本或字段不符');
     }
-    final version = json['version'] as int;
-    final keys = switch (version) {
-      1 => _v1Keys,
-      2 => _v2Keys,
-      3 => _v3Keys,
-      4 => _v4Keys,
-      5 => _v5Keys,
-      6 => _v6Keys,
-      7 => _v7Keys,
-      8 || currentSettingsVersion => _v8Keys,
-      _ => throw const FormatException('外观文档版本不受支持'),
-    };
-    if (json.length != keys.length || !keys.containsAll(json.keys)) {
-      throw const FormatException('外观文档字段不符');
-    }
-    final legacy = version == 1;
-    final legacyBubble = version < 3;
     final AppearanceDefaults defaults = (
-      mode: _choice(json['mode'], AppearanceMode.values),
-      lightPreset: _choice(json['lightPreset'], LightPresetId.values),
-      darkPreset: _choice(json['darkPreset'], DarkPresetId.values),
-      layout: _choice(json['layout'], AppearanceLayout.values),
-      readingSize: _number(json['readingSize'], 12, 19),
-      background: legacy
-          ? AppearanceBackground.plain
-          : _choice(json['background'], AppearanceBackground.values),
-      backgroundDim: legacy ? 0.0 : _number(json['backgroundDim'], 0, 75),
-      backgroundBlur: legacy ? 0.0 : _number(json['backgroundBlur'], 0, 20),
-      bubbleRadius: legacyBubble ? 18.0 : _number(json['bubbleRadius'], 4, 26),
-      bubbleBlur: legacyBubble ? 0.0 : _number(json['bubbleBlur'], 0, 24),
-      bubbleMaxWidth: _decodeBubbleMaxWidth(
-        version: version,
-        legacyBubble: legacyBubble,
-        raw: json['bubbleMaxWidth'],
-      ),
-      messageSpacing: legacyBubble
-          ? 12.0
-          : _number(json['messageSpacing'], 0, 32),
-      bubbleAlignment: legacyBubble
-          ? BubbleAlignment.bySpeaker
-          : _choice(json['bubbleAlignment'], BubbleAlignment.values),
-      showAvatar: legacyBubble ? false : _boolean(json['showAvatar']),
-      showName: legacyBubble ? true : _boolean(json['showName']),
-      lineHeight: version >= 4 && json['lineHeight'] != null
+      mode: json.containsKey('mode')
+          ? _choice(json['mode'], AppearanceMode.values)
+          : AppearanceMode.system,
+      lightPreset: json.containsKey('lightPreset')
+          ? _choice(json['lightPreset'], LightPresetId.values)
+          : LightPresetId.paperInk,
+      darkPreset: json.containsKey('darkPreset')
+          ? _choice(json['darkPreset'], DarkPresetId.values)
+          : DarkPresetId.darkStar,
+      layout: json.containsKey('layout')
+          ? _choice(json['layout'], AppearanceLayout.values)
+          : defaultAppearanceLayout,
+      readingSize: json.containsKey('readingSize')
+          ? _number(json['readingSize'], 12, 19)
+          : 15.0,
+      background: json.containsKey('background')
+          ? _choice(json['background'], AppearanceBackground.values)
+          : AppearanceBackground.plain,
+      backgroundDim: json.containsKey('backgroundDim')
+          ? _number(json['backgroundDim'], 0, 75)
+          : 0.0,
+      backgroundBlur: json.containsKey('backgroundBlur')
+          ? _number(json['backgroundBlur'], 0, 20)
+          : 0.0,
+      bubbleRadius: json.containsKey('bubbleRadius')
+          ? _number(json['bubbleRadius'], 4, 26)
+          : defaultBubbleRadius,
+      bubbleBlur: json.containsKey('bubbleBlur')
+          ? _number(json['bubbleBlur'], 0, 24)
+          : defaultBubbleBlur,
+      bubbleMaxWidth: json['bubbleMaxWidth'] == null
+          ? defaultBubbleMaxWidth
+          : _number(json['bubbleMaxWidth'], minBubbleMaxWidth, maxBubbleMaxWidth),
+      messageSpacing: json.containsKey('messageSpacing')
+          ? _number(json['messageSpacing'], 0, 32)
+          : defaultMessageSpacing,
+      bubbleAlignment: json.containsKey('bubbleAlignment')
+          ? _choice(json['bubbleAlignment'], BubbleAlignment.values)
+          : defaultBubbleAlignment,
+      showAvatar: json.containsKey('showAvatar')
+          ? _boolean(json['showAvatar'])
+          : defaultShowAvatar,
+      showName: json.containsKey('showName')
+          ? _boolean(json['showName'])
+          : defaultShowName,
+      lineHeight: json['lineHeight'] != null
           ? _number(json['lineHeight'], 1.35, 2.1)
           : null,
-      readingFont: version >= 4
+      readingFont: json.containsKey('readingFont')
           ? _choice(json['readingFont'], ReadingFont.values)
           : ReadingFont.system,
     );
     return (
       defaults: defaults,
-      composer: version >= 5
+      composer: json.containsKey('composerStyle') &&
+              json.containsKey('glassDegradeOnLowPerf')
           ? (
               composerStyle: _choice(
                 json['composerStyle'],
@@ -126,13 +120,15 @@ abstract final class AppearanceDefaultsMapper {
               glassDegradeOnLowPerf: _boolean(json['glassDegradeOnLowPerf']),
             )
           : defaultComposerAppearance,
-      sendKey: version >= 6
+      sendKey: json.containsKey('sendKey')
           ? _choice(json['sendKey'], ChatSendKey.values)
           : defaultChatSendKey,
-      immersiveMode: version >= 7
+      immersiveMode: json.containsKey('immersiveMode')
           ? _boolean(json['immersiveMode'])
           : defaultImmersiveMode,
-      confirmations: version >= 7
+      confirmations: json.containsKey('confirmBeforeSend') &&
+              json.containsKey('confirmBeforeRegenerate') &&
+              json.containsKey('confirmBeforeDelete')
           ? (
               confirmBeforeSend: _boolean(json['confirmBeforeSend']),
               confirmBeforeRegenerate: _boolean(
@@ -141,10 +137,10 @@ abstract final class AppearanceDefaultsMapper {
               confirmBeforeDelete: _boolean(json['confirmBeforeDelete']),
             )
           : defaultChatConfirmations,
-      smoothPriority: version >= 7
+      smoothPriority: json.containsKey('smoothPriority')
           ? _boolean(json['smoothPriority'])
           : defaultSmoothPriority,
-      characterExpressions: version >= 8
+      characterExpressions: json.containsKey('characterExpressions')
           ? _boolean(json['characterExpressions'])
           : defaultCharacterExpressions,
     );
@@ -191,7 +187,7 @@ abstract final class AppearanceDefaultsMapper {
     bool characterExpressions = defaultCharacterExpressions,
   }) => utf8.encode(
     jsonEncode({
-      'version': composer == null ? currentVersion : currentSettingsVersion,
+      'version': currentVersion,
       'mode': value.mode.name,
       'lightPreset': value.lightPreset.name,
       'darkPreset': value.darkPreset.name,
@@ -228,18 +224,4 @@ abstract final class AppearanceDefaultsMapper {
       },
     }),
   );
-
-  static double _decodeBubbleMaxWidth({
-    required int version,
-    required bool legacyBubble,
-    required Object? raw,
-  }) {
-    if (legacyBubble) return defaultBubbleMaxWidth;
-    final parsed = _number(raw, minBubbleMaxWidth, maxBubbleMaxWidth);
-    // 旧版本（<= 8）将默认值固定为 310/380 像素，升级为默认自适应屏宽，用户手动设置的其他宽度保持不变。
-    if (version <= 8 && (parsed == 310.0 || parsed == 380.0)) {
-      return defaultBubbleMaxWidth;
-    }
-    return parsed;
-  }
 }

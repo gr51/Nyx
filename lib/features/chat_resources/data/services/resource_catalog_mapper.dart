@@ -16,13 +16,7 @@ import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const int? maxBytes = null;
-  // v8 adds regex script targets, source type and an opaque original document.
-  // v9 adds bounded ST source archives alongside the editable preset projection.
-  // v10 adds worldbook source documents and entry compatibility projections.
-  // v11 adds the optional total context window to presets.
-  // v12 adds ordered shared defaults and character-owned worldbook bindings.
-  // v13 stores shared prompt definitions and native per-owner prompt orders.
-  static const version = 13;
+  static const version = 1;
 
   static Object? decodeJson(List<int> bytes) {
     try {
@@ -41,13 +35,9 @@ abstract final class ResourceCatalogMapper {
       if (root is! Map<String, dynamic> || root['version'] is! int) {
         _fail(ResourceCatalogIssue.corrupt);
       }
-      final documentVersion = root['version'] as int;
-      if (documentVersion < 1 || documentVersion > version) {
+      if (root['version'] != version) {
         _fail(ResourceCatalogIssue.unsupported);
       }
-      // Version 1 called draft-only shortcuts "plugins". These values are
-      // migrated only as text; no executable plugin or grant is created.
-      final phraseKey = documentVersion == 1 ? 'plugins' : 'quickPhrases';
       final map = jsonObject(root, {
         'version',
         'revision',
@@ -58,7 +48,7 @@ abstract final class ResourceCatalogMapper {
         'presets',
         'worldbooks',
         'regexRules',
-        phraseKey,
+        'quickPhrases',
       });
       final defaultId = map['defaultPresetId'];
       if (defaultId != null && defaultId is! String) {
@@ -74,40 +64,16 @@ abstract final class ResourceCatalogMapper {
             map.containsKey('characterWorldbookBindings')
             ? decodeCharacterBindings(map['characterWorldbookBindings'])
             : const {},
-        // Until version 3 a preset was one instruction without prompts.
-        presets: jsonList(map, 'presets')
-            .map(
-              (value) => switch (documentVersion) {
-                < 3 => PresetMapper.decodeLegacy(value),
-                < 9 => PresetMapper.decodeV7(value),
-                9 || 10 => PresetMapper.decodeV10(value),
-                _ => PresetMapper.decode(value),
-              },
-            )
-            .toList(),
-        // Until version 4 an entry was keys, text and two switches.
-        worldbooks: jsonList(map, 'worldbooks')
-            .map(
-              (value) => switch (documentVersion) {
-                < 4 => WorldbookMapper.decodeLegacy(value),
-                < 7 => WorldbookMapper.decodeV6(value),
-                < 10 => WorldbookMapper.decodeV9(value),
-                _ => WorldbookMapper.decode(value),
-              },
-            )
-            .toList(),
-        // Until version 5 a rule was a fixed-width pattern and its text.
-        regexRules: jsonList(map, 'regexRules')
-            .map(
-              (value) => switch (documentVersion) {
-                < 5 => RegexRuleMapper.decodeLegacy(value),
-                5 => RegexRuleMapper.decodeV5(value),
-                6 || 7 => RegexRuleMapper.decodeV6(value),
-                _ => RegexRuleMapper.decode(value),
-              },
-            )
-            .toList(),
-        quickPhrases: jsonList(map, phraseKey).map(_quickPhrase).toList(),
+        presets: jsonList(map, 'presets').map(PresetMapper.decode).toList(),
+        worldbooks: jsonList(
+          map,
+          'worldbooks',
+        ).map(WorldbookMapper.decode).toList(),
+        regexRules: jsonList(
+          map,
+          'regexRules',
+        ).map(RegexRuleMapper.decode).toList(),
+        quickPhrases: jsonList(map, 'quickPhrases').map(_quickPhrase).toList(),
       );
       validate(snapshot);
       return snapshot;

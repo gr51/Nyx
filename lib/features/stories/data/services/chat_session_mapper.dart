@@ -17,10 +17,8 @@ import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_reply.dart';
-import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/models/chat_session_note.dart';
 import '../../../plugins/domain/models/plugin_session_policy.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
@@ -35,26 +33,20 @@ import 'chat_session_note_mapper.dart';
 import 'chat_story_script_mapper.dart';
 import '../../domain/models/chat_story_script.dart';
 import 'chat_sampling_mapper.dart';
-import '../../domain/models/chat_sampling_overrides.dart';
 import 'chat_character_overrides_mapper.dart';
-import '../../domain/models/chat_character_overrides.dart';
 import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
 import 'chat_worldbook_timing_mapper.dart';
 import 'chat_worldbook_settings_mapper.dart';
-import '../../domain/models/chat_worldbook_settings.dart';
 
 part 'chat_message_stream_mapper.dart';
-part 'chat_session_v16_migration.dart';
 
 abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议；v19: 独立助手回合。
-  // v20: 消息候选稳定身份；v21: 会话级插件生成策略；v22: 会话世界书扩展设置。
-  static const currentVersion = 22;
+  static const currentVersion = 1;
   // 已接受的角色内容原样随会话持久化，不再套用导入前的产品容量配额。
   static const int? maxFileBytes = null;
   static const maxTurns = 1024;
@@ -72,6 +64,24 @@ abstract final class ChatSessionMapper {
     'draft',
     'restoredTurnId',
     'failure',
+    'messages',
+    'turnLinks',
+    'openingMessageId',
+    'openingVisibility',
+    'chatMetadata',
+    'characterVariables',
+    'routingCursors',
+    'modelTarget',
+    'appearance',
+    'resources',
+    'pluginGrants',
+    'personaId',
+    'worldbookTiming',
+    'worldbookSettings',
+    'customTitle',
+    'sessionNote',
+    'characterOverrides',
+    'samplingOverrides',
   };
   static const _characterKeys = {
     'id',
@@ -83,20 +93,11 @@ abstract final class ChatSessionMapper {
     'openingMessage',
     'format',
     'hasLorebook',
-  };
-  static const _promptCharacterKeys = {
     'systemPrompt',
     'postHistoryInstructions',
     'messageExample',
     'alternateGreetings',
     'depthPrompt',
-  };
-  static const _turnKeys = {
-    'id',
-    'userText',
-    'assistantText',
-    'status',
-    'failure',
   };
 
   static bool isSafeId(String id) => safeId.stringMatch(id) == id;
@@ -204,44 +205,18 @@ abstract final class ChatSessionMapper {
       _invalid();
     }
     final version = value['version'];
-    if (version is! int || version < 1 || version > currentVersion) {
+    if (version != currentVersion) {
       _invalid();
     }
     final root = _object(value, {
       ..._rootKeys,
-      if (version < 17) ...{'turns', 'opening'},
-      if (version >= 17) ...{
-        'messages',
-        'turnLinks',
-        'openingMessageId',
-        'chatMetadata',
-        'characterVariables',
-      },
-      if (version >= 2) 'routingCursors',
-      if (version >= 3) ...{'modelTarget', 'appearance'},
-      if (version >= 4) 'resources',
-      if (version >= 5) 'pluginGrants',
-      if (version >= 7) 'personaId',
-      if (version >= 9) 'worldbookTiming',
-      if (version >= 10) 'openingVisibility',
-      if (version >= 11) 'worldbookSettings',
-      if (version >= 12) 'customTitle',
-      if (version >= 13) 'sessionNote',
-      if (version >= 14) 'characterOverrides',
-      if (version >= 15) 'samplingOverrides',
-      // 策略缺省沿用逐次确认；其余根字段仍按版本严格校验。
-      if (version >= 21 && value.containsKey('pluginGenerationMode'))
-        'pluginGenerationMode',
-      // 自动摘要默认关闭时不写入，旧文档与新文档共用同一版本号。
-      if (version >= 21 && value.containsKey(ChatAutoSummaryMapper.key))
+      if (value.containsKey('pluginGenerationMode')) 'pluginGenerationMode',
+      if (value.containsKey(ChatAutoSummaryMapper.key))
         ChatAutoSummaryMapper.key,
-      // 群聊与自动摘要一样按需写入；缺少该键的旧文档仍是单角色会话。
-      if (version >= 21 && value.containsKey('group')) 'group',
-      // 剧情剧本按需写入；缺少该键的旧文档按空剧本读取。
-      if (version >= 22 && value.containsKey(ChatStoryScriptMapper.key))
+      if (value.containsKey('group')) 'group',
+      if (value.containsKey(ChatStoryScriptMapper.key))
         ChatStoryScriptMapper.key,
-      // 上下文压缩快照按需写入；缺少该键的旧文档按未压缩读取。
-      if (version >= 22 && value.containsKey(ChatCompactionMapper.key))
+      if (value.containsKey(ChatCompactionMapper.key))
         ChatCompactionMapper.key,
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
@@ -256,7 +231,7 @@ abstract final class ChatSessionMapper {
     if (updated.isBefore(created)) {
       _invalid();
     }
-    final character = _character(root['character'], version);
+    final character = _character(root['character']);
     final group = _group(root['group']);
     final personaId = root['personaId'];
     if (personaId != null &&
@@ -264,30 +239,12 @@ abstract final class ChatSessionMapper {
             _personaId.stringMatch(personaId) != personaId)) {
       _invalid();
     }
-    final stream = version >= 17
-        ? _StreamMapper.read(
-            root,
-            allowAssistantOnly: version >= 19,
-            stableCandidateIds: version >= 20,
-          )
-        : null;
-    final v16 = version == 16 ? _V16Migration.read(root, character.name) : null;
-    final entries = version < 16 ? root['turns'] : const <Object?>[];
-    if (entries is! List) {
-      _invalid();
-    }
-    if (entries.length > maxTurns) {
-      _tooLarge();
-    }
-    final ids = <String>{};
-    final legacyTurns = [
-      for (final value in entries) _legacyTurn(value, version, ids),
-    ];
-    final turns = <ChatTurn>[
-      ...?stream?.projectTurns(),
-      ...?v16?.projectTurns(),
-      ...legacyTurns,
-    ];
+    final stream = _StreamMapper.read(
+      root,
+      allowAssistantOnly: true,
+      stableCandidateIds: true,
+    );
+    final turns = stream.projectTurns();
     if (turns
         .take(turns.length - (turns.isEmpty ? 0 : 1))
         .any((turn) => turn.status == ChatTurnStatus.generating)) {
@@ -303,21 +260,15 @@ abstract final class ChatSessionMapper {
       if (last.id != restored ||
           last.userVisibility == ChatMessageVisibility.deleted ||
           last.assistantVisibility == ChatMessageVisibility.deleted ||
-          draft.trim() != last.userText.trim() ||
-          // Regeneration preserves the draft marker even through completion.
-          // Older documents could only restore an unfinished reply.
-          (version <= 15 &&
-              (last.status == ChatTurnStatus.complete ||
-                  last.status == ChatTurnStatus.generating))) {
+          draft.trim() != last.userText.trim()) {
         _invalid();
       }
     }
-    final opening =
-        stream?.opening?.mes ??
-        (version < 17 ? _text(root, 'opening', maxCharacterText) : '');
-    final openingVisibility = version >= 10
-        ? _enum(ChatMessageVisibility.values, root['openingVisibility'])
-        : ChatMessageVisibility.visible;
+    final opening = stream.opening?.mes ?? '';
+    final openingVisibility = _enum(
+      ChatMessageVisibility.values,
+      root['openingVisibility'],
+    );
     if (openingVisibility == ChatMessageVisibility.deleted &&
         opening.isNotEmpty) {
       _invalid();
@@ -330,15 +281,11 @@ abstract final class ChatSessionMapper {
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,
-      samplingOverrides: version >= 15
-          ? ChatSamplingMapper.read(root['samplingOverrides'])
-          : const ChatSamplingOverrides.empty(),
-      characterOverrides: version >= 14
-          ? ChatCharacterOverridesMapper.read(root['characterOverrides'])
-          : const ChatCharacterOverrides(),
-      sessionNote: version >= 13
-          ? ChatSessionNoteMapper.read(root['sessionNote'])
-          : const ChatSessionNote(),
+      samplingOverrides: ChatSamplingMapper.read(root['samplingOverrides']),
+      characterOverrides: ChatCharacterOverridesMapper.read(
+        root['characterOverrides'],
+      ),
+      sessionNote: ChatSessionNoteMapper.read(root['sessionNote']),
       storyScript: root.containsKey(ChatStoryScriptMapper.key)
           ? ChatStoryScriptMapper.read(root[ChatStoryScriptMapper.key])
           : const ChatStoryScript.empty(),
@@ -356,52 +303,27 @@ abstract final class ChatSessionMapper {
       updatedAt: updated,
       revision: revision,
       personaId: personaId as String?,
-      modelTarget: version >= 3
-          ? ChatSessionTargetMapper.read(root['modelTarget'])
-          : null,
-      appearanceOverrides: version >= 3
-          ? ChatAppearanceMapper.read(root['appearance'])
-          : null,
-      resources: version >= 4
-          ? ChatResourceMapper.readSelection(
-              root['resources'],
-              legacyPhrases: version == 4,
-              characterWorldbook: version >= 8,
-            )
-          : const ChatResourceSelection.empty(),
-      worldbookTiming: version >= 9
-          ? ChatWorldbookTimingMapper.decode(
-              root['worldbookTiming'],
-              turns.lastOrNull?.id,
-            )
-          : null,
-      worldbookSettings: version >= 11
-          ? ChatWorldbookSettingsMapper.read(root['worldbookSettings'])
-          : const ChatWorldbookSettings.defaults(),
-      pluginGrants: version >= 5
-          ? ChatPluginGrantMapper.decode(root['pluginGrants'])
-          : const [],
+      modelTarget: ChatSessionTargetMapper.read(root['modelTarget']),
+      appearanceOverrides: ChatAppearanceMapper.read(root['appearance']),
+      resources: ChatResourceMapper.readSelection(root['resources']),
+      worldbookTiming: ChatWorldbookTimingMapper.decode(
+        root['worldbookTiming'],
+        turns.lastOrNull?.id,
+      ),
+      worldbookSettings: ChatWorldbookSettingsMapper.read(
+        root['worldbookSettings'],
+      ),
+      pluginGrants: ChatPluginGrantMapper.decode(root['pluginGrants']),
       pluginGenerationMode: PluginSessionPolicy.fromStoredGenerationMode(
         sessionId: fileId,
-        value: version >= 21 ? root['pluginGenerationMode'] : null,
+        value: root['pluginGenerationMode'],
       ).generationMode,
       turns: turns,
-      messageStream:
-          stream ??
-          v16 ??
-          ChatMessageStream.fromTurns(
-            opening: opening,
-            openingVisibility: openingVisibility,
-            turns: turns,
-            characterName: character.name,
-            createdAt: created,
-          ),
+      messageStream: stream,
       draft: draft,
       restoredTurnId: restored as String?,
       failure: _failure(root['failure']),
-      routingCursors: version >= 2
-          ? ChatRoutingMapper.readCursors(root['routingCursors'])
-          : const [],
+      routingCursors: ChatRoutingMapper.readCursors(root['routingCursors']),
     );
   }
 
@@ -428,38 +350,10 @@ abstract final class ChatSessionMapper {
       text: text,
       status: status,
       failure: failure,
-      sampling: version >= 15
-          ? ChatSamplingMapper.readFrozen(entry['sampling'])
-          : null,
-      resourcePins: version >= 4
-          ? ChatResourceMapper.readPins(entry['resources'])
-          : null,
-      routing: version >= 2
-          ? ChatRoutingMapper.readRouting(entry['routing'])
-          : null,
+      sampling: ChatSamplingMapper.readFrozen(entry['sampling']),
+      resourcePins: ChatResourceMapper.readPins(entry['resources']),
+      routing: ChatRoutingMapper.readRouting(entry['routing']),
     );
-  }
-
-  /// 读取 v16 之前的整回合条目，并拒绝重复回合 ID。
-  static ChatTurn _legacyTurn(Object? value, int version, Set<String> ids) {
-    final entry = _object(value, {
-      if (version >= 16) ...{
-        'id',
-        'userText',
-        'replies',
-        'selectedReply',
-      } else
-        ..._turnKeys,
-      if (version >= 2 && version <= 15) 'routing',
-      if (version >= 4 && version <= 15) 'resources',
-      if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
-      if (version == 15) 'sampling',
-    });
-    final turn = _readTurn(entry, version);
-    if (!ids.add(turn.id)) {
-      _invalid();
-    }
-    return turn;
   }
 
   static ChatTurn _readTurn(
@@ -472,12 +366,14 @@ abstract final class ChatSessionMapper {
     if (_turnId.stringMatch(id) != id) {
       _invalid();
     }
-    final userVisibility = version >= 10
-        ? _enum(ChatMessageVisibility.values, entry['userVisibility'])
-        : ChatMessageVisibility.visible;
-    final assistantVisibility = version >= 10
-        ? _enum(ChatMessageVisibility.values, entry['assistantVisibility'])
-        : ChatMessageVisibility.visible;
+    final userVisibility = _enum(
+      ChatMessageVisibility.values,
+      entry['userVisibility'],
+    );
+    final assistantVisibility = _enum(
+      ChatMessageVisibility.values,
+      entry['assistantVisibility'],
+    );
     final user = _text(
       entry,
       'userText',
@@ -584,7 +480,7 @@ abstract final class ChatSessionMapper {
       }
       parsed.add(
         ChatGroupMember(
-          character: _character(entry['character'], currentVersion),
+          character: _character(entry['character']),
           muted: muted,
           trigger: trigger,
         ),
@@ -601,18 +497,12 @@ abstract final class ChatSessionMapper {
     }
   }
 
-  static CharacterCard _character(Object? value, int version) {
-    final prompts = version >= 6;
-    // v17 adds the sparse script hint; v18 adds explicit runtime protocol.
+  static CharacterCard _character(Object? value) {
     final hasScriptFlag =
-        version >= 17 &&
         value is Map<String, Object?> &&
         value.containsKey('hasEmbeddedScripts');
     final hasRuntimeProtocol =
-        version >= 18 &&
-        value is Map<String, Object?> &&
-        value.containsKey('runtimeProtocol');
-    // 表情映射按需写入；旧快照没有该键时保持空映射。
+        value is Map<String, Object?> && value.containsKey('runtimeProtocol');
     final hasExpressions =
         value is Map<String, Object?> && value.containsKey('expressionSprites');
     final fields = _object(value, {
@@ -620,7 +510,6 @@ abstract final class ChatSessionMapper {
       if (hasScriptFlag) 'hasEmbeddedScripts',
       if (hasRuntimeProtocol) 'runtimeProtocol',
       if (hasExpressions) 'expressionSprites',
-      if (prompts) ..._promptCharacterKeys,
     });
     final tags = fields['tags'];
     if (tags is! List) {
@@ -637,7 +526,7 @@ abstract final class ChatSessionMapper {
     if (hasScriptFlag && fields['hasEmbeddedScripts'] is! bool) {
       _invalid();
     }
-    final greetings = prompts ? fields['alternateGreetings'] : const <String>[];
+    final greetings = fields['alternateGreetings'];
     if (greetings is! List) {
       _invalid();
     }
@@ -647,8 +536,7 @@ abstract final class ChatSessionMapper {
         _invalid();
       }
     }
-    String prompt(String key) =>
-        prompts ? _text(fields, key, maxCharacterText) : '';
+    String prompt(String key) => _text(fields, key, maxCharacterText);
     final protocol = hasRuntimeProtocol
         ? _text(fields, 'runtimeProtocol', 128, nonempty: true)
         : CharacterCardRuntimeProtocol.nyxNative.name;
@@ -676,7 +564,7 @@ abstract final class ChatSessionMapper {
       postHistoryInstructions: prompt('postHistoryInstructions'),
       messageExample: prompt('messageExample'),
       alternateGreetings: List<String>.unmodifiable(greetings.cast<String>()),
-      depthPrompt: prompts ? _depthPrompt(fields['depthPrompt']) : null,
+      depthPrompt: _depthPrompt(fields['depthPrompt']),
       expressionSprites: hasExpressions
           ? _expressionSprites(fields['expressionSprites'])
           : const {},

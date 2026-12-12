@@ -1,4 +1,4 @@
-// 严格映射预设的原文绑定、上下文预算、采样参数与生成触发条件，并兼容旧目录。
+// 严格映射预设的原文绑定、上下文预算、采样参数与生成触发条件。
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -9,12 +9,10 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/st_preset_source.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
-import '../../domain/services/preset_rules.dart';
 import 'catalog_json.dart';
 import 'st_preset_migration.dart';
 
 abstract final class PresetMapper {
-  static const _legacyPromptId = 'legacy-system-prompt';
   static const _keys = {
     'id',
     'name',
@@ -92,47 +90,15 @@ abstract final class PresetMapper {
     };
   }
 
-  static Preset decode(Object? value) => _decode(
-    value,
-    hasSource: true,
-    hasContextTokens: true,
-    allowGenerationFields: true,
-  );
-
-  /// Catalog versions 3 through 8 have exactly the old projection keys.
-  static Preset decodeV7(Object? value) => _decode(
-    value,
-    hasSource: false,
-    hasContextTokens: false,
-    allowGenerationFields: false,
-  );
-
-  /// Catalog versions 9 and 10 have source archives but no context budget.
-  static Preset decodeV10(Object? value) => _decode(
-    value,
-    hasSource: true,
-    hasContextTokens: false,
-    allowGenerationFields: false,
-  );
-
-  static Preset _decode(
-    Object? value, {
-    required bool hasSource,
-    required bool hasContextTokens,
-    required bool allowGenerationFields,
-  }) {
+  static Preset decode(Object? value) {
     final hasExtra =
-        allowGenerationFields &&
-        value is Map<String, dynamic> &&
-        value.containsKey('samplingExtra');
+        value is Map<String, dynamic> && value.containsKey('samplingExtra');
     final hasOrders =
-        allowGenerationFields &&
-        value is Map<String, dynamic> &&
-        value.containsKey('promptOrders');
+        value is Map<String, dynamic> && value.containsKey('promptOrders');
     final map = jsonObject(value, {
       ..._keys,
-      if (hasContextTokens) 'contextTokens',
-      if (hasSource) 'stSource',
+      'contextTokens',
+      'stSource',
       if (hasExtra) 'samplingExtra',
       if (hasOrders) ...{
         'promptOrders',
@@ -152,15 +118,8 @@ abstract final class PresetMapper {
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
       revision: jsonInt(map, 'revision'),
-      contextTokens: hasContextTokens
-          ? jsonOptional<int>(map, 'contextTokens')
-          : null,
-      prompts: jsonList(map, 'prompts')
-          .map(
-            (value) =>
-                _prompt(value, allowGenerationFields: allowGenerationFields),
-          )
-          .toList(),
+      contextTokens: jsonOptional<int>(map, 'contextTokens'),
+      prompts: jsonList(map, 'prompts').map(_prompt).toList(),
       promptOrders: hasOrders
           ? jsonList(map, 'promptOrders').map(_order).toList()
           : const [],
@@ -185,12 +144,7 @@ abstract final class PresetMapper {
       newChatPrompt: jsonString(map, 'newChatPrompt'),
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
       squashSystemMessages: jsonBool(map, 'squashSystemMessages'),
-      stSource: hasSource
-          ? _source(
-              map['stSource'],
-              allowGenerationFields: allowGenerationFields,
-            )
-          : null,
+      stSource: _source(map['stSource']),
     );
     if (preset.stSource?.promptIdentifiers != null &&
         (!hasOrders || preset.promptOrders.isEmpty)) {
@@ -218,21 +172,14 @@ abstract final class PresetMapper {
     );
   }
 
-  static StPresetSource? _source(
-    Object? value, {
-    required bool allowGenerationFields,
-  }) {
+  static StPresetSource? _source(Object? value) {
     if (value == null) {
       return null;
     }
     final hasBindingVersion =
-        allowGenerationFields &&
-        value is Map<String, dynamic> &&
-        value.containsKey('bindingVersion');
+        value is Map<String, dynamic> && value.containsKey('bindingVersion');
     final hasIdentifiers =
-        allowGenerationFields &&
-        value is Map<String, dynamic> &&
-        value.containsKey('promptIdentifiers');
+        value is Map<String, dynamic> && value.containsKey('promptIdentifiers');
     final map = jsonObject(value, {
       'document',
       'promptIds',
@@ -286,40 +233,8 @@ abstract final class PresetMapper {
     }
   }
 
-  /// Reads a preset stored before prompts existed. Its single instruction is
-  /// kept as a prompt of its own right after the standard main prompt.
-  static Preset decodeLegacy(Object? value) {
-    final map = jsonObject(value, const {
-      'id',
-      'name',
-      'revision',
-      'systemPrompt',
-    });
-    final standard = standardPresetPrompts();
-    final draft = newPresetDraft(
-      id: jsonString(map, 'id'),
-      name: jsonString(map, 'name'),
-    );
-    return draft.copyWith(
-      revision: jsonInt(map, 'revision'),
-      prompts: [
-        standard.first,
-        PresetPrompt(
-          id: _legacyPromptId,
-          name: '系统指令',
-          content: jsonString(map, 'systemPrompt'),
-        ),
-        ...standard.skip(1),
-      ],
-    );
-  }
-
-  static PresetPrompt _prompt(
-    Object? value, {
-    required bool allowGenerationFields,
-  }) {
+  static PresetPrompt _prompt(Object? value) {
     final hasTriggers =
-        allowGenerationFields &&
         value is Map<String, dynamic> &&
         value.containsKey('generationTriggers');
     final map = jsonObject(value, {

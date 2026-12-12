@@ -47,10 +47,24 @@ abstract final class WorldbookMapper {
     ],
   };
 
-  static Worldbook decode(Object? value) =>
-      _book(value, (entry) => _entry(entry, 10), version: 10);
+  static Worldbook decode(Object? value) {
+    final map = jsonObject(value, const {
+      'id',
+      'name',
+      'revision',
+      'entries',
+      'source',
+    });
+    return Worldbook(
+      id: jsonString(map, 'id'),
+      name: jsonString(map, 'name'),
+      revision: jsonInt(map, 'revision'),
+      source: WorldbookCompatibilityMapper.decodeSource(map['source']),
+      entries: jsonList(map, 'entries').map(_entry).toList(),
+    );
+  }
 
-  /// 读取原生卡内嵌世界书：完整兼容 v10 持久化格式，并允许省略 `source`、`compatibility`
+  /// 读取原生卡内嵌世界书：完整兼容持久化格式，并允许省略 `source`、`compatibility`
   /// 及可选高级字段，缺失项按 [WorldbookEntry] 构造器默认值补齐。
   static Worldbook decodeEmbedded(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -181,49 +195,10 @@ abstract final class WorldbookMapper {
     );
   }
 
-  /// Catalog v4–v6 has the full entry projection without timing fields.
-  static Worldbook decodeV6(Object? value) =>
-      _book(value, (entry) => _entry(entry, 6));
-
-  /// Catalog v7–v9 has timing fields, but no source or compatibility keys.
-  static Worldbook decodeV9(Object? value) =>
-      _book(value, (entry) => _entry(entry, 9));
-
-  static Worldbook decodeVersion(Object? value, int version) => switch (version) {
-    >= 1 && < 4 => decodeLegacy(value),
-    >= 4 && < 7 => decodeV6(value),
-    >= 7 && < 10 => decodeV9(value),
-    10 => decode(value),
-    _ => throw const FormatException(),
-  };
-
-  /// Reads a worldbook stored before entries had more than keys and text.
-  static Worldbook decodeLegacy(Object? value) => _book(value, _legacyEntry);
-
-  static Worldbook _book(
-    Object? value,
-    WorldbookEntry Function(Object? value) entry, {
-    int version = 1,
-  }) {
-    final map = jsonObject(value, {
-      'id', 'name', 'revision', 'entries',
-      if (version >= 10) 'source',
-    });
-    return Worldbook(
-      id: jsonString(map, 'id'),
-      name: jsonString(map, 'name'),
-      revision: jsonInt(map, 'revision'),
-      source: version >= 10
-          ? WorldbookCompatibilityMapper.decodeSource(map['source'])
-          : null,
-      entries: jsonList(map, 'entries').map(entry).toList(),
-    );
-  }
-
-  static WorldbookEntry _entry(Object? value, int version) {
-    final map = jsonObject(value, {
+  static WorldbookEntry _entry(Object? value) {
+    final map = jsonObject(value, const {
       'id',
-      if (version >= 10) 'compatibility',
+      'compatibility',
       'name',
       'keys',
       'secondaryKeys',
@@ -242,7 +217,9 @@ abstract final class WorldbookMapper {
       'excludeRecursion',
       'preventRecursion',
       'delayUntilRecursion',
-      if (version >= 7) ...{'sticky', 'cooldown', 'delay'},
+      'sticky',
+      'cooldown',
+      'delay',
       'ignoreBudget',
       'group',
       'groupOverride',
@@ -250,9 +227,7 @@ abstract final class WorldbookMapper {
     });
     return WorldbookEntry(
       id: jsonString(map, 'id'),
-      compatibility: version >= 10
-          ? WorldbookCompatibilityMapper.decode(map['compatibility'])
-          : const WorldbookEntryCompatibility.none(),
+      compatibility: WorldbookCompatibilityMapper.decode(map['compatibility']),
       name: jsonString(map, 'name'),
       keys: jsonStrings(map, 'keys'),
       secondaryKeys: jsonStrings(map, 'secondaryKeys'),
@@ -278,23 +253,6 @@ abstract final class WorldbookMapper {
       group: jsonString(map, 'group'),
       groupOverride: jsonBool(map, 'groupOverride'),
       groupWeight: jsonInt(map, 'groupWeight'),
-    );
-  }
-
-  static WorldbookEntry _legacyEntry(Object? value) {
-    final map = jsonObject(value, const {
-      'id',
-      'keys',
-      'content',
-      'constant',
-      'enabled',
-    });
-    return WorldbookEntry(
-      id: jsonString(map, 'id'),
-      keys: jsonStrings(map, 'keys'),
-      content: jsonString(map, 'content'),
-      constant: jsonBool(map, 'constant'),
-      enabled: jsonBool(map, 'enabled'),
     );
   }
 }

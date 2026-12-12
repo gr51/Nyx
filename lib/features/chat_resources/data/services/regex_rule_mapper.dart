@@ -39,16 +39,7 @@ abstract final class RegexRuleMapper {
     };
   }
 
-  /// Version 5 did not store literal replacement mode.
-  static RegexRule decodeV5(Object? value) {
-    if (value is! Map<String, dynamic> ||
-        value.containsKey('literalReplacement')) {
-      throw const FormatException();
-    }
-    return decodeV6({...value, 'literalReplacement': false});
-  }
-
-  static const _v6Keys = {
+  static const _keys = {
     'id',
     'name',
     'revision',
@@ -63,38 +54,13 @@ abstract final class RegexRuleMapper {
     'macros',
     'minDepth',
     'maxDepth',
+    'scriptPlacements',
+    'scriptType',
+    'scriptSource',
   };
 
-  static RegexRule decodeV6(Object? value) {
-    final map = jsonObject(value, _v6Keys);
-    final names = jsonStrings(
-      map,
-      'placements',
-      max: RegexPlacement.values.length,
-    );
-    return decode({
-      ...map,
-      'scriptPlacements': [
-        for (final name in names)
-          RegexScriptPlacement.fromExecution(
-            RegexPlacement.values.firstWhere(
-              (placement) => placement.name == name,
-              orElse: () => throw const FormatException(),
-            ),
-          ).name,
-      ],
-      'scriptType': RegexScriptType.global.name,
-      'scriptSource': null,
-    });
-  }
-
   static RegexRule decode(Object? value) {
-    final map = jsonObject(value, {
-      ..._v6Keys,
-      'scriptPlacements',
-      'scriptType',
-      'scriptSource',
-    });
+    final map = jsonObject(value, _keys);
     final placements = [
       for (final name in jsonStrings(
         map,
@@ -172,33 +138,5 @@ abstract final class RegexRuleMapper {
     } on FormatException {
       throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
     }
-  }
-
-  /// Reads a rule stored when patterns were fixed-width and only ever
-  /// rewrote the user's messages on their way out. Every pattern of that
-  /// language means the same as an expression, given that it replaced every
-  /// match and its dot took line breaks too.
-  static RegexRule decodeLegacy(Object? value) {
-    final map = jsonObject(value, const {
-      'id',
-      'name',
-      'revision',
-      'pattern',
-      'replacement',
-      'enabled',
-      'order',
-    });
-    jsonInt(map, 'order');
-    return RegexRule(
-      id: jsonString(map, 'id'),
-      name: jsonString(map, 'name'),
-      revision: jsonInt(map, 'revision'),
-      pattern: '/${jsonString(map, 'pattern')}/gs',
-      replacement: jsonString(map, 'replacement'),
-      literalReplacement: true,
-      placements: const [RegexPlacement.userInput],
-      scope: RegexScope.prompt,
-      enabled: jsonBool(map, 'enabled'),
-    );
   }
 }
