@@ -93,11 +93,6 @@ After modifying any bundled plugin under `plugins/bundled/`, repack the TPG arti
 python tool/pack_bundled_plugins.py
 ```
 
-## Documentation
-
-- [Product & Module Guide (Chinese)](docs/业务说明.md)
-- [Development Conventions (Chinese)](docs/开发规范.md)
-
 ## Privacy & Local Data
 
 Nyx requires no account and includes no cloud sync backend. All chats, character cards, memories, presets, and worldbooks stay on your device. Model and image generation API keys are saved in Android Keystore via system secure storage and are sent only to the endpoints you configure.

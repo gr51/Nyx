@@ -93,11 +93,6 @@ flutter build apk --release
 python tool/pack_bundled_plugins.py
 ```
 
-## 文档
-
-- [产品与模块说明](docs/业务说明.md)
-- [开发规范](docs/开发规范.md)
-
 ## 隐私与数据
 
 Nyx 不依赖中心化账号或云端同步服务。所有聊天记录、角色卡、记忆、预设与世界书均保存在设备本地应用目录；模型与生图 API 密钥存储于系统安全存储（Android Keystore），仅在发起对应模型请求时发送至你自行配置的接口地址。
