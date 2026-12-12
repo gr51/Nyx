@@ -133,7 +133,8 @@ final class _ChatConversationSandboxState
         _invalidDocument != invalid ||
         _document?.messageKey != next?.messageKey ||
         _document?.messageId != next?.messageId ||
-        _document?.mvuHit != next?.mvuHit ||
+        _document?.conversationSurfaceTriggered !=
+            next?.conversationSurfaceTriggered ||
         (next != null && _document?.projection.sameAs(next.projection) != true);
     _invalidDocument = invalid;
     if (changed) {
@@ -152,7 +153,8 @@ final class _ChatConversationSandboxState
     unawaited(
       writeTakeoverDebug({
         'messageKey': projection?.messageKey,
-        'mvuHit': projection?.mvuHit ?? false,
+        'conversationSurfaceTriggered':
+            projection?.conversationSurfaceTriggered ?? false,
         'request': {
           'messageId': projection?.messageId,
           'textLength': message?.text.length,

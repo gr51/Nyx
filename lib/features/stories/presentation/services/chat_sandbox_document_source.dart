@@ -11,17 +11,35 @@ import 'package:nyx/features/stories/presentation/view_models/chat_display_text.
 typedef ChatSandboxDocumentProjection = ({
   String? messageKey,
   String? messageId,
-  bool mvuHit,
+  bool conversationSurfaceTriggered,
   SandboxProjection projection,
 });
 
-/// 协议常量只决定是否需要插件表面，不解释作者自定义标签或变量指令。
-bool chatMessageHasMvuMarkers(String text) => _mvuMarkers.hasMatch(text);
-
-final _mvuMarkers = RegExp(
+/// 默认的会话表面触发模式，只决定是否启用会话文档表面，不解释作者自定义标签或指令。
+final defaultConversationSurfaceTriggerPattern = RegExp(
   r'<StatusPlaceHolderImpl/>|<UpdateVariable>|</UpdateVariable>',
   caseSensitive: false,
 );
+
+/// 判断消息文本是否命中会话文档表面触发条件。
+bool chatMessageHasConversationSurfaceTriggers(
+  String text, {
+  RegExp? triggerPattern,
+  Iterable<String>? triggerMarkers,
+}) {
+  if (triggerMarkers != null) {
+    final lower = text.toLowerCase();
+    for (final marker in triggerMarkers) {
+      if (marker.isNotEmpty && lower.contains(marker.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return (triggerPattern ?? defaultConversationSurfaceTriggerPattern).hasMatch(
+    text,
+  );
+}
 
 /// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
 /// 当 [includeBackgroundDock] 为真且最新可见消息本身不含内嵌 HTML 文档时，
@@ -30,8 +48,14 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   ChatSession session, {
   ChatDisplayText? display,
   bool includeBackgroundDock = false,
+  RegExp? triggerPattern,
+  Iterable<String>? triggerMarkers,
 }) {
-  final mvuHit = _latestMvuHit(session);
+  final conversationSurfaceTriggered = _latestConversationSurfaceTrigger(
+    session,
+    triggerPattern: triggerPattern,
+    triggerMarkers: triggerMarkers,
+  );
   String? latestDockKey;
   String? latestDockMessageId;
   for (final turn in session.turns.reversed) {
@@ -58,7 +82,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       return (
         messageKey: projection.messageKey,
         messageId: projection.messageId,
-        mvuHit: mvuHit,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
         projection: projection.projection,
       );
     }
@@ -66,7 +90,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       return (
         messageKey: latestDockKey,
         messageId: latestDockMessageId,
-        mvuHit: mvuHit,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
         projection: SandboxProjection(messages: const [], renderDepth: 1),
       );
     }
@@ -84,7 +108,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       return (
         messageKey: projection.messageKey,
         messageId: projection.messageId,
-        mvuHit: mvuHit,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
         projection: projection.projection,
       );
     }
@@ -93,7 +117,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
       return (
         messageKey: key,
         messageId: openingId,
-        mvuHit: mvuHit,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
         projection: SandboxProjection(messages: const [], renderDepth: 1),
       );
     }
@@ -102,19 +126,31 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   return (
     messageKey: null,
     messageId: null,
-    mvuHit: mvuHit,
+    conversationSurfaceTriggered: conversationSurfaceTriggered,
     projection: SandboxProjection(messages: const [], renderDepth: 1),
   );
 }
 
-/// 变量指令取最新可见回复，用于判断是否继续沿用对话文档表面。
-bool _latestMvuHit(ChatSession session) {
+/// 检查最新可见回复是否命中触发条件，用于判断是否继续沿用对话文档表面。
+bool _latestConversationSurfaceTrigger(
+  ChatSession session, {
+  RegExp? triggerPattern,
+  Iterable<String>? triggerMarkers,
+}) {
   for (final turn in session.turns.reversed) {
     if (turn.assistantVisibility != ChatMessageVisibility.visible) continue;
-    return chatMessageHasMvuMarkers(turn.assistantText);
+    return chatMessageHasConversationSurfaceTriggers(
+      turn.assistantText,
+      triggerPattern: triggerPattern,
+      triggerMarkers: triggerMarkers,
+    );
   }
   return session.openingVisibility == ChatMessageVisibility.visible &&
-      chatMessageHasMvuMarkers(session.openingText);
+      chatMessageHasConversationSurfaceTriggers(
+        session.openingText,
+        triggerPattern: triggerPattern,
+        triggerMarkers: triggerMarkers,
+      );
 }
 
 ChatSandboxDocumentProjection? _projectMessage(
@@ -153,7 +189,7 @@ ChatSandboxDocumentProjection? _projectMessage(
   return (
     messageKey: key,
     messageId: messageId,
-    mvuHit: false,
+    conversationSurfaceTriggered: false,
     projection: SandboxProjection(messages: [message], renderDepth: 1),
   );
 }

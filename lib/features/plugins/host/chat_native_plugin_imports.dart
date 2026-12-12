@@ -401,7 +401,7 @@ extension ChatNativePluginImports on ChatNativePluginHost {
     final result = await RegexRewriter(
       matcher,
       order: RegexExecutionOrder.globalPresetScoped,
-    ).formatAsTavernRegexedString(
+    ).formatRegexedString(
       text,
       rules,
       source: switch (source) {

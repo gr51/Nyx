@@ -55,6 +55,7 @@ internal class SandboxResources(
     private var scripts: Map<String, RegisteredScript>
     private var offlineLibraries: Map<String, String>
     private var scriptReadPermit = AtomicBoolean(true)
+    private val vendorScriptPermit = AtomicBoolean(true)
     private var nativeTransport = NATIVE_TRANSPORT_UNAVAILABLE
     private val cacheMount = UUID.randomUUID().toString()
     private var scriptCacheOwner: NyxWebResourceCache.Owner? = null
@@ -515,7 +516,12 @@ internal class SandboxResources(
             if (script != null) {
                 val loaded = !firstHostScript.get() || routes.values.any { !it.unloaded.get() } || background.descriptors().length() > 0
                 if (!scriptRequest || !loaded) return denied()
-                return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy())
+                return response(
+                    script.mime,
+                    revocableScriptStream(script.bytes, vendorScriptPermit),
+                    documentPolicy(),
+                    cacheControl = "public, max-age=31536000, immutable",
+                )
             }
             val name = resolve(url)
             if (name != null) {
@@ -598,6 +604,7 @@ internal class SandboxResources(
         scripts = emptyMap()
         offlineLibraries = emptyMap()
         scriptReadPermit.set(false)
+        vendorScriptPermit.set(false)
         hostInitialDataPermit.set(false)
         bridgeScript = ""
         initialDataSource?.close()

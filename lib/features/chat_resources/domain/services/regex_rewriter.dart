@@ -133,9 +133,10 @@ final class RegexRewriter {
     return texts;
   }
 
-  /// Implements the public Tavern regex formatter contract for an explicit
-  /// source and destination. It never mutates stored messages or rules.
-  Future<String> formatAsTavernRegexedString(
+  /// Formats [text] with display/prompt regex rules for an explicit [source]
+  /// and [destination], then expands macros. Never mutates stored messages or
+  /// rules.
+  Future<String> formatRegexedString(
     String text,
     List<RegexRule> rules, {
     required RegexPlacement source,
@@ -161,6 +162,23 @@ final class RegexRewriter {
     }
     return result;
   }
+
+  /// Forwarding alias for [formatRegexedString].
+  Future<String> formatAsTavernRegexedString(
+    String text,
+    List<RegexRule> rules, {
+    required RegexPlacement source,
+    required RegexDestination destination,
+    num? depth,
+    MacroContext? macros,
+  }) => formatRegexedString(
+    text,
+    rules,
+    source: source,
+    destination: destination,
+    depth: depth,
+    macros: macros,
+  );
 
   /// One text through [rules]; see [rewrite].
   Future<String> rewriteOne(

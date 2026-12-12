@@ -64,26 +64,33 @@ internal fun compatibilityScriptDocument(
     finished = true;
     clearTimeout(deadline);
   };
-  const deadline = setTimeout(() => finish(null), 5000);
+  const deadline = setTimeout(() => finish(null), 1500);
   window.addEventListener('pagehide', cancel, {once: true});
   const waitInitialData = async () => {
     try {
-      if (window.parent && window.parent !== window && window.parent.__nyxHostInitialDataReady) {
-        await Promise.race([
-          window.parent.__nyxHostInitialDataReady,
-          new Promise(r => setTimeout(r, 4000)),
-        ]);
+      if (window.parent && window.parent !== window) {
+        if (window.parent.__nyxSandboxInitialData !== undefined) return;
+        if (window.parent.__nyxHostInitialDataReady) {
+          await Promise.race([
+            window.parent.__nyxHostInitialDataReady,
+            new Promise(r => setTimeout(r, 800)),
+          ]);
+        }
       }
     } catch (_) {}
   };
   const loadLibs = async () => {
     let shared = null;
     try {
-      if (window.parent && window.parent !== window && window.parent.__nyxHostOfflineModulesReady) {
-        shared = await Promise.race([
-          window.parent.__nyxHostOfflineModulesReady,
-          new Promise(r => setTimeout(() => r(null), 4000)),
-        ]);
+      if (window.parent && window.parent !== window) {
+        if (window.parent.__nyxHostOfflineModules) {
+          shared = window.parent.__nyxHostOfflineModules;
+        } else if (window.parent.__nyxHostOfflineModulesReady) {
+          shared = await Promise.race([
+            window.parent.__nyxHostOfflineModulesReady,
+            new Promise(r => setTimeout(() => r(null), 800)),
+          ]);
+        }
       }
     } catch (_) {}
     // jQuery 依赖当前帧的 window/document，始终在本帧独立加载；其余无状态库复用父页已解析模块。
@@ -96,12 +103,15 @@ internal fun compatibilityScriptDocument(
       }
     }
     if (missing.length > 0) {
-      await Promise.all(missing.map(async ([name, url]) => {
-        try {
-          const module = await import(url);
-          if (!finished) loaded[name] = module;
-        } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
-      }));
+      await Promise.race([
+        Promise.all(missing.map(async ([name, url]) => {
+          try {
+            const module = await import(url);
+            if (!finished) loaded[name] = module;
+          } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
+        })),
+        new Promise(r => setTimeout(r, 800)),
+      ]);
     }
     return null;
   };

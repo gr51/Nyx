@@ -86,9 +86,15 @@ import 'package:nyx/features/stories/presentation/view_models/chat_session_setti
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 import 'package:nyx/features/stories/presentation/services/chat_plugin_resource_service.dart';
 
+part 'chat_native_plugin_card_runtime.dart';
 part 'chat_native_plugin_conversation.dart';
+part 'chat_native_plugin_helpers.dart';
 part 'chat_native_plugin_imports.dart';
+part 'chat_native_plugin_messages.dart';
+part 'chat_native_plugin_reply_processors.dart';
+part 'chat_native_plugin_resources_personas.dart';
 part 'chat_native_plugin_shared_documents.dart';
+part 'chat_native_plugin_variables.dart';
 
 /// 应用所有者按当前会话提供已校验、已授权的原生 release 和可信 Dart 入口。
 /// 不从包内脚本创建原生入口，也不将 v1 WebView 授权自动升级为 v2 权限。
@@ -117,57 +123,6 @@ final class ChatNativePluginScriptBinding {
   final Object owner;
   final Set<String>? explicitPermissions;
 }
-
-/// 在独立 Isolate 中完成 JSON 解码与可选点分路径投影，避免将数 MB 完整文档跨 Isolate 传回主线程。
-Object? _decodeAndProjectCharacterDocument(
-  Uint8List bytes,
-  List<String>? fields,
-) {
-  final decoded = jsonDecode(utf8.decode(bytes));
-  if (fields == null || fields.isEmpty || decoded is! Map) {
-    return decoded;
-  }
-  final projected = <String, Object?>{};
-  for (final path in fields) {
-    final segments = path.split('.');
-    Object? cursor = decoded;
-    var found = true;
-    for (final segment in segments) {
-      if (cursor is Map && cursor.containsKey(segment)) {
-        cursor = cursor[segment];
-      } else {
-        found = false;
-        break;
-      }
-    }
-    if (!found) continue;
-    var target = projected;
-    for (var i = 0; i < segments.length - 1; i++) {
-      final segment = segments[i];
-      final existing = target[segment];
-      if (existing is Map<String, Object?>) {
-        target = existing;
-      } else {
-        final next = <String, Object?>{};
-        target[segment] = next;
-        target = next;
-      }
-    }
-    target[segments.last] = cursor;
-  }
-  return projected;
-}
-
-/// 在独立 Isolate 中序列化完整角色文档与期望快照，避免闭包捕获宿主实例或阻塞主线程。
-Future<(Uint8List, Uint8List)> _encodeCharacterReplacePairAsync(
-  Map<String, Object?> content,
-  Map<String, Object?> expected,
-) => Isolate.run(
-  () => (
-    Uint8List.fromList(utf8.encode(jsonEncode(content))),
-    Uint8List.fromList(utf8.encode(jsonEncode(expected))),
-  ),
-);
 
 /// 按应用注入的目录或入口启动插件，业务端口不构造或识别具体插件。
 final class ChatNativePluginHost
@@ -1203,171 +1158,7 @@ final class ChatNativePluginHost
         present: <T>(Route<T> route) => _present<T>(access, route),
       );
 
-  Map<String, ({int index, int count, String? turnId})> _selectedSwipeSnapshot(
-    ChatMessageStream stream,
-  ) {
-    final turnIds = {
-      for (final link in stream.turnLinks)
-        link.assistantMessageId: link.state.id,
-    };
-    return {
-      for (final message in stream.messages)
-        message.id: (
-          index: message.swipeId,
-          count: message.swipes.length,
-          turnId: turnIds[message.id],
-        ),
-    };
-  }
-
-  void _snapshotSelectedSwipes() {
-    final stream = model.currentSession!.messageStream;
-    if (identical(stream, _observedSwipeStream)) return;
-    _observedSwipeStream = stream;
-    _selectedSwipes
-      ..clear()
-      ..addAll(_selectedSwipeSnapshot(stream));
-  }
-
-  void _publishSelectedSwipeChanges() {
-    // 生成中的候选是临时投影，不能撤回本次请求已经捕获的插件提示。
-    if (model.busy) {
-      _snapshotSelectedSwipes();
-      return;
-    }
-    final stream = model.currentSession!.messageStream;
-    if (identical(stream, _observedSwipeStream)) return;
-    final current = _selectedSwipeSnapshot(stream);
-    final previous = Map.of(_selectedSwipes);
-    // 先更新基线，再发布可能同步触发监听器的事件。
-    _observedSwipeStream = stream;
-    _selectedSwipes
-      ..clear()
-      ..addAll(current);
-    for (final entry in current.entries) {
-      final from = previous[entry.key];
-      final to = entry.value;
-      if (from == null ||
-          (from.index == to.index && from.count <= to.count) ||
-          from.turnId != to.turnId) {
-        continue;
-      }
-      eventBus.publish('chat.swipe.changed', sessionId, {
-        'messageId': entry.key,
-        if (to.turnId != null) 'turnId': to.turnId,
-        'fromSwipe': from.index,
-        'toSwipe': to.index,
-      });
-    }
-  }
-
-  void _onChatChanged() {
-    if (!identical(model.currentSession, _session) ||
-        model.sessionId != sessionId) {
-      dispose();
-      return;
-    }
-    if (!isCurrent) {
-      _snapshotSelectedSwipes();
-      return;
-    }
-    final revision = model.currentSession!.revision;
-    if (revision != _observedSessionRevision) {
-      _observedSessionRevision = revision;
-      eventBus.publish('chat.session.changed', sessionId, {
-        'revision': revision,
-      });
-    }
-    final variableRevision = model.variableContentRevision;
-    if (variableRevision != _observedVariableContentRevision) {
-      _observedVariableContentRevision = variableRevision;
-      eventBus.publish('variables.changed', sessionId, {
-        'revision': variableRevision,
-      });
-    }
-    _publishSelectedSwipeChanges();
-    final accepted = model.acceptedTurnSerial;
-    final acceptedId = model.acceptedTurnId;
-    final completed = model.completedReplySerial;
-    final completedId = model.completedReplyTurnId;
-    if (accepted != _accepted) {
-      _accepted = accepted;
-      eventBus.publish('chat.message.accepted', sessionId, {
-        'serial': accepted,
-        'turnId': ?acceptedId,
-      });
-    }
-    if (completed != _completed) {
-      _completed = completed;
-      eventBus.publish('chat.reply.completed', sessionId, {
-        'serial': completed,
-        'turnId': ?completedId,
-      });
-      unawaited(_runReplyProcessors(completed, completedId));
-    }
-    final edited = model.editedMessageEvent;
-    if (edited != null && edited.serial != _editedSerial) {
-      _editedSerial = edited.serial;
-      eventBus.publish('chat.message.edited', sessionId, {
-        'serial': edited.serial,
-        'part': edited.part,
-        if (edited.messageId != null) 'messageId': edited.messageId,
-        if (edited.turnId != null) 'turnId': edited.turnId,
-      });
-    }
-    final deleted = model.deletedMessageEvent;
-    if (deleted != null && deleted.serial != _deletedSerial) {
-      _deletedSerial = deleted.serial;
-      eventBus.publish('chat.message.deleted', sessionId, {
-        'serial': deleted.serial,
-        'part': deleted.part,
-        'count': deleted.count,
-        if (deleted.messageId != null) 'messageId': deleted.messageId,
-        if (deleted.turnId != null) 'turnId': deleted.turnId,
-      });
-    }
-    final cancelled = model.cancelledGenerationEvent;
-    if (cancelled != null && cancelled.serial != _cancelledSerial) {
-      _cancelledSerial = cancelled.serial;
-      eventBus.publish('chat.generation.cancelled', sessionId, {
-        'serial': cancelled.serial,
-        if (cancelled.turnId != null) 'turnId': cancelled.turnId,
-      });
-    }
-    final regenerated = model.regeneratedReplyEvent;
-    if (regenerated != null && regenerated.serial != _regeneratedSerial) {
-      _regeneratedSerial = regenerated.serial;
-      eventBus.publish('chat.reply.regenerated', sessionId, {
-        'serial': regenerated.serial,
-        'swipeIndex': regenerated.swipeIndex,
-        if (regenerated.turnId != null) 'turnId': regenerated.turnId,
-      });
-    }
-  }
-
-  /// 回复已保存后依次调用回复处理器；单个处理器失败不影响后续处理器和聊天。
-  Future<void> _runReplyProcessors(int serial, String? turnId) async {
-    final processors = registry.replyProcessors;
-    if (processors.isEmpty) return;
-    final last = model.currentSession!.messageStream.messages
-        .where((message) => message.role.value == 'assistant')
-        .lastOrNull;
-    final reply = NyxReplyContext(
-      sessionId: sessionId,
-      serial: serial,
-      turnId: turnId,
-      messageId: last?.id,
-      text: last?.mes,
-    );
-    for (final item in processors) {
-      if (!isCurrent) return;
-      try {
-        await item.value.onReply(reply);
-      } on Object {
-        continue;
-      }
-    }
-  }
+  void _onChatChanged() => _onChatChangedImpl();
 
   @override
   Map<String, Object?> captureActionContext(
@@ -2383,199 +2174,45 @@ final class ChatNativePluginHost
   }
 
   @override
-  Future<Object?> readVariable(NyxPluginAccess access, String key) async {
-    _require(access, 'variables.read');
-    VariableValues.checkKey(key);
-    // 单键与 readScope(chat) 共用存储值，不能将 MVU 投影混入读改写基础。
-    return model.currentSession!.messageStream.chatVariables[key];
-  }
+  Future<Object?> readVariable(NyxPluginAccess access, String key) =>
+      _hostReadVariable(access, key);
 
   @override
   Future<void> writeVariable(
     NyxPluginAccess access,
     String key,
     Object? value,
-  ) async {
-    _require(access, 'variables.write');
-    VariableValues.checkKey(key);
-    final safe = VariableValues({key: value}).entries;
-    final session = model.currentSession!;
-    await _sessionVariableWriter.serialize(
-      session,
-      () async {
-        _requireSessionVariableWrite(access);
-        final result = _sessionVariableWriter.prepareChat(
-          session,
-          (current) => {...current, key: safe[key]},
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-        );
-        await _saveVariableCandidate(access, result);
-      },
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-      revoked: access.revoked,
-    );
-  }
+  ) => _hostWriteVariable(access, key, value);
 
-  /// 固定读取时的会话、角色、消息与候选；异步脚本只在队列外计算。
   @override
   Future<NyxPluginVariableTransaction> captureVariableTransaction(
     NyxPluginAccess access,
     NyxVariableScope scope,
-  ) async {
-    _require(access, 'variables.read');
-    _require(access, 'variables.write');
-    final session = model.currentSession!;
-    final revision = session.revision;
-    final characterId = session.promptCharacter.id;
-    final target =
-        scope == NyxVariableScope.message || scope == NyxVariableScope.swipe
-        ? _boundPluginMessage(session.messageStream)
-        : null;
-    final messageId = target?.id;
-    final candidateId = target == null
-        ? null
-        : target.candidateIds[target.swipeId];
-    void checkOwner({bool checkRevision = true}) {
-      _check(access);
-      if (!identical(model.currentSession, session) ||
-          (checkRevision && session.revision != revision) ||
-          (scope == NyxVariableScope.character &&
-              session.promptCharacter.id != characterId)) {
-        throw StateError('变量所属会话或角色已变化，请重新读取后重试');
-      }
-      if (scope == NyxVariableScope.message ||
-          scope == NyxVariableScope.swipe) {
-        final current = _boundPluginMessage(session.messageStream);
-        if (current == null ||
-            current.id != messageId ||
-            current.candidateIds[current.swipeId] != candidateId) {
-          throw StateError('变量所属消息或候选已变化，请重新读取后重试');
-        }
-      }
-    }
+  ) => _hostCaptureVariableTransaction(access, scope);
 
-    final before = VariableValues(await readScope(access, scope)).entries;
-    checkOwner();
-    return NyxPluginVariableTransaction(
-      values: before,
-      commit: (next, checkCurrent) async {
-        void check() {
-          checkCurrent();
-          checkOwner();
-        }
-
-        bool current() {
-          try {
-            checkCurrent();
-            // 旧版本在变换前校验，保存仍走 CAS；提交后只校验租约与 owner，
-            // 不能把本次成功写入引起的 revision 递增误判为事务失效。
-            checkOwner(checkRevision: false);
-            return true;
-          } on Object {
-            return false;
-          }
-        }
-
-        check();
-        await mutateScopeVariables(access, scope, (values) {
-          check();
-          if (jsonEncode(values) != jsonEncode(before)) {
-            throw StateError('变量已变化，请重新读取后重试');
-          }
-          return next;
-        }, isTransactionCurrent: current);
-      },
-    );
-  }
-
-  /// 同步读取并变换基础值；原会话 revision 和租约在保存发布时再次校验。
   @override
   Future<void> mutateChatVariables(
     NyxPluginAccess access,
     Map<String, Object?> Function(Map<String, Object?> current) mutate, {
     bool Function()? isTransactionCurrent,
-  }) async {
-    _require(access, 'variables.read');
-    _require(access, 'variables.write');
-    final session = model.currentSession!;
-    bool current() =>
-        isCurrent && access.isCurrent && (isTransactionCurrent?.call() ?? true);
-    await _sessionVariableWriter.serialize(
-      session,
-      () async {
-        _requireSessionVariableWrite(access);
-        final result = _sessionVariableWriter.prepareChat(
-          session,
-          mutate,
-          isCurrent: current,
-        );
-        await _saveVariableCandidate(
-          access,
-          result,
-          isTransactionCurrent: isTransactionCurrent,
-        );
-      },
-      isCurrent: current,
-      revoked: access.revoked,
-    );
-  }
+  }) => _hostMutateChatVariables(
+    access,
+    mutate,
+    isTransactionCurrent: isTransactionCurrent,
+  );
 
   @override
   Future<Map<String, Object?>> readScope(
     NyxPluginAccess access,
     NyxVariableScope scope,
-  ) async {
-    _require(access, 'variables.read');
-    final session = model.currentSession!;
-    final stream = session.messageStream;
-    switch (scope) {
-      case NyxVariableScope.chat:
-        return Map.unmodifiable(stream.chatVariables);
-      case NyxVariableScope.character:
-        final character = session.promptCharacter;
-        if (!character.isLibraryManaged) {
-          // 只有会话角色本身有冻结的会话副本；群聊其他成员没有权威表。
-          return character.id == session.character.id
-              ? Map.unmodifiable(stream.characterVariables)
-              : const <String, Object?>{};
-        }
-        final snapshot = await model.readVariableScope(
-          NyxVariableScope.character,
-        );
-        _check(access);
-        return snapshot;
-      case NyxVariableScope.global:
-        final snapshot = await model.readVariableScope(NyxVariableScope.global);
-        _check(access);
-        return snapshot;
-      case NyxVariableScope.message:
-      case NyxVariableScope.swipe:
-        final target = _boundPluginMessage(stream);
-        if (target == null) throw StateError('当前会话没有可绑定的消息或 swipe');
-        return Map.unmodifiable(target.selectedVariables);
-    }
-  }
+  ) => _hostReadScope(access, scope);
 
   @override
   Future<Map<String, Object?>> readMessageVariables(
     NyxPluginAccess access,
     String messageId, {
     int? swipeIndex,
-  }) async {
-    _require(access, 'variables.read');
-    final target = _messageVariableTarget(
-      model.currentSession!.messageStream,
-      messageId,
-      swipeIndex,
-    );
-    return Map.unmodifiable(target.record.variables[target.index]);
-  }
+  }) => _hostReadMessageVariables(access, messageId, swipeIndex: swipeIndex);
 
   @override
   Future<void> replaceMessageVariables(
@@ -2583,38 +2220,12 @@ final class ChatNativePluginHost
     String messageId,
     Map<String, Object?> values, {
     int? swipeIndex,
-  }) async {
-    _require(access, 'variables.write');
-    final session = model.currentSession!;
-    final safe = VariableValues(values).entries;
-    await _sessionVariableWriter.serialize(
-      session,
-      () async {
-        _requireSessionVariableWrite(access);
-        final target = _messageVariableTarget(
-          session.messageStream,
-          messageId,
-          swipeIndex,
-        );
-        final result = _sessionVariableWriter.prepareMessage(
-          session,
-          messageId,
-          target.candidateId,
-          (_) => safe,
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-        );
-        await _saveVariableCandidate(access, result);
-      },
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-      revoked: access.revoked,
-    );
-  }
+  }) => _hostReplaceMessageVariables(
+    access,
+    messageId,
+    values,
+    swipeIndex: swipeIndex,
+  );
 
   @override
   Future<void> mutateMessageVariables(
@@ -2622,1983 +2233,233 @@ final class ChatNativePluginHost
     String messageId,
     Map<String, Object?> Function(Map<String, Object?> current) mutate, {
     int? swipeIndex,
-  }) async {
-    _require(access, 'variables.read');
-    _require(access, 'variables.write');
-    final session = model.currentSession!;
-    await _sessionVariableWriter.serialize(
-      session,
-      () async {
-        _requireSessionVariableWrite(access);
-        final target = _messageVariableTarget(
-          session.messageStream,
-          messageId,
-          swipeIndex,
-        );
-        final result = _sessionVariableWriter.prepareMessage(
-          session,
-          messageId,
-          target.candidateId,
-          mutate,
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-        );
-        await _saveVariableCandidate(access, result);
-      },
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-      revoked: access.revoked,
-    );
-  }
+  }) => _hostMutateMessageVariables(
+    access,
+    messageId,
+    mutate,
+    swipeIndex: swipeIndex,
+  );
 
   @override
   Future<void> replaceScope(
     NyxPluginAccess access,
     NyxVariableScope scope,
     Map<String, Object?> values,
-  ) async {
-    _require(access, 'variables.write');
-    final session = model.currentSession!;
-    final safe = VariableValues(values).entries;
-    switch (scope) {
-      case NyxVariableScope.global:
-      case NyxVariableScope.character:
-        final character = session.promptCharacter;
-        if (scope == NyxVariableScope.character &&
-            !character.isLibraryManaged) {
-          if (character.id != session.character.id) {
-            throw StateError('当前发言角色没有变量持久化仓库');
-          }
-          await _sessionVariableWriter.serialize(
-            session,
-            () async {
-              _requireSessionVariableWrite(access);
-              final result = _sessionVariableWriter.prepareCharacter(
-                session,
-                (_) => safe,
-                isCurrent: () {
-                  _check(access);
-                  return isCurrent;
-                },
-              );
-              await _saveVariableCandidate(access, result);
-            },
-            isCurrent: () {
-              _check(access);
-              return isCurrent;
-            },
-            revoked: access.revoked,
-          );
-          return;
-        }
-        await _sessionVariableWriter.serializeScope<void>(
-          _scopeQueueKey(session, scope),
-          () => model.replaceSharedPluginVariableScope(
-            sessionId,
-            scope,
-            safe,
-            isCurrent: () {
-              _check(access);
-              return isCurrent;
-            },
-            revoked: access.revoked,
-          ),
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-          revoked: access.revoked,
-        );
-        return;
-      case NyxVariableScope.chat:
-        await _sessionVariableWriter.serialize(
-          session,
-          () async {
-            _requireSessionVariableWrite(access);
-            final result = _sessionVariableWriter.prepareChat(
-              session,
-              (_) => safe,
-              isCurrent: () {
-                _check(access);
-                return isCurrent;
-              },
-            );
-            await _saveVariableCandidate(access, result);
-          },
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-          revoked: access.revoked,
-        );
-        return;
-      case NyxVariableScope.message:
-      case NyxVariableScope.swipe:
-        final target = _boundPluginMessage(session.messageStream);
-        if (target == null) {
-          throw StateError('当前会话没有可绑定的消息或 swipe');
-        }
-        final candidateId = target.candidateIds[target.swipeId];
-        await _sessionVariableWriter.serialize(
-          session,
-          () async {
-            _requireSessionVariableWrite(access);
-            final result = _sessionVariableWriter.prepareMessage(
-              session,
-              target.id,
-              candidateId,
-              (_) => safe,
-              isCurrent: () {
-                _check(access);
-                return isCurrent;
-              },
-            );
-            await _saveVariableCandidate(access, result);
-          },
-          isCurrent: () {
-            _check(access);
-            return isCurrent;
-          },
-          revoked: access.revoked,
-        );
-        return;
-    }
-  }
+  ) => _hostReplaceScope(access, scope, values);
 
-  /// 共享作用域经仓库 CAS；会话作用域在同一队列内读取、变换并保存。
   @override
   Future<void> mutateScopeVariables(
     NyxPluginAccess access,
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?> current) mutate, {
     bool Function()? isTransactionCurrent,
-  }) async {
-    _require(access, 'variables.read');
-    _require(access, 'variables.write');
-    bool current() =>
-        isCurrent && access.isCurrent && (isTransactionCurrent?.call() ?? true);
-    if (!current()) throw StateError('变量事务已失效');
-    if (scope == NyxVariableScope.chat) {
-      await mutateChatVariables(
-        access,
-        mutate,
-        isTransactionCurrent: isTransactionCurrent,
-      );
-      return;
-    }
-    final session = model.currentSession!;
-    final character = session.promptCharacter;
-    if (scope == NyxVariableScope.global ||
-        (scope == NyxVariableScope.character && character.isLibraryManaged)) {
-      await _sessionVariableWriter.serializeScope<void>(
-        _scopeQueueKey(session, scope),
-        () => model.mutateSharedPluginVariableScope(
-          sessionId,
-          scope,
-          (values) => _sessionVariableWriter.transformShared(
-            session,
-            values,
-            mutate,
-            isCurrent: current,
-          ),
-          isCurrent: current,
-          revoked: access.revoked,
-        ),
-        isCurrent: current,
-        revoked: access.revoked,
-      );
-      return;
-    }
-    final target =
-        scope == NyxVariableScope.message || scope == NyxVariableScope.swipe
-        ? _boundPluginMessage(session.messageStream)
-        : null;
-    final candidateId = target == null
-        ? null
-        : target.candidateIds[target.swipeId];
-    await _sessionVariableWriter.serialize(
-      session,
-      () async {
-        _requireSessionVariableWrite(access);
-        final SessionVariableWriteResult result;
-        switch (scope) {
-          case NyxVariableScope.character:
-            if (character.id != session.character.id) {
-              throw StateError('当前发言角色没有变量持久化仓库');
-            }
-            result = _sessionVariableWriter.prepareCharacter(
-              session,
-              mutate,
-              isCurrent: current,
-            );
-          case NyxVariableScope.message:
-          case NyxVariableScope.swipe:
-            if (target == null || candidateId == null) {
-              throw StateError('当前会话没有可绑定的消息或 swipe');
-            }
-            result = _sessionVariableWriter.prepareMessage(
-              session,
-              target.id,
-              candidateId,
-              mutate,
-              isCurrent: current,
-            );
-          case NyxVariableScope.chat:
-          case NyxVariableScope.global:
-            throw StateError('该作用域由独立写入端口处理');
-        }
-        await _saveVariableCandidate(
-          access,
-          result,
-          isTransactionCurrent: isTransactionCurrent,
-        );
-      },
-      isCurrent: current,
-      revoked: access.revoked,
-    );
-  }
-
-  String _scopeQueueKey(ChatSession session, NyxVariableScope scope) =>
-      '${scope.name}:${scope == NyxVariableScope.character ? session.promptCharacter.id : session.id}';
-
-  void _requireSessionVariableWrite(NyxPluginAccess access) {
-    _require(access, 'variables.write');
-    if (!model.canManageSession(sessionId) || !model.canEditMessages) {
-      throw StateError('当前会话暂时无法修改变量');
-    }
-  }
-
-  Future<void> _saveVariableCandidate(
-    NyxPluginAccess access,
-    SessionVariableWriteResult result, {
-    bool Function()? isTransactionCurrent,
-  }) async {
-    _require(access, 'variables.write');
-    if (!await model.saveSessionVariables(
-      result.session,
-      stream: result.stream,
-      expectedRevision: result.expectedRevision,
-      isCurrent: () =>
-          isCurrent &&
-          access.isCurrent &&
-          (isTransactionCurrent?.call() ?? true),
-    )) {
-      throw StateError('无法保存会话变量，请重试保存');
-    }
-    _check(access);
-    model.invalidateNativePluginInputs();
-  }
-
-  _MessageVariableTarget _messageVariableTarget(
-    ChatMessageStream stream,
-    String messageId,
-    int? swipeIndex,
-  ) {
-    final index = stream.indexOfId(messageId);
-    final record = index < 0 ? null : stream.messageAt(index);
-    if (record == null) throw StateError('消息 ID 不属于当前会话');
-    final selected = swipeIndex ?? record.swipeId;
-    if (selected < 0 || selected >= record.swipes.length) {
-      throw RangeError('swipeIndex');
-    }
-    final candidateId = record.candidateIdAt(selected);
-    if (candidateId == null) throw StateError('消息候选已失效');
-    return _MessageVariableTarget(record, selected, candidateId);
-  }
-
-  ChatMessageRecord? _boundPluginMessage(ChatMessageStream stream) => stream
-      .messages
-      .reversed
-      .where((message) => message.role != ChatMessageRole.system)
-      .firstOrNull;
+  }) => _hostMutateScopeVariables(
+    access,
+    scope,
+    mutate,
+    isTransactionCurrent: isTransactionCurrent,
+  );
 
   @override
   Future<void> injectPrompt(
     NyxPluginAccess access,
     NyxPromptInjection injection,
-  ) async {
-    _require(access, 'prompt.write');
-    promptInjectionLedger.inject(access, injection);
-    _observePromptLease(access);
-    model.invalidateNativePluginInputs();
-  }
+  ) => _hostInjectPrompt(access, injection);
 
   @override
-  Future<void> uninjectPrompt(NyxPluginAccess access, String key) async {
-    _require(access, 'prompt.write');
-    if (promptInjectionLedger.uninject(access, key)) {
-      model.invalidateNativePluginInputs();
-    }
-  }
+  Future<void> uninjectPrompt(NyxPluginAccess access, String key) =>
+      _hostUninjectPrompt(access, key);
 
   List<NyxPromptInjection> activePromptInjections({
     bool includeEphemeral = true,
-  }) => isCurrent
-      ? promptInjectionLedger.activeInjections(
-          includeEphemeral: includeEphemeral,
-        )
-      : const [];
-
-  void _observePromptLease(NyxPluginAccess access) {
-    if (!_promptLeases.add(access)) return;
-    unawaited(
-      access.revoked.then((_) {
-        if (promptInjectionLedger.revoke(access) && isCurrent) {
-          model.invalidateNativePluginInputs();
-        }
-      }),
-    );
-  }
+  }) => _hostActivePromptInjections(includeEphemeral: includeEphemeral);
 
   @override
   Future<NyxPluginMessage> insertMessage(
     NyxPluginAccess access,
     NyxPluginMessage message, {
     int? beforeIndex,
-  }) async {
-    _require(access, 'chat.write');
-    final result = await model.insertNativeMessage(
-      sessionId,
-      message,
-      beforeIndex: beforeIndex,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-    return result;
-  }
+  }) => _hostInsertMessage(access, message, beforeIndex: beforeIndex);
 
   @override
   Future<NyxPluginMessage> updateMessage(
     NyxPluginAccess access,
     String messageId,
     NyxPluginMessage message,
-  ) async {
-    _require(access, 'chat.write');
-    final result = await model.updateNativeMessage(
-      sessionId,
-      messageId,
-      message,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-    return result;
-  }
+  ) => _hostUpdateMessage(access, messageId, message);
 
   @override
-  Future<void> deleteMessage(NyxPluginAccess access, String messageId) async {
-    _require(access, 'chat.write');
-    await model.deleteNativeMessage(
-      sessionId,
-      messageId,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-  }
+  Future<void> deleteMessage(NyxPluginAccess access, String messageId) =>
+      _hostDeleteMessage(access, messageId);
 
   @override
   Future<void> setMessageHidden(
     NyxPluginAccess access,
     String messageId,
     bool hidden,
-  ) async {
-    _require(access, 'chat.write');
-    await model.setNativeMessageHidden(
-      sessionId,
-      messageId,
-      hidden,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-  }
+  ) => _hostSetMessageHidden(access, messageId, hidden);
 
   @override
   Future<void> selectSwipe(
     NyxPluginAccess access,
     String messageId,
     int swipeIndex,
-  ) async {
-    _require(access, 'chat.write');
-    await model.selectNativeSwipe(
-      sessionId,
-      messageId,
-      swipeIndex,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-  }
+  ) => _hostSelectSwipe(access, messageId, swipeIndex);
 
   @override
   Future<void> addSwipe(
     NyxPluginAccess access,
     String messageId,
     String text,
-  ) async {
-    _require(access, 'chat.write');
-    await model.addNativeSwipe(
-      sessionId,
-      messageId,
-      text,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-  }
+  ) => _hostAddSwipe(access, messageId, text);
 
   @override
   Future<String?> requestRaw(
     NyxPluginAccess access,
     NyxRawGenerationRequest request,
-  ) async {
-    _require(access, 'chat.generate');
-    final result = await streamRaw(access, request).join();
-    _check(access);
-    return result;
-  }
+  ) => _hostRequestRaw(access, request);
 
   @override
   Future<NyxGenerationResult?> requestRawDetailed(
     NyxPluginAccess access,
     NyxRawGenerationRequest request,
-  ) async {
-    _require(access, 'chat.generate');
-    final lease = _openGeneration(access, raw: request);
-    lease.cancelOperation = request.cancellationToken?.cancel;
-    try {
-      final authorization = await _authorizeGeneration(
-        access,
-        token: lease.token,
-        revision: lease.revision,
-        requestCurrent: () => lease.isCurrent,
-        confirm: () => _confirmRawGeneration(access, request, lease),
-      );
-      lease.authorization = authorization;
-      lease.requireCurrent();
-      lease.started = true;
-      final text = StringBuffer();
-      final reasoning = StringBuffer();
-      Future<void> observe(
-        FutureOr<void> Function(String)? callback,
-        String delta,
-      ) async {
-        if (callback == null) return;
-        await Future.any<void>([
-          Future<void>.sync(() => callback(delta)),
-          lease.cancelled,
-        ]);
-        lease.requireCurrent();
-      }
-
-      ChatCompleted? completed;
-      await for (final event in model.streamNativeRawDetailed(
-        sessionId,
-        request,
-        authorization: authorization,
-        token: lease.token,
-        isCurrent: () => lease.isCurrent,
-        revoked: access.revoked,
-      )) {
-        lease.requireCurrent();
-        switch (event) {
-          case ChatTextDelta(text: final chunk):
-            text.write(chunk);
-            await observe(request.onTextDelta, chunk);
-          case ChatReasoningDelta(text: final thought):
-            reasoning.write(thought);
-            await observe(request.onReasoningDelta, thought);
-          case ChatCompleted():
-            completed = event;
-        }
-      }
-      lease.requireCurrent();
-      final finish = completed;
-      if (finish == null) throw StateError('原始生成未完成');
-      final content = text.toString();
-      Object? decoded;
-      if (request.options.jsonSchema != null &&
-          finish.reason == ChatFinishReason.stop &&
-          finish.toolCalls.isEmpty) {
-        try {
-          decoded = jsonDecode(content);
-        } on FormatException {
-          throw const ChatFailure(ChatFailureKind.invalidResponse);
-        }
-      }
-      return NyxGenerationResult(
-        text: content,
-        reasoning: reasoning.toString(),
-        toolCalls: finish.toolCalls,
-        providerParts: finish.providerParts,
-        finishReason: switch (finish.reason) {
-          ChatFinishReason.stop => finish.providerFinishReason ?? 'stop',
-          ChatFinishReason.length => 'length',
-          ChatFinishReason.contentFilter => 'content_filter',
-        },
-        json: decoded,
-      );
-    } on PluginGenerationPolicyException catch (error) {
-      if (error.issue == PluginGenerationPolicyIssue.declined) return null;
-      rethrow;
-    } finally {
-      lease.dispose();
-    }
-  }
-
-  Future<bool> _confirmRawGeneration(
-    NyxPluginAccess access,
-    NyxRawGenerationRequest request,
-    _ChatNativeGenerationLease lease,
-  ) async {
-    final preview = [
-      if (request.systemPrompt != null &&
-          request.systemPrompt!.trim().isNotEmpty)
-        '系统：\n${request.systemPrompt!.trim()}',
-      for (final message in request.messages)
-        '${message.role}：\n${message.text}',
-      if (!request.options.isEmpty)
-        '生成格式与工具：\n${jsonEncode(request.options.toRequestBody())}',
-    ].join('\n\n');
-    final approved = await _present<bool>(
-      access,
-      DialogRoute<bool>(
-        context: _context(),
-        builder: (context) => AlertDialog(
-          title: const Text('允许本次原生生成？'),
-          content: SingleChildScrollView(child: Text('仅发送以下内容：\n\n$preview')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('生成'),
-            ),
-          ],
-        ),
-      ),
-      cancelled: lease.cancelled,
-    );
-    _check(access);
-    return approved == true;
-  }
+  ) => _hostRequestRawDetailed(access, request);
 
   @override
   Stream<String> streamRaw(
     NyxPluginAccess access,
     NyxRawGenerationRequest request,
-  ) {
-    _require(access, 'chat.generate');
-    late final StreamController<String> controller;
-    StreamSubscription<String>? subscription;
-    _ChatNativeGenerationLease? lease;
-    var stopped = false;
-
-    Future<void> run() async {
-      try {
-        final activeLease = _openGeneration(access, raw: request);
-        lease = activeLease;
-        activeLease.cancelOperation = request.cancellationToken?.cancel;
-        final authorization = await _authorizeGeneration(
-          access,
-          token: activeLease.token,
-          revision: activeLease.revision,
-          requestCurrent: () => activeLease.isCurrent,
-          confirm: () => _confirmRawGeneration(access, request, activeLease),
-        );
-        activeLease.authorization = authorization;
-        activeLease.requireCurrent();
-        activeLease.started = true;
-        final source = model.streamNativeRaw(
-          sessionId,
-          request,
-          authorization: authorization,
-          token: activeLease.token,
-          isCurrent: () => activeLease.isCurrent,
-          revoked: access.revoked,
-        );
-        subscription = source.listen(
-          (chunk) {
-            if (stopped) return;
-            try {
-              activeLease.requireCurrent();
-              controller.add(chunk);
-            } catch (error, stack) {
-              stopped = true;
-              controller.addError(error, stack);
-              unawaited(controller.close());
-              unawaited(subscription?.cancel());
-              activeLease.dispose();
-            }
-          },
-          onError: (Object error, StackTrace stack) {
-            if (stopped) return;
-            stopped = true;
-            controller.addError(error, stack);
-            unawaited(controller.close());
-            activeLease.dispose();
-          },
-          onDone: () {
-            if (stopped) return;
-            try {
-              activeLease.requireCurrent();
-              stopped = true;
-              unawaited(controller.close());
-            } catch (error, stack) {
-              stopped = true;
-              controller.addError(error, stack);
-              unawaited(controller.close());
-            } finally {
-              activeLease.dispose();
-            }
-          },
-        );
-        if (stopped) unawaited(subscription?.cancel());
-        if (controller.isPaused) subscription?.pause();
-      } on PluginGenerationPolicyException catch (error, stack) {
-        if (!stopped) {
-          stopped = true;
-          if (error.issue != PluginGenerationPolicyIssue.declined) {
-            controller.addError(error, stack);
-          }
-          unawaited(controller.close());
-        }
-        lease?.dispose();
-      } catch (error, stack) {
-        if (!stopped) {
-          stopped = true;
-          controller.addError(error, stack);
-          unawaited(controller.close());
-        }
-        lease?.dispose();
-      }
-    }
-
-    controller = StreamController<String>(
-      onListen: () => unawaited(run()),
-      onPause: () => subscription?.pause(),
-      onResume: () => subscription?.resume(),
-      sync: true,
-      onCancel: () async {
-        stopped = true;
-        lease?.dispose(cancel: true);
-        await subscription?.cancel();
-      },
-    );
-    return controller.stream;
-  }
+  ) => _hostStreamRaw(access, request);
 
   late final _resourceService = ChatPluginResourceService(
     model: model,
     checkCurrent: _check,
   );
 
-  Future<void> _checkGlobalResourceName(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    Map<String, Object?> content,
-    int expectedCatalogRevision, {
-    String? id,
-  }) async {
-    _check(access);
-    final label = kind == NyxResourceKind.preset ? '预设' : '世界书';
-    if (expectedCatalogRevision < 0 ||
-        expectedCatalogRevision > ResourceCatalogLimits.revision) {
-      throw ArgumentError('$label目录修订无效');
-    }
-    final repository = model.resources;
-    if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
-    final catalog = await repository.load();
-    _check(access);
-    final resources = kind == NyxResourceKind.preset
-        ? catalog.presets
-        : catalog.worldbooks;
-    final current = id == null
-        ? null
-        : resources.where((resource) => resource.id == id).firstOrNull;
-    if (catalog.revision != expectedCatalogRevision ||
-        (id != null && current == null)) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
-    final name = content.containsKey('name') ? content['name'] : current?.name;
-    if (name is! String || !ResourceCatalogLimits.validStoredLabel(name)) {
-      throw ArgumentError('$label名称无效');
-    }
-    if (resources.any((resource) => resource.id != id && resource.name == name)) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
-  }
+  @override
+  Future<Map<String, Object?>> readResourceCatalog(     NyxPluginAccess access,     NyxResourceScope scope,   ) => _hostReadResourceCatalog(access, scope);
 
   @override
-  Future<Map<String, Object?>> readResourceCatalog(
-    NyxPluginAccess access,
-    NyxResourceScope scope,
-  ) {
-    _require(access, 'resources.read');
-    return _resourceService.readResourceCatalog(access, scope);
-  }
+  Future<List<Map<String, Object?>>> listResourceDocuments(     NyxPluginAccess access,     NyxResourceKind kind,     NyxResourceScope scope,   ) => _hostListResourceDocuments(access, kind, scope);
 
   @override
-  Future<List<Map<String, Object?>>> listResourceDocuments(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    NyxResourceScope scope,
-  ) {
-    _require(access, 'resources.read');
-    return _resourceService.listResourceDocuments(access, kind, scope);
-  }
+  Future<NyxPluginResourceDocument?> readResourceDocument(     NyxPluginAccess access,     NyxResourceKind kind,     String id,     NyxResourceScope scope,   ) => _hostReadResourceDocument(access, kind, id, scope);
 
   @override
-  Future<NyxPluginResourceDocument?> readResourceDocument(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    String id,
-    NyxResourceScope scope,
-  ) {
-    _require(access, 'resources.read');
-    return _resourceService.readResourceDocument(access, kind, id, scope);
-  }
+  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(     NyxPluginAccess access,     NyxResourceKind kind,     List<String> ids,     NyxResourceScope scope,   ) => _hostReadResourceDocuments(access, kind, ids, scope);
 
   @override
-  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    List<String> ids,
-    NyxResourceScope scope,
-  ) {
-    _require(access, 'resources.read');
-    return _resourceService.readResourceDocuments(access, kind, ids, scope);
-  }
+  Future<NyxPluginResourceDocument> createResourceDocument(     NyxPluginAccess access,     NyxResourceKind kind,     Map<String, Object?> content,     NyxResourceScope scope, {     required int expectedCatalogRevision,   }) => _hostCreateResourceDocument(access, kind, content, scope, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<NyxPluginResourceDocument> createResourceDocument(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    Map<String, Object?> content,
-    NyxResourceScope scope, {
-    required int expectedCatalogRevision,
-  }) async {
-    _require(access, 'resources.write');
-    if (scope == NyxResourceScope.global &&
-        (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
-      await _checkGlobalResourceName(
-        access,
-        kind,
-        content,
-        expectedCatalogRevision,
-      );
-    }
-    return _resourceService.createResourceDocument(
-      access,
-      kind,
-      content,
-      scope,
-      expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<NyxPluginResourceDocument> updateResourceDocument(     NyxPluginAccess access,     NyxResourceKind kind,     String id,     Map<String, Object?> content,     NyxResourceScope scope, {     required int expectedRevision,     required int expectedCatalogRevision,     void Function(int committedSessionRevision)? onCommitted,   }) => _hostUpdateResourceDocument(access, kind, id, content, scope, expectedRevision: expectedRevision, expectedCatalogRevision: expectedCatalogRevision, onCommitted: onCommitted);
 
   @override
-  Future<NyxPluginResourceDocument> updateResourceDocument(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    String id,
-    Map<String, Object?> content,
-    NyxResourceScope scope, {
-    required int expectedRevision,
-    required int expectedCatalogRevision,
-    void Function(int committedSessionRevision)? onCommitted,
-  }) async {
-    _require(access, 'resources.write');
-    if (scope == NyxResourceScope.global &&
-        (kind == NyxResourceKind.preset || kind == NyxResourceKind.worldbook)) {
-      await _checkGlobalResourceName(
-        access,
-        kind,
-        content,
-        expectedCatalogRevision,
-        id: id,
-      );
-    }
-    return _resourceService.updateResourceDocument(
-      access,
-      kind,
-      id,
-      content,
-      scope,
-      expectedRevision: expectedRevision,
-      expectedCatalogRevision: expectedCatalogRevision,
-      onCommitted: onCommitted,
-    );
-  }
+  Future<void> deleteResourceDocument(     NyxPluginAccess access,     NyxResourceKind kind,     String id,     NyxResourceScope scope, {     required int expectedRevision,     required int expectedCatalogRevision,   }) => _hostDeleteResourceDocument(access, kind, id, scope, expectedRevision: expectedRevision, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<void> deleteResourceDocument(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    String id,
-    NyxResourceScope scope, {
-    required int expectedRevision,
-    required int expectedCatalogRevision,
-  }) {
-    _require(access, 'resources.write');
-    return _resourceService.deleteResourceDocument(
-      access,
-      kind,
-      id,
-      scope,
-      expectedRevision: expectedRevision,
-      expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<Map<String, Object?>> readResourceSelection(     NyxPluginAccess access,   ) => _hostReadResourceSelection(access);
 
   @override
-  Future<Map<String, Object?>> readResourceSelection(
-    NyxPluginAccess access,
-  ) async {
-    _require(access, 'resources.read');
-    final selection = await _resourceService.readResourceSelection(access);
-    final worldbook = readWorldbookSettings(access);
-    if (selection['sessionRevision'] != worldbook['sessionRevision']) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
-    return {
-      ...selection,
-      'worldbookSettings': worldbook['settings'],
-    };
-  }
+  Future<void> updateResourceSelection(     NyxPluginAccess access,     Map<String, Object?> overrides, {     required int expectedSessionRevision,   }) => _hostUpdateResourceSelection(access, overrides, expectedSessionRevision: expectedSessionRevision);
+
+  Map<String, Object?> readWorldbookSettings(NyxPluginAccess access) => _hostReadWorldbookSettings(access);
+
+  Future<void> setWorldbookSettings(     NyxPluginAccess access,     Map<String, Object?> settings, {     required int expectedSessionRevision,   }) => _hostSetWorldbookSettings(access, settings, expectedSessionRevision: expectedSessionRevision);
 
   @override
-  Future<void> updateResourceSelection(
-    NyxPluginAccess access,
-    Map<String, Object?> overrides, {
-    required int expectedSessionRevision,
-  }) {
-    if (overrides.containsKey('worldbookSettings')) {
-      final settings = overrides['worldbookSettings'];
-      if (overrides.length != 1 || settings is! Map<String, Object?>) {
-        throw ArgumentError('会话世界书设置参数无效');
-      }
-      return setWorldbookSettings(
-        access,
-        settings,
-        expectedSessionRevision: expectedSessionRevision,
-      );
-    }
-    if (overrides.containsKey('regexRules')) {
-      final rules = overrides['regexRules'];
-      if (overrides.length != 1 ||
-          rules is! List ||
-          rules.any((rule) => rule is! Map<String, Object?>)) {
-        throw ArgumentError('会话正则替换参数无效');
-      }
-      return replaceRegexRules(
-        access,
-        rules.cast<Map<String, Object?>>(),
-        expectedRevision: expectedSessionRevision,
-      );
-    }
-    return _resourceService.updateResourceSelection(
-      access,
-      overrides,
-      expectedSessionRevision: expectedSessionRevision,
-    );
-  }
-
-  Map<String, Object?> readWorldbookSettings(NyxPluginAccess access) {
-    _require(access, 'resources.read');
-    final session = model.currentSession!;
-    return {
-      'sessionRevision': session.revision,
-      'settings': ChatWorldbookSettingsMapper.encode(session.worldbookSettings),
-    };
-  }
-
-  Future<void> setWorldbookSettings(
-    NyxPluginAccess access,
-    Map<String, Object?> settings, {
-    required int expectedSessionRevision,
-  }) async {
-    _require(access, 'resources.write');
-    if (expectedSessionRevision < 0 ||
-        expectedSessionRevision >= ResourceCatalogLimits.revision) {
-      throw ArgumentError('会话世界书设置修订无效');
-    }
-    final value = ChatWorldbookSettingsMapper.read(settings);
-    final session = model.currentSession!;
-    if (session.revision != expectedSessionRevision) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
-    final token = model.captureSettings();
-    if (token == null || token.sessionId != sessionId) {
-      throw const PluginStateException(PluginStateIssue.stale);
-    }
-    try {
-      await model.commitCardWorldbookSettings(
-        token,
-        value,
-        expectedRevision: expectedSessionRevision,
-        isCurrent: () {
-          _check(access);
-          return identical(model.currentSession, session) &&
-              model.isSettingsCurrent(token);
-        },
-      );
-    } on StateError {
-      _check(access);
-      if (session.revision != expectedSessionRevision) {
-        throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-      }
-      rethrow;
-    }
-    _check(access);
-    _publishResourceChange();
-  }
+  Future<int> setDefaultPreset(     NyxPluginAccess access,     String? id, {     required int expectedCatalogRevision,   }) => _hostSetDefaultPreset(access, id, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<int> setDefaultPreset(
-    NyxPluginAccess access,
-    String? id, {
-    required int expectedCatalogRevision,
-  }) {
-    _require(access, 'resources.write');
-    return _resourceService.setDefaultPreset(
-      access,
-      id,
-      expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) => _hostReadResourceBindings(access);
 
   @override
-  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) {
-    _require(access, 'resources.read');
-    return _resourceService.readResourceBindings(access);
-  }
+  Future<int> setGlobalResourceBindings(     NyxPluginAccess access,     List<String> ids, {     required int expectedCatalogRevision,   }) => _hostSetGlobalResourceBindings(access, ids, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<int> setGlobalResourceBindings(
-    NyxPluginAccess access,
-    List<String> ids, {
-    required int expectedCatalogRevision,
-  }) {
-    _require(access, 'resources.write');
-    return _resourceService.setGlobalResourceBindings(
-      access,
-      ids,
-      expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<int> setCharacterResourceBindings(     NyxPluginAccess access,     String characterId,     String? primaryId,     List<String> additionalIds, {     required int expectedCatalogRevision,   }) => _hostSetCharacterResourceBindings(access, characterId, primaryId, additionalIds, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<int> setCharacterResourceBindings(
-    NyxPluginAccess access,
-    String characterId,
-    String? primaryId,
-    List<String> additionalIds, {
-    required int expectedCatalogRevision,
-  }) {
-    _require(access, 'resources.write');
-    return _resourceService.setCharacterResourceBindings(
-      access,
-      characterId,
-      primaryId,
-      additionalIds,
-      expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<Map<String, Object?>> replaceResourceCollection(     NyxPluginAccess access,     NyxResourceKind kind,     List<Map<String, Object?>> items,     NyxResourceScope scope, {     required int expectedCatalogRevision,   }) => _hostReplaceResourceCollection(access, kind, items, scope, expectedCatalogRevision: expectedCatalogRevision);
 
   @override
-  Future<Map<String, Object?>> replaceResourceCollection(
-    NyxPluginAccess access,
-    NyxResourceKind kind,
-    List<Map<String, Object?>> items,
-    NyxResourceScope scope, {
-    required int expectedCatalogRevision,
-  }) {
-    _require(access, 'resources.write');
-    return _resourceService.replaceResourceCollection(
-      access, kind, items, scope, expectedCatalogRevision: expectedCatalogRevision,
-    );
-  }
+  Future<NyxPluginResourceDocument?> readCurrentPreset(     NyxPluginAccess access,   ) => _hostReadCurrentPreset(access);
 
   @override
-  Future<NyxPluginResourceDocument?> readCurrentPreset(
-    NyxPluginAccess access,
-  ) {
-    _require(access, 'resources.read');
-    return _resourceService.readCurrentPreset(access);
-  }
-  @override
-  Future<Map<String, Object?>?> readCurrentPersona(
-    NyxPluginAccess access,
-  ) async {
-    _check(access);
-    final session = model.currentSession!;
-    await model.refreshPersonas();
-    _check(access);
-    if (model.personasUnavailable) throw StateError('无法读取人设目录');
-    return _personaDto(
-      model.persona,
-      scope: 'session',
-      inherited: session.personaId == null,
-    );
-  }
+  Future<Map<String, Object?>?> readCurrentPersona(     NyxPluginAccess access,   ) => _hostReadCurrentPersona(access);
 
   @override
-  Future<Map<String, Object?>> readPersonaCatalog(
-    NyxPluginAccess access,
-  ) async {
-    _require(access, 'resources.read');
-    final library = await _readPersonaLibrary(access);
-    return {
-      'revision': library.revision,
-      'defaultPersonaId': library.defaultPersonaId,
-      'items': [
-        for (final persona in library.personas)
-          _personaDto(
-            persona,
-            scope: 'global',
-            isDefault: library.defaultPersonaId == persona.id,
-          )!,
-      ],
-    };
-  }
+  Future<Map<String, Object?>> readPersonaCatalog(     NyxPluginAccess access,   ) => _hostReadPersonaCatalog(access);
 
   @override
-  Future<List<Map<String, Object?>>> listPersonas(
-    NyxPluginAccess access,
-    NyxPersonaScope scope,
-  ) async {
-    _require(access, 'resources.read');
-    final library = await _readPersonaLibrary(access);
-    return List.unmodifiable([
-      for (final persona in library.personas)
-        _personaDto(
-          persona,
-          scope: scope.name,
-          isDefault: library.defaultPersonaId == persona.id,
-        )!,
-    ]);
-  }
+  Future<List<Map<String, Object?>>> listPersonas(     NyxPluginAccess access,     NyxPersonaScope scope,   ) => _hostListPersonas(access, scope);
 
   @override
-  Future<Map<String, Object?>?> getPersona(
-    NyxPluginAccess access,
-    String idOrName, {
-    required NyxPersonaScope scope,
-  }) async {
-    _require(access, 'resources.read');
-    final library = await _readPersonaLibrary(access);
-    final persona = _resolvePersona(library, idOrName);
-    return _personaDto(
-      persona,
-      scope: scope.name,
-      isDefault: library.defaultPersonaId == persona.id,
-    );
-  }
-
-  Future<PersonaLibrary> _readPersonaLibrary(NyxPluginAccess access) async {
-    _check(access);
-    // 工坊与其他会话也可写共享目录，公开目录读取不能只复用旧的会话缓存。
-    await model.refreshPersonas();
-    _check(access);
-    if (model.personasUnavailable || model.personaRepository == null) {
-      throw StateError('无法读取人设目录');
-    }
-    return model.personaLibrary;
-  }
-
-  Persona _resolvePersona(PersonaLibrary library, String idOrName) {
-    final matches = library.personas
-        .where((item) => item.id == idOrName || item.name == idOrName)
-        .toList();
-    if (matches.length != 1) {
-      throw StateError(matches.isEmpty ? '人设不存在' : '人设名称冲突');
-    }
-    return matches.single;
-  }
-
-  Map<String, Object?>? _personaDto(
-    Persona? persona, {
-    required String scope,
-    bool inherited = false,
-    bool isDefault = false,
-  }) => persona == null
-      ? null
-      : {
-          'id': persona.id,
-          'name': persona.name,
-          'description': persona.description,
-          'placement': persona.placement.name,
-          'depth': persona.depth,
-          'role': persona.role.name,
-          'avatarId': persona.avatarId,
-          'avatarPath': persona.avatarId == null
-              ? null
-              : 'nyx-asset://personas/${persona.avatarId}',
-          'title': persona.title,
-          'lorebook': persona.lorebook,
-          'connections': [
-            for (final item in persona.connections)
-              {'type': item['type'], 'id': item['id']},
-          ],
-          'scope': scope,
-          'inherited': inherited,
-          'isDefault': isDefault,
-        };
-
-  Persona _personaFromDto(
-    Map<String, Object?> raw, {
-    String? id,
-    Persona? fallback,
-  }) {
-    final name = raw['name'] as String? ?? fallback?.name ?? '';
-    final description =
-        raw['description'] as String? ?? fallback?.description ?? '';
-    final placementName =
-        raw['placement'] as String? ??
-        fallback?.placement.name ??
-        PersonaPlacement.inPrompt.name;
-    final roleName =
-        raw['role'] as String? ?? fallback?.role.name ?? PromptRole.system.name;
-    final placement = PersonaPlacement.values
-        .where((value) => value.name == placementName)
-        .firstOrNull;
-    final role = PromptRole.values
-        .where((value) => value.name == roleName)
-        .firstOrNull;
-    final depth =
-        raw['depth'] as int? ?? fallback?.depth ?? Persona.defaultDepth;
-    final avatarId = raw.containsKey('avatarId')
-        ? raw['avatarId'] as String?
-        : fallback?.avatarId;
-    final title = raw.containsKey('title')
-        ? (raw['title'] as String? ?? '')
-        : (fallback?.title ?? '');
-    final lorebook = raw.containsKey('lorebook')
-        ? raw['lorebook'] as String?
-        : fallback?.lorebook;
-    final List<Map<String, String>> connections;
-    if (raw.containsKey('connections')) {
-      final rawList = raw['connections'];
-      if (rawList is! List) throw ArgumentError('connections 无效');
-      connections = List.unmodifiable([
-        for (final item in rawList)
-          if (item is Map &&
-              item['type'] is String &&
-              item['id'] is String &&
-              item.length == 2)
-            Map<String, String>.unmodifiable({
-              'type': item['type'] as String,
-              'id': item['id'] as String,
-            })
-          else
-            throw ArgumentError('connections 项无效'),
-      ]);
-    } else {
-      connections = fallback?.connections ?? const [];
-    }
-    final persona = Persona(
-      id: id ?? fallback!.id,
-      name: name,
-      description: description,
-      placement: placement ?? (throw ArgumentError('placement 无效')),
-      depth: depth,
-      role: role ?? (throw ArgumentError('role 无效')),
-      avatarId: avatarId,
-      title: title,
-      lorebook: lorebook,
-      connections: connections,
-    );
-    if (!PersonaLimits.valid(persona)) throw ArgumentError('人设字段无效');
-    return persona;
-  }
-
-  Future<PersonaLibrary> _savePersonaLibrary(
-    NyxPluginAccess access,
-    PersonaLibrary library, {
-    int? expectedRevision,
-  }) async {
-    if (expectedRevision != null && library.revision != expectedRevision) {
-      throw StateError('人设目录已变化，请重新读取');
-    }
-    final saved = await model.savePersonaLibrary(
-      library,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    _check(access);
-    return saved;
-  }
+  Future<Map<String, Object?>?> getPersona(     NyxPluginAccess access,     String idOrName, {     required NyxPersonaScope scope,   }) => _hostGetPersona(access, idOrName, scope: scope);
 
   @override
-  Future<Map<String, Object?>> createPersona(
-    NyxPluginAccess access,
-    Map<String, Object?> raw, {
-    int? expectedRevision,
-  }) async {
-    _require(access, 'resources.write');
-    final library = await _readPersonaLibrary(access);
-    if (library.personas.length >= PersonaLimits.personas) {
-      throw StateError('人设数量已达上限');
-    }
-    final persona = _personaFromDto(raw, id: newOpaqueId());
-    if (library.personas.any((item) => item.name == persona.name)) {
-      throw StateError('人设名称已存在');
-    }
-    var next = library.withPersona(persona);
-    if (raw['isDefault'] == true || library.personas.isEmpty) {
-      next = next.withDefault(persona.id);
-    }
-    final saved = await _savePersonaLibrary(
-      access,
-      next,
-      expectedRevision: expectedRevision,
-    );
-    return _personaDto(
-      persona,
-      scope: 'global',
-      isDefault: saved.defaultPersonaId == persona.id,
-    )!;
-  }
+  Future<Map<String, Object?>> createPersona(     NyxPluginAccess access,     Map<String, Object?> raw, {     int? expectedRevision,   }) => _hostCreatePersona(access, raw, expectedRevision: expectedRevision);
 
   @override
-  Future<Map<String, Object?>> updatePersona(
-    NyxPluginAccess access,
-    String idOrName,
-    Map<String, Object?> raw, {
-    int? expectedRevision,
-  }) async {
-    _require(access, 'resources.write');
-    final library = await _readPersonaLibrary(access);
-    final existing = _resolvePersona(library, idOrName);
-    final persona = _personaFromDto(raw, fallback: existing);
-    if (library.personas.any(
-      (item) => item.id != existing.id && item.name == persona.name,
-    )) {
-      throw StateError('人设名称已存在');
-    }
-    var next = library.withPersona(persona);
-    if (raw['isDefault'] == true) next = next.withDefault(persona.id);
-    final saved = await _savePersonaLibrary(
-      access,
-      next,
-      expectedRevision: expectedRevision,
-    );
-    return _personaDto(
-      persona,
-      scope: 'global',
-      isDefault: saved.defaultPersonaId == persona.id,
-    )!;
-  }
+  Future<Map<String, Object?>> updatePersona(     NyxPluginAccess access,     String idOrName,     Map<String, Object?> raw, {     int? expectedRevision,   }) => _hostUpdatePersona(access, idOrName, raw, expectedRevision: expectedRevision);
 
   @override
-  Future<bool> deletePersona(
-    NyxPluginAccess access,
-    String idOrName, {
-    int? expectedRevision,
-  }) async {
-    _require(access, 'resources.write');
-    final library = await _readPersonaLibrary(access);
-    final persona = _resolvePersona(library, idOrName);
-    await _savePersonaLibrary(
-      access,
-      library.without(persona.id),
-      expectedRevision: expectedRevision,
-    );
-    return true;
-  }
+  Future<bool> deletePersona(     NyxPluginAccess access,     String idOrName, {     int? expectedRevision,   }) => _hostDeletePersona(access, idOrName, expectedRevision: expectedRevision);
 
   @override
-  Future<Map<String, Object?>?> setDefaultPersona(
-    NyxPluginAccess access,
-    String? idOrName, {
-    int? expectedRevision,
-  }) async {
-    _check(access);
-    final library = await _readPersonaLibrary(access);
-    final persona = idOrName == null
-        ? null
-        : _resolvePersona(library, idOrName);
-    final saved = await _savePersonaLibrary(
-      access,
-      library.withDefault(persona?.id),
-      expectedRevision: expectedRevision,
-    );
-    return _personaDto(saved.defaultPersona, scope: 'global', isDefault: true);
-  }
+  Future<Map<String, Object?>?> setDefaultPersona(     NyxPluginAccess access,     String? idOrName, {     int? expectedRevision,   }) => _hostSetDefaultPersona(access, idOrName, expectedRevision: expectedRevision);
 
   @override
-  Future<Map<String, Object?>?> setSessionPersona(
-    NyxPluginAccess access,
-    String? idOrName,
-  ) async {
-    _check(access);
-    final library = await _readPersonaLibrary(access);
-    final persona = idOrName == null
-        ? null
-        : _resolvePersona(library, idOrName);
-    final saved = await model.saveSessionPersonaGuarded(
-      persona?.id,
-      isCurrent: () {
-        _check(access);
-        return isCurrent;
-      },
-    );
-    if (!saved) throw StateError('无法保存当前会话人设');
-    _check(access);
-    return _personaDto(
-      persona ?? model.persona,
-      scope: 'session',
-      inherited: persona == null,
-    );
-  }
+  Future<Map<String, Object?>?> setSessionPersona(     NyxPluginAccess access,     String? idOrName,   ) => _hostSetSessionPersona(access, idOrName);
 
   @override
-  Future<String> importPersonaAvatar(
-    NyxPluginAccess access,
-    Uint8List bytes,
-  ) async {
-    _check(access);
-    if (bytes.isEmpty) throw ArgumentError('头像字节不能为空');
-    final avatarId = await _personaAvatars.importImage(bytes);
-    _check(access);
-    return avatarId;
-  }
+  Future<String> importPersonaAvatar(     NyxPluginAccess access,     Uint8List bytes,   ) => _hostImportPersonaAvatar(access, bytes);
 
   @override
-  Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access) =>
-      _resourceService.readCurrentModel(access);
-  @override
-  Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) =>
-      _resourceService.readCurrentCharacter(access);
+  Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access) => _hostReadCurrentModel(access);
 
   @override
-  Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access) async {
-    _require(access, 'resources.read');
-    final session = model.currentSession!;
-    final selection = session.resources;
-    final revision = session.revision;
-    final repository = model.resources;
-    if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
-    final List<RegexRule> effectiveRules;
-    if (repository is ResourceCatalogQueryRepository) {
-      final baseRules = (await (repository as ResourceCatalogQueryRepository)
-              .loadByKind(ResourceKind.regex))
-          .whereType<RegexRule>()
-          .toList(growable: false);
-      _check(access);
-      effectiveRules = selection
-          .effectiveCatalog(ResourceCatalogSnapshot(regexRules: baseRules))
-          .regexRules;
-    } else {
-      final catalog = await _loadResources(access, selection);
-      effectiveRules = catalog.regexRules;
-    }
-    _checkRegexRevision(access, session, selection, revision);
-    final privateRules =
-        selection.bodyOverrides?.regexRules ?? const <RegexRule>[];
-    final rules = {for (final rule in effectiveRules) rule.id: rule};
-    return {
-      'revision': revision,
-      'rules': [
-        for (final rule in privateRules)
-          if (rules.containsKey(rule.id))
-            RegexRuleMapper.encode(rules.remove(rule.id)!),
-        for (final rule in rules.values) RegexRuleMapper.encode(rule),
-      ],
-    };
-  }
-
-  Future<void> replaceRegexRules(
-    NyxPluginAccess access,
-    List<Map<String, Object?>> rules, {
-    required int expectedRevision,
-  }) async {
-    _require(access, 'resources.write');
-    if (expectedRevision < 0 ||
-        expectedRevision > ResourceCatalogLimits.revision ||
-        rules.length > ResourceCatalogLimits.resourcesPerKind) {
-      throw ArgumentError('会话正则替换修订或数量无效');
-    }
-    final decoded = <RegexRule>[];
-    final ids = <String>{};
-    for (final value in rules) {
-      final rule = RegexRuleMapper.decode(value);
-      ResourceCatalogMapper.validateResource(rule);
-      if (rule.pattern.length > ResourceCatalogLimits.pattern ||
-          rule.replacement.length > ResourceCatalogLimits.replacement ||
-          rule.trimStrings.length > ResourceCatalogLimits.trimStrings ||
-          rule.trimStrings.any(
-            (trim) => trim.length > ResourceCatalogLimits.trimString,
-          )) {
-        throw ArgumentError('会话正则字段超出长度限制');
-      }
-      if (!ids.add(rule.id)) throw ArgumentError('会话正则 ID 重复');
-      decoded.add(rule);
-    }
-    final session = model.currentSession!;
-    final previous = session.resources;
-    _checkRegexRevision(access, session, previous, expectedRevision);
-    final token = model.captureSettings();
-    if (token == null || token.sessionId != sessionId) {
-      throw const PluginStateException(PluginStateIssue.stale);
-    }
-    final catalog = await _loadResources(
-      access,
-      previous,
-      includeOverrides: false,
-    );
-    _checkRegexRevision(access, session, previous, expectedRevision);
-    final otherIds = {
-      for (final kind in ResourceKind.values)
-        if (kind != ResourceKind.regex)
-          for (final resource in catalog.resources(kind)) resource.id,
-      for (final preset
-          in previous.bodyOverrides?.presets ?? const <Preset>[])
-        preset.id,
-      for (final worldbook
-          in previous.bodyOverrides?.worldbooks ?? const <Worldbook>[])
-        worldbook.id,
-    };
-    if (ids.any(otherIds.contains)) {
-      throw ArgumentError('会话正则 ID 与其他资源冲突');
-    }
-    final previousRevision = previous.bodyOverrides?.revision ?? 0;
-    final bodyRevision =
-        (catalog.revision > previousRevision
-            ? catalog.revision
-            : previousRevision) +
-        1;
-    if (bodyRevision > ResourceCatalogLimits.revision) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
-    final bodies = (previous.bodyOverrides ?? ResourceCatalogSnapshot())
-        .copyWith(
-          revision: bodyRevision,
-          regexRules: [
-            for (final rule in decoded) rule.withRevision(bodyRevision),
-          ],
-        );
-    ResourceCatalogMapper.validate(bodies);
-    final hidden = previous.hiddenResourceIds.toSet()..removeAll(ids);
-    for (final rule in [
-      ...catalog.regexRules,
-      ...?previous.bodyOverrides?.regexRules,
-    ]) {
-      if (!ids.contains(rule.id)) hidden.add(rule.id);
-    }
-    final selected = previous.regexRuleIds.toSet();
-    final selection = previous
-        .withBodies(bodies, hiddenResourceIds: hidden)
-        .withIds(ResourceKind.regex, [
-          for (final rule in decoded)
-            if (selected.contains(rule.id)) rule.id,
-        ]);
-    try {
-      await model.commitCardResourceSelection(
-        token,
-        selection,
-        expectedRevision: expectedRevision,
-        isCurrent: () {
-          _check(access);
-          return identical(model.currentSession, session) &&
-              model.isSettingsCurrent(token);
-        },
-      );
-    } on StateError {
-      _checkRegexRevision(access, session, previous, expectedRevision);
-      rethrow;
-    }
-    _check(access);
-  }
-
-  void _checkRegexRevision(
-    NyxPluginAccess access,
-    ChatSession session,
-    ChatResourceSelection selection,
-    int expectedRevision,
-  ) {
-    _check(access);
-    if (session.revision != expectedRevision || session.resources != selection) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
-  }
+  Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) => _hostReadCurrentCharacter(access);
 
   @override
-  Future<NyxPluginResourceSnapshot> readResources(
-    NyxPluginAccess access,
-  ) async {
-    _require(access, 'resources.read');
-    final selection = model.currentSession!.resources;
-    final catalog = await _loadResources(access, selection);
-    _check(access);
-    if (model.currentSession!.resources != selection) {
-      throw StateError('当前会话资源已变化');
-    }
-    final binding = catalog.worldbookBindingForCharacter(
-      model.currentSession!.promptCharacter.id,
-      legacyPrimaryId: selection.characterWorldbookId,
-    );
-    final activeWorldbooks = {
-      ...catalog.defaultWorldbookIds,
-      ?binding.primaryId,
-      ...binding.additionalIds,
-      ...selection.worldbookIds,
-    };
-    return NyxPluginResourceSnapshot(
-      worldbookEntries: [
-        for (final book in catalog.worldbooks.where(
-          (item) => activeWorldbooks.contains(item.id),
-        ))
-          for (final entry in book.entries)
-            {
-              'id': entry.id,
-              'name': entry.name,
-              'content': entry.content,
-              'worldbookId': book.id,
-              'revision': book.revision,
-              'keys': entry.keys,
-              'secondaryKeys': entry.secondaryKeys,
-              'enabled': entry.enabled,
-              'constant': entry.constant,
-              'position': entry.position.name,
-              'depth': entry.depth,
-              'order': entry.order,
-              'role': entry.role.name,
-            },
-      ],
-      regexState: {
-        'ruleIds': selection.regexRuleIds,
-        'rules': [
-          for (final rule in catalog.regexRules.where(
-            (item) => selection.regexRuleIds.contains(item.id),
-          ))
-            {
-              'id': rule.id,
-              'name': rule.name,
-              'pattern': rule.pattern,
-              'replacement': rule.replacement,
-              'enabled': rule.enabled,
-              'revision': rule.revision,
-              'scope': rule.scope.name,
-              'placements': [
-                for (final placement in rule.placements) placement.name,
-              ],
-              'minDepth': rule.minDepth,
-              'maxDepth': rule.maxDepth,
-              'runOnEdit': rule.runOnEdit,
-            },
-        ],
-      },
-    );
-  }
+  Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access) => _hostReadRegexRules(access);
 
-  Future<ResourceCatalogSnapshot> _loadResources(
-    NyxPluginAccess access,
-    ChatResourceSelection selection, {
-    bool includeOverrides = true,
-  }) async {
-    _check(access);
-    final repository = model.resources;
-    if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
-    final session = model.currentSession!;
-    final snapshot = await repository.loadForCharacter(
-      characterId: session.promptCharacter.id,
-      presetId: selection.presetId,
-      useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
-    );
-    _check(access);
-    if (!includeOverrides) return snapshot;
-    final merged = selection.effectiveCatalog(snapshot);
-    final activeId = selection.presetMode == ChatPresetMode.inherit
-        ? merged.defaultPresetId
-        : selection.presetId;
-    if (!(selection.bodyOverrides?.presets.any((item) => item.id == activeId) ??
-        false)) {
-      return merged;
-    }
-    return merged.copyWith(
-      presets: [
-        for (final item in merged.presets)
-          if (item.id == activeId)
-            projectPresetForOwner(item, ownerId: session.promptCharacter.id)
-          else
-            item,
-      ],
-    );
-  }
+  Future<void> replaceRegexRules(     NyxPluginAccess access,     List<Map<String, Object?>> rules, {     required int expectedRevision,   }) => _hostReplaceRegexRules(access, rules, expectedRevision: expectedRevision);
 
   @override
-  Future<void> requestResourceOverrides(
-    NyxPluginAccess access,
-    Map<String, Object?> overrides,
-  ) async {
-    _require(access, 'resources.write');
-    if (model.resources == null) throw UnsupportedError('当前聊天未提供资源目录');
-    final token = model.captureSettings();
-    if (token == null || token.sessionId != sessionId) {
-      throw StateError('当前会话身份已失效');
-    }
-    final session = model.currentSession!;
-    final expectedRevision = session.revision;
-    final previous = session.resources;
-    var selection = previous;
-    for (final entry in overrides.entries) {
-      switch (entry.key) {
-        case 'worldbookIds':
-          selection = selection.withIds(
-            ResourceKind.worldbook,
-            _stringIds(entry.value),
-          );
-        case 'regexRuleIds':
-          selection = selection.withIds(
-            ResourceKind.regex,
-            _stringIds(entry.value),
-          );
-        case 'characterWorldbookId':
-          selection = selection.withCharacterWorldbook(entry.value as String?);
-        case 'presetId':
-          selection = selection.withPreset(
-            entry.value == null ? ChatPresetMode.none : ChatPresetMode.selected,
-            entry.value as String?,
-          );
-        default:
-          throw FormatException('不支持的会话资源覆盖：${entry.key}');
-      }
-    }
-    final catalog = await _loadResources(access, selection);
-    _check(access);
-    if (!model.isSettingsCurrent(token) || session.resources != previous) {
-      throw StateError('当前会话资源已变化');
-    }
-    if (selection.worldbookIds.any(
-          (id) => !catalog.worldbooks.any((book) => book.id == id),
-        ) ||
-        (selection.characterWorldbookId != null &&
-            !catalog.worldbooks.any(
-              (book) => book.id == selection.characterWorldbookId,
-            )) ||
-        selection.regexRuleIds.any(
-          (id) => !catalog.regexRules.any((rule) => rule.id == id),
-        ) ||
-        (selection.presetId != null &&
-            !catalog.presets.any(
-              (preset) => preset.id == selection.presetId,
-            ))) {
-      throw StateError('会话资源覆盖引用了不可用的资源');
-    }
-    await model.commitCardResourceSelection(
-      token,
-      selection,
-      expectedRevision: expectedRevision,
-      isCurrent: () {
-        _check(access);
-        return model.isSettingsCurrent(token) &&
-            identical(model.currentSession, session);
-      },
-    );
-    _check(access);
-  }
+  Future<NyxPluginResourceSnapshot> readResources(     NyxPluginAccess access,   ) => _hostReadResources(access);
 
-  List<String> _stringIds(Object? value) {
-    if (value is! List || value.any((item) => item is! String)) {
-      throw const FormatException('资源 ID 列表无效');
-    }
-    return value.cast<String>();
-  }
+  @override
+  Future<void> requestResourceOverrides(     NyxPluginAccess access,     Map<String, Object?> overrides,   ) => _hostRequestResourceOverrides(access, overrides);
 
-  /// 运行插件导出器并交给系统另存；返回 false 表示用户取消或会话已变化。
-  Future<bool> runExporter(NyxExporter exporter) async {
-    final token = model.captureSettings();
-    final session = model.currentSession;
-    if (token == null || session == null) return false;
-    final revision = session.revision;
-    bool current() =>
-        isCurrent &&
-        model.isSettingsCurrent(token) &&
-        model.canChangeModel &&
-        model.currentSession?.revision == revision &&
-        registry.exporters.any((entry) => identical(entry.value, exporter));
-    if (!current()) return false;
-    final List<int> bytes;
-    if (exporter is NyxConversationExporter && exporter.includeConversation) {
-      final snapshot = session.snapshot();
-      final userName = session.persona?.name ?? 'User';
-      final document = await compute(ChatExportDocument.encode, (
-        snapshot: snapshot,
-        userName: userName,
-      ));
-      if (!current()) return false;
-      bytes = await exporter.exportConversation(document, isCurrent: current);
-    } else {
-      bytes = await exporter.export();
-    }
-    if (!current()) return false;
-    final result = await saveLocalDocument(
-      suggestedName: exporter.fileName,
-      mimeType: exporter.mimeType,
-      bytes: Uint8List.fromList(bytes),
-    );
-    return result == LocalDocumentSaveResult.saved;
-  }
+  Future<bool> runExporter(NyxExporter exporter) => _hostRunExporter(exporter);
 
-  /// 同一注册、运行时与请求只挂载一次；迟到注册、替换或失败后允许重新挂载。
   _ChatNativeCardRuntimeAttachment? _cardRuntimeAttachment;
 
-  /// 当前挂载仍有效时返回其注册声明；否则为 null。
-  NyxCardRuntimeResolution? _activeCardRuntimeResolution() {
-    final attachment = _cardRuntimeAttachment;
-    final character = model.currentSession?.character;
-    if (!isCurrent ||
-        character == null ||
-        attachment == null ||
-        !attachment.attached ||
-        attachment.registrationToken == null ||
-        attachment.requestIsCurrent?.call() == false) {
-      return null;
-    }
-    const prefix = 'requires:';
-    final requires = character.tags
-        .where((tag) => tag.startsWith(prefix))
-        .map((tag) => tag.substring(prefix.length).trim())
-        .where((id) => id.isNotEmpty)
-        .firstOrNull;
-    if (attachment.request !=
-        (
-          cardId: character.id,
-          protocol: character.runtimeProtocolId,
-          requires: requires,
-        )) {
-      return null;
-    }
-    final resolution = registry.cardRuntimeFor(
-      NyxCardRuntimeRequest(
-        cardId: character.id,
-        protocol: character.runtimeProtocolId,
-        requires: requires,
-      ),
-    );
-    if (resolution == null ||
-        !identical(resolution.runtime, attachment.runtime) ||
-        !identical(
-          resolution.registrationToken,
-          attachment.registrationToken,
-        )) {
-      return null;
-    }
-    final context = registry.contextFor(resolution.pluginId);
-    final valid =
-        context != null &&
-        context.isCurrent &&
-        context.sessionId == sessionId &&
-        _registrationFor(resolution.pluginId)?.release.digest ==
-            context.release.digest &&
-        (_scriptBindings[resolution.pluginId]?.isDocumentCurrent() ?? true);
-    return valid ? resolution : null;
-  }
+  bool get cardRuntimeHandlesWorldbooks => _hostCardRuntimeHandlesWorldbooks;
 
-  bool get cardRuntimeHandlesWorldbooks =>
-      _activeCardRuntimeResolution()?.handlesWorldbooks ?? false;
+  bool get cardRuntimeHandlesRegex => _hostCardRuntimeHandlesRegex;
 
-  bool get cardRuntimeHandlesRegex =>
-      _activeCardRuntimeResolution()?.handlesRegex ?? false;
+  List<String> get debugActivePluginIds => _hostDebugActivePluginIds;
 
-  List<String> get debugActivePluginIds =>
-      registry.activePluginIds.toList(growable: false);
+  NyxCardTextRewriter? get cardRuntimeTextRewriter => _hostCardRuntimeTextRewriter;
 
-  NyxCardTextRewriter? get cardRuntimeTextRewriter {
-    final resolution = _activeCardRuntimeResolution();
-    final runtime = resolution?.runtime;
-    if (resolution == null ||
-        !resolution.handlesRegex ||
-        runtime is! NyxCardTextRewriter) {
-      return null;
-    }
-    final attachment = _cardRuntimeAttachment;
-    return _ChatNativeCardTextRewriter(
-      runtime as NyxCardTextRewriter,
-      isCurrent: () {
-        final current = _activeCardRuntimeResolution();
-        return identical(_cardRuntimeAttachment, attachment) &&
-            current != null &&
-            current.handlesRegex &&
-            identical(current.runtime, runtime) &&
-            identical(current.registrationToken, resolution.registrationToken);
-      },
-    );
-  }
+  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) => _hostAttachCardRuntime(request);
 
-  /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
-  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) {
-    if (!isCurrent) {
-      _cardRuntimeAttachment = null;
-      return Future.value();
-    }
-    final resolution = registry.cardRuntimeFor(request);
-    final runtime = resolution?.runtime;
-    if (runtime == null) {
-      _cardRuntimeAttachment = null;
-      return Future.value(resolution?.pluginId);
-    }
-    final registrationToken = resolution?.registrationToken;
-    final key = (
-      cardId: request.cardId,
-      protocol: request.protocol,
-      requires: request.requires,
-    );
-    final existing = _cardRuntimeAttachment;
-    if (existing != null &&
-        identical(existing.runtime, runtime) &&
-        identical(existing.registrationToken, registrationToken) &&
-        existing.request == key) {
-      return existing.result.future;
-    }
-    final attachment = _ChatNativeCardRuntimeAttachment(
-      runtime,
-      registrationToken,
-      key,
-      requestIsCurrent: request.isCurrent,
-    );
-    _cardRuntimeAttachment = attachment;
-    unawaited(() async {
-      try {
-        bool requestCurrent() {
-          if (!isCurrent ||
-              !identical(_cardRuntimeAttachment, attachment) ||
-              request.isCurrent?.call() == false ||
-              model.currentSession?.character.id != request.cardId ||
-              model.currentSession?.character.runtimeProtocolId !=
-                  request.protocol) {
-            return false;
-          }
-          final active = registry.cardRuntimeFor(request);
-          return identical(active?.runtime, runtime) &&
-              identical(active?.registrationToken, registrationToken);
-        }
+  Future<List<String>> activePromptContributions() => _hostActivePromptContributions();
 
-        await runtime.attach(
-          NyxCardRuntimeRequest(
-            cardId: request.cardId,
-            protocol: request.protocol,
-            requires: request.requires,
-            isCurrent: requestCurrent,
-          ),
-        );
-        attachment.attached = true;
-        final current = isCurrent ? registry.cardRuntimeFor(request) : null;
-        if (identical(_cardRuntimeAttachment, attachment) &&
-            (!identical(current?.runtime, runtime) ||
-                !identical(current?.registrationToken, registrationToken))) {
-          _cardRuntimeAttachment = null;
-        }
-        attachment.result.complete(
-          current?.runtime == null ? current?.pluginId : null,
-        );
-      } catch (error, stack) {
-        if (identical(_cardRuntimeAttachment, attachment)) {
-          _cardRuntimeAttachment = null;
-        }
-        attachment.result.completeError(error, stack);
-      }
-    }());
-    return attachment.result.future;
-  }
+  void consumeEphemeralPrompts(List<NyxPromptInjection> used) => _hostConsumeEphemeralPrompts(used);
 
-  /// 片段依次经过提示词处理器；处理器抛错时沿用上一步结果。
-  Future<List<String>> activePromptContributions() async {
-    final turn = _promptTurn;
-    bool current() =>
-        isCurrent &&
-        (turn == null ||
-            identical(_promptTurn?.token, turn.token) && turn.isCurrent());
-    if (!current()) return const [];
-    var fragments = promptInjectionLedger.activeLegacy();
-    for (final item in registry.promptProcessors.toList(growable: false)) {
-      bool registered() => registry.promptProcessors.any(
-        (current) =>
-            current.pluginId == item.pluginId &&
-            identical(current.value, item.value),
-      );
-      try {
-        if (!current()) return const [];
-        if (!registered()) continue;
-        final processed = await item.value.process(List.of(fragments));
-        if (!current()) return const [];
-        if (registered()) fragments = List.unmodifiable(processed);
-      } on Object {
-        if (!current()) return const [];
-        continue;
-      }
-    }
-    return current() ? fragments : const [];
-  }
-
-  void consumeEphemeralPrompts(List<NyxPromptInjection> used) {
-    if (!isCurrent) return;
-    if (promptInjectionLedger.consumeEphemeral(used)) {
-      model.invalidateNativePluginInputs();
-    }
-  }
-
-  /// 变量已写入会话基础值；保留回调契约，不再叠加旧快照覆盖 MVU 投影。
-  Map<String, Object?> activeVariables() => const {};
+  Map<String, Object?> activeVariables() => _hostActiveVariables();
 
   @override
-  Future<String?> readPrompt(NyxPluginAccess access, String key) async {
-    _check(access);
-    VariableValues.checkKey(key);
-    return promptInjectionLedger.readLegacy(access, key);
-  }
+  Future<String?> readPrompt(NyxPluginAccess access, String key) => _hostReadPrompt(access, key);
 
   @override
-  Future<void> setPrompt(
-    NyxPluginAccess access,
-    String key,
-    String? text,
-  ) async {
-    _require(access, 'prompt.write');
-    VariableValues.checkKey(key);
-    if (promptInjectionLedger.setLegacy(access, key, text)) {
-      _observePromptLease(access);
-      model.invalidateNativePluginInputs();
-    }
-  }
+  Future<void> setPrompt(     NyxPluginAccess access,     String key,     String? text,   ) => _hostSetPrompt(access, key, text);
 
   @override
-  Future<NyxPluginNetworkResponse> sendNetwork(
-    NyxPluginAccess access,
-    NyxPluginNetworkRequest request,
-  ) async {
-    _check(access);
-    final response = await _networkTransport.send(
-      request,
-      cancelled: access.revoked,
-    );
-    _check(access);
-    return response;
-  }
+  Future<NyxPluginNetworkResponse> sendNetwork(     NyxPluginAccess access,     NyxPluginNetworkRequest request,   ) => _hostSendNetwork(access, request);
 
   void dispose() {
     if (_disposed) return;
@@ -4633,111 +2494,5 @@ final class ChatNativePluginHost
     _closeRoutes.clear();
     _tableService.dispose();
     eventBus.dispose();
-  }
-}
-
-final class _MessageVariableTarget {
-  const _MessageVariableTarget(this.record, this.index, this.candidateId);
-
-  final ChatMessageRecord record;
-  final int index;
-  final String candidateId;
-}
-
-final class _ChatNativeCardTextRewriter implements NyxCardTextRewriter {
-  _ChatNativeCardTextRewriter(this.rewriter, {required this.isCurrent});
-
-  final NyxCardTextRewriter rewriter;
-  final bool Function() isCurrent;
-
-  @override
-  Future<List<String>> rewriteTexts(
-    List<({String text, String placement, int? depth})> texts, {
-    required String stage,
-  }) async {
-    if (!isCurrent()) {
-      throw const PluginStateException(PluginStateIssue.stale);
-    }
-    final rewritten = await rewriter.rewriteTexts(texts, stage: stage);
-    if (!isCurrent()) {
-      throw const PluginStateException(PluginStateIssue.stale);
-    }
-    return rewritten;
-  }
-}
-
-final class _ChatNativeCardRuntimeAttachment {
-  _ChatNativeCardRuntimeAttachment(
-    this.runtime,
-    this.registrationToken,
-    this.request, {
-    this.requestIsCurrent,
-  });
-
-  final NyxCardRuntime runtime;
-  final Object? registrationToken;
-  final ({String cardId, String protocol, String? requires}) request;
-  final bool Function()? requestIsCurrent;
-  final result = Completer<String?>();
-  bool attached = false;
-}
-
-final class _ChatNativeGenerationLease {
-  _ChatNativeGenerationLease({
-    required this.token,
-    required this.revision,
-    required this.current,
-    required this.release,
-  });
-
-  final ChatSessionSettingsToken token;
-  final int revision;
-  final bool Function() current;
-  final VoidCallback release;
-  final _cancelled = Completer<void>();
-  final _detachSignals = <VoidCallback>[];
-  PluginGenerationAuthorization? authorization;
-  void Function()? cancelOperation;
-  bool started = false;
-  bool _disposed = false;
-
-  Future<void> get cancelled => _cancelled.future;
-  bool get isCurrent => !_disposed && !_cancelled.isCompleted && current();
-
-  void check() {
-    if (!isCurrent) dispose(cancel: true);
-  }
-
-  void requireCurrent() {
-    if (!isCurrent) {
-      throw const PluginGenerationPolicyException(
-        PluginGenerationPolicyIssue.stale,
-      );
-    }
-  }
-
-  void observe(Future<void> signal) {
-    if (_disposed) return;
-    _ChatNativeGenerationLease? target = this;
-    _detachSignals.add(() => target = null);
-    unawaited(
-      signal.then<void>(
-        (_) => target?.dispose(cancel: true),
-        onError: (Object _) => target?.dispose(cancel: true),
-      ),
-    );
-  }
-
-  void dispose({bool cancel = false}) {
-    if (_disposed) return;
-    _disposed = true;
-    for (final detach in _detachSignals) {
-      detach();
-    }
-    _detachSignals.clear();
-    authorization?.close();
-    if (!_cancelled.isCompleted) _cancelled.complete();
-    if (cancel) cancelOperation?.call();
-    release();
   }
 }

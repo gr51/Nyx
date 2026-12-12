@@ -12,6 +12,8 @@ import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_registry_list.dart'
+    show pluginCapabilityGlyph;
 import 'package:nyx/features/plugins/presentation/widgets/plugin_settings_view.dart';
 import 'package:nyx/features/plugins/public/nyx_plugin_public.dart';
 
@@ -20,27 +22,18 @@ import '../../domain/services/chat_plugin_authorization.dart';
 import '../widgets/chat_plugin_generation_settings.dart';
 import '../widgets/chat_plugin_settings_section.dart';
 
-IconData _sessionPluginGlyph(String id) {
-  final lower = id.toLowerCase();
-  if (lower.contains('mvu')) return Icons.tune_rounded;
-  if (lower.contains('hud') || lower.contains('status')) {
-    return Icons.dashboard_customize_rounded;
-  }
-  if (lower.contains('story') || lower.contains('event')) {
-    return Icons.auto_awesome_rounded;
-  }
-  if (lower.contains('format') ||
-      lower.contains('markdown') ||
-      lower.contains('regex')) {
-    return Icons.text_fields_rounded;
-  }
-  if (lower.contains('helper') || lower.contains('tavern')) {
-    return Icons.extension_rounded;
-  }
-  if (lower.contains('memory') || lower.contains('summary')) {
-    return Icons.psychology_outlined;
-  }
-  return Icons.widgets_outlined;
+IconData _sessionPluginGlyph({
+  Iterable<String> capabilityIds = const [],
+  Map<String, Object?>? contributions,
+  bool isAppProvided = true,
+}) {
+  final rawSlots = contributions?['slots'];
+  final slots = rawSlots is List ? rawSlots.whereType<String>() : const <String>[];
+  return pluginCapabilityGlyph(
+    capabilityIds: capabilityIds,
+    slots: slots,
+    isAppProvided: isAppProvided,
+  );
 }
 
 class ChatPluginsPage extends StatefulWidget {
@@ -389,7 +382,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       false;
 
   void _openPluginSettingsSheet({
-    required String pluginId,
+    required IconData glyph,
     required String title,
     required NyxPluginSettings settings,
     required bool enabled,
@@ -399,7 +392,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => _ChatPluginSettingsSheet(
-        pluginId: pluginId,
+        glyph: glyph,
         title: title,
         settings: settings,
         enabled: enabled,
@@ -530,8 +523,8 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                       ListTile(
                         key: ValueKey('chat-plugin-missing-${grant.id}'),
                         minTileHeight: kMinInteractiveDimension,
-                        leading: _SessionPluginAvatar(
-                          pluginId: grant.id,
+                        leading: const _SessionPluginAvatar(
+                          glyph: Icons.widgets_outlined,
                           active: false,
                         ),
                         title: const Text('插件已卸载'),
@@ -778,11 +771,17 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     final canToggle =
         enabled && (saved != null || (runnable && missing.isEmpty));
 
+    final glyph = _sessionPluginGlyph(
+      capabilityIds: value.record.capabilityIds,
+      contributions: manifest.contributions,
+      isAppProvided: value.source == PluginSource.appProvided,
+    );
+
     return InkWell(
       key: ValueKey('chat-plugin-${manifest.id}'),
       onTap: settings != null
           ? () => _openPluginSettingsSheet(
-              pluginId: manifest.id,
+              glyph: glyph,
               title: manifest.name,
               settings: settings,
               enabled: enabled,
@@ -795,10 +794,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         child: Row(
           children: [
             ExcludeSemantics(
-              child: _SessionPluginAvatar(
-                pluginId: manifest.id,
-                active: active,
-              ),
+              child: _SessionPluginAvatar(glyph: glyph, active: active),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -835,7 +831,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 key: ValueKey('chat-plugin-settings-${manifest.id}'),
                 tooltip: '${manifest.name} 设置',
                 onPressed: () => _openPluginSettingsSheet(
-                  pluginId: manifest.id,
+                  glyph: glyph,
                   title: manifest.name,
                   settings: settings,
                   enabled: enabled,
@@ -881,7 +877,11 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             opacity: 0.6,
             child: ExcludeSemantics(
               child: _SessionPluginAvatar(
-                pluginId: manifest.id,
+                glyph: _sessionPluginGlyph(
+                  capabilityIds: value.record.capabilityIds,
+                  contributions: manifest.contributions,
+                  isAppProvided: value.source == PluginSource.appProvided,
+                ),
                 active: false,
               ),
             ),
@@ -1014,9 +1014,9 @@ class _RowDivider extends StatelessWidget {
 }
 
 class _SessionPluginAvatar extends StatelessWidget {
-  const _SessionPluginAvatar({required this.pluginId, required this.active});
+  const _SessionPluginAvatar({required this.glyph, required this.active});
 
-  final String pluginId;
+  final IconData glyph;
   final bool active;
 
   @override
@@ -1034,20 +1034,20 @@ class _SessionPluginAvatar extends StatelessWidget {
         borderRadius: BorderRadius.circular(11),
       ),
       alignment: Alignment.center,
-      child: Icon(_sessionPluginGlyph(pluginId), size: 20, color: fg),
+      child: Icon(glyph, size: 20, color: fg),
     );
   }
 }
 
 class _ChatPluginSettingsSheet extends StatefulWidget {
   const _ChatPluginSettingsSheet({
-    required this.pluginId,
+    required this.glyph,
     required this.title,
     required this.settings,
     required this.enabled,
   });
 
-  final String pluginId;
+  final IconData glyph;
   final String title;
   final NyxPluginSettings settings;
   final bool enabled;
@@ -1102,7 +1102,7 @@ class _ChatPluginSettingsSheetState extends State<_ChatPluginSettingsSheet> {
             children: [
               Row(
                 children: [
-                  _SessionPluginAvatar(pluginId: widget.pluginId, active: true),
+                  _SessionPluginAvatar(glyph: widget.glyph, active: true),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

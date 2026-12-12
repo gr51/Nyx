@@ -23,28 +23,54 @@ List<String> _resolveCapabilityLabels(PluginRegistryEntry entry) {
       .toList(growable: false);
 }
 
-IconData _pluginGlyph(PluginRegistryEntry entry) {
-  final id = entry.record.id.toLowerCase();
-  if (id.contains('mvu')) return Icons.tune_rounded;
-  if (id.contains('hud') || id.contains('status')) {
+/// 根据插件声明的能力与插槽选择图标，不按插件 ID 硬编码业务名称。
+IconData pluginCapabilityGlyph({
+  Iterable<String> capabilityIds = const [],
+  Iterable<String> slots = const [],
+  bool isAppProvided = false,
+}) {
+  final slotSet = slots.toSet();
+  if (slotSet.contains('chatStatusHud') || slotSet.contains('chatOverlay')) {
     return Icons.dashboard_customize_rounded;
   }
-  if (id.contains('story') || id.contains('event')) {
+  final caps = capabilityIds.toSet();
+  if (caps.contains(PluginCapability.commandsRegister.id) ||
+      (caps.contains(PluginCapability.chatGenerate.id) &&
+          caps.contains(PluginCapability.eventsSubscribe.id))) {
     return Icons.auto_awesome_rounded;
   }
-  if (id.contains('format') || id.contains('markdown') || id.contains('regex')) {
-    return Icons.text_fields_rounded;
-  }
-  if (id.contains('helper') || id.contains('tavern')) {
+  if (caps.contains(PluginCapability.resourcesWrite.id) ||
+      caps.contains(PluginCapability.chatWrite.id) ||
+      caps.contains(PluginCapability.chatGenerate.id)) {
     return Icons.extension_rounded;
   }
-  if (id.contains('memory') || id.contains('summary')) {
+  if (caps.contains(PluginCapability.tablesWrite.id) ||
+      caps.contains(PluginCapability.tablesRead.id) ||
+      caps.contains(PluginCapability.variablesWrite.id)) {
+    return Icons.tune_rounded;
+  }
+  if (caps.contains(PluginCapability.promptWrite.id) ||
+      caps.contains(PluginCapability.promptRead.id)) {
     return Icons.psychology_outlined;
   }
-  return entry.isAppProvided
-      ? Icons.widgets_outlined
-      : Icons.extension_outlined;
+  if (caps.contains(PluginCapability.uiRender.id) &&
+      caps.contains(PluginCapability.chatRead.id)) {
+    return Icons.text_fields_rounded;
+  }
+  return isAppProvided ? Icons.widgets_outlined : Icons.extension_outlined;
 }
+
+Iterable<String> _manifestSlots(Map<String, Object?>? contributions) {
+  final raw = contributions?['slots'];
+  if (raw is! List) return const [];
+  return raw.whereType<String>();
+}
+
+IconData _pluginGlyph(PluginRegistryEntry entry) => pluginCapabilityGlyph(
+  capabilityIds: entry.record.capabilityIds,
+  slots: _manifestSlots(entry.installation?.manifest.contributions),
+  isAppProvided: entry.isAppProvided,
+);
 
 class PluginRegistryFilters extends StatelessWidget {
   const PluginRegistryFilters({

@@ -97,8 +97,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   NyxRenderedContent? _convertedContent;
   NyxRenderedContent? _convertedFrom;
   NyxRenderedContent? _fallbackContent;
-  Object? _mvuCacheKey;
-  bool _mvuCachedValue = false;
+  Object? _surfaceTriggerCacheKey;
+  bool _surfaceTriggerCachedValue = false;
 
   @override
   void initState() {
@@ -182,8 +182,8 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _convertedContent = null;
     _convertedFrom = null;
     _fallbackContent = null;
-    _mvuCacheKey = null;
-    _mvuCachedValue = false;
+    _surfaceTriggerCacheKey = null;
+    _surfaceTriggerCachedValue = false;
     if (_content != null && mounted) {
       setState(() => _content = null);
     } else {
@@ -191,7 +191,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     }
   }
 
-  bool _mvuHit(NyxCardRuntimeRequest? request) {
+  bool _hasConversationSurfaceTrigger(NyxCardRuntimeRequest? request) {
     final session = widget.request.chat.currentSession;
     if (request == null ||
         session == null ||
@@ -223,29 +223,31 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
       session.openingText,
       displayedTail,
     );
-    if (_mvuCacheKey == key) return _mvuCachedValue;
+    if (_surfaceTriggerCacheKey == key) return _surfaceTriggerCachedValue;
     bool hit;
     try {
       hit = projectChatSandboxDocuments(
         session,
         display: widget.request.display,
-      ).mvuHit;
+      ).conversationSurfaceTriggered;
     } on Object {
-      hit = chatMessageHasMvuMarkers(
+      hit = chatMessageHasConversationSurfaceTriggers(
         lastTurn?.assistantText ?? session.openingText,
       );
     }
-    _mvuCacheKey = key;
-    _mvuCachedValue = hit;
+    _surfaceTriggerCacheKey = key;
+    _surfaceTriggerCachedValue = hit;
     return hit;
   }
 
   NyxRenderedContent? _contentForBuild(
     NyxRenderedContent? content,
     NyxCardRuntimeRequest? request, {
-    required bool mvuHit,
+    required bool conversationSurfaceTriggered,
   }) {
-    if (_loading || !mvuHit || request == null) return content;
+    if (_loading || !conversationSurfaceTriggered || request == null) {
+      return content;
+    }
     if (content is NyxScriptSandboxContent) {
       final document = content.document;
       if (document.protocol != request.protocol ||
@@ -427,8 +429,14 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     final token = _registrationToken;
     final generation = _generation;
     final pluginId = _pluginId;
-    final mvuHit = _mvuHit(request);
-    final effectiveContent = _contentForBuild(content, request, mvuHit: mvuHit);
+    final conversationSurfaceTriggered = _hasConversationSurfaceTrigger(
+      request,
+    );
+    final effectiveContent = _contentForBuild(
+      content,
+      request,
+      conversationSurfaceTriggered: conversationSurfaceTriggered,
+    );
     final current =
         effectiveContent != null &&
         host != null &&
@@ -463,7 +471,9 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         document: document,
         isCurrent: isCurrent,
         buildConversation: buildConversation,
-        inlineMessageFilter: mvuHit ? null : widget.pool?.inlineMessageFilter,
+        inlineMessageFilter: conversationSurfaceTriggered
+            ? null
+            : widget.pool?.inlineMessageFilter,
         autoAuthorized: isBundledRuntime,
       );
     }
