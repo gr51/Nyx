@@ -17,6 +17,12 @@ abstract final class NyxDefaultModelConfiguration {
   static const defaultApiKey = '';
   static const defaultModelId = 'qwen-coder';
 
+  static const secondaryProviderId = 'nyx-default-kilo-gateway';
+  static const secondaryProviderName = 'Kilo AI Gateway';
+  static const secondaryBaseUrl = 'https://ai-gateway.kilo.ai/api/v1';
+  static const secondaryApiKey = '';
+  static const secondaryModelId = 'kilo-auto/free';
+
   static const _markerDirName = 'app-state-v1';
   static const _markerFileName = 'nyx-default-model-seed-v1.json';
 
@@ -45,10 +51,18 @@ abstract final class NyxDefaultModelConfiguration {
       modelIds: const [defaultModelId],
       streaming: false,
     );
+    final secondaryProvider = ModelProvider(
+      id: secondaryProviderId,
+      name: secondaryProviderName,
+      baseUrl: secondaryBaseUrl,
+      apiKey: secondaryApiKey,
+      modelIds: const [secondaryModelId],
+      streaming: false,
+    );
     final updated = await repository.commitConfiguration(
       ModelConfiguration(
         revision: current.revision,
-        providers: [provider],
+        providers: [provider, secondaryProvider],
         groups: current.groups,
         currentTarget: const DirectModelTarget(
           ModelReference(

@@ -103,43 +103,6 @@ final class SpeechInputController extends ChangeNotifier {
     }
   }
 
-  /// 开始收音（用于长按说话）。
-  Future<void> startListening(
-    TextEditingController target, {
-    void Function(SpeechInputFailure failure)? onFailure,
-  }) async {
-    if (_listeningTarget != null) {
-      await stop();
-    }
-    _onFailure = onFailure;
-    await _start(target);
-  }
-
-  /// 取消本次收音并撤销本次已写入草稿的文字（用于上滑取消）。
-  Future<void> cancel() async {
-    if (_listeningTarget == null && _target == null) return;
-    final target = _target;
-    final inserted = _inserted;
-    final anchor = _anchor;
-    _listeningTarget = null;
-    _end();
-    if (target != null && inserted.isNotEmpty) {
-      final text = target.text;
-      final end = anchor + inserted.length;
-      if (end <= text.length && text.substring(anchor, end) == inserted) {
-        target.value = TextEditingValue(
-          text: text.substring(0, anchor) + text.substring(end),
-          selection: TextSelection.collapsed(offset: anchor),
-        );
-      }
-    }
-    try {
-      await _recognizer.cancel();
-    } on Exception {
-      // 忽略取消时的底层异常。
-    }
-  }
-
   /// 结束收音；系统随后回送的最终结果仍写入草稿。
   Future<void> stop() async {
     if (_listeningTarget == null) return;
