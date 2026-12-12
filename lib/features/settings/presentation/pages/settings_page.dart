@@ -2,7 +2,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
-import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
 /// A secondary route; returning keeps the character page and search intact.
@@ -141,120 +140,56 @@ class SettingsPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
-                _SettingsSectionHeader(title: '外观'),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              '主题模式',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            NyxSegmentedControl<ThemeMode>(
-                              segments: const [
-                                NyxSegment(
-                                  value: ThemeMode.system,
-                                  label: '跟随系统',
-                                  icon: Icons.brightness_auto_outlined,
-                                ),
-                                NyxSegment(
-                                  value: ThemeMode.light,
-                                  label: '浅色',
-                                  icon: Icons.light_mode_outlined,
-                                ),
-                                NyxSegment(
-                                  value: ThemeMode.dark,
-                                  label: '深色',
-                                  icon: Icons.dark_mode_outlined,
-                                ),
-                              ],
-                              selected: themeMode,
-                              onChanged: (mode) {
-                                if (mode != themeMode) {
-                                  onThemeModeChanged(mode);
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (onImmersiveModeChanged != null) ...[
-                        const Divider(height: 1, indent: 52),
-                        SwitchListTile(
-                          key: const Key('settings-immersive-mode'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
-                          ),
-                          secondary: Icon(
-                            Icons.fullscreen_rounded,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          title: const Text('沉浸模式'),
-                          subtitle: const Text('聊天时隐藏顶部栏，轻点消息区或上滑显示'),
-                          value: immersiveMode,
-                          onChanged: onImmersiveModeChanged,
-                        ),
-                      ],
-                      if (onCharacterExpressionsChanged != null) ...[
-                        const Divider(height: 1, indent: 52),
-                        SwitchListTile(
-                          key: const Key('settings-character-expressions'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
-                          ),
-                          secondary: Icon(
-                            Icons.face_retouching_natural_outlined,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          title: const Text('角色表情'),
-                          subtitle: const Text('舞台立绘随回复情绪切换'),
-                          value: characterExpressions,
-                          onChanged: onCharacterExpressionsChanged,
-                        ),
-                      ],
-                      if (saveFailed)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '外观未能保存',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colors.error,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: onRetrySave,
-                                child: const Text('重试'),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (onSendKeyChanged != null ||
-                    onSmoothPriorityChanged != null) ...[
-                  const SizedBox(height: 20),
-                  const _SettingsSectionHeader(title: '交互与性能'),
+                if (onImmersiveModeChanged != null ||
+                    onCharacterExpressionsChanged != null ||
+                    onSendKeyChanged != null ||
+                    onSmoothPriorityChanged != null ||
+                    saveFailed) ...[
+                  const _SettingsSectionHeader(title: '交互与显示'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (onImmersiveModeChanged != null)
+                          SwitchListTile(
+                            key: const Key('settings-immersive-mode'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
+                            secondary: Icon(
+                              Icons.fullscreen_rounded,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            title: const Text('沉浸模式'),
+                            subtitle: const Text('聊天时隐藏顶部栏，轻点消息区或上滑显示'),
+                            value: immersiveMode,
+                            onChanged: onImmersiveModeChanged,
+                          ),
+                        if (onImmersiveModeChanged != null &&
+                            onCharacterExpressionsChanged != null)
+                          const Divider(height: 1, indent: 52),
+                        if (onCharacterExpressionsChanged != null)
+                          SwitchListTile(
+                            key: const Key('settings-character-expressions'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
+                            secondary: Icon(
+                              Icons.face_retouching_natural_outlined,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            title: const Text('角色表情'),
+                            subtitle: const Text('舞台立绘随回复情绪切换'),
+                            value: characterExpressions,
+                            onChanged: onCharacterExpressionsChanged,
+                          ),
+                        if ((onImmersiveModeChanged != null ||
+                                onCharacterExpressionsChanged != null) &&
+                            onSendKeyChanged != null)
+                          const Divider(height: 1, indent: 52),
                         if (onSendKeyChanged != null)
                           ListTile(
                             key: const Key('settings-send-key'),
@@ -271,7 +206,9 @@ class SettingsPage extends StatelessWidget {
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: () => _pickSendKey(context),
                           ),
-                        if (onSendKeyChanged != null &&
+                        if ((onImmersiveModeChanged != null ||
+                                onCharacterExpressionsChanged != null ||
+                                onSendKeyChanged != null) &&
                             onSmoothPriorityChanged != null)
                           const Divider(height: 1, indent: 52),
                         if (onSmoothPriorityChanged != null)
@@ -289,6 +226,26 @@ class SettingsPage extends StatelessWidget {
                             subtitle: const Text('减少动画与模糊效果'),
                             value: smoothPriority,
                             onChanged: onSmoothPriorityChanged,
+                          ),
+                        if (saveFailed)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '显示设置未能保存',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.error,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: onRetrySave,
+                                  child: const Text('重试'),
+                                ),
+                              ],
+                            ),
                           ),
                       ],
                     ),
@@ -360,28 +317,6 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (_registeredRoute(context, '/model-settings') != null) ...[
-                  const SizedBox(height: 20),
-                  const _SettingsSectionHeader(title: '模型'),
-                  Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      key: const Key('settings-model'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      leading: Icon(
-                        NyxIcons.models,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      title: const Text('模型配置'),
-                      subtitle: const Text('连接、路由与上下文预算'),
-                      trailing: const Icon(NyxIcons.chevronRight),
-                      onTap: _registeredRoute(context, '/model-settings'),
-                    ),
-                  ),
-                ],
                 if (onOpenBackup != null ||
                     openTrash != null ||
                     onOpenStorage != null ||
@@ -407,28 +342,6 @@ class SettingsPage extends StatelessWidget {
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenBackup,
                           ),
-                        if (_registeredRoute(
-                              context,
-                              '/settings/restore-diagnosis',
-                            )
-                            case final open?) ...[
-                          if (onOpenBackup != null)
-                            const Divider(height: 1, indent: 52),
-                          ListTile(
-                            key: const Key('settings-restore-diagnosis'),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 4,
-                            ),
-                            leading: Icon(
-                              Icons.fact_check_outlined,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            title: const Text('恢复诊断'),
-                            trailing: const Icon(NyxIcons.chevronRight),
-                            onTap: open,
-                          ),
-                        ],
                         if (openTrash != null) ...[
                           if (onOpenBackup != null)
                             const Divider(height: 1, indent: 52),

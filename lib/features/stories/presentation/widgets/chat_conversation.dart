@@ -62,6 +62,7 @@ class ChatConversation extends StatefulWidget {
     this.pluginPanel,
     this.bottomOverlay,
     this.wrapTranscript,
+    this.transcriptLoading = false,
     this.inputEnabled = true,
     this.allowExpand = false,
   });
@@ -92,6 +93,7 @@ class ChatConversation extends StatefulWidget {
   /// Wraps only the bounded transcript in the bubble and novel layouts.
   final Widget Function(Widget transcript, {required bool active})?
   wrapTranscript;
+  final bool transcriptLoading;
   final bool inputEnabled;
   final bool allowExpand;
 
@@ -338,6 +340,7 @@ class _ChatConversationState extends State<ChatConversation> {
         focusNode: _draftFocus,
         enabled: controls?.inputEnabled ?? widget.inputEnabled,
         expanded: _expanded,
+        autoScrollToEnd: widget.inputState?.value.impersonating == true,
         onSend: widget.onSubmit != null || widget.onSend != null
             ? _sendExpanded
             : null,
@@ -495,7 +498,34 @@ class _ChatConversationState extends State<ChatConversation> {
     return Column(
       children: [
         header,
-        Expanded(child: transcript),
+        Expanded(
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              transcript,
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: !widget.transcriptLoading,
+                  child: AnimatedOpacity(
+                    opacity: widget.transcriptLoading ? 1 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    child: ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

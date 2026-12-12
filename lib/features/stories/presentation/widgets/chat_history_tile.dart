@@ -50,32 +50,19 @@ class ChatHistoryTile extends StatelessWidget {
       if (preview.isNotEmpty) preview,
     ].join('\n');
     final isDark = theme.brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: selected && !isDark
-            ? [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.035),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
+    return Material(
+      color: selected ? nyx.surface : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: selected
+            ? BorderSide(
+                color: nyx.accent.withValues(alpha: isDark ? 0.45 : 0.35),
+                width: 0.75,
+              )
+            : BorderSide.none,
       ),
-      child: Material(
-        color: selected ? nyx.surface : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: selected
-              ? BorderSide(
-                  color: nyx.border.withValues(alpha: isDark ? 0.75 : 0.7),
-                  width: 0.75,
-                )
-              : BorderSide.none,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -199,7 +186,6 @@ class ChatHistoryTile extends StatelessWidget {
             ),
         ],
       ),
-    ),
     );
   }
 }

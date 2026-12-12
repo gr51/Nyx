@@ -258,28 +258,34 @@ abstract final class NyxRoutes {
         connectionTester: modelConnectionTester,
         onChanged: onModelConfigurationChanged,
       ),
-      NyxRoutes.appearance: (context) => AppearanceHubPage(
-        onSelectTheme: (preset) => appearance.selectPreset(
-          preset,
-          MediaQuery.platformBrightnessOf(context),
-        ),
-        onOpenCanvas: () => Navigator.of(context).pushNamed(canvas),
-        onOpenBubbleLayout: () => Navigator.of(context).pushNamed(bubbleLayout),
-        onOpenTypography: () => Navigator.of(context).pushNamed(typography),
-        onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
+      NyxRoutes.appearance: (context) => ListenableBuilder(
+        listenable: appearance,
+        builder: (context, _) => AppearanceHubPage(
+          themeMode: appearance.value.mode,
+          onThemeModeChanged: appearance.setMode,
+          onSelectTheme: (preset) => appearance.selectPreset(
+            preset,
+            MediaQuery.platformBrightnessOf(context),
+          ),
+          onOpenCanvas: () => Navigator.of(context).pushNamed(canvas),
+          onOpenBubbleLayout: () =>
+              Navigator.of(context).pushNamed(bubbleLayout),
+          onOpenTypography: () => Navigator.of(context).pushNamed(typography),
+          onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
         onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
-        onOpenTokenExchange: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          showDragHandle: true,
-          builder: (_) {
-            final settings = appearance.settings;
-            return ThemeTokenExchangeSheet(
-              currentDefaults: settings.defaults,
-              composer: settings.composer,
-              onApplyTokens: appearance.applyThemeTokens,
-            );
-          },
+          onOpenTokenExchange: () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            builder: (_) {
+              final settings = appearance.settings;
+              return ThemeTokenExchangeSheet(
+                currentDefaults: settings.defaults,
+                composer: settings.composer,
+                onApplyTokens: appearance.applyThemeTokens,
+              );
+            },
+          ),
         ),
       ),
       canvas: (context) => ListenableBuilder(

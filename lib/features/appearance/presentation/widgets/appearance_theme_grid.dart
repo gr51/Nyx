@@ -53,10 +53,10 @@ class _ThemeSwatch extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           side: BorderSide(
             color: selected ? current.accent : preset.border,
-            width: selected ? 1.8 : 0.9,
+            width: selected ? 1.5 : 0.75,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
         child: Column(

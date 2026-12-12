@@ -59,22 +59,9 @@ class NyxSegmentedControl<T> extends StatelessWidget {
             border: isSelected
                 ? Border.all(
                     color: tokens.border.withValues(alpha: 0.9),
-                    width: 0.8,
+                    width: 0.75,
                   )
                 : null,
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: tokens.brightness == Brightness.dark
-                            ? 0.24
-                            : 0.06,
-                      ),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : const [],
           ),
           child: Material(
             color: Colors.transparent,

@@ -98,6 +98,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     for (final grant in _grants) ?_slots[grant.id]?.entry,
   ]);
 
+  /// 是否仍有已授权插件正在准备或启动首帧运行时。
+  bool get awaitingStartup =>
+      (_grants.isNotEmpty && _slots.isEmpty) ||
+      _slots.values.any((slot) => !slot.activation.isCompleted);
+
   /// 角色卡预检等待已开始协调的插件声明运行时扩展。
   Future<void>? pendingActivation(String id) {
     final activation = _slots[id]?.activation;
@@ -380,11 +385,13 @@ final class ChatPluginExecutionController extends ChangeNotifier {
             script?.prepare();
           case PluginRuntimeState.ready:
             if (!slot.activation.isCompleted) slot.activation.complete();
+            _notify();
             _send(created, 'draft.changed', {'text': _draft.text});
             unawaited(_startPrepared(token, readLease, scopeGeneration));
           case PluginRuntimeState.detached:
           case PluginRuntimeState.failed:
             if (!slot.activation.isCompleted) slot.activation.complete();
+            _notify();
             // WebView 已同步撤销 SDK 文档。控制器在通知结束后回收下游执行。
             scheduleMicrotask(() {
               if (!current() ||
@@ -422,7 +429,10 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       }
       if (slot.runtime == null ||
           (slot.script && runnable?.contains(slot.grant.id) != true)) {
-        if (!slot.activation.isCompleted) slot.activation.complete();
+        if (!slot.activation.isCompleted) {
+          slot.activation.complete();
+          _notify();
+        }
         if (slot.runtime != null) continue;
       }
       if (!slot.script ||
@@ -472,7 +482,10 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       } on Object {
         _executions.release(runtime);
         runtime = null;
-        if (!slot.activation.isCompleted) slot.activation.complete();
+        if (!slot.activation.isCompleted) {
+          slot.activation.complete();
+          _notify();
+        }
       }
     }
     final name = slot.name;

@@ -67,23 +67,23 @@ final class NyxBasePalette implements NyxSurfaceTokens {
     accentText: darkStarAccentText,
   );
 
-  static const paperInkBg = Color(0xFFF7F7F8);
+  static const paperInkBg = Color(0xFFF5F8F7);
   static const paperInkSurface = Color(0xFFFFFFFF);
-  static const paperInkSurfaceAlt = Color(0xFFF0F0F3);
-  static const paperInkText = Color(0xFF111114);
-  static const paperInkMuted = Color(0xFF64646D);
-  static const paperInkBorder = Color(0xFFE5E5EA);
-  static const paperInkAccent = Color(0xFF111114);
+  static const paperInkSurfaceAlt = Color(0xFFEAF0EE);
+  static const paperInkText = Color(0xFF13201F);
+  static const paperInkMuted = Color(0xFF637573);
+  static const paperInkBorder = Color(0xFFDFEAE7);
+  static const paperInkAccent = Color(0xFF1F6B66);
   static const paperInkAccentText = Color(0xFFFFFFFF);
 
-  static const darkStarBg = Color(0xFF0A0A0C);
-  static const darkStarSurface = Color(0xFF151519);
-  static const darkStarSurfaceAlt = Color(0xFF1D1D24);
-  static const darkStarText = Color(0xFFF2F2F5);
-  static const darkStarMuted = Color(0xFF8E8E98);
-  static const darkStarBorder = Color(0xFF26262F);
-  static const darkStarAccent = Color(0xFFF2F2F5);
-  static const darkStarAccentText = Color(0xFF0A0A0C);
+  static const darkStarBg = Color(0xFF0C1212);
+  static const darkStarSurface = Color(0xFF141D1D);
+  static const darkStarSurfaceAlt = Color(0xFF1C2828);
+  static const darkStarText = Color(0xFFEDF4F3);
+  static const darkStarMuted = Color(0xFF849B98);
+  static const darkStarBorder = Color(0xFF233332);
+  static const darkStarAccent = Color(0xFF63C2B8);
+  static const darkStarAccentText = Color(0xFF0C1212);
 
   const NyxBasePalette._({
     required this.brightness,

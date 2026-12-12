@@ -24,13 +24,14 @@ class ChatDraftLayout extends InheritedWidget {
       fillHeight != oldWidget.fillHeight;
 }
 
-class ChatDraftField extends StatelessWidget {
+class ChatDraftField extends StatefulWidget {
   const ChatDraftField({
     super.key,
     required this.controller,
     required this.focusNode,
     required this.enabled,
     this.expanded = false,
+    this.autoScrollToEnd = false,
     this.onSend,
   });
 
@@ -38,19 +39,72 @@ class ChatDraftField extends StatelessWidget {
   final FocusNode focusNode;
   final bool enabled;
   final bool expanded;
+  final bool autoScrollToEnd;
 
   /// 设置为回车发送时由回车键触发；为空时回车始终换行。
   final VoidCallback? onSend;
 
   @override
+  State<ChatDraftField> createState() => _ChatDraftFieldState();
+}
+
+class _ChatDraftFieldState extends State<ChatDraftField> {
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatDraftField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+    }
+    if (widget.autoScrollToEnd && !oldWidget.autoScrollToEnd) {
+      _scrollToEnd();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTextChanged);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onTextChanged() {
+    if (widget.autoScrollToEnd) _scrollToEnd();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final max = _scrollController.position.maxScrollExtent;
+      if (_scrollController.offset < max) {
+        _scrollController.jumpTo(max);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fillHeight = expanded || ChatDraftLayout.fillsHeightOf(context);
-    final sendKey = chatSendKeyBehavior(context, onSend, controller);
+    final fillHeight =
+        widget.expanded || ChatDraftLayout.fillsHeightOf(context);
+    final sendKey = chatSendKeyBehavior(
+      context,
+      widget.onSend,
+      widget.controller,
+    );
     final field = TextField(
-      controller: controller,
-      focusNode: focusNode,
-      enabled: enabled,
+      controller: widget.controller,
+      scrollController: _scrollController,
+      focusNode: widget.focusNode,
+      enabled: widget.enabled,
       keyboardType: TextInputType.multiline,
       textInputAction: sendKey.action,
       onSubmitted: sendKey.onSubmitted,
@@ -61,12 +115,12 @@ class ChatDraftField extends StatelessWidget {
       textAlignVertical: fillHeight
           ? TextAlignVertical.top
           : TextAlignVertical.center,
-      onTapOutside: (_) => focusNode.unfocus(),
+      onTapOutside: (_) => widget.focusNode.unfocus(),
       decoration: InputDecoration(
         hintText: '输入对话或 *动作*…',
         hintStyle: theme.textTheme.bodyMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
-          fontSize: expanded ? 16 : 14,
+          fontSize: widget.expanded ? 16 : 14,
         ),
         filled: false,
         border: InputBorder.none,
@@ -76,13 +130,13 @@ class ChatDraftField extends StatelessWidget {
         errorBorder: InputBorder.none,
         focusedErrorBorder: InputBorder.none,
         contentPadding: EdgeInsets.symmetric(
-          horizontal: expanded ? 16 : 8,
-          vertical: expanded ? 12 : (fillHeight ? 10 : 8),
+          horizontal: widget.expanded ? 16 : 8,
+          vertical: widget.expanded ? 12 : (fillHeight ? 10 : 8),
         ),
         isDense: true,
       ),
       style: theme.textTheme.bodyMedium?.copyWith(
-        fontSize: expanded ? 16 : 14,
+        fontSize: widget.expanded ? 16 : 14,
         height: 1.45,
         color: theme.colorScheme.onSurface,
       ),

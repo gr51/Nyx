@@ -315,6 +315,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Set<String> _batchSelectedKeys = <String>{};
 
   bool _pickingImage = false;
+  Timer? _pluginGateTimer;
+  String? _pluginGateSessionId;
+  bool _pluginGateTimedOut = false;
 
   void _setState(VoidCallback fn) => setState(fn);
 
@@ -667,6 +670,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_presetChanges?.cancel());
+    _pluginGateTimer?.cancel();
+    _pluginGateTimer = null;
     _cardSurfacesKey.currentState?.releaseAll();
     _disposeSessionContribution();
     _pluginInteractions.dispose();
@@ -903,7 +908,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     Widget Function(ChatInlineCardBinding binding) buildConversation,
   ) {
     if (model == null) {
-      return buildConversation((sessionId: null, messageKey: null, card: null));
+      return buildConversation(emptyChatInlineCardBinding);
     }
     final layout = context.nyx.layoutMode;
     final latest = messages.whereType<ChatDialogueMessage>().lastOrNull;
@@ -948,27 +953,78 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
     }
-    return ChatCompatibilitySurfacePool(
-      key: _cardSurfacesKey,
-      runtimes: runtimes,
-      chat: _cardSessionHost!,
-      characters: widget.characterRepository,
-      nativeHost: _nativePluginHost,
-      display: _display,
-      active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,
-      inlineLayout: (layout, _nativePluginHost != null),
-      inlineMessageFilter: layout == NyxLayoutMode.galgame && latest != null
-          ? (messageKey) => latest.compatibilityMessageKey == messageKey
-          : null,
-      storageRepository: widget.cardStorageRepository,
-      modelConnectionRepository: widget.connectionRepository,
-      readVariables: (session, keys) =>
-          widget.readCompatibilityVariables?.call(session) ??
-          model.readCompatibilityVariables(session, keys),
-      builder: (_, binding) => KeyedSubtree(
-        key: _conversationKey,
-        child: buildConversation(binding),
-      ),
+    final sessionId = session?.id;
+    if (_pluginGateSessionId != sessionId) {
+      _pluginGateTimer?.cancel();
+      _pluginGateTimer = null;
+      _pluginGateSessionId = sessionId;
+      _pluginGateTimedOut = false;
+    }
+    final hasGrants =
+        session != null &&
+        session.pluginGrants.any((grant) => !grant.isNativeCardGrant);
+    final expectsCardRuntime =
+        hasGrants ||
+        (session != null && session.character.runtimeProtocolId.isNotEmpty);
+    final controller = _pluginExecutionController;
+    Widget buildPool({required bool pluginLoading}) {
+      return ChatCompatibilitySurfacePool(
+        key: _cardSurfacesKey,
+        runtimes: runtimes,
+        chat: _cardSessionHost!,
+        characters: widget.characterRepository,
+        nativeHost: _nativePluginHost,
+        display: _display,
+        active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,
+        inlineLayout: (layout, _nativePluginHost != null),
+        inlineMessageFilter: layout == NyxLayoutMode.galgame && latest != null
+            ? (messageKey) => latest.compatibilityMessageKey == messageKey
+            : null,
+        storageRepository: widget.cardStorageRepository,
+        modelConnectionRepository: widget.connectionRepository,
+        readVariables: (session, keys) =>
+            widget.readCompatibilityVariables?.call(session) ??
+            model.readCompatibilityVariables(session, keys),
+        builder: (_, binding) => KeyedSubtree(
+          key: _conversationKey,
+          child: buildConversation((
+            sessionId: binding.sessionId,
+            messageKey: binding.messageKey,
+            card: binding.card,
+            loading: pluginLoading || binding.loading,
+          )),
+        ),
+      );
+    }
+    if (!expectsCardRuntime || runtimes.isNotEmpty) {
+      _pluginGateTimer?.cancel();
+      _pluginGateTimer = null;
+      return buildPool(pluginLoading: false);
+    }
+    Widget buildGated(BuildContext context) {
+      final awaiting =
+          !_pluginGateTimedOut &&
+          (controller == null ||
+              controller.awaitingStartup ||
+              controller.entries.isEmpty ||
+              session.character.runtimeProtocolId.isNotEmpty);
+      if (awaiting) {
+        _pluginGateTimer ??= Timer(const Duration(seconds: 6), () {
+          _pluginGateTimer = null;
+          if (mounted && !_pluginGateTimedOut) {
+            setState(() => _pluginGateTimedOut = true);
+          }
+        });
+      } else if (_pluginGateTimer != null) {
+        _pluginGateTimer?.cancel();
+        _pluginGateTimer = null;
+      }
+      return buildPool(pluginLoading: awaiting);
+    }
+    if (controller == null) return buildGated(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => buildGated(context),
     );
   }
 
@@ -1015,6 +1071,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       groupSpeakerName: model?.currentSession?.groupSpeaker?.name,
       diagnosticCount: _sessionContribution?.diagnosticCount ?? 0,
       isGenerating: generationState?.busy == true,
+      generatingLabel: model?.impersonating == true ? '正在代写' : '正在回应',
       onShowDiagnostics: () => _sessionContribution?.showDiagnostics(context),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
@@ -1218,6 +1275,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 onCloseBookmark: _bookmarks?.closeNavigation,
                 onSearchQueryChanged: widget.onSearchQueryChanged,
                 onCloseSearch: _closeSearch,
+                transcriptLoading: binding.loading,
                 wrapTranscript: (transcript, {required active}) {
                   // 展开编辑器时对话子树已 Offstage，继续保留楼层挂载。
                   return ChatInlineCompatibilityScope(

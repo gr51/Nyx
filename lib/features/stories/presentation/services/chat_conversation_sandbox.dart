@@ -59,6 +59,10 @@ final class _ChatConversationSandboxState
   bool _authorizing = false;
   bool _confirmingAction = false;
   bool _sandboxFailed = false;
+  bool _sandboxReady = false;
+  bool _initialGatePassed = false;
+  Timer? _gateTimer;
+  bool _gateTimedOut = false;
 
   bool get _authorized =>
       widget.autoAuthorized ||
@@ -106,8 +110,22 @@ final class _ChatConversationSandboxState
 
   @override
   void dispose() {
+    _gateTimer?.cancel();
     _unlisten(widget);
     super.dispose();
+  }
+
+  void _armGateTimeout() {
+    if (_gateTimedOut || _gateTimer != null) return;
+    _gateTimer = Timer(const Duration(seconds: 6), () {
+      _gateTimer = null;
+      if (mounted && !_gateTimedOut) {
+        setState(() {
+          _gateTimedOut = true;
+          _initialGatePassed = true;
+        });
+      }
+    });
   }
 
   void _refresh() {
@@ -363,6 +381,14 @@ final class _ChatConversationSandboxState
                 },
                 onFailureChanged: (failed) =>
                     _sandboxFailureChanged(sandboxKey, failed),
+                onReadyChanged: (ready) {
+                  if (!mounted || !identical(_sandboxKey, sandboxKey)) return;
+                  if (_sandboxReady == ready) return;
+                  setState(() {
+                    _sandboxReady = ready;
+                    if (ready) _initialGatePassed = true;
+                  });
+                },
               );
               if (!mountedInline && _sandboxFailed) {
                 action = TextButton(
@@ -392,6 +418,21 @@ final class _ChatConversationSandboxState
               'bg=${widget.document.backgroundScripts.length}');
         }
         final inlineAction = canMountInline ? null : action;
+        final needsInlineGate =
+            !_initialGatePassed &&
+            inline &&
+            authorized &&
+            !_gateTimedOut &&
+            !_invalidDocument &&
+            !snapshot.hasError &&
+            !_sandboxFailed &&
+            (!canMountInline || !mountedInline || !_sandboxReady);
+        if (needsInlineGate) {
+          _armGateTimeout();
+        } else if (_gateTimer != null) {
+          _gateTimer?.cancel();
+          _gateTimer = null;
+        }
         final binding = (
           sessionId: session?.id,
           messageKey: inline && (inlineAction != null || canMountInline)
@@ -410,6 +451,7 @@ final class _ChatConversationSandboxState
                                 ? sandbox ?? const SizedBox.shrink()
                                 : const SizedBox(height: 1),
                           )),
+          loading: needsInlineGate,
         );
         return Stack(
           fit: StackFit.passthrough,

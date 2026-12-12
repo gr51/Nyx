@@ -107,6 +107,40 @@ class _ChatComposerState extends State<ChatComposer> {
   bool _focused = false;
   double? _editorHeight;
   final _editorKey = GlobalKey();
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_scrollToEndWhenImpersonating);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_scrollToEndWhenImpersonating);
+      widget.controller.addListener(_scrollToEndWhenImpersonating);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_scrollToEndWhenImpersonating);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToEndWhenImpersonating() {
+    if (widget.inputState?.value.impersonating != true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final max = _scrollController.position.maxScrollExtent;
+      if (_scrollController.offset < max) {
+        _scrollController.jumpTo(max);
+      }
+    });
+  }
 
   bool get _inputEnabled =>
       widget.inputState?.value.inputEnabled ?? widget.inputEnabled;
@@ -277,28 +311,27 @@ class _ChatComposerState extends State<ChatComposer> {
                   curve: NyxMotion.curve,
                   decoration: BoxDecoration(
                     color: floating ? editorColor : null,
-                    borderRadius: BorderRadius.circular(floating ? 24 : 14),
+                    borderRadius: BorderRadius.circular(floating ? 20 : 12),
                     border: Border.all(
                       color: _focused
-                          ? nyx.accent.withValues(alpha: 0.78)
+                          ? nyx.accent.withValues(alpha: 0.82)
                           : floating
-                          ? nyx.border.withValues(alpha: isDark ? 0.65 : 0.68)
+                          ? nyx.border.withValues(alpha: isDark ? 0.72 : 0.85)
                           : Colors.transparent,
-                      width: _focused ? 1.25 : 0.75,
+                      width: _focused ? 1.2 : 0.75,
                     ),
                     boxShadow: floating
                         ? [
                             BoxShadow(
                               color: _focused
                                   ? colors.primary.withValues(
-                                      alpha: isDark ? 0.16 : 0.09,
+                                      alpha: isDark ? 0.14 : 0.07,
                                     )
-                                  : Colors.black.withValues(
-                                      alpha: isDark ? 0.18 : 0.045,
+                                  : nyx.text.withValues(
+                                      alpha: isDark ? 0.14 : 0.03,
                                     ),
-                              blurRadius: _focused ? 14 : 10,
-                              spreadRadius: _focused ? 0.5 : 0,
-                              offset: Offset(0, _focused ? 3 : 2),
+                              blurRadius: _focused ? 12 : 8,
+                              offset: Offset(0, _focused ? 2 : 1),
                             ),
                           ]
                         : null,
@@ -408,6 +441,7 @@ class _ChatComposerState extends State<ChatComposer> {
     final sendKey = chatSendKeyBehavior(context, _submit, widget.controller);
     final field = TextField(
       controller: widget.controller,
+      scrollController: _scrollController,
       enabled: inputEnabled,
       keyboardType: TextInputType.multiline,
       textInputAction: sendKey.action,

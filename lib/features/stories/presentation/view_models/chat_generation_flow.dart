@@ -306,7 +306,7 @@ final class _ChatGenerationFlow {
       if (attempt.isImpersonation) {
         attempt.plan = allocation.plan;
         attempt.turnId = model._catalog.nextId('draft');
-        attempt.rules = compiled.rules;
+        attempt.rules = const [];
         final impersonationBase = model._modelSelection.resolveSampling(
           compiled.preset?.sampling,
         );
@@ -314,8 +314,11 @@ final class _ChatGenerationFlow {
           attempt.cardPreferences?.applySamplingDefaults(impersonationBase) ??
               impersonationBase,
         );
-        attempt.messages = await assemble(compiled, primaryTokenizer);
-        model._promptInputs._checkNativePromptSnapshot(attempt);
+        attempt.messages = _buildImpersonationMessages(
+          session,
+          attempt.text,
+        );
+        attempt.prepareMessages = (_) async => attempt.messages;
         await runWithUsagePurpose(
           UsagePurpose.chat,
           () => model._runner.run(
@@ -327,23 +330,12 @@ final class _ChatGenerationFlow {
             onComplete: () {
               if (!model._current(attempt)) return;
               _settleImpersonationDraft();
-              model._consumeNativePluginEphemeral?.call(
-                model._nativePromptSnapshots[attempt] ?? const [],
-              );
               if (!model._current(attempt)) return;
               model._attempt = null;
               model._notify();
             },
             onFailure: (kind, status) => _fail(attempt, kind, status),
-            rewriteReply: attempt.rules.isEmpty
-                ? null
-                : (text) => model._planner.reply(
-                    text,
-                    attempt.rules,
-                    macros: session.macros,
-                    handlesRegex: model.cardRuntimeHandlesRegex,
-                    regexRewrite: model.cardRuntimeRegexRewrite,
-                  ),
+            rewriteReply: null,
           ),
         );
         return;
@@ -682,6 +674,68 @@ final class _ChatGenerationFlow {
     }
     if (notify) model._notify();
   }
+
+  /// 代写独立组装纯对话上下文，不注入角色卡预设、世界书或插件脚本指令，
+  /// 只基于当前最近对话文本生成用户的纯对白/动作。
+  List<ChatMessage> _buildImpersonationMessages(
+    ChatSession session,
+    String instruction,
+  ) {
+    final messages = <ChatMessage>[
+      ChatMessage(
+        role: ChatMessageRole.system,
+        content: [
+          instruction,
+          'Only output plain user dialogue or actions.',
+          'Never output HTML, <script>/<style> blocks, status panels, <UpdateVariable> or any XML/JSON/system tags, code blocks, or OOC metadata.',
+        ].join('\n'),
+      ),
+    ];
+    final opening = _stripImpersonationNoise(session.openingText);
+    if (session.openingVisibility == ChatMessageVisibility.visible &&
+        opening.isNotEmpty) {
+      messages.add(ChatMessage(role: ChatMessageRole.assistant, content: opening));
+    }
+    const maxHistoryTurns = 12;
+    final visibleTurns = [
+      for (final turn in session.turns)
+        if (turn.status != ChatTurnStatus.generating) turn,
+    ];
+    final start = visibleTurns.length > maxHistoryTurns
+        ? visibleTurns.length - maxHistoryTurns
+        : 0;
+    for (final turn in visibleTurns.sublist(start)) {
+      if (turn.userVisibility == ChatMessageVisibility.visible) {
+        final userText = _stripImpersonationNoise(turn.userText);
+        if (userText.isNotEmpty) {
+          messages.add(ChatMessage(role: ChatMessageRole.user, content: userText));
+        }
+      }
+      if (turn.assistantVisibility == ChatMessageVisibility.visible) {
+        final assistantText = _stripImpersonationNoise(turn.assistantText);
+        if (assistantText.isNotEmpty) {
+          messages.add(
+            ChatMessage(role: ChatMessageRole.assistant, content: assistantText),
+          );
+        }
+      }
+    }
+    messages.add(
+      const ChatMessage(
+        role: ChatMessageRole.user,
+        content: '请根据以上剧情，以用户第一人称写出下一句回复或动作（仅输出纯文本对白/动作）。',
+      ),
+    );
+    return messages;
+  }
+
+  static final _impersonationNoisePattern = RegExp(
+    r'```[\s\S]*?```|<script[^>]*>[\s\S]*?</script>|<style[^>]*>[\s\S]*?</style>|<UpdateVariable[^>]*>[\s\S]*?</UpdateVariable>|<details[^>]*>[\s\S]*?</details>|<html[^>]*>[\s\S]*?</html>|<!DOCTYPE[^>]*>',
+    caseSensitive: false,
+  );
+
+  String _stripImpersonationNoise(String raw) =>
+      raw.replaceAll(_impersonationNoisePattern, '').trim();
 
   Future<void> _saveAfterAcceptance(
     ChatSession session,

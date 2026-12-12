@@ -77,18 +77,9 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
         color: _focused ? nyx.surface : colors.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: _focused ? nyx.accent : colors.outline.withValues(alpha: 0.7),
-          width: _focused ? 1.3 : 0.85,
+          color: _focused ? nyx.accent : nyx.border.withValues(alpha: 0.85),
+          width: _focused ? 1.2 : 0.75,
         ),
-        boxShadow: _focused
-            ? [
-                BoxShadow(
-                  color: nyx.accent.withValues(alpha: 0.08),
-                  blurRadius: 8,
-                  spreadRadius: 0.5,
-                ),
-              ]
-            : const [],
       ),
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: _controller,

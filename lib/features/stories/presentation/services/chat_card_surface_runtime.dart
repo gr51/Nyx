@@ -20,12 +20,14 @@ typedef ChatInlineCardBinding = ({
   String? sessionId,
   String? messageKey,
   Widget? card,
+  bool loading,
 });
 
 const ChatInlineCardBinding emptyChatInlineCardBinding = (
   sessionId: null,
   messageKey: null,
   card: null,
+  loading: false,
 );
 
 /// 单张卡片的运行请求；具体协议由接管它的插件解释。

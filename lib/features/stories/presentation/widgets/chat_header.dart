@@ -20,6 +20,7 @@ class ChatHeader extends StatelessWidget {
     this.portrait,
     this.progress,
     this.isGenerating = false,
+    this.generatingLabel = '正在回应',
     this.diagnosticCount = 0,
     this.onShowDiagnostics,
   });
@@ -31,6 +32,7 @@ class ChatHeader extends StatelessWidget {
   final Widget? portrait;
   final double? progress;
   final bool isGenerating;
+  final String generatingLabel;
   final int diagnosticCount;
   final VoidCallback? onShowDiagnostics;
   final VoidCallback onOpenHistory;
@@ -110,6 +112,7 @@ class ChatHeader extends StatelessWidget {
                               ),
                               if (isGenerating)
                                 _HeaderGeneratingTag(
+                                  label: generatingLabel,
                                   color: nyx?.accent ?? colors.primary,
                                   labelColor: colors.onSurfaceVariant,
                                   style: theme.textTheme.bodySmall,
@@ -118,6 +121,7 @@ class ChatHeader extends StatelessWidget {
                           )
                         else if (isGenerating)
                           _HeaderGeneratingTag(
+                            label: generatingLabel,
                             color: nyx?.accent ?? colors.primary,
                             labelColor: colors.onSurfaceVariant,
                             style: theme.textTheme.bodySmall,
@@ -205,34 +209,95 @@ class ChatHeader extends StatelessWidget {
   }
 }
 
-class _HeaderGeneratingTag extends StatelessWidget {
+class _HeaderGeneratingTag extends StatefulWidget {
   const _HeaderGeneratingTag({
+    required this.label,
     required this.color,
     required this.labelColor,
     required this.style,
   });
 
+  final String label;
   final Color color;
   final Color labelColor;
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 5,
-    children: [
-      DecoratedBox(
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        child: const SizedBox(width: 5, height: 5),
-      ),
-      Text(
-        '正在回应',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style?.copyWith(height: 1.2, color: labelColor),
-      ),
-    ],
+  State<_HeaderGeneratingTag> createState() => _HeaderGeneratingTagState();
+}
+
+class _HeaderGeneratingTagState extends State<_HeaderGeneratingTag>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
   );
+  bool _animating = false;
+
+  void _syncAnimation() {
+    final animate = NyxMotion.ambient(context);
+    if (animate && !_animating) {
+      _animating = true;
+      _controller.repeat(reverse: true);
+    } else if (!animate && _animating) {
+      _animating = false;
+      _controller.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeInOutSine,
+    );
+    return AnimatedBuilder(
+      animation: curve,
+      builder: (context, child) {
+        final t = _animating ? curve.value : 1.0;
+        final dotOpacity = 0.32 + 0.68 * t;
+        final dotScale = 0.82 + 0.28 * t;
+        final textOpacity = 0.62 + 0.38 * t;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            Transform.scale(
+              scale: dotScale,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.color.withValues(alpha: dotOpacity),
+                  shape: BoxShape.circle,
+                ),
+                child: const SizedBox(width: 5, height: 5),
+              ),
+            ),
+            Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: widget.style?.copyWith(
+                height: 1.2,
+                color: widget.labelColor.withValues(alpha: textOpacity),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _HeaderButton extends StatelessWidget {

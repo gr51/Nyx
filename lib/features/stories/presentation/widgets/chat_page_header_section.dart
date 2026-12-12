@@ -19,6 +19,7 @@ class ChatPageHeaderSection extends StatelessWidget {
     required this.groupSpeakerName,
     required this.diagnosticCount,
     this.isGenerating = false,
+    this.generatingLabel = '正在回应',
     required this.onShowDiagnostics,
     required this.onOpenHistory,
     required this.onOpenSessionContext,
@@ -32,6 +33,7 @@ class ChatPageHeaderSection extends StatelessWidget {
   final String? groupSpeakerName;
   final int diagnosticCount;
   final bool isGenerating;
+  final String generatingLabel;
   final VoidCallback onShowDiagnostics;
   final VoidCallback onOpenHistory;
   final VoidCallback onOpenSessionContext;
@@ -48,6 +50,7 @@ class ChatPageHeaderSection extends StatelessWidget {
     return ChatHeader(
       diagnosticCount: diagnosticCount,
       isGenerating: isGenerating,
+      generatingLabel: generatingLabel,
       onShowDiagnostics: onShowDiagnostics,
       title: effectiveTitle,
       subtitle: group != null

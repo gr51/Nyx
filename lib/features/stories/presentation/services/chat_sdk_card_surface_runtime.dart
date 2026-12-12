@@ -446,7 +446,16 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         pluginId != null &&
         _current(generation, host, request, runtime, token);
     if (!current) {
-      return buildConversation(context, emptyChatInlineCardBinding);
+      final loading =
+          _boundHost != null &&
+          _boundRequest != null &&
+          _runtime != null &&
+          _registrationToken != null &&
+          _content == null;
+      return buildConversation(
+        context,
+        (sessionId: null, messageKey: null, card: null, loading: loading),
+      );
     }
     bool isCurrent() => _current(generation, host, request, runtime, token);
     if (effectiveContent case NyxScriptSandboxContent(:final document)

@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../widgets/appearance_controls.dart';
 import '../widgets/appearance_page_body.dart';
@@ -16,6 +17,8 @@ class AppearanceHubPage extends StatelessWidget {
     required this.onOpenBubbleLayout,
     required this.onOpenTypography,
     required this.onOpenCustomStyle,
+    this.themeMode,
+    this.onThemeModeChanged,
     this.onOpenLocalAssets,
     this.onOpenTokenExchange,
   });
@@ -25,6 +28,8 @@ class AppearanceHubPage extends StatelessWidget {
   final VoidCallback onOpenBubbleLayout;
   final VoidCallback onOpenTypography;
   final VoidCallback onOpenCustomStyle;
+  final ThemeMode? themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
   final VoidCallback? onOpenLocalAssets;
   final VoidCallback? onOpenTokenExchange;
 
@@ -47,6 +52,37 @@ class AppearanceHubPage extends StatelessWidget {
       body: AppearancePageBody(
         children: [
           const AppearancePreview(),
+          if (themeMode != null && onThemeModeChanged != null)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                const AppearanceSectionHeading('明暗模式'),
+                NyxSegmentedControl<ThemeMode>(
+                  segments: const [
+                    NyxSegment(
+                      value: ThemeMode.system,
+                      label: '跟随系统',
+                      icon: Icons.brightness_auto_outlined,
+                    ),
+                    NyxSegment(
+                      value: ThemeMode.light,
+                      label: '浅色',
+                      icon: Icons.light_mode_outlined,
+                    ),
+                    NyxSegment(
+                      value: ThemeMode.dark,
+                      label: '深色',
+                      icon: Icons.dark_mode_outlined,
+                    ),
+                  ],
+                  selected: themeMode!,
+                  onChanged: (mode) {
+                    if (mode != themeMode) onThemeModeChanged!(mode);
+                  },
+                ),
+              ],
+            ),
           AppearancePresetSection(onSelect: onSelectTheme),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,7 +108,7 @@ class AppearanceHubPage extends StatelessWidget {
                           width: width,
                           child: Material(
                             color: nyx.surface,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(12),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
                               onTap: onTap,
@@ -80,10 +116,10 @@ class AppearanceHubPage extends StatelessWidget {
                                 constraints: const BoxConstraints(minHeight: 92),
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: nyx.border.withValues(alpha: 0.55),
-                                    width: 0.7,
+                                    color: nyx.border.withValues(alpha: 0.78),
+                                    width: 0.75,
                                   ),
                                 ),
                                 child: Column(

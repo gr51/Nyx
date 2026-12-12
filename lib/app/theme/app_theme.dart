@@ -81,13 +81,13 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
   );
   final inputBorder = OutlineInputBorder(
     borderRadius: const BorderRadius.all(Radius.circular(12)),
-    borderSide: BorderSide(color: inputStroke, width: 0.8),
+    borderSide: BorderSide(color: inputStroke, width: 0.75),
   );
 
-  final menuShadow = nyx.text.withValues(alpha: isDark ? 0.42 : 0.1);
+  final menuShadow = nyx.text.withValues(alpha: isDark ? 0.36 : 0.06);
   final menuShape = RoundedRectangleBorder(
     borderRadius: const BorderRadius.all(Radius.circular(14)),
-    side: BorderSide(color: nyx.border.withValues(alpha: 0.72), width: 0.75),
+    side: BorderSide(color: nyx.border.withValues(alpha: 0.75), width: 0.7),
   );
   final menuStyle = MenuStyle(
     backgroundColor: WidgetStatePropertyAll(nyx.surface),
@@ -274,10 +274,10 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
         side: BorderSide(
-          color: nyx.border.withValues(alpha: 0.45),
-          width: 0.6,
+          color: nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
+          width: 0.75,
         ),
       ),
     ),

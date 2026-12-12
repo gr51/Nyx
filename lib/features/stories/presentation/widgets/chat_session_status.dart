@@ -7,7 +7,6 @@ import '../view_models/chat_view_model.dart';
 import 'chat_generation_status.dart';
 import 'chat_history_state.dart';
 import 'chat_session_save_status.dart';
-import 'nyx_streaming_indicator.dart';
 
 class ChatSessionStatus extends StatelessWidget {
   const ChatSessionStatus({
@@ -36,7 +35,6 @@ class ChatSessionStatus extends StatelessWidget {
     final staleNotConfigured =
         suppressNotConfigured && model.failure == ChatFailureKind.notConfigured;
     final visibleFailure = staleNotConfigured ? null : model.failure;
-    final showPreparing = model.preparingReply || model.impersonating;
     final hasGenerationStatus =
         !model.busy &&
         (visibleFailure != null ||
@@ -44,7 +42,6 @@ class ChatSessionStatus extends StatelessWidget {
     if (characterError == null &&
         !hasHistoryState &&
         failedSession == null &&
-        !showPreparing &&
         !hasGenerationStatus) {
       return const SizedBox.shrink();
     }
@@ -80,16 +77,6 @@ class ChatSessionStatus extends StatelessWidget {
             child: ChatSessionSaveStatus(
               session: failedSession,
               onRetry: () => model.retrySave(failedSession.id),
-            ),
-          ),
-        if (showPreparing)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-            child: Center(
-              child: NyxStreamingIndicator(
-                label: model.impersonating ? '正在代写输入' : '正在准备请求',
-                showElapsed: true,
-              ),
             ),
           ),
         if (hasGenerationStatus)

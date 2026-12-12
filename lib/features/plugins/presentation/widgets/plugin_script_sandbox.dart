@@ -30,6 +30,7 @@ final class PluginScriptSandbox extends StatefulWidget {
     this.conversationScripts,
     this.isFrameCurrent,
     this.onFailureChanged,
+    this.onReadyChanged,
     this.staticMode = false,
     this.onAction,
   });
@@ -46,6 +47,7 @@ final class PluginScriptSandbox extends StatefulWidget {
   final SandboxBackgroundScriptSet? conversationScripts;
   final bool Function(SandboxFrame)? isFrameCurrent;
   final ValueChanged<bool>? onFailureChanged;
+  final ValueChanged<bool>? onReadyChanged;
   final bool staticMode;
   final ValueChanged<SandboxAction>? onAction;
 
@@ -66,6 +68,8 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   int _epoch = 0;
   bool _visible = true;
   bool _failed = false;
+  bool _ready = false;
+  Timer? _readySettleTimer;
   double _height = 180;
   bool _interactiveScroll = false;
 
@@ -165,6 +169,8 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   }
 
   void _release() {
+    _readySettleTimer?.cancel();
+    _readySettleTimer = null;
     if (_connection == null && _surface == null && _staticBatch == null) return;
     if (kDebugMode) debugPrint('[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}');
     _epoch++;
@@ -182,6 +188,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     if (kDebugMode) debugPrint('[NyxPluginSandbox] prepare visible=$_visible current=${widget.isCurrent()} static=${widget.staticMode}');
     _release();
     _setFailed(false);
+    _setReady(false);
     _height = 180;
     _interactiveScroll = false;
     if (!_visible ||
@@ -452,6 +459,35 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     });
   }
 
+  void _setReady(bool ready, {bool settle = false}) {
+    _readySettleTimer?.cancel();
+    _readySettleTimer = null;
+    if (!ready) {
+      if (!_ready) return;
+      _ready = false;
+      if (widget.onReadyChanged == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_ready) widget.onReadyChanged?.call(false);
+      });
+      return;
+    }
+    if (_ready) return;
+    if (settle) {
+      _readySettleTimer = Timer(const Duration(milliseconds: 520), () {
+        _readySettleTimer = null;
+        if (!mounted || _ready || _failed) return;
+        _ready = true;
+        widget.onReadyChanged?.call(true);
+      });
+      return;
+    }
+    _ready = true;
+    if (widget.onReadyChanged == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ready) widget.onReadyChanged?.call(true);
+    });
+  }
+
   SandboxProjection _projection(NyxScriptSandboxDocument document) {
     if (document.useConversationDocuments) {
       final projection = widget.conversationProjection;
@@ -534,7 +570,14 @@ $source
           ? height.clamp(0, 4096).toDouble()
           : height.clamp(40, 8192).toDouble();
       _interactiveScroll = interactiveScroll;
-      _setFailed(surface?.state.value == SandboxSurfaceState.failed);
+      final isFailed = surface?.state.value == SandboxSurfaceState.failed;
+      _setFailed(isFailed);
+      final isReady =
+          !isFailed &&
+          surface?.state.value == SandboxSurfaceState.ready &&
+          ((heights != null && heights.any((h) => h >= 40)) ||
+              (dockOnly && dockHeight >= 40));
+      _setReady(isReady, settle: isReady);
     });
   }
 

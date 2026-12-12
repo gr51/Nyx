@@ -85,34 +85,107 @@ class PluginRegistryFilters extends StatelessWidget {
   final bool hasFailures;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        for (final (value, label) in const [
-          (PluginRegistryFilter.all, '全部'),
-          (PluginRegistryFilter.enabled, '已启用'),
-          (PluginRegistryFilter.disabled, '已停用'),
-          (PluginRegistryFilter.installed, '已安装'),
-          (PluginRegistryFilter.attention, '需处理'),
-        ])
-          if (value != PluginRegistryFilter.attention ||
-              hasFailures ||
-              filter == value)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final (value, label) in const [
+            (PluginRegistryFilter.all, '全部'),
+            (PluginRegistryFilter.enabled, '已启用'),
+            (PluginRegistryFilter.disabled, '已停用'),
+            (PluginRegistryFilter.installed, '已安装'),
+            (PluginRegistryFilter.attention, '需处理'),
+          ])
+            if (value != PluginRegistryFilter.attention ||
+                hasFailures ||
+                filter == value)
+              _PluginFilterPill(
                 key: ValueKey('plugins-filter-${value.name}'),
-                label: Text(label),
-                avatar: value == PluginRegistryFilter.attention
-                    ? const Icon(Icons.error_outline_rounded, size: 16)
+                label: label,
+                icon: value == PluginRegistryFilter.attention
+                    ? Icons.error_outline_rounded
                     : null,
                 selected: filter == value,
-                onSelected: (_) => onChanged(value),
-                visualDensity: VisualDensity.compact,
+                accent: nyx.accent,
+                accentText: nyx.accentText,
+                surface: nyx.surface,
+                text: nyx.muted,
+                border: nyx.border,
+                style: theme.textTheme.labelMedium,
+                onTap: () => onChanged(value),
               ),
-            ),
-      ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginFilterPill extends StatelessWidget {
+  const _PluginFilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.accentText,
+    required this.surface,
+    required this.text,
+    required this.border,
+    required this.style,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final Color accent;
+  final Color accentText;
+  final Color surface;
+  final Color text;
+  final Color border;
+  final TextStyle? style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    child: Material(
+      color: selected ? accent : surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: selected ? accent : border.withValues(alpha: 0.85),
+          width: 0.75,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              if (icon case final glyph?)
+                Icon(glyph, size: 15, color: selected ? accentText : text),
+              Text(
+                label,
+                style: style?.copyWith(
+                  color: selected ? accentText : text,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }

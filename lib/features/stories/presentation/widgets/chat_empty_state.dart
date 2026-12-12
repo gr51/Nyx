@@ -37,16 +37,11 @@ class ChatEmptyState extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      colors: [
-                        nyx.accent.withValues(alpha: 0.16),
-                        nyx.surface,
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(18),
+                    color: nyx.surfaceAlt,
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: nyx.accent.withValues(alpha: 0.26),
-                      width: 0.9,
+                      color: nyx.border,
+                      width: 0.75,
                     ),
                   ),
                   alignment: Alignment.center,

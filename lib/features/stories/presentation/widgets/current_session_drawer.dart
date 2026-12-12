@@ -560,33 +560,20 @@ class _QuickGridTile extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final enabled = onTap != null;
     final accent = highlight ? nyx.accent : nyx.text;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.03),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Material(
-        key: tileKey,
-        color: nyx.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: highlight
-                ? nyx.accent.withValues(alpha: 0.45)
-                : nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
-            width: 0.75,
-          ),
+    return Material(
+      key: tileKey,
+      color: nyx.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: highlight
+              ? nyx.accent.withValues(alpha: 0.5)
+              : nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
+          width: 0.75,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
@@ -653,8 +640,7 @@ class _QuickGridTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

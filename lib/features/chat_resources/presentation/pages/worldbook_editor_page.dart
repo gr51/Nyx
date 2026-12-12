@@ -8,6 +8,7 @@ import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_pagination_bar.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -191,9 +192,9 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
         totalCount == 0 ? 1 : (totalCount / _pageSize).ceil();
     final currentPage = _page.clamp(0, totalPages - 1);
     final pageStart = currentPage * _pageSize;
-    final pageEnd = math.min(totalCount, pageStart + _pageSize);
-    final pageItems =
-        totalCount == 0 ? const <WorldbookEntry>[] : filtered.sublist(pageStart, pageEnd);
+    final pageItems = totalCount == 0
+        ? const <WorldbookEntry>[]
+        : filtered.sublist(pageStart, math.min(totalCount, pageStart + _pageSize));
 
     return DraftPageScaffold(
       title: widget.worldbook == null ? '新建世界书' : '编辑世界书',
@@ -429,11 +430,11 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                 if (totalPages > 1)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                      child: _WorldbookPaginationBar(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: NyxPaginationBar(
                         currentPage: currentPage,
                         totalPages: totalPages,
-                        rangeLabel: '${pageStart + 1}–$pageEnd / $totalCount',
+                        totalItems: totalCount,
                         onSelectPage: (next) => setState(() => _page = next),
                       ),
                     ),
@@ -601,99 +602,6 @@ class _WorldbookEntryRow extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WorldbookPaginationBar extends StatelessWidget {
-  const _WorldbookPaginationBar({
-    required this.currentPage,
-    required this.totalPages,
-    required this.rangeLabel,
-    required this.onSelectPage,
-  });
-
-  final int currentPage;
-  final int totalPages;
-  final String rangeLabel;
-  final ValueChanged<int> onSelectPage;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final nyx = context.nyx;
-    return Material(
-      color: nyx.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            TextButton.icon(
-              onPressed: currentPage > 0
-                  ? () => onSelectPage(currentPage - 1)
-                  : null,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              icon: const Icon(Icons.chevron_left_rounded, size: 18),
-              label: const Text('上一页'),
-            ),
-            PopupMenuButton<int>(
-              tooltip: '选择页码',
-              onSelected: onSelectPage,
-              itemBuilder: (_) => [
-                for (var i = 0; i < totalPages; i++)
-                  PopupMenuItem(
-                    value: i,
-                    child: Text('第 ${i + 1} 页'),
-                  ),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '第 ${currentPage + 1}/$totalPages 页 · $rangeLabel',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: nyx.muted,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(Icons.arrow_drop_down_rounded, size: 18, color: nyx.muted),
-                  ],
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: currentPage + 1 < totalPages
-                  ? () => onSelectPage(currentPage + 1)
-                  : null,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('下一页'),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, size: 18),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

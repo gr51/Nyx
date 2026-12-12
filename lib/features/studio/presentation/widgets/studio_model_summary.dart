@@ -62,37 +62,24 @@ class StudioModelSummary extends StatelessWidget {
       ),
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-      ),
-      child: Material(
-        color: needsSetup ? nyx.accent.withValues(alpha: 0.08) : nyx.surface,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('studio-model'),
-          onTap: onOpenModelSettings,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: needsSetup
-                    ? nyx.accent.withValues(alpha: 0.35)
-                    : nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
-                width: 0.75,
-              ),
+    return Material(
+      color: needsSetup ? nyx.accent.withValues(alpha: 0.08) : nyx.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('studio-model'),
+        onTap: onOpenModelSettings,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: needsSetup
+                  ? nyx.accent.withValues(alpha: 0.38)
+                  : nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
+              width: 0.75,
             ),
+          ),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final scaler = MediaQuery.textScalerOf(context);
@@ -193,7 +180,6 @@ class StudioModelSummary extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }

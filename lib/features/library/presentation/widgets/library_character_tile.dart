@@ -64,46 +64,33 @@ class LibraryCharacterTile extends StatelessWidget {
     ];
 
     final isDark = theme.brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.035),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Material(
-        color: nyx.surface,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => onSelect(card),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 102),
-            padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 6, 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
-                width: 0.75,
-              ),
+    return Material(
+      color: nyx.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => onSelect(card),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 102),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 6, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
+              width: 0.75,
             ),
-            child: Row(
-              spacing: 13,
-              children: [
-                CharacterPortrait(
-                  name: card.name,
-                  width: 64,
-                  height: 80,
-                  radius: 10,
-                  showZoomIcon: false,
-                  image: path == null ? null : localImageProvider(path),
-                ),
+          ),
+          child: Row(
+            spacing: 13,
+            children: [
+              CharacterPortrait(
+                name: card.name,
+                width: 64,
+                height: 80,
+                radius: 8,
+                showZoomIcon: false,
+                image: path == null ? null : localImageProvider(path),
+              ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -204,8 +191,7 @@ class LibraryCharacterTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

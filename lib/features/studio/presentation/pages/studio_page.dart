@@ -156,6 +156,13 @@ class _StudioPageState extends State<StudioPage> {
           group: '创作资产',
           onTap: open,
         ),
+      if (widget.onOpenResourceBackup case final open?)
+        StudioModuleTile(
+          title: '资源备份',
+          icon: NyxIcons.backup,
+          group: '创作资产',
+          onTap: open,
+        ),
       if (widget.onOpenMemory case final open?)
         StudioModuleTile(
           title: '长期记忆',
@@ -170,20 +177,6 @@ class _StudioPageState extends State<StudioPage> {
         group: '扩展',
         onTap: widget.onOpenPlugins,
       ),
-      if (widget.onOpenResourceBackup case final open?)
-        StudioModuleTile(
-          title: '资源备份',
-          icon: NyxIcons.backup,
-          group: '扩展',
-          onTap: open,
-        ),
-      if (widget.onOpenSettings case final open?)
-        StudioModuleTile(
-          title: '设置',
-          icon: NyxIcons.settings,
-          group: '应用',
-          onTap: open,
-        ),
     ];
 
     final page = NyxPageScaffold(
@@ -194,6 +187,12 @@ class _StudioPageState extends State<StudioPage> {
           label: '导入',
           onPressed: widget.onImport,
         ),
+        if (widget.onOpenSettings case final open?)
+          IconButton(
+            tooltip: '设置',
+            onPressed: open,
+            icon: const Icon(NyxIcons.settings),
+          ),
       ],
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),

@@ -117,38 +117,25 @@ class _StudioBentoCard extends StatelessWidget {
           )
         : const SizedBox.shrink();
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.035),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Material(
-        color: nyx.surface,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey<String>(module.title),
-          onTap: module.onTap,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: wide ? 12 : 13,
+    return Material(
+      color: nyx.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey<String>(module.title),
+        onTap: module.onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: wide ? 12 : 13,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
+              width: 0.75,
             ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
-                width: 0.75,
-              ),
-            ),
+          ),
             child: wide
                 ? Row(
                     spacing: 12,
@@ -229,7 +216,6 @@ class _StudioBentoCard extends StatelessWidget {
                   ),
           ),
         ),
-      ),
-    );
+      );
   }
 }

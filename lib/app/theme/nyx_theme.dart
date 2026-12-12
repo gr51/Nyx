@@ -115,7 +115,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
 
   static const paperInk = NyxTheme(
     presetId: NyxThemePresetId.paperInk,
-    name: '纸墨星芒',
+    name: '晨雾青瓷',
     brightness: Brightness.light,
     bg: NyxBasePalette.paperInkBg,
     surface: NyxBasePalette.paperInkSurface,
@@ -126,15 +126,15 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     accent: NyxBasePalette.paperInkAccent,
     accentText: NyxBasePalette.paperInkAccentText,
     bubbleAi: Color(0xFFFFFFFF),
-    bubbleUser: Color(0xFF141418),
+    bubbleUser: Color(0xFF1F6B66),
     bubbleUserText: Color(0xFFFFFFFF),
-    quoteColor: Color(0xFF111114),
-    emColor: Color(0xFF64646D),
+    quoteColor: Color(0xFF1A5955),
+    emColor: Color(0xFF5A6E6C),
   );
 
   static const darkStar = NyxTheme(
     presetId: NyxThemePresetId.darkStar,
-    name: '暗夜星穹',
+    name: '深潭青瓷',
     brightness: Brightness.dark,
     bg: NyxBasePalette.darkStarBg,
     surface: NyxBasePalette.darkStarSurface,
@@ -144,11 +144,11 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     border: NyxBasePalette.darkStarBorder,
     accent: NyxBasePalette.darkStarAccent,
     accentText: NyxBasePalette.darkStarAccentText,
-    bubbleAi: Color(0xFF151519),
-    bubbleUser: Color(0xFF25252E),
-    bubbleUserText: Color(0xFFF2F2F5),
-    quoteColor: Color(0xFFFFFFFF),
-    emColor: Color(0xFFA0A0AC),
+    bubbleAi: Color(0xFF141D1D),
+    bubbleUser: Color(0xFF1D3B38),
+    bubbleUserText: Color(0xFFEDF4F3),
+    quoteColor: Color(0xFF8AD9D0),
+    emColor: Color(0xFF8CA3A0),
   );
 
   static const parchment = NyxTheme(

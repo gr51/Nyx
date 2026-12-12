@@ -56,6 +56,20 @@ class _BackupPageState extends State<BackupPage> {
         child: NyxPageScaffold(
           title: '备份与恢复',
           actions: [
+            if (context
+                    .findAncestorWidgetOfExactType<MaterialApp>()
+                    ?.routes
+                    ?.containsKey('/settings/restore-diagnosis') ==
+                true)
+              IconButton(
+                tooltip: '恢复诊断',
+                onPressed: model.canClose
+                    ? () => Navigator.of(
+                        context,
+                      ).pushNamed('/settings/restore-diagnosis')
+                    : null,
+                icon: const Icon(Icons.fact_check_outlined),
+              ),
             if (widget.onClose != null)
               IconButton(
                 tooltip: '关闭',
