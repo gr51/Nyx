@@ -6,6 +6,8 @@
 
 **A local-first native Android roleplay client**
 
+<sub>Named after Nyx (Νύξ), the primordial Greek goddess of the night. Built around quiet nocturnal palettes and paper-and-ink typography for long-form roleplay.</sub>
+
 **English** · [简体中文](README.zh-CN.md)
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://github.com/gr51/Nyx)
@@ -21,12 +23,95 @@ Nyx is a local-first Android roleplay client built with Flutter. Character cards
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="assets/readme/chat.png" alt="Chat view" width="240" /><br /><sub>Chat & interactive cards</sub></td>
+      <td align="center"><img src="assets/readme/chat.png" alt="Native card chat" width="240" /><br /><sub>Native card & script panel</sub></td>
       <td align="center"><img src="assets/readme/session_drawer.png" alt="Session settings" width="240" /><br /><sub>Session settings & bindings</sub></td>
       <td align="center"><img src="assets/readme/workshop.png" alt="Workshop" width="240" /><br /><sub>Workshop & global assets</sub></td>
     </tr>
   </table>
 </div>
+
+## Design Language: Night & Ink
+
+**Nyx** takes its name from **Νύξ**, the primordial goddess of night in Greek mythology. The interface stays quiet and low-glare so focus remains on prose, portraits, and interactive scenes:
+
+| Theme Preset | Mood | Surface / Accent | Character |
+| --- | --- | --- | --- |
+| **Dark Star** (`darkStar`) | Nocturnal | `#0C1212` / `#63C2B8` | Deep obsidian canvas with celadon highlights for late-night reading |
+| **Indigo Mist** (`indigoMist`) | Night Stage | `#0E151D` / `#A9C8E8` | Deep indigo night sky with pale starlight accent |
+| **Paper Ink** (`paperInk`) | Daylight | `#F5F8F7` / `#1F6B66` | Pale mist paper surface paired with deep celadon ink |
+| **Parchment** (`parchment`) | Bookish | `#F4EFE6` / `#3E3022` | Warm parchment tone and sepia ink for novel-style reading |
+
+Reading layouts switch between **Bubble**, **Novel**, and **Visual Novel Stage**, with controls for font size, line height, typeface, bubble radius/blur, and custom backgrounds.
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph UI["Presentation (Flutter / Riverpod)"]
+    Chat["Chat · Search · Bookmarks · Stage"]
+    Workshop["Workshop · Library · Assets · Visual Studio"]
+  end
+
+  subgraph Core["Native Domain & Services"]
+    Session["Session & Message Stream
+Branches · Swipes · Story Script"]
+    Prompt["Prompt Assembly
+Presets · Worldbooks · Regex"]
+    Memory["Memory & Compaction
+Session/Character Memory · Vector Recall"]
+    Engine["Rules · Tables · Variables · Model Routing"]
+    ImgGen["Session Image Generation & Cast Profiles"]
+  end
+
+  subgraph Plugin["Plugin & Card Runtime"]
+    SDK["Public Plugin SDK (ABI v2)
+Per-Session Explicit Grants & Leases"]
+    Sandbox["Sandboxed Execution
+Android WebView / QuickJS"]
+    Bundled["Bundled ESM Plugins
+Tavern Format · Helper · MVU · HUD"]
+    NyxCard[".nyxcard Native Runtime
+statusHud · rulePack · Card Scripts"]
+  end
+
+  subgraph Storage["Local Persistence"]
+    Files["Atomic Files & Managed Assets
+Sessions · Cards · Avatars · Backgrounds"]
+    SQLite["SQLite / Drift
+Catalog · Vectors · Rules · Tables"]
+    Keystore["Android Keystore
+API Key Storage"]
+  end
+
+  UI --> Core
+  UI --> Plugin
+  Plugin <--> SDK
+  SDK <--> Core
+  Bundled --> Sandbox
+  NyxCard --> Sandbox
+  Core --> Storage
+```
+
+## Reply Interaction Flow
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Chat as Chat / Session Controller
+  participant Hook as Rules & Plugin Hooks
+  participant Prompt as Prompt Assembler
+  participant LLM as Model Provider
+  participant Store as Local Storage
+
+  User->>Chat: Send message / Regenerate with guidance
+  Chat->>Hook: Run beforeSend (rules / plugins)
+  Chat->>Prompt: Assemble preset + worldbook + memory + story script + regex
+  Prompt->>LLM: Stream completion (with token budget & auto-compaction)
+  LLM-->>Chat: Stream tokens
+  Chat->>Hook: Run afterReply (variables / summary / rewrite)
+  Chat->>Store: Atomic CAS save of session & swipe branch
+  Chat-->>User: Update transcript, card panel & optional illustration
+```
 
 ## Features
 

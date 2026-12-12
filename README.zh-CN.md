@@ -6,6 +6,8 @@
 
 **本地优先的 Android 原生角色扮演应用**
 
+<sub>Nyx（Νύξ），古希腊神话中的黑夜女神。以静谧夜幕与纸墨阅读感为核心视觉语言，承载本地角色扮演、剧情推进与可扩展插件生态。</sub>
+
 [English](README.md) · **简体中文**
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://github.com/gr51/Nyx)
@@ -21,12 +23,95 @@ Nyx 是一个使用 Flutter 编写的本地优先 Android 角色扮演客户端�
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="assets/readme/chat.png" alt="对话界面" width="240" /><br /><sub>对话与卡片交互</sub></td>
+      <td align="center"><img src="assets/readme/chat.png" alt="原生角色卡对话" width="240" /><br /><sub>原生角色卡与脚本面板</sub></td>
       <td align="center"><img src="assets/readme/session_drawer.png" alt="当前会话设置" width="240" /><br /><sub>会话配置与资源绑定</sub></td>
       <td align="center"><img src="assets/readme/workshop.png" alt="工坊与资产管理" width="240" /><br /><sub>工坊与全局资产</sub></td>
     </tr>
   </table>
 </div>
+
+## 设计语言：夜幕与纸墨
+
+名称 **Nyx** 取自古希腊语 **Νύξ**（黑夜女神，创世之初的原始神祇之一）。应用的界面克制、低干扰，把视觉重心留给文字、立绘与故事本身：
+
+| 预设主题 | 场景 | 主色 / 背景 | 视觉特征 |
+| --- | --- | --- | --- |
+| **深潭青瓷** (`darkStar`) | 夜间沉浸 | `#0C1212` / `#63C2B8` | 深墨底色配青瓷微光，降低长时间夜间阅读疲劳 |
+| **靛青薄雾** (`indigoMist`) | 夜间阅读 | `#0E151D` / `#A9C8E8` | 深夜靛蓝与冷雾星辉，适合叙事与视觉小说舞台 |
+| **晨雾青瓷** (`paperInk`) | 日间清朗 | `#F5F8F7` / `#1F6B66` | 淡青雾纸底配深青瓷强调色，层次干净分明 |
+| **旧纸典藏** (`parchment`) | 纸本叙事 | `#F4EFE6` / `#3E3022` | 暖色羊皮纸与深褐墨迹，贴近实体书页阅读感 |
+
+同时支持 **气泡（Bubble）**、**小说（Novel）**、**视觉小说舞台（Galgame）** 三种布局，以及字号、行高、字体族、气泡圆角/模糊度与自定义背景图调节。
+
+## 架构概览
+
+```mermaid
+flowchart TB
+  subgraph UI["界面层（Flutter / Riverpod）"]
+    Chat["对话页 · 搜索 · 书签 · 舞台"]
+    Workshop["工坊 · 角色库 · 资产 · 生图"]
+  end
+
+  subgraph Core["原生业务层（零外部兼容耦合）"]
+    Session["会话与消息流
+分支 · 候选 · 剧情剧本"]
+    Prompt["提示词装配
+预设 · 世界书 · 正则"]
+    Memory["记忆与压缩
+会话/角色记忆 · 向量召回"]
+    Engine["规则 · 表格 · 变量 · 模型路由"]
+    ImgGen["会话生图与角色形象调度"]
+  end
+
+  subgraph Plugin["插件与卡片运行时"]
+    SDK["公开插件 SDK（ABI v2）
+会话级显式授权与租约"]
+    Sandbox["受限沙箱
+Android WebView / QuickJS"]
+    Bundled["预装 ESM 插件
+酒馆格式 · 酒馆助手 · MVU · HUD"]
+    NyxCard[".nyxcard 原生卡
+statusHud · rulePack · 卡内脚本"]
+  end
+
+  subgraph Storage["本地存储层"]
+    Files["原子文件与托管素材
+会话 · 角色卡 · 头像 · 背景"]
+    SQLite["SQLite / Drift
+资源目录 · 向量 · 规则 · 表格"]
+    Keystore["Android Keystore
+API Key 安全存储"]
+  end
+
+  UI --> Core
+  UI --> Plugin
+  Plugin <--> SDK
+  SDK <--> Core
+  Bundled --> Sandbox
+  NyxCard --> Sandbox
+  Core --> Storage
+```
+
+## 一次回复的交互流程
+
+```mermaid
+sequenceDiagram
+  actor User as 用户
+  participant Chat as 对话页 / 会话控制
+  participant Hook as 规则与插件钩子
+  participant Prompt as 提示词装配
+  participant LLM as 模型接口
+  participant Store as 本地存储
+
+  User->>Chat: 发送消息 / 带意见重写
+  Chat->>Hook: 触发 beforeSend（规则 / 插件）
+  Chat->>Prompt: 组装预设 + 世界书 + 记忆 + 剧情剧本 + 正则
+  Prompt->>LLM: 流式请求（含上下文预算与自动压缩）
+  LLM-->>Chat: 流式输出文本
+  Chat->>Hook: 触发 afterReply（变量更新 / 摘要 / 改写）
+  Chat->>Store: 按修订号原子落盘会话与候选分支
+  Chat-->>User: 更新消息流、卡片面板与可选配图
+```
 
 ## 功能一览
 
