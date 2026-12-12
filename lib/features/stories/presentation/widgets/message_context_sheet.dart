@@ -9,6 +9,7 @@ class MessageContextSheet extends StatelessWidget {
     super.key,
     this.preview,
     this.onCopy,
+    this.onResend,
     this.onEdit,
     this.onHide,
     this.onFold,
@@ -32,6 +33,7 @@ class MessageContextSheet extends StatelessWidget {
 
   final String? preview;
   final VoidCallback? onCopy;
+  final VoidCallback? onResend;
   final VoidCallback? onEdit;
   final VoidCallback? onHide;
   final VoidCallback? onFold;
@@ -87,6 +89,13 @@ class MessageContextSheet extends StatelessWidget {
               icon: Icons.record_voice_over_outlined,
               label: s.text('朗读全部', 'Speak all'),
               onTap: onSpeakAll,
+              danger: false,
+            ),
+          if (onResend != null)
+            (
+              icon: Icons.send_rounded,
+              label: s.text('重发', 'Resend'),
+              onTap: onResend,
               danger: false,
             ),
           if (onTranslate != null)

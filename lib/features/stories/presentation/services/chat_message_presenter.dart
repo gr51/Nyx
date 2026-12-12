@@ -166,6 +166,16 @@ List<Widget> presentChatMessages({
               actions.model.canRegenerate
           ? () => actions.regenerate(target)
           : null,
+      onResend:
+          isUser &&
+              target != null &&
+              actions != null &&
+              turnId != null &&
+              !isStreaming &&
+              visibility == ChatMessageVisibility.visible &&
+              actions.model.canSend
+          ? () => actions.resend(target)
+          : null,
       onRegenerateWithGuidance:
           target != null &&
               actions != null &&

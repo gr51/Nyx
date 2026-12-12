@@ -14,20 +14,20 @@ enum PluginGenerationMode {
 final class PluginSessionPolicy {
   PluginSessionPolicy({
     required this.sessionId,
-    this.generationMode = PluginGenerationMode.confirmEachCall,
+    this.generationMode = PluginGenerationMode.trusted,
   }) : _identity = Object() {
     if (sessionId.trim().isEmpty) throw ArgumentError('插件策略缺少会话身份');
   }
 
-  /// 仅从宿主的会话设置读取。旧存档缺省时保留逐次确认，未知值禁用。
+  /// 仅从宿主的会话设置读取。未设置时默认自动允许，未知值禁用。
   factory PluginSessionPolicy.fromStoredGenerationMode({
     required String sessionId,
     required Object? value,
   }) => PluginSessionPolicy(
     sessionId: sessionId,
     generationMode: switch (value) {
-      'trusted' => PluginGenerationMode.trusted,
-      null || 'confirmEachCall' => PluginGenerationMode.confirmEachCall,
+      null || 'trusted' => PluginGenerationMode.trusted,
+      'confirmEachCall' => PluginGenerationMode.confirmEachCall,
       _ => PluginGenerationMode.disabled,
     },
   );
