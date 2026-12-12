@@ -51,7 +51,6 @@ class ChatConversation extends StatefulWidget {
     this.bookmarkRequest = 0,
     this.onCloseBookmark,
     this.onCloseSearch,
-    this.onSearchJumpToMessage,
     this.onSearchQueryChanged,
     this.draftController,
     this.draftFocusNode,
@@ -77,7 +76,6 @@ class ChatConversation extends StatefulWidget {
   final int bookmarkRequest;
   final VoidCallback? onCloseBookmark;
   final VoidCallback? onCloseSearch;
-  final ValueChanged<ChatBookmark>? onSearchJumpToMessage;
   final ValueChanged<String>? onSearchQueryChanged;
   final List<Widget> messages;
   final Widget emptyState;

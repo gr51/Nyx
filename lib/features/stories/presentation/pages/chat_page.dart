@@ -1349,11 +1349,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
                 onCloseBookmark: _bookmarks?.closeNavigation,
                 onSearchQueryChanged: widget.onSearchQueryChanged,
-                onSearchJumpToMessage: (bookmark) {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  _bookmarks?.navigateToMessage(bookmark);
-                  setState(() => _searchOpen = false);
-                },
                 onCloseSearch: _closeSearch,
                 transcriptLoading: binding.loading,
                 wrapTranscript: (transcript, {required active}) {
