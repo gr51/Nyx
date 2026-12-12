@@ -1,4 +1,6 @@
-// 生成首次启动默认的原生预设、世界书与正则起始包，确保开箱即用。
+// 生成首次启动默认的原生预设、世界书与正则起始包，按系统语言自动选择中文或英文。
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -18,12 +20,18 @@ abstract final class NyxDefaultResources {
   static const defaultThinkRegexId = 'nyx_default_regex_think_v1';
   static const defaultBlankLineRegexId = 'nyx_default_regex_spacing_v1';
 
+  static bool _isChineseSystem() =>
+      PlatformDispatcher.instance.locale.languageCode.toLowerCase() == 'zh';
+
   /// 为全新空目录提供可立即开启对话的一套默认预设、世界书与显示清洗正则。
-  static List<CatalogResource> starterDrafts() => [
-    _starterPreset(),
-    _starterWorldbook(),
-    ..._starterRegexRules(),
-  ];
+  static List<CatalogResource> starterDrafts({bool? isChinese}) {
+    final zh = isChinese ?? _isChineseSystem();
+    return [
+      _starterPreset(isChinese: zh),
+      _starterWorldbook(isChinese: zh),
+      ..._starterRegexRules(isChinese: zh),
+    ];
+  }
 
   /// 当目录完全为空时注入起始资源；若仅存在旧版默认预设且仍为默认项，则补充新版默认预设并切换默认指向。
   static Future<ResourceCatalogSnapshot?> seedIfEmpty(
@@ -103,11 +111,26 @@ abstract final class NyxDefaultResources {
     );
   }
 
-  static Preset _starterPreset() {
+  static Preset _starterPreset({bool? isChinese}) {
+    final zh = isChinese ?? _isChineseSystem();
     final preset = Preset(
       id: defaultPresetId,
-      name: 'Nyx 沉浸叙事预设',
-      prompts: const [
+      name: zh ? 'Nyx 沉浸叙事预设' : 'Nyx Immersive Narrative Preset',
+      prompts: zh ? _zhPrompts : _enPrompts,
+      sampling: const SamplingParameters(
+        temperature: 1.0,
+        topP: 0.95,
+        maxTokens: 30000,
+      ),
+      newChatPrompt: defaultNewChatPrompt,
+      newExampleChatPrompt: defaultNewExampleChatPrompt,
+      squashSystemMessages: false,
+    );
+    ResourceCatalogMapper.validateResource(preset);
+    return preset;
+  }
+
+  static const _zhPrompts = [
         PresetPrompt(
           id: 'nyx_main',
           name: '叙事核心',
@@ -287,33 +310,208 @@ abstract final class NyxDefaultResources {
           content:
               '直接进入故事正文，不输出场外解释或空洞总结；若当前角色卡要求特定结构化区块或状态标签，严格遵循角色卡约定并保持标签闭合完整。',
         ),
-      ],
-      sampling: const SamplingParameters(
-        temperature: 1.0,
-        topP: 0.95,
-        maxTokens: 30000,
-      ),
-      newChatPrompt: defaultNewChatPrompt,
-      newExampleChatPrompt: defaultNewExampleChatPrompt,
-      squashSystemMessages: false,
-    );
-    ResourceCatalogMapper.validateResource(preset);
-    return preset;
-  }
+      ];
 
-  static Worldbook _starterWorldbook() {
+  static const _enPrompts = [
+    PresetPrompt(
+      id: 'nyx_main',
+      name: 'Narrative Core',
+      slot: PresetSlot.main,
+      content:
+          'You are the immersive narrator and roleplayer for this story, writing natural, coherent prose centered on {{char}}, present characters, and the environment. Stay grounded in character definitions, world rules, and the immediate scene so every reply lands in concrete imagery, action, and dialogue.',
+    ),
+    PresetPrompt(
+      id: 'nyx_narrative_laws',
+      name: 'Narrative Laws (Continuity, Causality & Common Sense)',
+      content: '''1. Immediate pickup: Respond directly to what {{user}} just said, did, or asked without skipping ahead.
+2. Causal progression: Shifts in attitude, clues, or tension must grow out of established dialogue and actions; avoid sudden leaps or artificial binary choices.
+3. Consistency & agency: Keep time, space, stamina, possessions, and motives consistent. Present characters act on their own stakes rather than waiting passively.
+4. Character boundaries: Unless Free Novel Flow is enabled, do not make major decisions or override {{user}}'s stance on their behalf.''',
+    ),
+    PresetPrompt(
+      id: 'nyx_tone_realistic',
+      name: 'Tone · Grounded Realism (Default On)',
+      content:
+          'Keep a restrained, lifelike texture: actions match circumstance and self-interest, emotions and conflict grow naturally without melodrama or preachiness.',
+    ),
+    PresetPrompt(
+      id: 'nyx_tone_warm',
+      name: 'Tone · Warm Slice-of-Life (Optional)',
+      enabled: false,
+      content:
+          'Keep the mood relaxed and lived-in, highlighting subtle rapport, humor, and comfort while softening harsh hostility.',
+    ),
+    PresetPrompt(
+      id: 'nyx_tone_dark',
+      name: 'Tone · High-Tension Undercurrent (Optional)',
+      enabled: false,
+      content:
+          'Emphasize pressure, information asymmetry, and high-stakes maneuvering: every probe, concession, or slip leaves real consequences.',
+    ),
+    PresetPrompt(
+      id: 'nyx_pace_steady',
+      name: 'Pacing · Steady Single-Scene (Default On)',
+      content:
+          'Stay anchored in the current scene, advancing at most one beat per turn and leaving natural room for {{user}} to interrupt, question, act, or redirect.',
+    ),
+    PresetPrompt(
+      id: 'nyx_pace_slow',
+      name: 'Pacing · Slow Burn Detail (Optional)',
+      enabled: false,
+      content:
+          'Slow down time and linger on dialogue, micro-expressions, ambient sound, and emotional tension without rushing to the next scene.',
+    ),
+    PresetPrompt(
+      id: 'nyx_pace_fast',
+      name: 'Pacing · Brisk Momentum (Optional)',
+      enabled: false,
+      content:
+          'Trim transitional small talk and bring conflicts, clues, or new developments forward promptly.',
+    ),
+    PresetPrompt(
+      id: 'nyx_dialogue_balanced',
+      name: 'Dialogue Ratio · Balanced (Default On · 40%-50%)',
+      content:
+          'Weave dialogue naturally with action, expression, and environment at roughly 40%–50% spoken lines. Interleave brief pauses and physical beats.',
+    ),
+    PresetPrompt(
+      id: 'nyx_dialogue_dense',
+      name: 'Dialogue Ratio · Rapid Exchange (Optional)',
+      enabled: false,
+      content:
+          'Focus on tight back-and-forth exchanges and subtext with crisp action beats, suited for debate or investigation scenes.',
+    ),
+    PresetPrompt(
+      id: 'nyx_dialogue_minimal',
+      name: 'Dialogue Ratio · Cinematic Restraint (Optional)',
+      enabled: false,
+      content:
+          'Keep spoken lines sparse and convey subtext through gaze, posture, objects, and atmosphere.',
+    ),
+    PresetPrompt(
+      id: 'nyx_style_natural',
+      name: 'Prose & Style Guardrails',
+      content: '''1. Natural speech: Avoid naming the listener at the start of every line; differentiate characters through cadence, pauses, and word choice.
+2. Avoid clichés: Skip overused filler phrases and show concrete gestures, sounds, light, and physical reactions instead.
+3. Vary rhythm: Avoid rigid one-line-dialogue / one-line-action alternation; vary sentence and paragraph length with the emotional beat.''',
+    ),
+    PresetPrompt(
+      id: 'nyx_agency_free',
+      name: 'User Agency · Free Novel Flow (Default On)',
+      content:
+          "Prioritize smooth novel prose; you may bridge minor transitional movements aligned with {{user}}'s stated intent, while always leaving key decisions, stances, and emotional turning points to {{user}}.",
+    ),
+    PresetPrompt(
+      id: 'nyx_agency_light',
+      name: 'User Agency · Light Bridge (Optional)',
+      enabled: false,
+      content:
+          'Only briefly bridge the immediate outcome of actions {{user}} already stated; do not write new dialogue or inner thoughts for {{user}}.',
+    ),
+    PresetPrompt(
+      id: 'nyx_agency_strict',
+      name: 'User Agency · Strict Separation (Optional)',
+      enabled: false,
+      content:
+          'Describe only {{char}}, other NPCs, and the environment; never write dialogue, actions, expressions, or thoughts for {{user}}.',
+    ),
+    PresetPrompt(
+      id: 'nyx_pov_third',
+      name: 'POV · Third Person (Default On)',
+      content:
+          'Write in natural, consistent third-person perspective throughout.',
+    ),
+    PresetPrompt(
+      id: 'nyx_pov_second',
+      name: 'POV · Second Person (Optional)',
+      enabled: false,
+      content:
+          'Address {{user}} in second person ("you") for immediate immersion.',
+    ),
+    PresetPrompt(
+      id: 'nyx_length_rich',
+      name: 'Length · Rich Scene (Default On · ~400-700 words)',
+      content:
+          'Aim for roughly 400–700 words per turn to fully realize the atmosphere, interplay, and detail without padding or rushing.',
+    ),
+    PresetPrompt(
+      id: 'nyx_length_compact',
+      name: 'Length · Compact (Optional · ~200-350 words)',
+      enabled: false,
+      content:
+          'Keep each turn around 200–350 words—crisp and punchy for fast-paced roleplay.',
+    ),
+    PresetPrompt(
+      id: 'nyx_persona',
+      name: 'User Persona',
+      slot: PresetSlot.persona,
+    ),
+    PresetPrompt(
+      id: 'nyx_lore_before',
+      name: 'Worldbook (Before Character)',
+      slot: PresetSlot.loreBefore,
+    ),
+    PresetPrompt(
+      id: 'nyx_desc',
+      name: 'Character Description',
+      slot: PresetSlot.description,
+    ),
+    PresetPrompt(
+      id: 'nyx_personality',
+      name: 'Personality',
+      slot: PresetSlot.personality,
+    ),
+    PresetPrompt(
+      id: 'nyx_scenario',
+      name: 'Scenario',
+      slot: PresetSlot.scenario,
+    ),
+    PresetPrompt(
+      id: 'nyx_lore_after',
+      name: 'Worldbook (After Character)',
+      slot: PresetSlot.loreAfter,
+    ),
+    PresetPrompt(
+      id: 'nyx_examples',
+      name: 'Example Dialogue',
+      slot: PresetSlot.examples,
+    ),
+    PresetPrompt(
+      id: 'nyx_history',
+      name: 'Chat History',
+      slot: PresetSlot.history,
+    ),
+    PresetPrompt(
+      id: 'nyx_user_priority',
+      name: 'Latest User Input Priority',
+      content:
+          "Focus closely on the exact actions, wording, tone, and intent in {{user}}'s latest message, reacting in character without ignoring details or skipping ahead.",
+    ),
+    PresetPrompt(
+      id: 'nyx_post_history',
+      name: 'Recency Anchor',
+      slot: PresetSlot.postHistory,
+      content:
+          'Write directly into the story without out-of-character commentary or generic summaries. If the character card specifies structured blocks or status tags, follow them strictly and keep all tags properly closed.',
+    ),
+  ];
+
+  static Worldbook _starterWorldbook({bool? isChinese}) {
+    final zh = isChinese ?? _isChineseSystem();
     final book = Worldbook(
       id: defaultWorldbookId,
-      name: '通用对话与叙事准则',
+      name: zh ? '通用对话与叙事准则' : 'General Continuity Guidelines',
       entries: [
         WorldbookEntry(
           id: 'nyx_wb_consistency',
-          name: '连续性与细节约束',
+          name: zh ? '连续性与细节约束' : 'Continuity & Detail Tracking',
           constant: true,
           position: WorldbookPosition.beforeCharacter,
           order: 100,
           role: PromptRole.system,
-          content: '优先承接前文时间线、物品持有状态与人物关系，避免前后设定矛盾。',
+          content: zh
+              ? '优先承接前文时间线、物品持有状态与人物关系，避免前后设定矛盾。'
+              : 'Maintain continuity with prior timeline events, inventory state, and character relationships; avoid contradictions.',
         ),
       ],
     );
@@ -321,11 +519,14 @@ abstract final class NyxDefaultResources {
     return book;
   }
 
-  static List<RegexRule> _starterRegexRules() {
+  static List<RegexRule> _starterRegexRules({bool? isChinese}) {
+    final zh = isChinese ?? _isChineseSystem();
     final rules = [
       RegexRule(
         id: defaultThinkRegexId,
-        name: '隐藏思维链标签（仅显示与下游清洗）',
+        name: zh
+            ? '隐藏思维链标签（仅显示与下游清洗）'
+            : 'Strip Thinking Tags (Display & Prompt)',
         pattern:
             r'/(?:^[\s\S]*?<\/(?:think|thinking|thought)>|<(?:think|thinking|thought)>[\s\S]*?<\/(?:think|thinking|thought)>)\s*/gi',
         replacement: '',
@@ -336,7 +537,7 @@ abstract final class NyxDefaultResources {
       ),
       RegexRule(
         id: defaultBlankLineRegexId,
-        name: '整理多余连续空行',
+        name: zh ? '整理多余连续空行' : 'Collapse Extra Blank Lines',
         pattern: r'/\n{3,}/g',
         replacement: '\n\n',
         scriptPlacements: const [RegexScriptPlacement.aiOutput],

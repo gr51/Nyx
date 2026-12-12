@@ -28,10 +28,10 @@ abstract class NyxStrings {
   ];
 
   static Locale resolveLocale(Locale? deviceLocale, Iterable<Locale> _) {
-    if (deviceLocale == null) return const Locale('zh', 'CN');
-    return deviceLocale.languageCode.toLowerCase() == 'en'
-        ? const Locale('en')
-        : const Locale('zh', 'CN');
+    if (deviceLocale == null) return const Locale('en');
+    return deviceLocale.languageCode.toLowerCase() == 'zh'
+        ? const Locale('zh', 'CN')
+        : const Locale('en');
   }
 
   static NyxStrings of(BuildContext context) =>
