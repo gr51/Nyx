@@ -33,7 +33,7 @@ Nyx 是一个使用 Flutter 编写的本地优先 Android 角色扮演客户端�
 ## 架构概览
 
 <div align="center">
-  <img src="assets/readme/architecture.svg" alt="Nyx Architecture" width="760" />
+  <img src="assets/readme/architecture.zh-CN.svg" alt="Nyx 架构概览" width="760" />
 </div>
 
 ## 主题与布局

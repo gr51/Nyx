@@ -3,6 +3,8 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/app_locale_controller.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -93,6 +95,7 @@ abstract final class NyxRoutes {
 
   static Map<String, WidgetBuilder> builders({
     required NyxAppearanceController appearance,
+    AppLocaleController? localeController,
     required VoidCallback onImport,
     required Future<SavedCharacter?> Function() onImportCharacter,
     required ValueChanged<CharacterCard> onSelectCharacter,
@@ -158,10 +161,18 @@ abstract final class NyxRoutes {
 
     return {
       settings: (context) => ListenableBuilder(
-        listenable: Listenable.merge([appearance, appearance.failure]),
+        listenable: Listenable.merge([
+          appearance,
+          appearance.failure,
+          ?localeController,
+        ]),
         builder: (context, child) => SettingsPage(
           themeMode: appearance.value.mode,
           onThemeModeChanged: appearance.setMode,
+          language: localeController?.value ?? defaultAppLanguage,
+          onLanguageChanged: localeController == null
+              ? null
+              : (lang) => localeController.setLanguage(lang),
           saveFailed: appearance.failure.value != null,
           onRetrySave: appearance.retrySave,
           onOpenBackup:

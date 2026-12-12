@@ -1,5 +1,6 @@
-// 提供独立设置页面，切换主题模式、沉浸模式、发送键、确认项与性能选项，并协调系统栏外观。
+// 提供独立设置页面，切换语言、主题模式、沉浸模式、发送键、确认项与性能选项，并协调系统栏外观。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
@@ -10,6 +11,8 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.language = defaultAppLanguage,
+    this.onLanguageChanged,
     this.saveFailed = false,
     this.onRetrySave,
     this.onOpenKernelDiagnosis,
@@ -36,6 +39,8 @@ class SettingsPage extends StatelessWidget {
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final AppLanguage language;
+  final ValueChanged<AppLanguage>? onLanguageChanged;
 
   /// 外观未能写入本机时才显示原因与重试入口，正常保存不提示。
   final bool saveFailed;
@@ -63,12 +68,74 @@ class SettingsPage extends StatelessWidget {
   final bool characterExpressions;
   final ValueChanged<bool>? onCharacterExpressionsChanged;
 
-  static String sendKeyLabel(ChatSendKey key) => switch (key) {
-    ChatSendKey.newline => '回车换行',
-    ChatSendKey.enter => '回车发送',
+  static String sendKeyLabel(ChatSendKey key, [NyxStrings? s]) => switch (key) {
+    ChatSendKey.newline => s?.settingsSendKeyNewline ?? '回车换行',
+    ChatSendKey.enter => s?.settingsSendKeyEnter ?? '回车发送',
   };
 
+  static String languageLabel(AppLanguage lang, NyxStrings s) => switch (lang) {
+    AppLanguage.system => s.settingsLanguageSystem,
+    AppLanguage.zh => '简体中文',
+    AppLanguage.en => 'English',
+  };
+
+  Future<void> _pickLanguage(BuildContext context) async {
+    final s = NyxStrings.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final picked = await showModalBottomSheet<AppLanguage>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    s.settingsLanguage,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ),
+              for (final option in [
+                (
+                  AppLanguage.system,
+                  s.settingsLanguageSystem,
+                  s.settingsLanguageSystemDesc,
+                ),
+                (AppLanguage.zh, '简体中文', 'Simplified Chinese'),
+                (AppLanguage.en, 'English', '英语'),
+              ])
+                ListTile(
+                  key: Key('settings-language-${option.$1.name}'),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  selected: language == option.$1,
+                  title: Text(option.$2),
+                  subtitle: Text(option.$3),
+                  trailing: language == option.$1
+                      ? Icon(NyxIcons.check, color: colors.primary)
+                      : null,
+                  onTap: () => Navigator.of(context).pop(option.$1),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != language) onLanguageChanged?.call(picked);
+  }
+
   Future<void> _pickSendKey(BuildContext context) async {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final picked = await showModalBottomSheet<ChatSendKey>(
@@ -86,12 +153,20 @@ class SettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
                 child: Semantics(
                   header: true,
-                  child: Text('发送键', style: theme.textTheme.titleSmall),
+                  child: Text(s.settingsSendKey, style: theme.textTheme.titleSmall),
                 ),
               ),
-              for (final option in const [
-                (ChatSendKey.newline, '回车换行', '点按发送按钮发送'),
-                (ChatSendKey.enter, '回车发送', '回车键直接发送消息'),
+              for (final option in [
+                (
+                  ChatSendKey.newline,
+                  s.settingsSendKeyNewline,
+                  s.settingsSendKeyNewlineDesc,
+                ),
+                (
+                  ChatSendKey.enter,
+                  s.settingsSendKeyEnter,
+                  s.settingsSendKeyEnterDesc,
+                ),
               ])
                 ListTile(
                   key: Key('settings-send-key-${option.$1.name}'),
@@ -123,6 +198,7 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final openTrash =
@@ -130,7 +206,7 @@ class SettingsPage extends StatelessWidget {
     final openCrashLogs = _registeredRoute(context, '/settings/crash-logs');
 
     return NyxPageScaffold(
-      title: '设置',
+      title: s.settingsTitle,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -140,17 +216,40 @@ class SettingsPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
-                if (onImmersiveModeChanged != null ||
+                if (onLanguageChanged != null ||
+                    onImmersiveModeChanged != null ||
                     onCharacterExpressionsChanged != null ||
                     onSendKeyChanged != null ||
                     onSmoothPriorityChanged != null ||
                     saveFailed) ...[
-                  const _SettingsSectionHeader(title: '交互与显示'),
+                  _SettingsSectionHeader(title: s.settingsAppearance),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (onLanguageChanged != null) ...[
+                          ListTile(
+                            key: const Key('settings-language'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
+                            leading: Icon(
+                              Icons.translate_rounded,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            title: Text(s.settingsLanguage),
+                            subtitle: Text(languageLabel(language, s)),
+                            trailing: const Icon(NyxIcons.chevronRight),
+                            onTap: () => _pickLanguage(context),
+                          ),
+                          if (onImmersiveModeChanged != null ||
+                              onCharacterExpressionsChanged != null ||
+                              onSendKeyChanged != null ||
+                              onSmoothPriorityChanged != null)
+                            const Divider(height: 1, indent: 52),
+                        ],
                         if (onImmersiveModeChanged != null)
                           SwitchListTile(
                             key: const Key('settings-immersive-mode'),
@@ -162,8 +261,8 @@ class SettingsPage extends StatelessWidget {
                               Icons.fullscreen_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('沉浸模式'),
-                            subtitle: const Text('聊天时隐藏顶部栏，轻点消息区或上滑显示'),
+                            title: Text(s.settingsImmersiveMode),
+                            subtitle: Text(s.settingsImmersiveModeDesc),
                             value: immersiveMode,
                             onChanged: onImmersiveModeChanged,
                           ),
@@ -181,8 +280,8 @@ class SettingsPage extends StatelessWidget {
                               Icons.face_retouching_natural_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('角色表情'),
-                            subtitle: const Text('舞台立绘随回复情绪切换'),
+                            title: Text(s.settingsCharacterExpressions),
+                            subtitle: Text(s.settingsCharacterExpressionsDesc),
                             value: characterExpressions,
                             onChanged: onCharacterExpressionsChanged,
                           ),
@@ -201,8 +300,8 @@ class SettingsPage extends StatelessWidget {
                               Icons.keyboard_return_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('发送键'),
-                            subtitle: Text(sendKeyLabel(sendKey)),
+                            title: Text(s.settingsSendKey),
+                            subtitle: Text(sendKeyLabel(sendKey, s)),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: () => _pickSendKey(context),
                           ),
@@ -222,8 +321,8 @@ class SettingsPage extends StatelessWidget {
                               Icons.speed_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('流畅优先'),
-                            subtitle: const Text('减少动画与模糊效果'),
+                            title: Text(s.settingsSmoothPriority),
+                            subtitle: Text(s.settingsSmoothPriorityDesc),
                             value: smoothPriority,
                             onChanged: onSmoothPriorityChanged,
                           ),
@@ -234,7 +333,7 @@ class SettingsPage extends StatelessWidget {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '显示设置未能保存',
+                                    s.settingsSaveFailed,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: colors.error,
                                     ),
@@ -242,7 +341,7 @@ class SettingsPage extends StatelessWidget {
                                 ),
                                 TextButton(
                                   onPressed: onRetrySave,
-                                  child: const Text('重试'),
+                                  child: Text(s.retry),
                                 ),
                               ],
                             ),
@@ -255,7 +354,7 @@ class SettingsPage extends StatelessWidget {
                     onConfirmBeforeRegenerateChanged != null ||
                     onConfirmBeforeDeleteChanged != null) ...[
                   const SizedBox(height: 20),
-                  const _SettingsSectionHeader(title: '操作确认'),
+                  _SettingsSectionHeader(title: s.settingsConfirmations),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -272,7 +371,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.send_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('发送前确认'),
+                            title: Text(s.settingsConfirmSend),
                             value: confirmBeforeSend,
                             onChanged: onConfirmBeforeSendChanged,
                           ),
@@ -291,7 +390,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.refresh_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('重新生成前确认'),
+                            title: Text(s.settingsConfirmRegenerate),
                             value: confirmBeforeRegenerate,
                             onChanged: onConfirmBeforeRegenerateChanged,
                           ),
@@ -309,7 +408,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.delete_outline_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('删除消息前确认'),
+                            title: Text(s.settingsConfirmDelete),
                             value: confirmBeforeDelete,
                             onChanged: onConfirmBeforeDeleteChanged,
                           ),
@@ -322,7 +421,7 @@ class SettingsPage extends StatelessWidget {
                     onOpenStorage != null ||
                     onOpenUsageStats != null) ...[
                   const SizedBox(height: 20),
-                  const _SettingsSectionHeader(title: '数据与存储'),
+                  _SettingsSectionHeader(title: s.settingsDataAndTools),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -338,7 +437,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.settings_backup_restore_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('备份与恢复'),
+                            title: Text(s.settingsBackup),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenBackup,
                           ),
@@ -355,8 +454,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.restore_from_trash_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('回收站'),
-                            subtitle: const Text('30 天内可恢复已删除项'),
+                            title: Text(s.settingsTrash),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: openTrash,
                           ),
@@ -374,7 +472,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.storage_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('存储管理'),
+                            title: Text(s.settingsStorage),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenStorage,
                           ),
@@ -394,7 +492,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.bar_chart_rounded,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('用量统计'),
+                            title: Text(s.settingsUsageStats),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenUsageStats,
                           ),
@@ -407,7 +505,6 @@ class SettingsPage extends StatelessWidget {
                     onOpenKernelDiagnosis != null ||
                     openCrashLogs != null) ...[
                   const SizedBox(height: 20),
-                  const _SettingsSectionHeader(title: '支持与诊断'),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -423,7 +520,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.explore_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('查看新手引导'),
+                            title: Text(s.settingsOnboarding),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenOnboarding,
                           ),
@@ -440,7 +537,7 @@ class SettingsPage extends StatelessWidget {
                               Icons.monitor_heart_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('内核诊断'),
+                            title: Text(s.settingsKernelDiagnosis),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenKernelDiagnosis,
                           ),

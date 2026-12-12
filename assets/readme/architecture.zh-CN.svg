@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C1212"/>
+      <stop offset="100%" stop-color="#111C1D"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1F6B66"/>
+      <stop offset="100%" stop-color="#63C2B8"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="920" height="340" rx="16" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="918.5" height="338.5" rx="15.25" fill="none" stroke="#233332" stroke-width="1.5"/>
+
+  <!-- 顶层：界面层 -->
+  <rect x="40" y="28" width="840" height="62" rx="12" fill="#141D1D" stroke="#233332" stroke-width="1.2"/>
+  <text x="64" y="54" fill="#63C2B8" font-size="12" font-weight="600" letter-spacing="1">FLUTTER ANDROID 界面层</text>
+  <text x="64" y="76" fill="#EDF4F3" font-size="15" font-weight="500">对话与舞台  ·  角色库与人设  ·  工坊资产  ·  会话图像</text>
+
+  <!-- 向下箭头 -->
+  <line x1="250" y1="90" x2="250" y2="118" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="245,114 255,114 250,122" fill="#63C2B8" fill-opacity="0.8"/>
+  <line x1="670" y1="90" x2="670" y2="118" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="665,114 675,114 670,122" fill="#63C2B8" fill-opacity="0.8"/>
+
+  <!-- 中左：核心引擎 -->
+  <rect x="40" y="124" width="405" height="96" rx="12" fill="#141D1D" stroke="#2A4442" stroke-width="1.2"/>
+  <text x="64" y="150" fill="#63C2B8" font-size="12" font-weight="600" letter-spacing="1">核心引擎</text>
+  <text x="64" y="176" fill="#EDF4F3" font-size="14">会话流 · 分支 · 剧情剧本</text>
+  <text x="64" y="199" fill="#849B98" font-size="13">预设 · 世界书 · 正则 · 长期记忆 · 会话生图</text>
+
+  <!-- 核心与插件双向桥 -->
+  <line x1="445" y1="172" x2="475" y2="172" stroke="url(#accent)" stroke-width="2"/>
+  <polygon points="449,167 449,177 441,172" fill="#63C2B8"/>
+  <polygon points="471,167 471,177 479,172" fill="#63C2B8"/>
+
+  <!-- 中右：插件与沙箱 -->
+  <rect x="475" y="124" width="405" height="96" rx="12" fill="#141D1D" stroke="#2A4442" stroke-width="1.2"/>
+  <text x="499" y="150" fill="#A9C8E8" font-size="12" font-weight="600" letter-spacing="1">插件 SDK 与沙箱</text>
+  <text x="499" y="176" fill="#EDF4F3" font-size="14">ESM 插件 · .nyxcard 运行时 · 状态栏与规则</text>
+  <text x="499" y="199" fill="#849B98" font-size="13">WebView / QuickJS 沙箱 · 会话级显式授权</text>
+
+  <!-- 向下箭头 -->
+  <line x1="250" y1="220" x2="250" y2="248" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="245,244 255,244 250,252" fill="#63C2B8" fill-opacity="0.8"/>
+  <line x1="670" y1="220" x2="670" y2="248" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="665,244 675,244 670,252" fill="#63C2B8" fill-opacity="0.8"/>
+
+  <!-- 底左：本地存储 -->
+  <rect x="40" y="254" width="405" height="58" rx="12" fill="#101818" stroke="#233332" stroke-width="1.2"/>
+  <text x="64" y="278" fill="#849B98" font-size="11" font-weight="600" letter-spacing="1">本地存储层</text>
+  <text x="64" y="298" fill="#EDF4F3" font-size="13.5">原子文件 · SQLite / Drift · Android Keystore</text>
+
+  <!-- 底右：模型与生图接口 -->
+  <rect x="475" y="254" width="405" height="58" rx="12" fill="#101818" stroke="#233332" stroke-width="1.2"/>
+  <text x="499" y="278" fill="#849B98" font-size="11" font-weight="600" letter-spacing="1">模型与生图接口</text>
+  <text x="499" y="298" fill="#EDF4F3" font-size="13.5">OpenAI 兼容 · Anthropic · Gemini</text>
+</svg>

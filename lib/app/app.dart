@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/app_locale_controller.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
@@ -97,7 +99,6 @@ import 'di/app_providers.dart';
 import 'di/app_shell_scope.dart';
 import 'routes.dart';
 import 'theme/app_theme.dart';
-import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
 
 class NyxApp extends StatefulWidget {
@@ -195,6 +196,7 @@ class NyxApp extends StatefulWidget {
 
 class _NyxAppState extends State<NyxApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _localeController = AppLocaleController();
   late final AppDependencies _dependencies;
   late final UsageStatsLifecycleAdapter? _usageStatsLifecycle;
   ChatGenerationRepository get _generation => _dependencies.generation;
@@ -709,8 +711,8 @@ class _NyxAppState extends State<NyxApp> {
   Widget _buildShell() {
     final shell = _shell;
     final dependencies = _dependencies;
-    return ValueListenableBuilder<NyxAppearance>(
-      valueListenable: shell.appearance,
+    return ListenableBuilder(
+      listenable: Listenable.merge([shell.appearance, _localeController]),
       child: _NyxHome(
         key: ValueKey(_shellEpoch),
         entranceReady: _entranceReady,
@@ -727,40 +729,47 @@ class _NyxAppState extends State<NyxApp> {
         personas: widget.personaRepository,
         personaAvatars: widget.personaAvatarRepository,
       ),
-      builder: (context, appearance, home) => MaterialApp(
-        navigatorKey: _navigatorKey,
-        builder: (context, child) {
-          final scoped = ChatPreferencesScope(
-            immersiveMode: shell.appearance.immersiveMode,
-            confirmations: shell.appearance.confirmations,
-            characterExpressions: shell.appearance.characterExpressions,
-            child: ChatSendKeyScope(
-              sendKey: shell.appearance.sendKey,
-              child: CustomStyleScope(
-                controller: shell.customStyle,
-                child: BackgroundImageScope(
-                  controller: shell.backgrounds,
-                  child: SpeechInputHost(
-                    child: child ?? const SizedBox.shrink(),
+      builder: (context, home) {
+        final appearance = shell.appearance.value;
+        return MaterialApp(
+          navigatorKey: _navigatorKey,
+          builder: (context, child) {
+            final scoped = ChatPreferencesScope(
+              immersiveMode: shell.appearance.immersiveMode,
+              confirmations: shell.appearance.confirmations,
+              characterExpressions: shell.appearance.characterExpressions,
+              child: ChatSendKeyScope(
+                sendKey: shell.appearance.sendKey,
+                child: CustomStyleScope(
+                  controller: shell.customStyle,
+                  child: BackgroundImageScope(
+                    controller: shell.backgrounds,
+                    child: SpeechInputHost(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-          return scoped;
-        },
-        title: 'Nyx',
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('zh', 'CN'),
-        supportedLocales: const [Locale('zh', 'CN')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: buildNyxTheme(shell.appearance.tokensFor(Brightness.light)),
-        darkTheme: buildNyxTheme(shell.appearance.tokensFor(Brightness.dark)),
-        themeMode: appearance.mode,
-        themeAnimationDuration: const Duration(milliseconds: 220),
-        themeAnimationCurve: Curves.easeOutCubic,
-        routes: NyxRoutes.builders(
-          appearance: shell.appearance,
+            );
+            return scoped;
+          },
+          title: 'Nyx',
+          debugShowCheckedModeBanner: false,
+          locale: _localeController.value.toLocale(),
+          supportedLocales: NyxStrings.supportedLocales,
+          localeResolutionCallback: NyxStrings.resolveLocale,
+          localizationsDelegates: const [
+            NyxStrings.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          theme: buildNyxTheme(shell.appearance.tokensFor(Brightness.light)),
+          darkTheme: buildNyxTheme(shell.appearance.tokensFor(Brightness.dark)),
+          themeMode: appearance.mode,
+          themeAnimationDuration: const Duration(milliseconds: 220),
+          themeAnimationCurve: Curves.easeOutCubic,
+          routes: NyxRoutes.builders(
+            appearance: shell.appearance,
+            localeController: _localeController,
           backupViewModel: dependencies.backupViewModel,
           onCloseBackup: _closeBackupPage,
           memoryRepository: dependencies.memory,
@@ -793,8 +802,9 @@ class _NyxAppState extends State<NyxApp> {
           onSelectCharacter: (character) =>
               _navigatorKey.currentState?.pop<CharacterCard>(character),
         ),
-        home: home,
-      ),
+          home: home,
+        );
+      },
     );
   }
 }
