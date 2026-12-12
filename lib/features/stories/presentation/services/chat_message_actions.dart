@@ -58,26 +58,22 @@ final class ChatMessageActions {
     }
   }
 
-  void resend(ChatMessageTarget target) {
+  void resend(ChatMessageTarget? target, String text) {
     if (!context.mounted) return;
-    if (!model.isMessageCurrent(target)) {
-      _messageChanged();
-      return;
-    }
-    final turn = target.turn;
-    if (turn == null) {
-      _messageChanged();
-      return;
-    }
-    if (model.turns.isNotEmpty &&
-        model.turns.last.id == turn.id &&
-        model.canRegenerate) {
-      if (!model.regenerateLast()) {
-        _messageChanged();
+    if (target != null && model.isMessageCurrent(target)) {
+      final turn = target.turn;
+      if (turn != null &&
+          model.turns.isNotEmpty &&
+          model.turns.last.id == turn.id &&
+          model.canRegenerate) {
+        if (!model.regenerateLast()) {
+          _messageChanged();
+        }
+        return;
       }
-      return;
     }
-    if (!model.send(turn.userText)) {
+    final payload = text.trim();
+    if (payload.isEmpty || !model.send(payload)) {
       _messageChanged();
     }
   }

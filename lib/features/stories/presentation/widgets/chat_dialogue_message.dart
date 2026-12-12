@@ -606,6 +606,7 @@ class ChatDialogueMessage extends StatelessWidget {
                 onDelete != null))
         ? _ReplyQuickBar(
             onRegenerate: isUser ? null : onRegenerate,
+            onResend: isUser ? onResend : null,
             onContinue: isUser ? null : onContinue,
             onCopy: onCopy,
             onMore: () => showContextSheet(context),
@@ -783,9 +784,9 @@ class ChatDialogueMessage extends StatelessWidget {
         child: interactiveContent,
       ),
     );
-    // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何；流畅优先时关闭逐条气泡毛玻璃以减轻 GPU 负担。
+    // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何；流畅优先或内嵌 WebView 卡片时关闭毛玻璃，避免每帧触发 SaveLayer 离屏渲染。
     final bubbleSurface =
-        !nyx.smoothPriority && nyx.bubbleBlur > 0 && customFill == null
+        !hasInlineCard && !nyx.smoothPriority && nyx.bubbleBlur > 0 && customFill == null
         ? ClipRRect(
             borderRadius: bubbleRadius,
             child: BackdropFilter(
@@ -945,12 +946,14 @@ class _MessageReplyPager extends StatelessWidget {
 class _ReplyQuickBar extends StatelessWidget {
   const _ReplyQuickBar({
     this.onRegenerate,
+    this.onResend,
     this.onContinue,
     this.onCopy,
     this.onMore,
   });
 
   final VoidCallback? onRegenerate;
+  final VoidCallback? onResend;
   final VoidCallback? onContinue;
   final VoidCallback? onCopy;
   final VoidCallback? onMore;
@@ -969,6 +972,13 @@ class _ReplyQuickBar extends StatelessWidget {
             icon: Icons.refresh_rounded,
             color: nyx.muted,
             onPressed: onRegenerate!,
+          ),
+        if (onResend != null)
+          _QuickIconAction(
+            tooltip: s.text('重发', 'Resend'),
+            icon: Icons.send_rounded,
+            color: nyx.muted,
+            onPressed: onResend!,
           ),
         if (onContinue != null)
           _QuickIconAction(
