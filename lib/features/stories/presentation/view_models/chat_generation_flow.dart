@@ -55,6 +55,13 @@ final class _ChatGenerationFlow {
       session.failure = null;
       model._changed(session);
     }
+    if (attempt.mayClearDraft &&
+        session.draftRevision == attempt.draftRevision) {
+      session.draft = '';
+      session.draftRevision++;
+      session.restoredTurnId = null;
+      attempt.restoreRevision = session.draftRevision;
+    }
     model._notify();
     final task = _loadAndGenerate(attempt, target);
     late final Future<void> tracked;

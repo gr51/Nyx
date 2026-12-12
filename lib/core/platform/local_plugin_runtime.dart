@@ -54,7 +54,7 @@ const _quickJsExcludedCapabilities = <String>{
 
 /// 尚未在 QuickJS-NG 无头垫片中提供的浏览器专属 DOM/Web API 用法。
 final _webViewOnlyGlobalsPattern = RegExp(
-  r'\b(?:DOMParser|CompressionStream|DecompressionStream|FileReader|XMLHttpRequest|WebSocket|'
+  r'\b(?:DOMParser|CompressionStream|FileReader|XMLHttpRequest|WebSocket|'
   r'Worker|SharedWorker|ServiceWorker|requestAnimationFrame|'
   r'cancelAnimationFrame|customElements|HTMLElement|SVGElement|ShadowRoot|'
   r'MutationObserver|ResizeObserver|IntersectionObserver|localStorage|'
