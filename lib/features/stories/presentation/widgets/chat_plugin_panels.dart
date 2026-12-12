@@ -1,5 +1,6 @@
 // 订阅会话执行管理器并挂载可选插件 surface，关闭面板不影响脚本执行或文档租约。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_session_routes.dart';
@@ -183,7 +184,11 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                   child: TextButton(
                     onPressed: widget.onOpenSettings,
                     child: Text(
-                      '${entries[index].name}未能载入，检查授权',
+                      NyxStrings.tr(
+                        context,
+                        '${entries[index].name}未能载入，检查授权',
+                        'Could not load ${entries[index].name}. Check permissions',
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

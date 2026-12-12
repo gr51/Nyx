@@ -123,7 +123,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         }
         val types = rawTypes.filterIsInstance<String>().distinct()
         val request = PendingSave(null, result, documentPicking = true, documentLimit = limit, scope = scope)
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             type = if (types.size == 1) types.single() else "*/*"
@@ -136,15 +136,22 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         request.checkActive()
         var name: String? = null
         val projection = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        resolver.query(uri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
-                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex) &&
-                    cursor.getLong(sizeIndex) > minOf(request.documentLimit ?: Int.MAX_VALUE.toLong(),
-                        Int.MAX_VALUE.toLong())) throw BackupTooLarge()
+        runCatching {
+            resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
+                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex) &&
+                        cursor.getLong(sizeIndex) > minOf(request.documentLimit ?: Int.MAX_VALUE.toLong(),
+                            Int.MAX_VALUE.toLong())) throw BackupTooLarge()
+                }
             }
+        }.onFailure { error ->
+            if (error is BackupTooLarge) throw error
+        }
+        if (name.isNullOrBlank()) {
+            name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
         }
         val documentName = name
         if (documentName == null || !validName(documentName)) throw IOException("Invalid document name")
@@ -194,7 +201,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
             return
         }
         val request = PendingSave(null, result, file, picking, fileLimit = limit, scope = scope)
-        val intent = Intent(if (picking) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+        val intent = Intent(if (picking) Intent.ACTION_GET_CONTENT else Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             type = if (picking) "*/*" else mimeType

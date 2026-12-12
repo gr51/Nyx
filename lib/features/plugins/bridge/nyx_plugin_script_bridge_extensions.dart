@@ -270,10 +270,12 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           id,
           _scriptProtocols(args),
           (request, data) {
-            debugPrint(
+            if (kDebugMode) {
+              debugPrint(
               'NyxImportTrace card callback callbackId=$callbackId '
               'phase=${data['phase']}',
             );
+            }
             return _callback(
               callbackId,
               data,
@@ -295,11 +297,13 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           _scriptProtocols(args),
           (request, arguments) {
             final staticDocument = arguments['phase'] == 'staticDocument';
-            debugPrint(
+            if (kDebugMode) {
+              debugPrint(
               'NyxImportTrace sandbox callback callbackId=$callbackId '
               'phase=${arguments['phase']} '
               'method=${((arguments['message'] as Map?)?['params'] as Map?)?['message']?['method']}',
             );
+            }
             return _callback(
               callbackId,
               {
@@ -359,10 +363,12 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
       if (callback != null) _callbacks.remove(callback);
       rethrow;
     }
-    debugPrint(
+    if (kDebugMode) {
+      debugPrint(
       'NyxImportTrace registration bridge=${identityHashCode(this)} key=$key '
       'callback=$callback',
     );
+    }
     _releaseRegistration(key);
     _registrations[key] = [?callback];
     final registrationId = ++_sequence;
@@ -622,11 +628,13 @@ final class _ScriptImporter implements NyxImporter {
 
   @override
   Future<NyxImportResult?> tryImport(String fileName, List<int> bytes) async {
-    debugPrint('NyxImportTrace callback $pluginId/$id input=${bytes.length}');
+    if (kDebugMode) debugPrint('NyxImportTrace callback $pluginId/$id input=${bytes.length}');
     final result = await callback({'fileName': fileName, 'bytes': bytes});
-    debugPrint(
+    if (kDebugMode) {
+      debugPrint(
       'NyxImportTrace callback $pluginId/$id result=${result?.runtimeType}',
     );
+    }
     if (result == null) return null;
     final fields = _map(result);
     final catalog = fields['catalog'];

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/storage_stats/domain/models/storage_usage.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
@@ -44,7 +45,11 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '扫描本机存储失败，请重试。';
+        _error = NyxStrings.tr(
+          context,
+          '扫描本机存储失败，请重试。',
+          'Failed to scan local storage. Please retry.',
+        );
       });
     }
   }
@@ -61,7 +66,13 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
       await _scan();
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '清理缓存失败，请重试。');
+      setState(
+        () => _error = NyxStrings.tr(
+          context,
+          '清理缓存失败，请重试。',
+          'Failed to clear cache. Please retry.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -76,16 +87,31 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
-  String _label(StorageCategory category) => switch (category) {
-    StorageCategory.sessions => '对话、记忆与变量',
-    StorageCategory.charactersAndAvatars => '角色、人设与立绘',
-    StorageCategory.resourceCatalog => '世界书、预设与正则',
-    StorageCategory.appearanceBackgrounds => '背景与外观素材',
-    StorageCategory.plugins => '插件与状态',
-    StorageCategory.trash => '回收站',
-    StorageCategory.temporaryCache => '临时缓存',
-    StorageCategory.database => '表格、规则与角色卡数据',
-    StorageCategory.applicationState => '本机设置与用量记录',
+  String _label(NyxStrings s, StorageCategory category) => switch (category) {
+    StorageCategory.sessions => s.text('对话、记忆与变量', 'Chats, Memory & Variables'),
+    StorageCategory.charactersAndAvatars => s.text(
+      '角色、人设与立绘',
+      'Characters, Personas & Portraits',
+    ),
+    StorageCategory.resourceCatalog => s.text(
+      '世界书、预设与正则',
+      'Worldbooks, Presets & Regex',
+    ),
+    StorageCategory.appearanceBackgrounds => s.text(
+      '背景与外观素材',
+      'Backgrounds & Theme Assets',
+    ),
+    StorageCategory.plugins => s.text('插件与状态', 'Plugins & State'),
+    StorageCategory.trash => s.settingsTrash,
+    StorageCategory.temporaryCache => s.text('临时缓存', 'Temporary Cache'),
+    StorageCategory.database => s.text(
+      '表格、规则与角色卡数据',
+      'Tables, Rules & Card Data',
+    ),
+    StorageCategory.applicationState => s.text(
+      '本机设置与用量记录',
+      'Local Settings & Usage Logs',
+    ),
   };
 
   IconData _icon(StorageCategory category) => switch (category) {
@@ -102,14 +128,15 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final snapshot = _snapshot;
     return NyxPageScaffold(
-      title: '存储管理',
+      title: s.settingsStorage,
       actions: [
         IconButton(
-          tooltip: '重新扫描',
+          tooltip: s.text('重新扫描', 'Rescan'),
           onPressed: _loading || _clearing ? null : _scan,
           icon: const Icon(Icons.refresh_rounded),
         ),
@@ -123,10 +150,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                   NyxNoticeBanner(
                     message: _error!,
                     actions: [
-                      TextButton(
-                        onPressed: _scan,
-                        child: const Text('重试'),
-                      ),
+                      TextButton(onPressed: _scan, child: Text(s.retry)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -141,7 +165,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '本机总占用',
+                                s.text('本机总占用', 'Total Local Storage'),
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: colors.onSurfaceVariant,
                                 ),
@@ -166,7 +190,11 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                               Icons.cleaning_services_outlined,
                               size: 18,
                             ),
-                            label: Text(_clearing ? '清理中…' : '清理缓存'),
+                            label: Text(
+                              _clearing
+                                  ? s.text('清理中…', 'Clearing…')
+                                  : s.text('清理缓存', 'Clear Cache'),
+                            ),
                           );
                           final stacked =
                               constraints.maxWidth < 280 ||
@@ -206,7 +234,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                             if (index > 0) const Divider(height: 1),
                             _CategoryUsageRow(
                               icon: _icon(category),
-                              label: _label(category),
+                              label: _label(s, category),
                               usage: snapshot.forCategory(category),
                               totalBytes: snapshot.totalBytes,
                               formatBytes: _formatBytes,
@@ -218,7 +246,10 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '仅清理临时缓存，保留对话、表格、规则、角色卡与创作资产。',
+                    s.text(
+                      '仅清理临时缓存，保留对话、表格、规则、角色卡与创作资产。',
+                      'Clears temporary cache only. Keeps chats, tables, rules, characters, and creative assets.',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

@@ -1,6 +1,7 @@
 // 展示路由成员与手动选用状态，将按钮排序收进菜单并保留拖动替代。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class ModelRoutingMemberTile extends StatelessWidget {
   const ModelRoutingMemberTile({
@@ -35,6 +36,7 @@ class ModelRoutingMemberTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final tokens = context.nyx;
+    final s = NyxStrings.of(context);
     return Card(
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -49,7 +51,9 @@ class ModelRoutingMemberTile extends StatelessWidget {
             ? Icon(
                 selected ? Icons.radio_button_checked : Icons.radio_button_off,
                 color: selected ? colors.primary : colors.onSurfaceVariant,
-                semanticLabel: selected ? '手动使用' : '未选用',
+                semanticLabel: selected
+                    ? s.text('手动使用', 'Selected')
+                    : s.text('未选用', 'Not selected'),
               )
             : Container(
                 width: 28,
@@ -77,7 +81,7 @@ class ModelRoutingMemberTile extends StatelessWidget {
               ReorderableDragStartListener(
                 index: index,
                 child: Tooltip(
-                  message: '拖动排序',
+                  message: s.text('拖动排序', 'Drag to reorder'),
                   child: Padding(
                     padding: const EdgeInsets.all(10),
                     child: Icon(
@@ -88,7 +92,7 @@ class ModelRoutingMemberTile extends StatelessWidget {
                 ),
               ),
             PopupMenuButton<String>(
-              tooltip: '成员操作',
+              tooltip: s.text('成员操作', 'Member actions'),
               enabled: !saving,
               popUpAnimationStyle: AnimationStyle.noAnimation,
               onSelected: (action) {
@@ -105,16 +109,19 @@ class ModelRoutingMemberTile extends StatelessWidget {
                 PopupMenuItem(
                   value: 'up',
                   enabled: onMoveUp != null,
-                  child: const Text('上移'),
+                  child: Text(s.text('上移', 'Move up')),
                 ),
                 PopupMenuItem(
                   value: 'down',
                   enabled: onMoveDown != null,
-                  child: const Text('下移'),
+                  child: Text(s.text('下移', 'Move down')),
                 ),
                 PopupMenuItem(
                   value: 'remove',
-                  child: Text('移除成员', style: TextStyle(color: colors.error)),
+                  child: Text(
+                    s.text('移除成员', 'Remove member'),
+                    style: TextStyle(color: colors.error),
+                  ),
                 ),
               ],
             ),

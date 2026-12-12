@@ -1,5 +1,6 @@
 // 复用上下文窗口输入供工坊保存预算，并保留旧记忆页的本地预览控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/context_token_field.dart';
 
 /// Slider bounds mirror the prototype's 2,048–32,768 token range.
@@ -26,11 +27,12 @@ class ContextBudgetSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     if (controller case final input?) {
       return ContextTokenField(
         controller: input,
         maxTokens: maxTokens,
-        emptyHint: '留空不限制',
+        emptyHint: s.text('留空不限制', 'Leave empty for no limit'),
         enabled: enabled,
       );
     }
@@ -49,7 +51,9 @@ class ContextBudgetSection extends StatelessWidget {
               header: true,
               child: Row(
                 children: [
-                  const Expanded(child: Text('短期上下文窗口')),
+                  Expanded(
+                    child: Text(s.text('短期上下文窗口', 'Short-term context window')),
+                  ),
                   Text(
                     '$value tok',
                     style: theme.textTheme.labelMedium?.copyWith(
@@ -68,7 +72,10 @@ class ContextBudgetSection extends StatelessWidget {
               onChanged: onChanged == null ? null : (value) => onChanged!(value.round()),
             ),
             Text(
-              '仅预览预算数值，不读取对话或改变实际上下文。',
+              s.text(
+                '仅预览预算数值，不读取对话或改变实际上下文。',
+                'Preview budget only; does not read chats or alter actual context.',
+              ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

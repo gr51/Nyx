@@ -1,5 +1,6 @@
 // 展示显式触发的请求文本估算，失效立即清除，只有点击复制才写剪贴板。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/plain_text_clipboard.dart';
 
 import '../../domain/models/chat_prompt_preview.dart';
@@ -91,6 +92,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return SafeArea(
@@ -107,7 +109,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        '当前提示词预览',
+                        s.text('当前提示词预览', 'Prompt preview'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium,
@@ -115,7 +117,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭预览',
+                    tooltip: s.text('关闭预览', 'Close preview'),
                     onPressed: () => Navigator.pop(context),
                     constraints: const BoxConstraints.tightFor(
                       width: 48,
@@ -132,7 +134,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                 padding: const EdgeInsets.all(20),
                 children: [
                   Text(
-                    '只读估算，未发送，不影响当前草稿与会话状态。',
+                    s.text(
+                      '只读估算，未发送，不影响当前草稿与会话状态。',
+                      'Read-only estimate. Nothing is sent or changed.',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -140,7 +145,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                   const SizedBox(height: 12),
                   if (_stale)
                     Text(
-                      '会话、草稿或资源已变化，请重新打开预览。',
+                      s.text(
+                        '会话、草稿或资源已变化，请重新打开预览。',
+                        'Session, draft, or resources changed. Reopen preview.',
+                      ),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -152,7 +160,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                     )
                   else if (_failed)
                     Text(
-                      '无法装配预览，请检查会话资源后重新打开。',
+                      s.text(
+                        '无法装配预览，请检查会话资源后重新打开。',
+                        'Could not assemble preview. Check session resources and try again.',
+                      ),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.error,
                       ),
@@ -160,7 +171,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                   else if (_preview case final preview?) ...[
                     if (preview.isRetry)
                       Text(
-                        '沿用原回合固定的资源修订。',
+                        s.text(
+                          '沿用原回合固定的资源修订。',
+                          'Uses the resource revision pinned to the original turn.',
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -170,10 +184,15 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           preview.contextTokens != null
-                              ? '词元：≈$tokens / ${preview.contextTokens}'
-                                    '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
-                                    '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
-                              : '词元：≈$tokens',
+                              ? s.text(
+                                  '词元：≈$tokens / ${preview.contextTokens}'
+                                      '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
+                                      '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}',
+                                  'Tokens: ~$tokens / ${preview.contextTokens}'
+                                      '${preview.droppedHistoryMessages > 0 ? ' · trimmed ${preview.droppedHistoryMessages} history' : ''}'
+                                      '${preview.droppedExampleBlocks > 0 ? ' · trimmed ${preview.droppedExampleBlocks} examples' : ''}',
+                                )
+                              : s.text('词元：≈$tokens', 'Tokens: ~$tokens'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: preview.budgetExceeded
                                 ? colors.error
@@ -186,7 +205,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '正文词元：$content',
+                          s.text('正文词元：$content', 'Content tokens: $content'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -196,7 +215,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '提示词与当前消息超出请求预算，请精简设定或消息。',
+                          s.text(
+                            '提示词与当前消息超出请求预算，请精简设定或消息。',
+                            'Prompt and message exceed request budget. Shorten settings or message.',
+                          ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.error,
                           ),
@@ -206,7 +228,10 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '内容较长，仅显示部分；复制也仅包含已显示文本。',
+                          s.text(
+                            '内容较长，仅显示部分；复制也仅包含已显示文本。',
+                            'Content truncated; copying includes only displayed text.',
+                          ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -229,7 +254,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 child: Text(
-                  '复制失败，请重试。',
+                  s.text('复制失败，请重试。', 'Copy failed. Please try again.'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.error,
                   ),
@@ -244,7 +269,9 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                   onPressed: _preview == null || _stale ? null : _copy,
                   icon: const Icon(Icons.copy_rounded),
                   label: Text(
-                    _preview?.omitted == true ? '复制已显示请求文本' : '复制请求文本',
+                    _preview?.omitted == true
+                        ? s.text('复制已显示请求文本', 'Copy shown request text')
+                        : s.text('复制请求文本', 'Copy request text'),
                   ),
                 ),
               ),

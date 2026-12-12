@@ -1,5 +1,6 @@
 // 确认移除角色及其关联会话和插件状态，并提供角色移除失败重试。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import '../view_models/library_view_model.dart';
 
 class CharacterRemovalDialog extends StatelessWidget {
@@ -9,37 +10,59 @@ class CharacterRemovalDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: viewModel,
-    builder: (context, _) => PopScope(
-      canPop: !viewModel.removing,
-      child: AlertDialog(
-        title: Text('移除「$name」？'), scrollable: true,
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('将移除角色，并删除该角色的会话、聊天记录及插件会话状态。'),
-          if (viewModel.removalFailed)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  '无法移除，请重试。',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+    builder: (context, _) {
+      final s = NyxStrings.of(context);
+      return PopScope(
+        canPop: !viewModel.removing,
+        child: AlertDialog(
+          title: Text(s.text('移除「$name」？', 'Remove "$name"?')),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.text(
+                  '将移除角色，并删除该角色的会话、聊天记录及插件会话状态。',
+                  'This removes the character and deletes its sessions, chat history, and plugin session state.',
                 ),
               ),
-            ),
-        ]),
-        actions: [
-          TextButton(onPressed: viewModel.removing ? null : () => Navigator.of(context).pop(), child: const Text('取消')),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: viewModel.removing ? null : () async {
-              if (await viewModel.confirmRemoval() && context.mounted) Navigator.of(context).pop();
-            },
-            child: Text(viewModel.removalFailed ? '重试' : '移除'),
+              if (viewModel.removalFailed)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      s.text('无法移除，请重试。', 'Could not remove. Please retry.'),
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ],
-      ),
-    ),
+          actions: [
+            TextButton(
+              onPressed: viewModel.removing ? null : () => Navigator.of(context).pop(),
+              child: Text(s.cancel),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: viewModel.removing
+                  ? null
+                  : () async {
+                      if (await viewModel.confirmRemoval() && context.mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+              child: Text(
+                viewModel.removalFailed ? s.retry : s.text('移除', 'Remove'),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }

@@ -1,6 +1,7 @@
 // 在更多资源或会话列表提供显式聊天文件交换入口及简短失败反馈。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -32,6 +33,7 @@ class ChatTransferActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -44,7 +46,7 @@ class ChatTransferActions extends StatelessWidget {
         onImportCardState != null ||
         pluginExports.isNotEmpty;
     final menuButton = PopupMenuButton<String>(
-      tooltip: '聊天文件',
+      tooltip: s.text('聊天文件', 'Chat files'),
       enabled: enabled,
       borderRadius: BorderRadius.circular(12),
       position: PopupMenuPosition.under,
@@ -63,29 +65,32 @@ class ChatTransferActions extends StatelessWidget {
         PopupMenuItem(
           value: 'import',
           enabled: onImport != null,
-          child: const Text('导入聊天记录'),
+          child: Text(s.text('导入聊天记录', 'Import chat')),
         ),
         if (onExportJsonl != null)
-          const PopupMenuItem(value: 'export', child: Text('导出 Nyx 聊天')),
+          PopupMenuItem(
+            value: 'export',
+            child: Text(s.text('导出 Nyx 聊天', 'Export Nyx chat')),
+          ),
         PopupMenuItem(
           value: 'txt',
           enabled: onExportText != null,
-          child: const Text('导出原文 TXT'),
+          child: Text(s.text('导出原文 TXT', 'Export TXT')),
         ),
         PopupMenuItem(
           value: 'md',
           enabled: onExportMarkdown != null,
-          child: const Text('导出原文 Markdown'),
+          child: Text(s.text('导出原文 Markdown', 'Export Markdown')),
         ),
         if (onExportCardState != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'card_state_export',
-            child: Text('导出卡状态 JSON'),
+            child: Text(s.text('导出卡状态 JSON', 'Export card state JSON')),
           ),
         if (onImportCardState != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'card_state_import',
-            child: Text('导入卡状态 JSON'),
+            child: Text(s.text('导入卡状态 JSON', 'Import card state JSON')),
           ),
         for (final (index, item) in pluginExports.indexed)
           PopupMenuItem(value: 'plugin:$index', child: Text(item.label)),
@@ -109,7 +114,7 @@ class ChatTransferActions extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '聊天文件',
+                            s.text('聊天文件', 'Chat files'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
@@ -117,7 +122,7 @@ class ChatTransferActions extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '导入或导出对话记录',
+                            s.text('导入或导出对话记录', 'Import or export chat logs'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -155,7 +160,7 @@ class ChatTransferActions extends StatelessWidget {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        '聊天文件',
+                        s.text('聊天文件', 'Chat files'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge?.copyWith(
@@ -207,21 +212,29 @@ class ChatTransferActions extends StatelessWidget {
 Future<bool> confirmReadableExport(BuildContext context) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('导出对话原文'),
-        scrollable: true,
-        content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('导出对话原文', 'Export transcript')),
+          scrollable: true,
+          content: Text(
+            s.text(
+              '导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。',
+              'Exports visible and folded messages. Excludes hidden/deleted messages, drafts, and prompt settings.',
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('导出'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.text('导出', 'Export')),
+            ),
+          ],
+        );
+      },
     ) ??
     false;
 
@@ -232,30 +245,33 @@ Future<void> showCardStateExportDialog(
 ) async {
   await showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('导出卡状态 JSON'),
-      scrollable: true,
-      content: SizedBox(
-        width: 440,
-        child: SelectableText(
-          jsonText,
-          style: Theme.of(context).textTheme.bodySmall,
+    builder: (context) {
+      final s = NyxStrings.of(context);
+      return AlertDialog(
+        title: Text(s.text('导出卡状态 JSON', 'Export card state JSON')),
+        scrollable: true,
+        content: SizedBox(
+          width: 440,
+          child: SelectableText(
+            jsonText,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        ),
-        FilledButton(
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: jsonText));
-            if (context.mounted) Navigator.pop(context);
-          },
-          child: const Text('复制 JSON'),
-        ),
-      ],
-    ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(s.close),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: jsonText));
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: Text(s.text('复制 JSON', 'Copy JSON')),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -271,73 +287,85 @@ Future<void> showCardStateImportDialog(
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('导入卡状态 JSON'),
-          scrollable: true,
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: controller,
-                  maxLines: 8,
-                  decoration: const InputDecoration(
-                    hintText: '粘贴 format="nyx_card_state" 的 JSON 快照',
-                    border: OutlineInputBorder(),
+        builder: (context, setState) {
+          final s = NyxStrings.of(context);
+          return AlertDialog(
+            title: Text(s.text('导入卡状态 JSON', 'Import card state JSON')),
+            scrollable: true,
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    maxLines: 8,
+                    decoration: InputDecoration(
+                      hintText: s.text(
+                        '粘贴 format="nyx_card_state" 的 JSON 快照',
+                        'Paste a JSON snapshot with format="nyx_card_state"',
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: NyxStatusBanner(compact: true, message: error!),
-                  ),
-              ],
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: NyxStatusBanner(compact: true, message: error!),
+                    ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      setState(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        final applied = await onImport(controller.text);
-                        if (!context.mounted) return;
-                        if (applied) {
-                          Navigator.pop(context);
-                          return;
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(context),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setState(() {
+                          busy = true;
+                          error = null;
+                        });
+                        try {
+                          final applied = await onImport(controller.text);
+                          if (!context.mounted) return;
+                          if (applied) {
+                            Navigator.pop(context);
+                            return;
+                          }
+                          setState(() {
+                            busy = false;
+                            error = s.text(
+                              '会话已变化或当前不可编辑，请重试。',
+                              'Session changed or cannot be edited. Please try again.',
+                            );
+                          });
+                        } on FormatException catch (failure) {
+                          if (!context.mounted) return;
+                          setState(() {
+                            busy = false;
+                            error = failure.message;
+                          });
+                        } catch (_) {
+                          if (!context.mounted) return;
+                          setState(() {
+                            busy = false;
+                            error = s.text(
+                              '无法解析卡状态 JSON，请检查格式。',
+                              'Could not parse card state JSON. Check the format.',
+                            );
+                          });
                         }
-                        setState(() {
-                          busy = false;
-                          error = '会话已变化或当前不可编辑，请重试。';
-                        });
-                      } on FormatException catch (failure) {
-                        if (!context.mounted) return;
-                        setState(() {
-                          busy = false;
-                          error = failure.message;
-                        });
-                      } catch (_) {
-                        if (!context.mounted) return;
-                        setState(() {
-                          busy = false;
-                          error = '无法解析卡状态 JSON，请检查格式。';
-                        });
-                      }
-                    },
-              child: const Text('导入'),
-            ),
-          ],
-        ),
+                      },
+                child: Text(s.importLabel),
+              ),
+            ],
+          );
+        },
       ),
     );
   } finally {

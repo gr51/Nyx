@@ -1,5 +1,6 @@
 // 统一提供无缺口表单外部标签、聚焦光晕搜索栏、语义提示横幅与空态卡片，避免各功能页重复样式。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
@@ -51,7 +52,7 @@ class NyxSearchCapsule extends StatefulWidget {
     this.hasQuery,
     this.enabled = true,
     this.compact = false,
-    this.clearTooltip = '清空搜索',
+    this.clearTooltip,
   });
 
   final Key? fieldKey;
@@ -64,7 +65,7 @@ class NyxSearchCapsule extends StatefulWidget {
   final bool? hasQuery;
   final bool enabled;
   final bool compact;
-  final String clearTooltip;
+  final String? clearTooltip;
 
   @override
   State<NyxSearchCapsule> createState() => _NyxSearchCapsuleState();
@@ -169,7 +170,8 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
             ),
             suffixIcon: hasText && widget.enabled
                 ? IconButton(
-                    tooltip: widget.clearTooltip,
+                    tooltip: widget.clearTooltip ??
+                        NyxStrings.tr(context, '清空搜索', 'Clear search'),
                     padding: EdgeInsets.zero,
                     visualDensity: VisualDensity.compact,
                     onPressed: _handleClear,

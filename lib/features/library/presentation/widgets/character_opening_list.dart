@@ -1,6 +1,7 @@
 // 以单选列表展示默认与备选开场白，供角色详情页挑选新对话的开局，支持逐条展开全文。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/services/character_macros.dart';
@@ -21,6 +22,7 @@ class CharacterOpeningList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -28,12 +30,17 @@ class CharacterOpeningList extends StatelessWidget {
       children: [
         Semantics(
           header: true,
-          child: Text('开场白', style: theme.textTheme.titleSmall),
+          child: Text(
+            s.text('开场白', 'Greetings'),
+            style: theme.textTheme.titleSmall,
+          ),
         ),
         for (var i = 0; i < openings.length; i++)
           _OpeningTile(
             key: ValueKey(i),
-            label: i == 0 ? '默认' : '备选 $i',
+            label: i == 0
+                ? s.text('默认', 'Default')
+                : s.text('备选 $i', 'Alternate $i'),
             text: previewCharacterText(card, openings[i]).trim(),
             selected: i == selected,
             onTap: () => onSelect(i),
@@ -66,11 +73,14 @@ class _OpeningTileState extends State<_OpeningTile> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
     final selected = widget.selected;
-    final text = widget.text.isEmpty ? '（空白开场白）' : widget.text;
+    final text = widget.text.isEmpty
+        ? s.text('（空白开场白）', '(Empty greeting)')
+        : widget.text;
     return Material(
       color: selected ? colors.secondaryContainer : colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -85,7 +95,7 @@ class _OpeningTileState extends State<_OpeningTile> {
         selected: selected,
         inMutuallyExclusiveGroup: true,
         button: true,
-        label: '${widget.label}开场白',
+        label: s.text('${widget.label}开场白', '${widget.label} greeting'),
         child: InkWell(
           onTap: widget.onTap,
           child: Padding(
@@ -130,8 +140,8 @@ class _OpeningTileState extends State<_OpeningTile> {
                 ),
                 IconButton(
                   tooltip: _expanded
-                      ? '收起${widget.label}开场白'
-                      : '展开${widget.label}开场白',
+                      ? s.text('收起${widget.label}开场白', 'Collapse ${widget.label} greeting')
+                      : s.text('展开${widget.label}开场白', 'Expand ${widget.label} greeting'),
                   onPressed: () => setState(() => _expanded = !_expanded),
                   icon: Icon(
                     _expanded

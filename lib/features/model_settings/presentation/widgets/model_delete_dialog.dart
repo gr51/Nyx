@@ -1,6 +1,7 @@
 // 在删除前展示路由引用，并要求显式清除或替换受影响的当前目标。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_routing_group.dart';
@@ -18,8 +19,9 @@ Future<String?> showModelReferences(
   builder: (context) {
     final theme = Theme.of(context);
     final tokens = context.nyx;
+    final s = NyxStrings.of(context);
     return AlertDialog(
-      title: const Text('先移除路由引用'),
+      title: Text(s.text('先移除路由引用', 'Remove route references first')),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400, maxHeight: 320),
         child: Column(
@@ -27,7 +29,10 @@ Future<String?> showModelReferences(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '以下路由组正引用此项，点击前往移除：',
+              s.text(
+                '以下路由组正引用此项，点击前往移除：',
+                'Referenced by these routing groups. Tap to remove:',
+              ),
               style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
             ),
             const SizedBox(height: 12),
@@ -46,7 +51,10 @@ Future<String?> showModelReferences(
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            '${routingStrategyLabel(group.strategy)} · ${group.members.length} 个模型',
+                            s.text(
+                              '${routingStrategyLabel(group.strategy, context)} · ${group.members.length} 个模型',
+                              '${routingStrategyLabel(group.strategy, context)} · ${group.members.length} model(s)',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -65,7 +73,7 @@ Future<String?> showModelReferences(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
       ],
     );
@@ -121,6 +129,7 @@ class _DeleteDialogState extends State<_DeleteDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = context.nyx;
+    final s = NyxStrings.of(context);
     final choices = widget.affectsCurrent
         ? configuredTargets(widget.remaining)
         : const <ModelChoice<ModelTarget>>[];
@@ -128,7 +137,11 @@ class _DeleteDialogState extends State<_DeleteDialog> {
       title: Text(widget.title),
       content: widget.clearOnly
           ? Text(
-              widget.message ?? '将取消当前选中的模型或路由，已保存配置不受影响。',
+              widget.message ??
+                  s.text(
+                    '将取消当前选中的模型或路由，已保存配置不受影响。',
+                    'Clears the current model or route selection without affecting saved configurations.',
+                  ),
               style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
             )
           : widget.affectsCurrent
@@ -139,7 +152,10 @@ class _DeleteDialogState extends State<_DeleteDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    '此项正在使用中，请选择删除后的目标：',
+                    s.text(
+                      '此项正在使用中，请选择删除后的目标：',
+                      'Currently in use. Choose a replacement target:',
+                    ),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: tokens.muted,
                     ),
@@ -152,10 +168,13 @@ class _DeleteDialogState extends State<_DeleteDialog> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             ModelChoiceTile<ModelTarget?>(
-                              choice: const ModelChoice(
+                              choice: ModelChoice(
                                 value: null,
-                                label: '清除当前选择',
-                                source: '暂不指定默认模型',
+                                label: s.text('清除当前选择', 'Clear selection'),
+                                source: s.text(
+                                  '暂不指定默认模型',
+                                  'Leave default model unset',
+                                ),
                                 keyValue: 'delete-clear-current',
                               ),
                               selected: _chosen && _replacement == null,
@@ -193,13 +212,14 @@ class _DeleteDialogState extends State<_DeleteDialog> {
               ),
             )
           : Text(
-              widget.message ?? '删除后无法撤销。',
+              widget.message ??
+                  s.text('删除后无法撤销。', 'This action cannot be undone.'),
               style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
             ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
         TextButton(
           key: const Key('model-delete-confirm'),
@@ -207,7 +227,9 @@ class _DeleteDialogState extends State<_DeleteDialog> {
           onPressed: !widget.affectsCurrent || _chosen
               ? () => Navigator.of(context).pop(ModelDeletion(_replacement))
               : null,
-          child: Text(widget.clearOnly ? '清除' : '删除'),
+          child: Text(
+            widget.clearOnly ? s.text('清除', 'Clear') : s.delete,
+          ),
         ),
       ],
     );

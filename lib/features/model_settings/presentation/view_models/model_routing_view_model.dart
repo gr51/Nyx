@@ -1,6 +1,7 @@
 // 管理路由独立草稿、显式手动成员与排序，提交前验证成员和请求预算。
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -13,12 +14,18 @@ import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 import 'model_copy_name.dart';
 
-String routingStrategyLabel(ModelRoutingStrategy strategy) =>
-    switch (strategy) {
-      ModelRoutingStrategy.manual => '手动指定',
-      ModelRoutingStrategy.roundRobin => '轮询',
-      ModelRoutingStrategy.ordered => '按序备用',
-    };
+String routingStrategyLabel(
+  ModelRoutingStrategy strategy, [
+  BuildContext? context,
+]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return switch (strategy) {
+    ModelRoutingStrategy.manual => tr('手动指定', 'Manual'),
+    ModelRoutingStrategy.roundRobin => tr('轮询', 'Round-robin'),
+    ModelRoutingStrategy.ordered => tr('按序备用', 'Ordered fallback'),
+  };
+}
 
 final class ModelRoutingViewModel extends ChangeNotifier {
   ModelRoutingViewModel({

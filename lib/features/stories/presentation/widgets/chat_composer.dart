@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
@@ -213,8 +214,9 @@ class _ChatComposerState extends State<ChatComposer> {
         ? colors.surface
         : Color.lerp(colors.surface, colors.surfaceContainerLow, 0.35)!;
 
+    final s = NyxStrings.of(context);
     final actionsButton = _ComposerButton(
-      tooltip: '快捷动作',
+      tooltip: s.text('快捷动作', 'Quick actions'),
       onPressed: widget.onOpenActions,
       background: Colors.transparent,
       foreground: colors.onSurfaceVariant,
@@ -224,7 +226,7 @@ class _ChatComposerState extends State<ChatComposer> {
         ? null
         : TextFieldTapRegion(
             child: _ComposerButton(
-              tooltip: '展开草稿编辑器',
+              tooltip: s.text('展开草稿编辑器', 'Expand draft editor'),
               onPressed: inputEnabled ? widget.onExpand : null,
               background: Colors.transparent,
               foreground: colors.onSurfaceVariant,
@@ -270,7 +272,7 @@ class _ChatComposerState extends State<ChatComposer> {
                 ChatResizeGrip(
                   value: editorHeight,
                   currentHeight: () => _editorKey.currentContext?.size?.height,
-                  label: '调整输入框高度',
+                  label: s.text('调整输入框高度', 'Resize input height'),
                   minimum: 38,
                   maximumFraction: 0.42,
                   onChanged: (height) => setState(() {
@@ -395,8 +397,10 @@ class _ChatComposerState extends State<ChatComposer> {
                           return _ComposerActionButton(
                             canStop: canStop,
                             tooltip: canStop
-                                ? '停止生成'
-                                : (canSend ? '发送' : '发送（暂不可用）'),
+                                ? s.text('停止生成', 'Stop generating')
+                                : (canSend
+                                      ? s.text('发送', 'Send')
+                                      : s.text('发送（暂不可用）', 'Send (unavailable)')),
                             onPressed:
                                 onStop ??
                                 (canSend && hasPayload ? _submit : null),
@@ -455,7 +459,11 @@ class _ChatComposerState extends State<ChatComposer> {
           : TextAlignVertical.center,
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       decoration: InputDecoration(
-        hintText: '输入对话或 *动作*…',
+        hintText: NyxStrings.tr(
+          context,
+          '输入对话或 *动作*…',
+          'Type dialogue or *actions*...',
+        ),
         hintStyle: theme.textTheme.bodyMedium?.copyWith(
           color: colors.onSurfaceVariant.withValues(alpha: 0.78),
           fontSize: 14,
@@ -482,7 +490,7 @@ class _ChatComposerState extends State<ChatComposer> {
       skipTraversal: true,
       onKeyEvent: sendKey.onKeyEvent,
       child: Semantics(
-        label: '消息',
+        label: NyxStrings.tr(context, '消息', 'Message'),
         child: fillHeight
             ? field
             : ConstrainedBox(

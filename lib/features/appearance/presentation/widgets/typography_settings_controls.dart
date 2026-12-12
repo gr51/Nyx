@@ -1,6 +1,7 @@
 // 提供阅读字号调整及行高、引用和动作文字颜色的即时预览控件。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import 'appearance_controls.dart';
 import 'appearance_page_body.dart';
@@ -38,6 +39,7 @@ class _TypographySettingsControlsState
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final fontSize = context.nyx.readingSize;
     return AppearanceStickyPreviewLayout(
@@ -55,18 +57,21 @@ class _TypographySettingsControlsState
               onChanged: widget.onReadingFontChanged,
             ),
             AppearanceSlider(
-              label: '正文字号',
+              label: s.text('正文字号', 'Font Size'),
               value: fontSize.clamp(nyxMinReadingSize, nyxMaxReadingSize),
               min: nyxMinReadingSize,
               max: nyxMaxReadingSize,
               divisions:
                   ((nyxMaxReadingSize - nyxMinReadingSize) / nyxReadingSizeStep)
                       .round(),
-              formatValue: (value) => '${value.toStringAsFixed(1)} 像素',
+              formatValue: (value) => s.text(
+                '${value.toStringAsFixed(1)} 像素',
+                '${value.toStringAsFixed(1)} px',
+              ),
               onChanged: widget.onReadingSizeChanged,
             ),
             AppearanceSlider(
-              label: '正文行高',
+              label: s.text('正文行高', 'Line Height'),
               value: context.nyx.lineHeight ?? 1.68,
               min: 1.35,
               max: 2.1,
@@ -78,21 +83,24 @@ class _TypographySettingsControlsState
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(
                   onPressed: widget.onResetLineHeight,
-                  child: const Text('恢复排版默认行高'),
+                  child: Text(s.text('恢复排版默认行高', 'Reset Default Line Height')),
                 ),
               ),
           ],
         ),
         AppearanceControlPanel(
           children: [
-            const AppearanceSectionHeading('预览配色', detail: '仅影响本页预览'),
+            AppearanceSectionHeading(
+              s.text('预览配色', 'Preview Colors'),
+              detail: s.text('仅影响本页预览', 'Preview only'),
+            ),
             PreviewColorControl(
-              label: '引号对话高亮色 (“…”)',
+              label: s.text('引号对话高亮色 (“…”)', 'Dialogue Quote Color ("…")'),
               selected: _quote,
               onChanged: (value) => setState(() => _quote = value),
             ),
             PreviewColorControl(
-              label: '动作斜体配色 (*…*)',
+              label: s.text('动作斜体配色 (*…*)', 'Action Italic Color (*…*)'),
               selected: _action,
               onChanged: (value) => setState(() => _action = value),
             ),

@@ -48,7 +48,15 @@ extension _ChatPagePluginHost on _ChatPageState {
                             host.registry.contextFor(entry.key),
                             plugin,
                           )) {
-                        showNyxNotice(context, '按钮操作未完成，请重试', isError: true);
+                        showNyxNotice(
+                          context,
+                          NyxStrings.tr(
+                            context,
+                            '按钮操作未完成，请重试',
+                            'Button action did not complete. Please try again.',
+                          ),
+                          isError: true,
+                        );
                       }
                     }
                   },
@@ -260,7 +268,15 @@ extension _ChatPagePluginHost on _ChatPageState {
           previousHost: host,
           currentHost: host,
         );
-        showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+        showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '无法启动原生插件，请重新打开会话',
+            'Could not start native plugin. Please reopen the session.',
+          ),
+          isError: true,
+        );
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -286,7 +302,15 @@ extension _ChatPagePluginHost on _ChatPageState {
           currentHost: _nativePluginHost,
         );
         if (mounted && _ready) {
-          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+          showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '无法启动原生插件，请重新打开会话',
+            'Could not start native plugin. Please reopen the session.',
+          ),
+          isError: true,
+        );
         }
         return;
       }
@@ -301,7 +325,15 @@ extension _ChatPagePluginHost on _ChatPageState {
             previousHost: host,
             currentHost: _nativePluginHost,
           );
-          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+          showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '无法启动原生插件，请重新打开会话',
+            'Could not start native plugin. Please reopen the session.',
+          ),
+          isError: true,
+        );
         }
         return;
       }
@@ -374,8 +406,12 @@ extension _ChatPagePluginHost on _ChatPageState {
       _missingCardRuntime = missing;
       showNyxNotice(
         context,
-        '角色卡高级能力暂不可用，基础聊天仍可继续：$missing',
-        actionLabel: '启用插件',
+        NyxStrings.tr(
+          context,
+          '角色卡高级能力暂不可用，基础聊天仍可继续：$missing',
+          'Advanced card features unavailable (basic chat still works): $missing',
+        ),
+        actionLabel: NyxStrings.tr(context, '启用插件', 'Enable plugin'),
         onAction: () => _openSessionPlugins(requiredPluginId: missing),
         isError: true,
         duration: const Duration(days: 1),
@@ -423,7 +459,15 @@ extension _ChatPagePluginHost on _ChatPageState {
     if (start < 0 || end > value.text.length) return;
     final updated = value.text.replaceRange(start, end, text);
     if (updated.length > ChatNativePluginHost.maxDraftLength) {
-      showNyxNotice(context, '草稿过长，请先删减内容', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '草稿过长，请先删减内容',
+          'Draft is too long. Please shorten it first.',
+        ),
+        isError: true,
+      );
       return;
     }
     _draft.value = TextEditingValue(

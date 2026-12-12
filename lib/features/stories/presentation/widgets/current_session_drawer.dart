@@ -1,6 +1,7 @@
 // 以顶部 3×2 高频快捷网格与精简分组展示当前会话配置，作者注释、记忆表格、规则与低频参数收进“更多资源”，底部单行放重新开始与统计；不转发全局管理动作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 
 class CurrentSessionDrawer extends StatelessWidget {
@@ -21,7 +22,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onUseGlobalModel,
     this.onOpenPersona,
     this.onOpenGroup,
-    this.groupSummary = '添加群聊成员',
+    this.groupSummary,
     this.onOpenSessionNote,
     this.onOpenStoryScript,
     this.onOpenSessionMemory,
@@ -34,10 +35,10 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenTables,
     this.onOpenRules,
     this.sessionNoteEnabled = false,
-    this.storyScriptSummary = '未启用',
-    this.personaLabel = '未设置人设',
+    this.storyScriptSummary,
+    this.personaLabel,
     this.followsDefaultPersona = true,
-    this.modelLabel = '未选择模型',
+    this.modelLabel,
     this.followsGlobalModel = true,
     this.hasSession = true,
     this.canChangeModel = true,
@@ -73,7 +74,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   /// Null where personas are not available; the entry is then hidden.
   final VoidCallback? onOpenPersona;
   final VoidCallback? onOpenGroup;
-  final String groupSummary;
+  final String? groupSummary;
   final VoidCallback? onOpenSessionNote;
   final VoidCallback? onOpenStoryScript;
   final VoidCallback? onOpenSessionMemory;
@@ -86,10 +87,10 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenTables;
   final VoidCallback? onOpenRules;
   final bool sessionNoteEnabled;
-  final String storyScriptSummary;
-  final String personaLabel;
+  final String? storyScriptSummary;
+  final String? personaLabel;
   final bool followsDefaultPersona;
-  final String modelLabel;
+  final String? modelLabel;
   final bool followsGlobalModel;
   final bool hasSession;
   final bool canChangeModel;
@@ -122,15 +123,23 @@ class CurrentSessionDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final resolvedGroupSummary =
+        groupSummary ?? s.text('添加群聊成员', 'Add group members');
+    final resolvedStoryScriptSummary =
+        storyScriptSummary ?? s.text('未启用', 'Off');
+    final resolvedPersonaLabel =
+        personaLabel ?? s.text('未设置人设', 'No persona');
+    final resolvedModelLabel = modelLabel ?? s.text('未选择模型', 'No model');
     final hasSecondaryActions = onRestart != null || onOpenStats != null;
     final quickGridTiles = <Widget>[
       _QuickGridTile(
         tileKey: const Key('current-session-model'),
         icon: NyxIcons.models,
-        label: '模型',
-        value: modelLabel,
+        label: s.text('模型', 'Model'),
+        value: resolvedModelLabel,
         highlight: !followsGlobalModel,
         onTap: hasSession && canChangeModel
             ? _afterClose(context, onOpenModelSettings)
@@ -139,21 +148,21 @@ class CurrentSessionDrawer extends StatelessWidget {
       _QuickGridTile(
         tileKey: const Key('current-session-preset'),
         icon: NyxIcons.presets,
-        label: '预设',
-        value: presetSummary ?? '沿用全局',
+        label: s.text('预设', 'Preset'),
+        value: presetSummary ?? s.text('沿用全局', 'Global'),
         onTap: hasSession ? _afterClose(context, onOpenPresets) : null,
       ),
       _QuickGridTile(
         tileKey: const Key('current-session-worldbook'),
         icon: NyxIcons.worldbook,
-        label: '世界书',
-        value: worldbookSummary ?? '未启用',
+        label: s.text('世界书', 'Worldbook'),
+        value: worldbookSummary ?? s.text('未启用', 'Off'),
         onTap: hasSession ? _afterClose(context, onOpenLorebooks) : null,
       ),
       _QuickGridTile(
         tileKey: const Key('current-session-appearance'),
         icon: NyxIcons.appearance,
-        label: '外观',
+        label: s.text('外观', 'Appearance'),
         value: nyx.name,
         onTap: hasSession ? _afterClose(context, onOpenAppearance) : null,
       ),
@@ -161,23 +170,23 @@ class CurrentSessionDrawer extends StatelessWidget {
         _QuickGridTile(
           tileKey: const Key('current-session-memory'),
           icon: NyxIcons.memory,
-          label: '长期记忆',
-          value: '摘要与表格',
+          label: s.text('长期记忆', 'Memory'),
+          value: s.text('摘要与表格', 'Notes & tables'),
           onTap: hasSession ? _afterClose(context, memory) : null,
         )
       else
         _QuickGridTile(
           tileKey: const Key('current-session-regex'),
           icon: NyxIcons.regex,
-          label: '正则',
-          value: regexSummary ?? '未启用',
+          label: s.text('正则', 'Regex'),
+          value: regexSummary ?? s.text('未启用', 'Off'),
           onTap: hasSession ? _afterClose(context, onOpenRegex) : null,
         ),
       _QuickGridTile(
         tileKey: const Key('current-session-search'),
         icon: NyxIcons.search,
-        label: '会话搜索',
-        value: '查找记录',
+        label: s.text('会话搜索', 'Search'),
+        value: s.text('查找记录', 'Find messages'),
         onTap: hasSession ? _afterClose(context, onOpenSearch) : null,
       ),
     ];
@@ -207,7 +216,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        '当前会话',
+                        s.text('当前会话', 'Current session'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium?.copyWith(
@@ -218,7 +227,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭',
+                    tooltip: s.close,
                     constraints: const BoxConstraints.tightFor(
                       width: 44,
                       height: 44,
@@ -267,7 +276,10 @@ class CurrentSessionDrawer extends StatelessWidget {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              '未选择会话 · 请先打开历史对话或选择角色',
+                              s.text(
+                                '未选择会话 · 请先打开历史对话或选择角色',
+                                'No active session · Open history or choose a character',
+                              ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: nyx.muted,
                               ),
@@ -319,7 +331,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '仅此会话使用独立模型',
+                              s.text('仅此会话使用独立模型', 'Session-specific model'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(
@@ -339,7 +351,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                             onPressed: hasSession && canChangeModel
                                 ? onUseGlobalModel
                                 : null,
-                            child: const Text('沿用全局模型'),
+                            child: Text(s.text('沿用全局模型', 'Use global')),
                           ),
                         ],
                       ),
@@ -352,9 +364,11 @@ class CurrentSessionDrawer extends StatelessWidget {
                         _DrawerEntryTile(
                           tileKey: const Key('current-session-persona'),
                           icon: NyxIcons.personas,
-                          title: '人设',
-                          trailingValue: personaLabel,
-                          trailingNote: followsDefaultPersona ? null : '仅此会话',
+                          title: s.text('人设', 'Persona'),
+                          trailingValue: resolvedPersonaLabel,
+                          trailingNote: followsDefaultPersona
+                              ? null
+                              : s.text('仅此会话', 'Session only'),
                           onTap: hasSession && canChangeModel
                               ? _afterClose(context, open)
                               : null,
@@ -363,8 +377,8 @@ class CurrentSessionDrawer extends StatelessWidget {
                         _DrawerEntryTile(
                           tileKey: const Key('current-session-group'),
                           icon: NyxIcons.group,
-                          title: '群聊成员',
-                          trailingValue: groupSummary,
+                          title: s.text('群聊成员', 'Group members'),
+                          trailingValue: resolvedGroupSummary,
                           onTap: hasSession && canChangeModel
                               ? _afterClose(context, open)
                               : null,
@@ -373,7 +387,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                         _DrawerEntryTile(
                           tileKey: const Key('current-session-visual-studio'),
                           icon: Icons.image_outlined,
-                          title: '角色形象',
+                          title: s.text('角色形象', 'Character visuals'),
                           onTap: _afterClose(context, onOpenVisualStudio!),
                         ),
                       if (hasSession && onToggleAutoGenerateImages != null)
@@ -393,7 +407,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                             color: context.nyx.muted,
                           ),
                           title: Text(
-                            '自动生成配图',
+                            s.text('自动生成配图', 'Auto-generate images'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium
@@ -417,21 +431,21 @@ class CurrentSessionDrawer extends StatelessWidget {
                         _DrawerEntryTile(
                           tileKey: const Key('current-session-regex'),
                           icon: NyxIcons.regex,
-                          title: '正则',
+                          title: s.text('正则', 'Regex'),
                           trailingValue: regexSummary,
                           onTap: _afterClose(context, onOpenRegex),
                         ),
                       if (hasSession && onOpenQuickPhrases != null)
                         _DrawerEntryTile(
                           icon: NyxIcons.quickPhrases,
-                          title: '快捷短语',
+                          title: s.text('快捷短语', 'Quick phrases'),
                           trailingValue: quickPhraseSummary,
                           onTap: _afterClose(context, onOpenQuickPhrases!),
                         ),
                       if (hasSession && onOpenBookmarks != null)
                         _DrawerEntryTile(
                           icon: NyxIcons.bookmarks,
-                          title: '会话书签',
+                          title: s.text('会话书签', 'Bookmarks'),
                           trailingValue: bookmarkSummary,
                           onTap: _afterClose(context, onOpenBookmarks!),
                         ),
@@ -462,7 +476,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                               color: nyx.muted,
                             ),
                             title: Text(
-                              '更多资源',
+                              s.text('更多资源', 'More resources'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall?.copyWith(
@@ -475,30 +489,34 @@ class CurrentSessionDrawer extends StatelessWidget {
                                 _DrawerEntryTile(
                                   tileKey: const Key('current-session-note'),
                                   icon: NyxIcons.notes,
-                                  title: '作者注释',
-                                  trailingValue:
-                                      sessionNoteEnabled ? '已启用' : '未启用',
+                                  title: s.text('作者注释', "Author's note"),
+                                  trailingValue: sessionNoteEnabled
+                                      ? s.text('已启用', 'On')
+                                      : s.text('未启用', 'Off'),
                                   onTap: _afterClose(context, note),
                                 ),
                               if (onOpenStoryScript case final script?)
                                 _DrawerEntryTile(
                                   tileKey: const Key('current-story-script'),
                                   icon: NyxIcons.storyScript,
-                                  title: '剧情剧本',
-                                  trailingValue: storyScriptSummary,
+                                  title: s.text('剧情剧本', 'Story script'),
+                                  trailingValue: resolvedStoryScriptSummary,
                                   onTap: _afterClose(context, script),
                                 ),
                               if (onOpenRules case final open?)
                                 _DrawerEntryTile(
                                   tileKey: const Key('current-session-rules'),
                                   icon: NyxIcons.rules,
-                                  title: '对话规则与变量',
+                                  title: s.text(
+                                    '对话规则与变量',
+                                    'Rules & variables',
+                                  ),
                                   onTap: _afterClose(context, open),
                                 ),
                               if (onOpenSampling case final open?)
                                 _DrawerEntryTile(
                                   icon: NyxIcons.sampling,
-                                  title: '会话采样',
+                                  title: s.text('会话采样', 'Sampling'),
                                   onTap: canChangeModel
                                       ? _afterClose(context, open)
                                       : null,
@@ -506,7 +524,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                               if (onOpenCharacterOverrides case final open?)
                                 _DrawerEntryTile(
                                   icon: NyxIcons.characterOverrides,
-                                  title: '角色提示词',
+                                  title: s.text('角色提示词', 'Character prompts'),
                                   onTap: canChangeModel
                                       ? _afterClose(context, open)
                                       : null,
@@ -514,7 +532,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                               if (onPreviewPrompt case final preview?)
                                 _DrawerEntryTile(
                                   icon: NyxIcons.promptPreview,
-                                  title: '提示词预览',
+                                  title: s.text('提示词预览', 'Prompt preview'),
                                   onTap: canPreviewPrompt
                                       ? _afterClose(context, preview)
                                       : null,
@@ -522,7 +540,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                               if (canUsePlugins)
                                 _DrawerEntryTile(
                                   icon: NyxIcons.plugins,
-                                  title: '插件',
+                                  title: s.text('插件', 'Plugins'),
                                   onTap: _afterClose(context, onOpenPlugins),
                                 ),
                               ?transferActions,
@@ -551,7 +569,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                         child: _DrawerFooterAction(
                           key: const Key('current-session-restart'),
                           icon: NyxIcons.restart,
-                          label: '重新开始',
+                          label: s.text('重新开始', 'Restart'),
                           onPressed: hasSession
                               ? _afterClose(context, restart)
                               : null,
@@ -562,7 +580,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                         child: _DrawerFooterAction(
                           key: const Key('current-session-stats'),
                           icon: NyxIcons.stats,
-                          label: '统计',
+                          label: s.text('统计', 'Stats'),
                           onPressed: hasSession
                               ? _afterClose(context, stats)
                               : null,

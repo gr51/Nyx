@@ -1,5 +1,6 @@
 // 提供极简克制的底部分页条：左右图标翻页与居中可点选页码，统一圆角细线质感。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 class NyxPaginationBar extends StatelessWidget {
@@ -35,7 +36,7 @@ class NyxPaginationBar extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '跳转页码',
+                      NyxStrings.tr(context, '跳转页码', 'Jump to page'),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -43,7 +44,11 @@ class NyxPaginationBar extends StatelessWidget {
                   ),
                   if (totalItems != null)
                     Text(
-                      '共 $totalItems 项',
+                      NyxStrings.tr(
+                        context,
+                        '共 $totalItems 项',
+                        '$totalItems items',
+                      ),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: tokens.muted,
                       ),
@@ -104,7 +109,7 @@ class NyxPaginationBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               _NavButton(
-                tooltip: '上一页',
+                tooltip: NyxStrings.tr(context, '上一页', 'Previous page'),
                 icon: Icons.chevron_left_rounded,
                 enabled: hasPrev,
                 tokens: tokens,
@@ -142,7 +147,7 @@ class NyxPaginationBar extends StatelessWidget {
                 ),
               ),
               _NavButton(
-                tooltip: '下一页',
+                tooltip: NyxStrings.tr(context, '下一页', 'Next page'),
                 icon: Icons.chevron_right_rounded,
                 enabled: hasNext,
                 tokens: tokens,

@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_target.dart';
@@ -10,28 +11,54 @@ import '../view_models/model_settings_view_model.dart';
 import '../widgets/model_choices.dart';
 import '../widgets/model_connection_failure_notice.dart';
 
-String modelPurposeLabel(ModelUsagePurpose purpose) => switch (purpose) {
-  ModelUsagePurpose.chat => '主聊天',
-  ModelUsagePurpose.summary => '记忆摘要',
-  ModelUsagePurpose.translate => '翻译',
-  ModelUsagePurpose.decision => '后台决策',
-  ModelUsagePurpose.embedding => '记忆向量',
-  ModelUsagePurpose.imagePrompt => '生图提炼',
-};
+String modelPurposeLabel(ModelUsagePurpose purpose, [BuildContext? context]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return switch (purpose) {
+    ModelUsagePurpose.chat => tr('主聊天', 'Main chat'),
+    ModelUsagePurpose.summary => tr('记忆摘要', 'Memory summary'),
+    ModelUsagePurpose.translate => tr('翻译', 'Translation'),
+    ModelUsagePurpose.decision => tr('后台决策', 'Background decision'),
+    ModelUsagePurpose.embedding => tr('记忆向量', 'Memory embedding'),
+    ModelUsagePurpose.imagePrompt => tr('生图提炼', 'Image prompt extraction'),
+  };
+}
 
-String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
-  ModelUsagePurpose.chat => '',
-  ModelUsagePurpose.summary => '生成长期记忆摘要',
-  ModelUsagePurpose.translate => '翻译消息和输入',
-  ModelUsagePurpose.decision => '插件辅助与条件判断',
-  ModelUsagePurpose.embedding => '仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
-  ModelUsagePurpose.imagePrompt => '提炼剧情画面、固定画风与出场角色',
-};
+String _purposeHint(BuildContext context, ModelUsagePurpose purpose) =>
+    switch (purpose) {
+      ModelUsagePurpose.chat => '',
+      ModelUsagePurpose.summary =>
+        NyxStrings.tr(context, '生成长期记忆摘要', 'Generate long-term memory summaries'),
+      ModelUsagePurpose.translate =>
+        NyxStrings.tr(context, '翻译消息和输入', 'Translate messages and input'),
+      ModelUsagePurpose.decision =>
+        NyxStrings.tr(context, '插件辅助与条件判断', 'Plugin assistance and condition checks'),
+      ModelUsagePurpose.embedding => NyxStrings.tr(
+        context,
+        '仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
+        'Supports OpenAI-compatible and Gemini embedding models only',
+      ),
+      ModelUsagePurpose.imagePrompt => NyxStrings.tr(
+        context,
+        '提炼剧情画面、固定画风与出场角色',
+        'Extract scene prompts, style, and cast from story',
+      ),
+    };
 
-String unassignedPurposeLabel(ModelUsagePurpose purpose, String? main) =>
-    purpose.inheritsCurrentTarget
-    ? '沿用主模型${main == null ? '' : '（$main）'}'
-    : '不使用';
+String unassignedPurposeLabel(
+  ModelUsagePurpose purpose,
+  String? main, [
+  BuildContext? context,
+]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return purpose.inheritsCurrentTarget
+      ? tr(
+          '沿用主模型${main == null ? '' : '（$main）'}',
+          'Inherit main model${main == null ? '' : ' ($main)'}',
+        )
+      : tr('不使用', 'Disabled');
+}
 
 class ModelPurposePage extends StatefulWidget {
   const ModelPurposePage({super.key, required this.model, this.onChanged});
@@ -72,17 +99,20 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
     builder: (context, _) {
       final theme = Theme.of(context);
       final nyx = context.nyx;
+      final s = NyxStrings.of(context);
       final configuration = _model.configuration;
       final main = configuration.label(configuration.currentTarget);
       return PopScope<void>(
         canPop: !_model.saving,
         child: NyxPageScaffold(
-          title: '按用途分配模型',
+          title: s.text('按用途分配模型', 'Assign Models by Purpose'),
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
               if (_model.busy)
-                const LinearProgressIndicator(semanticsLabel: '正在保存'),
+                LinearProgressIndicator(
+                  semanticsLabel: s.text('正在保存', 'Saving'),
+                ),
               if (_model.error != null)
                 ModelConnectionFailureNotice(message: _model.error),
               Card(
@@ -100,13 +130,13 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
                       ListTile(
                         key: ValueKey('model-purpose:${purpose.name}'),
                         title: Text(
-                          modelPurposeLabel(purpose),
+                          modelPurposeLabel(purpose, context),
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         subtitle: Text(
-                          _purposeHint(purpose),
+                          _purposeHint(context, purpose),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -125,7 +155,11 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
                               Flexible(
                                 child: Text(
                                   configuration.purposeTargets[purpose] == null
-                                      ? unassignedPurposeLabel(purpose, main)
+                                      ? unassignedPurposeLabel(
+                                          purpose,
+                                          main,
+                                          context,
+                                        )
                                       : configuration.label(
                                               configuration
                                                   .purposeTargets[purpose],
@@ -133,6 +167,7 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
                                             unassignedPurposeLabel(
                                               purpose,
                                               null,
+                                              context,
                                             ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -211,13 +246,13 @@ class _PurposeTargetSheet extends StatelessWidget {
               spacing: 3,
               children: [
                 Text(
-                  modelPurposeLabel(purpose),
+                  modelPurposeLabel(purpose, context),
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
-                  _purposeHint(purpose),
+                  _purposeHint(context, purpose),
                   style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
                 ),
               ],
@@ -237,7 +272,9 @@ class _PurposeTargetSheet extends StatelessWidget {
                 ModelChoiceTile<ModelTarget?>(
                   choice: ModelChoice<ModelTarget?>(
                     value: null,
-                    label: purpose.inheritsCurrentTarget ? '沿用主模型' : '不使用',
+                    label: purpose.inheritsCurrentTarget
+                        ? NyxStrings.tr(context, '沿用主模型', 'Inherit main model')
+                        : NyxStrings.tr(context, '不使用', 'Disabled'),
                     keyValue: 'model-purpose-inherit',
                   ),
                   selected: selected == null,

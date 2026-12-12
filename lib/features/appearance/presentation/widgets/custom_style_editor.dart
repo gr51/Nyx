@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
@@ -185,6 +186,7 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final controller = widget.controller;
@@ -199,22 +201,25 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
         _draft.document != null &&
         _hasChanges();
     final storageError = loadFailed
-        ? '无法读取已保存的样式。'
+        ? s.text('无法读取已保存的样式。', 'Unable to load saved style.')
         : _saveFailed
-        ? '无法保存样式。'
+        ? s.text('无法保存样式。', 'Unable to save style.')
         : null;
     final style = _draft.preview;
+    final bgColorLabel = s.text('背景颜色', 'Background Color');
+    final textColorLabel = s.text('文字颜色', 'Text Color');
+    final borderColorLabel = s.text('边框颜色', 'Border Color');
     return DraftPageScaffold(
-      title: '自定义气泡样式',
+      title: s.text('自定义气泡样式', 'Custom Bubble Style'),
       changes: _input,
       hasChanges: _hasChanges,
       busy: saving,
       saveEnabled: controller != null && (loadFailed || canSave),
       saveLabel: loadFailed
-          ? '重试读取'
+          ? s.text('重试读取', 'Retry Load')
           : _saveFailed
-          ? '重试保存'
-          : '保存为默认',
+          ? s.text('重试保存', 'Retry Save')
+          : s.text('保存为默认', 'Save Default'),
       onSave: () {
         if (controller == null) return;
         if (loadFailed) {
@@ -228,9 +233,15 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
         preview: _CustomStylePreview(style: style),
         headerExtra: NyxSegmentedControl<_CustomStyleMode>(
           compact: true,
-          segments: const [
-            NyxSegment(value: _CustomStyleMode.visual, label: '可视化'),
-            NyxSegment(value: _CustomStyleMode.css, label: 'CSS 代码'),
+          segments: [
+            NyxSegment(
+              value: _CustomStyleMode.visual,
+              label: s.text('可视化', 'Visual'),
+            ),
+            NyxSegment(
+              value: _CustomStyleMode.css,
+              label: s.text('CSS 代码', 'CSS Code'),
+            ),
           ],
           selected: _mode,
           onChanged: (next) => setState(() => _mode = next),
@@ -241,7 +252,10 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
               AppearanceControlPanel(
                 children: [
                   Text(
-                    '当前 CSS 有语法错误：${_draft.error}',
+                    s.text(
+                      '当前 CSS 有语法错误：${_draft.error}',
+                      'CSS syntax error: ${_draft.error}',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),
@@ -251,7 +265,7 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                     child: TextButton(
                       onPressed: () =>
                           setState(() => _mode = _CustomStyleMode.css),
-                      child: const Text('前往 CSS 代码修正'),
+                      child: Text(s.text('前往 CSS 代码修正', 'Edit CSS to Fix')),
                     ),
                   ),
                 ],
@@ -259,13 +273,13 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
             else
               AppearanceControlPanel(
                 children: [
-                  const AppearanceSectionHeading('配色'),
+                  AppearanceSectionHeading(s.text('配色', 'Colors')),
                   _ColorRow(
-                    label: '背景颜色',
+                    label: bgColorLabel,
                     color: style?.backgroundColor,
                     enabled: editable,
                     onTap: () => _pickColor(
-                      label: '背景颜色',
+                      label: bgColorLabel,
                       current: style?.backgroundColor,
                       onSelected: (v) => _applyVisual(
                         backgroundColor: v,
@@ -281,11 +295,11 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                     color: nyx.border.withValues(alpha: 0.45),
                   ),
                   _ColorRow(
-                    label: '文字颜色',
+                    label: textColorLabel,
                     color: style?.textColor,
                     enabled: editable,
                     onTap: () => _pickColor(
-                      label: '文字颜色',
+                      label: textColorLabel,
                       current: style?.textColor,
                       onSelected: (v) =>
                           _applyVisual(textColor: v, clearText: v == null),
@@ -299,11 +313,11 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                     color: nyx.border.withValues(alpha: 0.45),
                   ),
                   _ColorRow(
-                    label: '边框颜色',
+                    label: borderColorLabel,
                     color: style?.borderColor,
                     enabled: editable,
                     onTap: () => _pickColor(
-                      label: '边框颜色',
+                      label: borderColorLabel,
                       current: style?.borderColor,
                       onSelected: (v) =>
                           _applyVisual(borderColor: v, clearBorder: v == null),
@@ -318,13 +332,16 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
               AppearanceControlPanel(
                 children: [
                   AppearanceSlider(
-                    label: '气泡圆角',
+                    label: s.text('气泡圆角', 'Bubble Radius'),
                     value: style?.radius ?? nyx.bubbleRadius,
                     min: 0,
                     max: 40,
                     divisions: 40,
                     formatValue: (v) => style?.radius == null
-                        ? '跟随主题 (${v.round()}px)'
+                        ? s.text(
+                            '跟随主题 (${v.round()}px)',
+                            'Theme (${v.round()}px)',
+                          )
                         : '${v.round()}px',
                     onChanged: (v) {
                       if (editable) _applyVisual(radius: v.roundToDouble());
@@ -337,7 +354,7 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                         onPressed: editable
                             ? () => _applyVisual(clearRadius: true)
                             : null,
-                        child: const Text('恢复主题圆角'),
+                        child: Text(s.text('恢复主题圆角', 'Reset Theme Radius')),
                       ),
                     ),
                 ],
@@ -348,20 +365,20 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
               children: [
                 TextButton(
                   onPressed: editable ? () => _writeInput(_sampleCss) : null,
-                  child: const Text('填入示例'),
+                  child: Text(s.text('填入示例', 'Fill Sample')),
                 ),
                 TextButton(
                   onPressed: editable && _input.text.isNotEmpty
                       ? () => _writeInput('')
                       : null,
-                  child: const Text('清空'),
+                  child: Text(s.text('清空', 'Clear')),
                 ),
               ],
             ),
           ] else
             AppearanceControlPanel(
               children: [
-                const NyxFieldLabel('气泡 CSS'),
+                NyxFieldLabel(s.text('气泡 CSS', 'Bubble CSS')),
                 TextField(
                   controller: _input,
                   enabled: loaded,
@@ -390,13 +407,13 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                   children: [
                     TextButton(
                       onPressed: editable ? () => _writeInput(_sampleCss) : null,
-                      child: const Text('填入示例'),
+                      child: Text(s.text('填入示例', 'Fill Sample')),
                     ),
                     TextButton(
                       onPressed: editable && _input.text.isNotEmpty
                           ? () => _writeInput('')
                           : null,
-                      child: const Text('清空'),
+                      child: Text(s.text('清空', 'Clear')),
                     ),
                   ],
                 ),
@@ -430,10 +447,11 @@ class _ColorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final hex = color == null
-        ? '跟随主题'
+        ? s.text('跟随主题', 'Theme')
         : '#${(color! & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
     return InkWell(
       onTap: enabled ? onTap : null,
@@ -473,7 +491,7 @@ class _ColorRow extends StatelessWidget {
             if (onClear != null) ...[
               const SizedBox(width: 4),
               IconButton(
-                tooltip: '恢复默认',
+                tooltip: s.text('恢复默认', 'Reset to default'),
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints.tightFor(
                   width: 30,
@@ -532,7 +550,13 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
     }
     final normalized = raw.startsWith('#') ? raw.substring(1) : raw;
     if (!RegExp(r'^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{3}$').hasMatch(normalized)) {
-      setState(() => _error = '请输入 3 位或 6 位十六进制色值');
+      setState(
+        () => _error = NyxStrings.tr(
+          context,
+          '请输入 3 位或 6 位十六进制色值',
+          'Enter a 3- or 6-digit hex color',
+        ),
+      );
       return;
     }
     final hex6 = normalized.length == 3
@@ -546,6 +570,7 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
@@ -570,7 +595,7 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
                 TextButton(
                   onPressed: () =>
                       Navigator.pop(context, const _ColorPickResult(null)),
-                  child: const Text('恢复默认'),
+                  child: Text(s.text('恢复默认', 'Reset Default')),
                 ),
             ],
           ),
@@ -618,7 +643,7 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
               ),
               FilledButton(
                 onPressed: _submitHex,
-                child: const Text('应用'),
+                child: Text(s.text('应用', 'Apply')),
               ),
             ],
           ),
@@ -634,20 +659,31 @@ class _CustomStylePreview extends StatelessWidget {
   final CustomBubbleStyle? style;
 
   @override
-  Widget build(BuildContext context) => Card.outlined(
-    margin: EdgeInsets.zero,
-    color: context.nyx.bg,
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        spacing: 10,
-        children: [
-          _PreviewBubble(isUser: true, style: style, text: '还要往前走吗？'),
-          _PreviewBubble(isUser: false, style: style, text: '走吧，前面还有一盏灯。'),
-        ],
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      color: context.nyx.bg,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          spacing: 10,
+          children: [
+            _PreviewBubble(
+              isUser: true,
+              style: style,
+              text: s.text('还要往前走吗？', 'Shall we keep going?'),
+            ),
+            _PreviewBubble(
+              isUser: false,
+              style: style,
+              text: s.text('走吧，前面还有一盏灯。', 'Let us go. There is still a light ahead.'),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PreviewBubble extends StatelessWidget {
@@ -663,6 +699,7 @@ class _PreviewBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     final theme = Theme.of(context);
     final atEnd = switch (nyx.bubbleAlignment) {
@@ -690,7 +727,7 @@ class _PreviewBubble extends StatelessWidget {
           spacing: 3,
           children: [
             Text(
-              isUser ? '你' : '角色',
+              isUser ? s.text('你', 'You') : s.text('角色', 'Character'),
               style: theme.textTheme.labelSmall?.copyWith(color: nyx.muted),
             ),
             DecoratedBox(

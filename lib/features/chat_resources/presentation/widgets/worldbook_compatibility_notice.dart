@@ -1,5 +1,6 @@
 // 在词条编辑中说明阻止运行的导入规则，不改变原始字段或启用状态。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/worldbook_entry.dart';
 import 'worldbook_labels.dart';
@@ -17,6 +18,8 @@ class WorldbookCompatibilityNotice extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
+    final sep = s.isEnglish ? ', ' : '、';
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Material(
@@ -44,14 +47,17 @@ class WorldbookCompatibilityNotice extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '此词条暂不参与生成',
+                      s.text('此词条暂不参与生成', 'This entry is currently inactive'),
                       style: theme.textTheme.titleSmall?.copyWith(
                         color: colors.onSurface,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '尚不支持：${unsupported.map(worldbookUnsupportedLabel).join('、')}。',
+                      s.text(
+                        '尚不支持：${unsupported.map((item) => worldbookUnsupportedLabel(item, s)).join(sep)}。',
+                        'Not yet supported: ${unsupported.map((item) => worldbookUnsupportedLabel(item, s)).join(sep)}.',
+                      ),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

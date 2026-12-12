@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
 
 import '../../domain/models/plugin_capability.dart';
@@ -88,17 +89,18 @@ class PluginRegistryFilters extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         spacing: 8,
         children: [
-          for (final (value, label) in const [
-            (PluginRegistryFilter.all, '全部'),
-            (PluginRegistryFilter.enabled, '已启用'),
-            (PluginRegistryFilter.disabled, '已停用'),
-            (PluginRegistryFilter.installed, '已安装'),
-            (PluginRegistryFilter.attention, '需处理'),
+          for (final (value, label) in [
+            (PluginRegistryFilter.all, s.text('全部', 'All')),
+            (PluginRegistryFilter.enabled, s.text('已启用', 'Enabled')),
+            (PluginRegistryFilter.disabled, s.text('已停用', 'Disabled')),
+            (PluginRegistryFilter.installed, s.text('已安装', 'Installed')),
+            (PluginRegistryFilter.attention, s.text('需处理', 'Attention')),
           ])
             if (value != PluginRegistryFilter.attention ||
                 hasFailures ||
@@ -256,16 +258,17 @@ class PluginRegistryList extends StatelessWidget {
   }
 
   List<Widget> _buildSections(BuildContext context) {
+    final s = NyxStrings.of(context);
     final filtered = hasQuery || filter != PluginRegistryFilter.all;
     if (filtered) {
       final header = hasQuery
-          ? '匹配结果 · ${entries.length}'
+          ? s.text('匹配结果 · ${entries.length}', 'Matches · ${entries.length}')
           : '${switch (filter) {
-              PluginRegistryFilter.enabled => '已启用',
-              PluginRegistryFilter.disabled => '已停用',
-              PluginRegistryFilter.installed => '已安装',
-              PluginRegistryFilter.attention => '需处理',
-              PluginRegistryFilter.all => '插件',
+              PluginRegistryFilter.enabled => s.text('已启用', 'Enabled'),
+              PluginRegistryFilter.disabled => s.text('已停用', 'Disabled'),
+              PluginRegistryFilter.installed => s.text('已安装', 'Installed'),
+              PluginRegistryFilter.attention => s.text('需处理', 'Attention'),
+              PluginRegistryFilter.all => s.text('插件', 'Plugins'),
             }} · ${entries.length}';
       return [
         _SectionHeader(title: header),
@@ -296,14 +299,15 @@ class PluginRegistryList extends StatelessWidget {
       }
     }
 
-    addGroup('已启用', enabled);
-    addGroup('已停用', disabled);
-    addGroup('可安装', available);
+    addGroup(s.text('已启用', 'Enabled'), enabled);
+    addGroup(s.text('已停用', 'Disabled'), disabled);
+    addGroup(s.text('可安装', 'Available'), available);
     return children;
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final filtered = hasQuery || filter != PluginRegistryFilter.all;
     final noResults = entries.isEmpty && !loading && packageError == null;
     return ListView(
@@ -311,13 +315,15 @@ class PluginRegistryList extends StatelessWidget {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
         if (busy && !loading)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: LinearProgressIndicator(semanticsLabel: '正在处理插件'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(
+              semanticsLabel: s.text('正在处理插件', 'Processing plugins'),
+            ),
           ),
         if (loading)
           Semantics(
-            label: '正在加载插件',
+            label: s.text('正在加载插件', 'Loading plugins'),
             child: const NyxListSkeleton(
               itemCount: 5,
               showLeadingAvatar: true,
@@ -327,10 +333,10 @@ class PluginRegistryList extends StatelessWidget {
         else if (packageError != null)
           _RegistryStateCard(
             icon: Icons.error_outline_rounded,
-            title: '未能加载插件',
+            title: s.text('未能加载插件', 'Failed to Load Plugins'),
             message: packageError,
             error: true,
-            actionLabel: '重新加载',
+            actionLabel: s.text('重新加载', 'Reload'),
             onAction: busy ? null : onReload,
           )
         else if (noResults)
@@ -340,22 +346,28 @@ class PluginRegistryList extends StatelessWidget {
                 : Icons.extension_off_outlined,
             title: filtered
                 ? (hasQuery
-                      ? '未找到匹配插件'
+                      ? s.text('未找到匹配插件', 'No matching plugins found')
                       : switch (filter) {
-                          PluginRegistryFilter.enabled => '没有已启用的插件',
-                          PluginRegistryFilter.disabled => '没有已停用的插件',
-                          PluginRegistryFilter.attention => '没有需要处理的插件',
-                          _ => '暂无已安装插件',
+                          PluginRegistryFilter.enabled =>
+                            s.text('没有已启用的插件', 'No enabled plugins'),
+                          PluginRegistryFilter.disabled =>
+                            s.text('没有已停用的插件', 'No disabled plugins'),
+                          PluginRegistryFilter.attention =>
+                            s.text('没有需要处理的插件', 'No plugins needing attention'),
+                          _ => s.text('暂无已安装插件', 'No installed plugins'),
                         })
-                : '暂无已安装插件',
+                : s.text('暂无已安装插件', 'No installed plugins'),
             message: filtered
                 ? null
-                : '安装 .tpg 插件包，为会话扩展变量、状态栏与交互能力。',
+                : s.text(
+                    '安装 .tpg 插件包，为会话扩展变量、状态栏与交互能力。',
+                    'Install .tpg plugin packages to extend sessions with variables, status HUDs, and interactive features.',
+                  ),
             actionLabel: filter == PluginRegistryFilter.installed && !hasQuery
-                ? '安装插件包'
+                ? s.text('安装插件包', 'Install Plugin Package')
                 : filtered
-                ? '清除筛选'
-                : '安装插件包',
+                ? s.text('清除筛选', 'Clear Filters')
+                : s.text('安装插件包', 'Install Plugin Package'),
             onAction: filter == PluginRegistryFilter.installed && !hasQuery
                 ? (busy ? null : onImport)
                 : filtered
@@ -563,91 +575,102 @@ class _PluginRegistryCard extends StatelessWidget {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('详情与权限'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  onTap?.call();
-                },
-              ),
-              if (entryFailed && onRetry != null)
+      builder: (sheetContext) {
+        final s = NyxStrings.of(sheetContext);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 ListTile(
-                  leading: Icon(
-                    Icons.refresh_rounded,
-                    color: theme.colorScheme.error,
-                  ),
-                  title: Text(
-                    '重试上次操作',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: Text(s.text('详情与权限', 'Details & Permissions')),
                   onTap: () {
                     Navigator.pop(sheetContext);
-                    onRetry!();
+                    onTap?.call();
                   },
                 ),
-              if (entry.isAppProvided && entry.installed && onToggle != null)
-                ListTile(
-                  leading: Icon(
-                    entry.enabled
-                        ? Icons.pause_circle_outline_rounded
-                        : Icons.play_circle_outline_rounded,
+                if (entryFailed && onRetry != null)
+                  ListTile(
+                    leading: Icon(
+                      Icons.refresh_rounded,
+                      color: theme.colorScheme.error,
+                    ),
+                    title: Text(
+                      s.text('重试上次操作', 'Retry Last Action'),
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      onRetry!();
+                    },
                   ),
-                  title: Text(entry.enabled ? '停用插件' : '启用插件'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    onToggle!(!entry.enabled);
-                  },
-                ),
-              if (entry.isAppProvided && !entry.installed && onInstall != null)
-                ListTile(
-                  leading: const Icon(Icons.download_rounded),
-                  title: const Text('安装插件'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    onInstall!();
-                  },
-                ),
-              if (entry.installed && onRemove != null) ...[
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(
-                    Icons.delete_outline_rounded,
-                    color: theme.colorScheme.error,
+                if (entry.isAppProvided && entry.installed && onToggle != null)
+                  ListTile(
+                    leading: Icon(
+                      entry.enabled
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.play_circle_outline_rounded,
+                    ),
+                    title: Text(
+                      entry.enabled
+                          ? s.text('停用插件', 'Disable Plugin')
+                          : s.text('启用插件', 'Enable Plugin'),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      onToggle!(!entry.enabled);
+                    },
                   ),
-                  title: Text(
-                    '卸载',
-                    style: TextStyle(color: theme.colorScheme.error),
+                if (entry.isAppProvided && !entry.installed && onInstall != null)
+                  ListTile(
+                    leading: const Icon(Icons.download_rounded),
+                    title: Text(s.text('安装插件', 'Install Plugin')),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      onInstall!();
+                    },
                   ),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    onRemove!();
-                  },
-                ),
+                if (entry.installed && onRemove != null) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(
+                      Icons.delete_outline_rounded,
+                      color: theme.colorScheme.error,
+                    ),
+                    title: Text(
+                      s.text('卸载', 'Uninstall'),
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      onRemove!();
+                    },
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final record = entry.record;
     final summary = entry.summary?.trim();
     final capabilities = _resolveCapabilityLabels(entry);
     final metaParts = <String>[
-      entry.isAppProvided ? '内置' : '外部',
+      entry.isAppProvided
+          ? s.text('内置', 'Built-in')
+          : s.text('外部', 'External'),
       'v${record.version}',
-      if (capabilities.isNotEmpty) '${capabilities.length} 项权限',
+      if (capabilities.isNotEmpty)
+        s.text('${capabilities.length} 项权限', '${capabilities.length} perms'),
     ];
 
     final nyx = context.nyx;
@@ -691,8 +714,8 @@ class _PluginRegistryCard extends StatelessWidget {
                         ),
                         if (entryFailed) ...[
                           const SizedBox(width: 6),
-                          const PluginStatusBadge(
-                            label: '保存失败',
+                          PluginStatusBadge(
+                            label: s.text('保存失败', 'Save Failed'),
                             icon: Icons.error_outline_rounded,
                             error: true,
                           ),
@@ -703,7 +726,9 @@ class _PluginRegistryCard extends StatelessWidget {
                     Text(
                       (summary != null && summary.isNotEmpty)
                           ? summary
-                          : (entry.isAppProvided ? '随应用提供的扩展插件' : '本地导入的扩展插件'),
+                          : (entry.isAppProvided
+                              ? s.text('随应用提供的扩展插件', 'Built-in extension plugin')
+                              : s.text('本地导入的扩展插件', 'Locally imported plugin')),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -739,7 +764,7 @@ class _PluginRegistryCard extends StatelessWidget {
                     foregroundColor: theme.colorScheme.error,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  child: const Text('重试'),
+                  child: Text(s.retry),
                 )
               else if (!entry.installed && entry.isAppProvided)
                 FilledButton.tonal(
@@ -748,11 +773,11 @@ class _PluginRegistryCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: const Text('安装'),
+                  child: Text(s.text('安装', 'Install')),
                 )
               else if (onToggle != null)
                 Semantics(
-                  label: '${record.name} 开关',
+                  label: s.text('${record.name} 开关', 'Toggle ${record.name}'),
                   toggled: entry.enabled,
                   child: Switch.adaptive(
                     value: entry.enabled,
@@ -764,7 +789,7 @@ class _PluginRegistryCard extends StatelessWidget {
                 ),
               IconButton(
                 key: ValueKey('plugin-menu-${record.id}'),
-                tooltip: '更多操作',
+                tooltip: s.text('更多操作', 'More Actions'),
                 onPressed: globalBusy || entryBusy
                     ? null
                     : () => _showActionsSheet(context),
@@ -795,16 +820,17 @@ Future<void> showPluginDetailSheet(
   VoidCallback? onRetry,
 }) {
   final theme = Theme.of(context);
+  final s = NyxStrings.of(context);
   final record = entry.record;
   final summary = entry.summary?.trim();
   final capabilities = _resolveCapabilityLabels(entry);
   final statusLabel = failed
-      ? '需处理'
+      ? s.text('需处理', 'Attention')
       : !entry.installed
-      ? '未安装'
+      ? s.text('未安装', 'Not Installed')
       : entry.enabled
-      ? '已启用'
-      : '已停用';
+      ? s.text('已启用', 'Enabled')
+      : s.text('已停用', 'Disabled');
 
   return showModalBottomSheet<void>(
     context: context,
@@ -842,7 +868,9 @@ Future<void> showPluginDetailSheet(
                           runSpacing: 6,
                           children: [
                             PluginStatusBadge(
-                              label: entry.isAppProvided ? '随应用提供' : '本地导入',
+                              label: entry.isAppProvided
+                                  ? s.text('随应用提供', 'Built-in')
+                                  : s.text('本地导入', 'Imported'),
                               icon: entry.isAppProvided
                                   ? Icons.verified_outlined
                                   : Icons.inventory_2_outlined,
@@ -894,7 +922,7 @@ Future<void> showPluginDetailSheet(
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '上次状态变更保存失败，请重试。',
+                          s.text('上次状态变更保存失败，请重试。', 'Failed to save last state change. Please retry.'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onErrorContainer,
                           ),
@@ -907,7 +935,7 @@ Future<void> showPluginDetailSheet(
                                 Navigator.pop(sheetContext);
                                 onRetry();
                               },
-                        child: const Text('重试'),
+                        child: Text(s.retry),
                       ),
                     ],
                   ),
@@ -915,7 +943,7 @@ Future<void> showPluginDetailSheet(
               ],
               const SizedBox(height: 18),
               Text(
-                '简介',
+                s.text('简介', 'Overview'),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: context.nyx.muted,
                   fontWeight: FontWeight.w600,
@@ -925,13 +953,13 @@ Future<void> showPluginDetailSheet(
               Text(
                 (summary != null && summary.isNotEmpty)
                     ? summary
-                    : '该插件未提供额外简介说明。',
+                    : s.text('该插件未提供额外简介说明。', 'No additional overview provided by this plugin.'),
                 style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
               ),
               if (capabilities.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 Text(
-                  '权限清单（${capabilities.length}）',
+                  s.text('权限清单（${capabilities.length}）', 'Permissions (${capabilities.length})'),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: context.nyx.muted,
                     fontWeight: FontWeight.w600,
@@ -968,14 +996,14 @@ Future<void> showPluginDetailSheet(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '插件标识：${record.id}',
+                      s.text('插件标识：${record.id}', 'Plugin ID: ${record.id}'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: context.nyx.muted,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '版本：v${record.version}',
+                      s.text('版本：v${record.version}', 'Version: v${record.version}'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: context.nyx.muted,
                       ),
@@ -1004,7 +1032,7 @@ Future<void> showPluginDetailSheet(
                           ),
                         ),
                         icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                        label: const Text('卸载'),
+                        label: Text(s.text('卸载', 'Uninstall')),
                       ),
                     ),
                   if (entry.installed &&
@@ -1021,7 +1049,11 @@ Future<void> showPluginDetailSheet(
                                 Navigator.pop(sheetContext);
                                 onToggle(!entry.enabled);
                               },
-                        child: Text(entry.enabled ? '停用' : '启用'),
+                        child: Text(
+                          entry.enabled
+                              ? s.text('停用', 'Disable')
+                              : s.text('启用', 'Enable'),
+                        ),
                       ),
                     )
                   else if (entry.isAppProvided &&
@@ -1036,7 +1068,7 @@ Future<void> showPluginDetailSheet(
                                 onInstall();
                               },
                         icon: const Icon(Icons.download_rounded, size: 18),
-                        label: const Text('安装'),
+                        label: Text(s.text('安装', 'Install')),
                       ),
                     ),
                 ],

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class ChatReasoningPanel extends StatefulWidget {
@@ -159,7 +160,7 @@ class _ChatReasoningPanelState extends State<ChatReasoningPanel>
                           : 1.0;
                       final shimmerStart = -0.65 + t * 2.3;
                       final title = Text(
-                        '思考过程',
+                        NyxStrings.tr(context, '思考过程', 'Thinking'),
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: widget.isStreaming ? nyx.text : nyx.muted,
                           fontWeight: widget.isStreaming

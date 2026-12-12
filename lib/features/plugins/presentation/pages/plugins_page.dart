@@ -1,5 +1,6 @@
 // 组装统一插件目录、随应用提供的原生插件预览、包管理与版本卸载。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../data/services/plugin_package_picker.dart';
 import '../../domain/models/plugin_package.dart';
@@ -85,32 +86,35 @@ class _PluginsPageState extends State<PluginsPage> {
     final controller = TextEditingController();
     final url = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('从链接安装插件'),
-        content: TextField(
-          key: const Key('plugin-install-url-input'),
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            hintText: 'https://example.com/plugin.tpg',
-            labelText: '插件包链接 (.tpg)',
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('从链接安装插件', 'Install Plugin from URL')),
+          content: TextField(
+            key: const Key('plugin-install-url-input'),
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              hintText: 'https://example.com/plugin.tpg',
+              labelText: s.text('插件包链接 (.tpg)', 'Plugin Package URL (.tpg)'),
+            ),
+            onSubmitted: (value) => Navigator.pop(context, value.trim()),
           ),
-          onSubmitted: (value) => Navigator.pop(context, value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('下载并预览'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: Text(s.text('下载并预览', 'Download & Preview')),
+            ),
+          ],
+        );
+      },
     );
     controller.dispose();
     if (!mounted || url == null || url.isEmpty) return;
@@ -122,28 +126,39 @@ class _PluginsPageState extends State<PluginsPage> {
     final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('卸载「${entry.record.name}」？'),
-        content: Text(
-          entry.isAppProvided
-              ? '卸载后插件不会参与新会话运行，随时可在此重新安装。'
-              : '卸载后需要重新导入安装包，并在会话中重新启用。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(
+            s.text('卸载「${entry.record.name}」？', 'Uninstall "${entry.record.name}"?'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.error,
-              foregroundColor: theme.colorScheme.onError,
+          content: Text(
+            entry.isAppProvided
+                ? s.text(
+                    '卸载后插件不会参与新会话运行，随时可在此重新安装。',
+                    'After uninstalling, this plugin will not run in new sessions. You can reinstall it here anytime.',
+                  )
+                : s.text(
+                    '卸载后需要重新导入安装包，并在会话中重新启用。',
+                    'After uninstalling, you will need to re-import the package and re-enable it in sessions.',
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
             ),
-            child: const Text('确认卸载'),
-          ),
-        ],
-      ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
+              ),
+              child: Text(s.text('确认卸载', 'Uninstall')),
+            ),
+          ],
+        );
+      },
     );
     if (mounted && confirmed == true) await _viewModel.remove(entry);
   }
@@ -191,13 +206,13 @@ class _PluginsPageState extends State<PluginsPage> {
             onChanged: _viewModel.updateQuery,
             onSubmitted: (_) => _searchFocus.unfocus(),
             decoration: InputDecoration(
-              hintText: '搜索插件',
+              hintText: NyxStrings.tr(context, '搜索插件', 'Search plugins'),
               prefixIcon: const ExcludeSemantics(
                 child: Icon(Icons.search_rounded),
               ),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
-                      tooltip: '清空搜索',
+                      tooltip: NyxStrings.tr(context, '清空搜索', 'Clear search'),
                       onPressed: _clearSearch,
                       icon: const Icon(Icons.close_rounded),
                     )

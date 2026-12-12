@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 
 class PluginRuntimePanel extends StatefulWidget {
@@ -9,16 +10,16 @@ class PluginRuntimePanel extends StatefulWidget {
     super.key,
     required this.runtime,
     this.height = 120,
-    this.loadingLabel = '正在加载插件',
-    this.failedLabel = '插件未能运行',
-    this.unreadyLabel = '插件界面尚未就绪',
+    this.loadingLabel,
+    this.failedLabel,
+    this.unreadyLabel,
   });
 
   final LocalPluginRuntime runtime;
   final double height;
-  final String loadingLabel;
-  final String failedLabel;
-  final String unreadyLabel;
+  final String? loadingLabel;
+  final String? failedLabel;
+  final String? unreadyLabel;
 
   @override
   State<PluginRuntimePanel> createState() => _PluginRuntimePanelState();
@@ -83,13 +84,14 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
           );
         }
         final theme = Theme.of(context);
+        final s = NyxStrings.of(context);
         final loading = state == PluginRuntimeState.loading;
         final failed = state == PluginRuntimeState.failed;
         final message = loading
-            ? widget.loadingLabel
+            ? (widget.loadingLabel ?? s.text('正在加载插件', 'Loading plugin'))
             : failed
-            ? widget.failedLabel
-            : widget.unreadyLabel;
+            ? (widget.failedLabel ?? s.text('插件未能运行', 'Plugin failed to run'))
+            : (widget.unreadyLabel ?? s.text('插件界面尚未就绪', 'Plugin UI not ready'));
         return Semantics(
           liveRegion: true,
           child: ConstrainedBox(
@@ -129,7 +131,7 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
                       OutlinedButton.icon(
                         onPressed: () => unawaited(runtime.reload()),
                         icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('重新加载'),
+                        label: Text(s.text('重新加载', 'Reload')),
                       ),
                     ],
                   ],

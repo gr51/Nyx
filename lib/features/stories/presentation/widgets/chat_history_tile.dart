@@ -1,6 +1,7 @@
 // 以两行（标题与最近一句）呈现单条本机会话，当前会话用清晰卡片态标识，并保留状态图标、操作与保存失败恢复入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 
@@ -36,9 +37,13 @@ class ChatHistoryTile extends StatelessWidget {
       session.preview,
       sessionId: session.id,
     );
+    final s = NyxStrings.of(context);
     final groupLabel = session.group == null
         ? null
-        : '群聊 · ${session.group!.members.length} 人';
+        : s.text(
+            '群聊 · ${session.group!.members.length} 人',
+            'Group · ${session.group!.members.length}',
+          );
     final subtitle = [
       groupLabel,
       if (preview.isNotEmpty) preview,
@@ -75,7 +80,7 @@ class ChatHistoryTile extends StatelessWidget {
                     container: true,
                     selected: selected,
                     button: true,
-                    label: [if (pinned) '已置顶', fullText].join('\n'),
+                    label: [if (pinned) s.text('已置顶', 'Pinned'), fullText].join('\n'),
                     excludeSemantics: true,
                     onTap: onOpen,
                     child: InkWell(
@@ -143,7 +148,7 @@ class ChatHistoryTile extends StatelessWidget {
                                   child: Icon(
                                     Icons.push_pin_rounded,
                                     size: 15,
-                                    semanticLabel: '已置顶',
+                                    semanticLabel: s.text('已置顶', 'Pinned'),
                                     color: nyx.muted,
                                   ),
                                 ),
@@ -156,7 +161,10 @@ class ChatHistoryTile extends StatelessWidget {
                                   child: Icon(
                                     Icons.check_circle_rounded,
                                     color: accent,
-                                    semanticLabel: '当前对话',
+                                    semanticLabel: s.text(
+                                      '当前对话',
+                                      'Current conversation',
+                                    ),
                                     size: 16,
                                   ),
                                 ),

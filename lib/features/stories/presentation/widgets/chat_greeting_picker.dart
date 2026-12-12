@@ -1,6 +1,7 @@
 // 选择新对话开场白，支持一键左右切换并预览当前会话中的宏展开结果。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class ChatGreetingButton extends StatelessWidget {
   const ChatGreetingButton({
@@ -20,6 +21,7 @@ class ChatGreetingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final nyx = context.nyx;
     return Padding(
@@ -35,7 +37,7 @@ class ChatGreetingButton extends StatelessWidget {
           children: [
             if (count > 1)
               IconButton(
-                tooltip: '上一条开场白',
+                tooltip: s.text('上一条开场白', 'Previous greeting'),
                 onPressed: onPrevious,
                 constraints: const BoxConstraints.tightFor(
                   width: 48,
@@ -47,14 +49,19 @@ class ChatGreetingButton extends StatelessWidget {
               ),
             Flexible(
               child: Tooltip(
-                message: '选择开场白',
+                message: s.text('选择开场白', 'Choose greeting'),
                 excludeFromSemantics: true,
                 child: TextButton.icon(
                   key: const Key('chat-greeting-picker'),
                   onPressed: onPressed,
                   icon: const Icon(Icons.waving_hand_outlined, size: 15),
                   label: Text(
-                    index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
+                    index < 0
+                        ? s.text('选择开场白', 'Choose greeting')
+                        : s.text(
+                            '开场白 ${index + 1} / $count',
+                            'Greeting ${index + 1} / $count',
+                          ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -72,7 +79,7 @@ class ChatGreetingButton extends StatelessWidget {
             ),
             if (count > 1)
               IconButton(
-                tooltip: '下一条开场白',
+                tooltip: s.text('下一条开场白', 'Next greeting'),
                 onPressed: onNext,
                 constraints: const BoxConstraints.tightFor(
                   width: 48,
@@ -105,6 +112,7 @@ class ChatGreetingPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     return SafeArea(
       top: false,
@@ -120,7 +128,7 @@ class ChatGreetingPicker extends StatelessWidget {
                   child: Semantics(
                     header: true,
                     child: Text(
-                      '选择开场白',
+                      s.text('选择开场白', 'Choose greeting'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
@@ -128,7 +136,7 @@ class ChatGreetingPicker extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: '关闭开场白选择',
+                  tooltip: s.text('关闭开场白选择', 'Close greeting picker'),
                   onPressed: () => Navigator.of(context).pop(),
                   constraints: const BoxConstraints.tightFor(
                     width: 48,
@@ -148,7 +156,7 @@ class ChatGreetingPicker extends StatelessWidget {
               itemBuilder: (context, index) {
                 final selected = index == selectedIndex;
                 final preview = previews[index].isEmpty
-                    ? '无开场白'
+                    ? s.text('无开场白', 'No greeting')
                     : previews[index];
                 return Semantics(
                   selected: selected,
@@ -156,7 +164,9 @@ class ChatGreetingPicker extends StatelessWidget {
                   child: ListTile(
                     key: ValueKey('chat-greeting-choice:$index'),
                     title: Text(
-                      index == 0 ? '默认开场白' : '替代开场白 $index',
+                      index == 0
+                          ? s.text('默认开场白', 'Default greeting')
+                          : s.text('替代开场白 $index', 'Alternate greeting $index'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

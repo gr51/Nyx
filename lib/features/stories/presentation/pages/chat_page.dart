@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/routes.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/image_generation/data/repositories/local_image_generation_config_repository.dart';
 import 'package:nyx/features/image_generation/data/repositories/local_session_visual_repository.dart';
@@ -1118,7 +1119,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       groupSpeakerName: model?.currentSession?.groupSpeaker?.name,
       diagnosticCount: _sessionContribution?.diagnosticCount ?? 0,
       isGenerating: generationState?.busy == true,
-      generatingLabel: model?.impersonating == true ? '正在代写' : '正在回应',
+      generatingLabel: model?.impersonating == true
+          ? NyxStrings.tr(context, '正在代写', 'Impersonating')
+          : NyxStrings.tr(context, '正在回应', 'Responding'),
       onShowDiagnostics: () => _sessionContribution?.showDiagnostics(context),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
@@ -1287,22 +1290,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenGroup: model == null ? null : _openGroupSettings,
         onOpenPresets: () => _openSessionResource(
           ResourceKind.preset,
-          '预设',
+          NyxStrings.tr(context, '预设', 'Presets'),
           widget.onOpenPresets,
         ),
         onOpenPlugins: _openSessionPlugins,
         onOpenQuickPhrases: () => _openSessionResource(
           ResourceKind.quickPhrase,
-          '快捷短语',
+          NyxStrings.tr(context, '快捷短语', 'Quick phrases'),
           widget.onOpenQuickPhrases,
         ),
         onOpenLorebooks: () => _openSessionResource(
           ResourceKind.worldbook,
-          '世界书',
+          NyxStrings.tr(context, '世界书', 'Worldbooks'),
           widget.onOpenLorebooks,
         ),
-        onOpenRegex: () =>
-            _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
+        onOpenRegex: () => _openSessionResource(
+          ResourceKind.regex,
+          NyxStrings.tr(context, '正则', 'Regex'),
+          widget.onOpenRegex,
+        ),
         onOpenSearch: _openSearch,
         // 右侧入口已由 onNavigateAfterClose 等待侧栏关闭，不能再进入 _afterDrawer。
         onRestart: model == null

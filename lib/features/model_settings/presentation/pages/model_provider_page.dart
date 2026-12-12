@@ -1,5 +1,6 @@
 // 组装供应商编辑页面，独立草稿、显式目录选择与连接测试只在保存后返回配置列表。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
@@ -135,10 +136,14 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     );
     final deletion = await confirmModelDeletion(
       context,
-      title: '删除模型？',
+      title: NyxStrings.tr(context, '删除模型？', 'Delete model?'),
       affectsCurrent: _model.isCurrent(id),
       remaining: _model.configuration.putProvider(provider),
-      message: '将移除模型「$id」，此操作无法撤销。',
+      message: NyxStrings.tr(
+        context,
+        '将移除模型「$id」，此操作无法撤销。',
+        'Will remove model "$id". This cannot be undone.',
+      ),
     );
     if (mounted && deletion != null) {
       _model.removeModel(
@@ -169,164 +174,177 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
-    builder: (context, _) => ModelEditorScaffold(
-      key: _editor,
-      title: widget.duplicate
-          ? '复制为新供应商'
-          : widget.provider == null
-          ? '添加供应商'
-          : '编辑供应商',
-      dirty: _model.dirty,
-      saving: _model.saving,
-      onSave: _save,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        children: [
-          ModelConnectionFailureNotice(message: _model.saveError),
-          if (_model.conflict)
-            TextButton(
-              onPressed: _model.saving ? null : _reload,
-              child: const Text('重新读取'),
+    builder: (context, _) {
+      final s = NyxStrings.of(context);
+      return ModelEditorScaffold(
+        key: _editor,
+        title: widget.duplicate
+            ? s.text('复制为新供应商', 'Duplicate Provider')
+            : widget.provider == null
+            ? s.text('添加供应商', 'Add Provider')
+            : s.text('编辑供应商', 'Edit Provider'),
+        dirty: _model.dirty,
+        saving: _model.saving,
+        onSave: _save,
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            ModelConnectionFailureNotice(message: _model.saveError),
+            if (_model.conflict)
+              TextButton(
+                onPressed: _model.saving ? null : _reload,
+                child: Text(s.text('重新读取', 'Reload')),
+              ),
+            if (widget.provider == null && !widget.duplicate) ...[
+              ModelProviderPresetStrip(viewModel: _model),
+              const SizedBox(height: 16),
+            ],
+            ModelConnectionForm(
+              viewModel: _model,
+              nameFocus: _nameFocus,
+              addressFocus: _addressFocus,
+              keyFocus: _keyFocus,
             ),
-          if (widget.provider == null && !widget.duplicate) ...[
-            ModelProviderPresetStrip(viewModel: _model),
-            const SizedBox(height: 16),
-          ],
-          ModelConnectionForm(
-            viewModel: _model,
-            nameFocus: _nameFocus,
-            addressFocus: _addressFocus,
-            keyFocus: _keyFocus,
-          ),
-          if (widget.connectionTester != null) ...[
-            const SizedBox(height: 12),
-            ModelConnectionTestPanel(viewModel: _model),
-          ],
-          const SizedBox(height: 8),
-          FoldedFields(
-            title: '高级',
-            toggleKey: const Key('provider-advanced'),
-            open: _advancedOpen,
-            onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ModelThinkingControls(viewModel: _model),
-                const SizedBox(height: 20),
-                ModelDefaultUserAgentSelector(viewModel: _model),
-                const SizedBox(height: 20),
-                ModelRequestTimeoutField(
-                  viewModel: _model,
-                  focusNode: _timeoutFocus,
-                ),
-                const SizedBox(height: 20),
-                ModelRequestHeaders(viewModel: _model),
-                const SizedBox(height: 16),
-                ModelExtraBodyField(
-                  viewModel: _model,
-                  focusNode: _bodyFocus,
-                  rejectedSaves: _bodyRejections,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          OverflowBar(
-            alignment: MainAxisAlignment.spaceBetween,
-            overflowAlignment: OverflowBarAlignment.end,
-            spacing: 8,
-            overflowSpacing: 4,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 2,
+            if (widget.connectionTester != null) ...[
+              const SizedBox(height: 12),
+              ModelConnectionTestPanel(viewModel: _model),
+            ],
+            const SizedBox(height: 8),
+            FoldedFields(
+              title: s.text('高级', 'Advanced'),
+              toggleKey: const Key('provider-advanced'),
+              open: _advancedOpen,
+              onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('已添加模型', style: Theme.of(context).textTheme.titleMedium),
-                  Text(
-                    '${_model.modelIds.length}/${ModelConfigurationValidation.maxModels}',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                  ModelThinkingControls(viewModel: _model),
+                  const SizedBox(height: 20),
+                  ModelDefaultUserAgentSelector(viewModel: _model),
+                  const SizedBox(height: 20),
+                  ModelRequestTimeoutField(
+                    viewModel: _model,
+                    focusNode: _timeoutFocus,
+                  ),
+                  const SizedBox(height: 20),
+                  ModelRequestHeaders(viewModel: _model),
+                  const SizedBox(height: 16),
+                  ModelExtraBodyField(
+                    viewModel: _model,
+                    focusNode: _bodyFocus,
+                    rejectedSaves: _bodyRejections,
                   ),
                 ],
               ),
-              TextButton.icon(
-                key: const Key('provider-add-models'),
-                onPressed: _model.saving ? null : _add,
-                icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                label: const Text('从目录多选'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ModelIdSearchField(viewModel: _model),
-          const SizedBox(height: 10),
-          ModelConnectionFailureNotice(message: _model.modelsError),
-          if (_model.modelIds.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  '尚未添加模型，可在上方输入或搜索添加。',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          else
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  for (final (index, id) in _model.modelIds.indexed) ...[
-                    if (index > 0) const Divider(height: 1),
-                    ListTile(
-                      contentPadding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        2,
-                        8,
-                        2,
-                      ),
-                      title: Text(
-                        id,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          NyxOptionChip(
-                            key: ValueKey('provider-model-streaming-$id'),
-                            label: _model.isModelStreaming(id) ? '流式' : '非流式',
-                            selected:
-                                _model.hasModelStreamingOverride(id) ||
-                                !_model.isModelStreaming(id),
-                            compact: true,
-                            onTap: _model.saving
-                                ? null
-                                : () => _model.toggleModelStreaming(id),
-                          ),
-                          const SizedBox(width: 2),
-                          IconButton(
-                            tooltip: '删除模型',
-                            onPressed: _model.saving ? null : () => _remove(id),
-                            icon: Icon(
-                              Icons.remove_circle_outline,
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ],
+            ),
+            const SizedBox(height: 8),
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
+              overflowSpacing: 4,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      s.text('已添加模型', 'Added Models'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      '${_model.modelIds.length}/${ModelConfigurationValidation.maxModels}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
-                ],
-              ),
+                ),
+                TextButton.icon(
+                  key: const Key('provider-add-models'),
+                  onPressed: _model.saving ? null : _add,
+                  icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                  label: Text(s.text('从目录多选', 'Pick from catalog')),
+                ),
+              ],
             ),
-        ],
-      ),
-    ),
+            const SizedBox(height: 8),
+            ModelIdSearchField(viewModel: _model),
+            const SizedBox(height: 10),
+            ModelConnectionFailureNotice(message: _model.modelsError),
+            if (_model.modelIds.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    s.text(
+                      '尚未添加模型，可在上方输入或搜索添加。',
+                      'No models added yet. Type or search above to add.',
+                    ),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final (index, id) in _model.modelIds.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          2,
+                          8,
+                          2,
+                        ),
+                        title: Text(
+                          id,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            NyxOptionChip(
+                              key: ValueKey('provider-model-streaming-$id'),
+                              label: _model.isModelStreaming(id)
+                                  ? s.text('流式', 'Stream')
+                                  : s.text('非流式', 'Non-stream'),
+                              selected:
+                                  _model.hasModelStreamingOverride(id) ||
+                                  !_model.isModelStreaming(id),
+                              compact: true,
+                              onTap: _model.saving
+                                  ? null
+                                  : () => _model.toggleModelStreaming(id),
+                            ),
+                            const SizedBox(width: 2),
+                            IconButton(
+                              tooltip: s.text('删除模型', 'Delete model'),
+                              onPressed: _model.saving
+                                  ? null
+                                  : () => _remove(id),
+                              icon: Icon(
+                                Icons.remove_circle_outline,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }

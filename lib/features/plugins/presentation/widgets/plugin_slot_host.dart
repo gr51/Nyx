@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/plugin_abi_v2.dart';
@@ -405,7 +406,11 @@ class _PluginContributionCardState extends State<_PluginContributionCard> {
                           if (mounted) setState(() => _busy = false);
                         }
                       },
-                child: Text(actionLabel is String ? actionLabel : '执行'),
+                child: Text(
+                  actionLabel is String
+                      ? actionLabel
+                      : NyxStrings.tr(context, '执行', 'Run'),
+                ),
               ),
             ),
         ],
@@ -498,8 +503,11 @@ Future<void> _invoke(
         ?.showSnackBar(SnackBar(content: Text(error.message)));
   } catch (_) {
     if (!context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(const SnackBar(content: Text('插件操作失败，请重试')));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(NyxStrings.tr(context, '插件操作失败，请重试', 'Plugin action failed. Please retry.')),
+      ),
+    );
   }
 }
 
@@ -555,7 +563,9 @@ class _PluginSettingsPageState extends State<_PluginSettingsPage> {
               child: TextButton(
                 onPressed: () =>
                     setState(() => _values = widget.settings.read()),
-                child: const Text('无法读取设置，重试'),
+                child: Text(
+                  NyxStrings.tr(context, '无法读取设置，重试', 'Unable to load settings. Retry'),
+                ),
               ),
             );
           }
@@ -696,12 +706,13 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
     NyxPluginOverlay target,
     Map<String, Object?> data,
   ) {
+    final s = NyxStrings.of(context);
     final item = target.contribution;
     final actionLabel = item.metadata['actionLabel'];
     return [
       TextButton(
         onPressed: () => Navigator.of(context).maybePop(),
-        child: const Text('关闭'),
+        child: Text(s.close),
       ),
       if (item.onAction != null)
         TextButton(
@@ -710,7 +721,9 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
               unawaited(_invoke(context, () => registry.runAction(item, data)));
             }
           },
-          child: Text(actionLabel is String ? actionLabel : '执行'),
+          child: Text(
+            actionLabel is String ? actionLabel : s.text('执行', 'Run'),
+          ),
         ),
     ];
   }

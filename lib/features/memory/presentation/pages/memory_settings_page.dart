@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/confirm_discard.dart';
@@ -74,12 +75,13 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
   MemoryAutoSummaryControls? _autoSummary;
   int _autoSummarySerial = 0;
 
-  String get _title {
-    if (widget.sessionId == null) return '长期记忆';
+  String _titleOf(BuildContext context) {
+    final base = NyxStrings.tr(context, '长期记忆', 'Long-Term Memory');
+    if (widget.sessionId == null) return base;
     final sessionTitle = widget.sessionTitle?.trim();
     return sessionTitle == null || sessionTitle.isEmpty
-        ? '长期记忆'
-        : '长期记忆 · $sessionTitle';
+        ? base
+        : '$base · $sessionTitle';
   }
 
   @override
@@ -186,6 +188,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     MemorySettingsViewModel model, {
     MemoryEntry? existing,
   }) async {
+    final s = NyxStrings.of(context);
     await showDialog<void>(
       context: context,
       builder: (context) => _MemoryEntryDialog(
@@ -195,7 +198,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         validate: (_) =>
             existing == null &&
                 model.entries.length >= MemorySettingsViewModel.maxEntries
-            ? '会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）'
+            ? s.text(
+                '会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）',
+                'Session memory entry limit reached (${MemorySettingsViewModel.maxEntries})',
+              )
             : null,
         onSubmit: (content) {
           // 弹窗期间既有写入可能失败；只有新草稿被当前 owner 接收后才关闭。
@@ -231,11 +237,17 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     MemorySettingsViewModel model, {
     MemoryEntry? existing,
   }) async {
+    final s = NyxStrings.of(context);
     await showDialog<void>(
       context: context,
       builder: (context) => _MemoryEntryDialog(
-        title: existing == null ? '添加角色跨会话记忆' : '编辑角色跨会话记忆',
-        hintText: '记录该角色在所有会话中应记住的设定、关系变化或长期承诺…',
+        title: existing == null
+            ? s.text('添加角色跨会话记忆', 'Add Character Cross-Session Memory')
+            : s.text('编辑角色跨会话记忆', 'Edit Character Cross-Session Memory'),
+        hintText: s.text(
+          '记录该角色在所有会话中应记住的设定、关系变化或长期承诺…',
+          'Record traits, relationship changes, or long-term promises remembered across all sessions…',
+        ),
         initialText: existing?.content,
         model: model,
         canSubmit: () => model.canEditCharacterEntries,
@@ -243,7 +255,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             existing == null &&
                 model.characterEntries.length >=
                     MemorySettingsViewModel.maxEntries
-            ? '角色跨会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）'
+            ? s.text(
+                '角色跨会话记忆条目数量已达上限（${MemorySettingsViewModel.maxEntries} 条）',
+                'Character cross-session memory limit reached (${MemorySettingsViewModel.maxEntries})',
+              )
             : null,
         onSubmit: (content) {
           if (!mounted ||
@@ -310,8 +325,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     }
     if (widget.sessionId != null) {
       return NyxPageScaffold(
-        title: _title,
-        body: const Center(child: Text('会话记忆不可用')),
+        title: _titleOf(context),
+        body: Center(
+          child: Text(
+            NyxStrings.tr(context, '会话记忆不可用', 'Session memory unavailable'),
+          ),
+        ),
       );
     }
     return _buildPreview(context);
@@ -319,7 +338,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 
   Widget _buildPreview(BuildContext context) {
     return NyxPageScaffold(
-      title: _title,
+      title: _titleOf(context),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
@@ -334,7 +353,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            '本地预览：仅改变本页显示，不启动记忆管道，不保存，也不写入本地。',
+            NyxStrings.tr(
+              context,
+              '本地预览：仅改变本页显示，不启动记忆管道，不保存，也不写入本地。',
+              'Local preview: changes this page only; does not start the memory pipeline or save locally.',
+            ),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -346,6 +369,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 
   Widget _buildPersisted(BuildContext context, MemorySettingsViewModel model) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final error = model.error;
     final startSummary = widget.onStartSummary;
     final configureModel = widget.onConfigureModel;
@@ -363,7 +387,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                       onPressed: model.hasPendingRetry
                           ? model.retry
                           : model.load,
-                      child: Text(model.hasPendingRetry ? '重试保存' : '重新读取'),
+                      child: Text(
+                        model.hasPendingRetry
+                            ? s.text('重试保存', 'Retry save')
+                            : s.text('重新读取', 'Reload'),
+                      ),
                     ),
                   ],
                 ),
@@ -371,7 +399,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
               ],
               if (model.hasData) ...[
                 if (model.showsInjectionSettings) ...[
-                  if (model.isSession) _buildScope(theme, model),
+                  if (model.isSession) _buildScope(theme, s, model),
                   LongTermMemorySection(
                     enabled: model.settings.longTermEnabled,
                     onChanged: model.canEditInjection
@@ -381,7 +409,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                         : null,
                   ),
                   const SizedBox(height: 16),
-                  _buildInjection(theme, model),
+                  _buildInjection(theme, s, model),
                   const SizedBox(height: 16),
                 ],
                 if (model.isSession) ...[
@@ -402,25 +430,25 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                     ),
                     const SizedBox(height: 16),
                   ],
-                  _buildEntries(theme, model),
+                  _buildEntries(theme, s, model),
                   if (model.supportsCharacterMemory) ...[
                     const SizedBox(height: 20),
-                    _buildCharacterEntries(theme, model),
+                    _buildCharacterEntries(theme, s, model),
                   ],
                 ] else
-                  _buildSummaryPrompt(theme, model),
+                  _buildSummaryPrompt(theme, s, model),
               ],
             ],
           );
     return NyxPageScaffold(
-      title: _title,
+      title: _titleOf(context),
       actions: [
         if (model.isSession && (!hasTablesTab || _tabIndex == 0))
           TextButton.icon(
             key: const Key('memory-entry-add'),
             onPressed: model.canEditEntries ? () => _editEntry(model) : null,
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('新增条目'),
+            label: Text(s.text('新增条目', 'Add entry')),
           ),
       ],
       body: hasTablesTab
@@ -429,16 +457,16 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
                   child: NyxSegmentedControl<int>(
-                    segments: const [
+                    segments: [
                       NyxSegment<int>(
                         value: 0,
                         icon: Icons.psychology_outlined,
-                        label: '摘要记忆',
+                        label: s.text('摘要记忆', 'Summary Memory'),
                       ),
                       NyxSegment<int>(
                         value: 1,
                         icon: Icons.table_chart_outlined,
-                        label: '记忆表格',
+                        label: s.text('记忆表格', 'Memory Tables'),
                       ),
                     ],
                     selected: _tabIndex,
@@ -456,13 +484,19 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     );
   }
 
-  Widget _buildScope(ThemeData theme, MemorySettingsViewModel model) => Padding(
+  Widget _buildScope(
+    ThemeData theme,
+    NyxStrings s,
+    MemorySettingsViewModel model,
+  ) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
     child: Row(
       children: [
         Expanded(
           child: Text(
-            model.hasSessionOverride ? '仅此会话' : '跟随工坊默认',
+            model.hasSessionOverride
+                ? s.text('仅此会话', 'This session only')
+                : s.text('跟随工坊默认', 'Follow Workshop default'),
             style: theme.textTheme.labelLarge,
           ),
         ),
@@ -470,13 +504,17 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           TextButton(
             key: const Key('memory-session-reset'),
             onPressed: model.canEditInjection ? model.resetSessionSettings : null,
-            child: const Text('恢复默认'),
+            child: Text(s.text('恢复默认', 'Reset to default')),
           ),
       ],
     ),
   );
 
-  Widget _buildInjection(ThemeData theme, MemorySettingsViewModel model) {
+  Widget _buildInjection(
+    ThemeData theme,
+    NyxStrings s,
+    MemorySettingsViewModel model,
+  ) {
     final settings = model.settings;
     final editable = model.canEditInjection;
     return Card(
@@ -489,8 +527,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
               _slider(
                 theme,
                 key: const Key('memory-short-term-slider'),
-                title: '短期保留轮次',
-                label: '${settings.shortTermLimit} 轮',
+                title: s.text('短期保留轮次', 'Short-term turns kept'),
+                label: s.text(
+                  '${settings.shortTermLimit} 轮',
+                  '${settings.shortTermLimit} turns',
+                ),
                 value: settings.shortTermLimit,
                 max: 100,
                 divisions: 20,
@@ -505,7 +546,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             _slider(
               theme,
               key: const Key('memory-capacity-slider'),
-              title: '长期记忆注入容量',
+              title: s.text('长期记忆注入容量', 'Long-term memory capacity'),
               label: '${settings.capacity} B',
               value: settings.capacity,
               max: 16384,
@@ -525,10 +566,13 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             _slider(
               theme,
               key: const Key('memory-depth-slider'),
-              title: '注入深度',
+              title: s.text('注入深度', 'Injection depth'),
               label: settings.injectionDepth == 0
-                  ? '历史末尾'
-                  : '倒数第 ${settings.injectionDepth} 条',
+                  ? s.text('历史末尾', 'End of history')
+                  : s.text(
+                      '倒数第 ${settings.injectionDepth} 条',
+                      '${settings.injectionDepth} from end',
+                    ),
               value: settings.injectionDepth,
               max: 16,
               divisions: 16,
@@ -545,7 +589,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              '注入角色',
+              s.text('注入角色', 'Injection role'),
               style: theme.textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -614,14 +658,21 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     PromptRole.assistant => 'Assistant',
   };
 
-  Widget _buildSummaryPrompt(ThemeData theme, MemorySettingsViewModel model) =>
+  Widget _buildSummaryPrompt(
+    ThemeData theme,
+    NyxStrings s,
+    MemorySettingsViewModel model,
+  ) =>
       Card(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('摘要指令模板', style: theme.textTheme.titleSmall),
+              Text(
+                s.text('摘要指令模板', 'Summary prompt template'),
+                style: theme.textTheme.titleSmall,
+              ),
               const SizedBox(height: 8),
               TextField(
                 key: const Key('memory-summary-prompt'),
@@ -629,8 +680,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                 enabled: model.canEditInjection,
                 maxLines: 4,
                 minLines: 2,
-                decoration: const InputDecoration(
-                  hintText: '支持 {{conversation}} 占位符',
+                decoration: InputDecoration(
+                  hintText: s.text(
+                    '支持 {{conversation}} 占位符',
+                    'Supports {{conversation}} placeholder',
+                  ),
                 ),
                 onChanged: (text) => unawaited(model.saveSettings(
                       model.settings.copyWith(summaryPrompt: text),
@@ -641,20 +695,33 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         ),
       );
 
-  Widget _buildEntries(ThemeData theme, MemorySettingsViewModel model) {
+  Widget _buildEntries(
+    ThemeData theme,
+    NyxStrings s,
+    MemorySettingsViewModel model,
+  ) {
     final entries = model.entries;
     final editable = model.canEditEntries;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('当前会话记忆条目 (${entries.length})', style: theme.textTheme.titleMedium),
+        Text(
+          s.text(
+            '当前会话记忆条目 (${entries.length})',
+            'Session memory entries (${entries.length})',
+          ),
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
         if (entries.isEmpty)
-          const Card(
+          Card(
             child: NyxEmptyNote(
-              '还没有记忆条目',
-              hint: '点击「新增条目」记录剧情要点',
-              padding: EdgeInsets.all(20),
+              s.text('还没有记忆条目', 'No memory entries yet'),
+              hint: s.text(
+                '点击「新增条目」记录剧情要点',
+                'Tap "Add entry" to record key story points',
+              ),
+              padding: const EdgeInsets.all(20),
             ),
           )
         else
@@ -690,7 +757,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                           Row(
                             children: [
                               Semantics(
-                                label: '启用记忆条目',
+                                label: s.text('启用记忆条目', 'Enable memory entry'),
                                 child: Switch(
                                   value: entry.enabled,
                                   onChanged: editable
@@ -711,7 +778,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                               if (model.supportsCharacterMemory)
                                 IconButton(
                                   key: Key('memory-entry-promote-${entry.id}'),
-                                  tooltip: '升格为角色跨会话记忆',
+                                  tooltip: s.text(
+                                    '升格为角色跨会话记忆',
+                                    'Promote to character cross-session memory',
+                                  ),
                                   icon: const Icon(Icons.person_pin_outlined),
                                   onPressed:
                                       editable &&
@@ -725,7 +795,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                           if (promoted && mounted) {
                                             showNyxNotice(
                                               context,
-                                              '已升格为角色跨会话记忆',
+                                              s.text(
+                                                '已升格为角色跨会话记忆',
+                                                'Promoted to character cross-session memory',
+                                              ),
                                             );
                                           }
                                         }
@@ -733,7 +806,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                 ),
                               IconButton(
                                 key: Key('memory-entry-pin-${entry.id}'),
-                                tooltip: entry.pinned ? '取消固定' : '固定条目',
+                                tooltip: entry.pinned
+                                    ? s.text('取消固定', 'Unpin')
+                                    : s.text('固定条目', 'Pin entry'),
                                 isSelected: entry.pinned,
                                 icon: const Icon(Icons.push_pin_outlined),
                                 selectedIcon: const Icon(Icons.push_pin),
@@ -751,7 +826,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                     : null,
                               ),
                               IconButton(
-                                tooltip: '删除条目',
+                                tooltip: s.text('删除条目', 'Delete entry'),
                                 icon: Icon(
                                   Icons.delete_outline_rounded,
                                   color: theme.colorScheme.error,
@@ -760,8 +835,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                     ? () async {
                                         final confirmed = await confirmDelete(
                                           context,
-                                          '这条记忆条目',
-                                          message: '将永久删除这条会话记忆，此操作无法撤销。',
+                                          s.text('这条记忆条目', 'this memory entry'),
+                                          message: s.text(
+                                            '将永久删除这条会话记忆，此操作无法撤销。',
+                                            'This session memory will be permanently deleted and cannot be undone.',
+                                          ),
                                         );
                                         if (!confirmed || !mounted) return;
                                         final next = [...model.entries]
@@ -788,14 +866,21 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 
   Widget _buildCharacterEntries(
     ThemeData theme,
+    NyxStrings s,
     MemorySettingsViewModel model,
   ) {
     final entries = model.characterEntries;
     final editable = model.canEditCharacterEntries;
     final name = widget.characterName?.trim();
     final scopeDescription = (name != null && name.isNotEmpty)
-        ? '与「$name」的所有对话共享；删除或清空后会从本地物理移除。'
-        : '该角色的所有对话共享；删除或清空后会从本地物理移除。';
+        ? s.text(
+            '与「$name」的所有对话共享；删除或清空后会从本地物理移除。',
+            'Shared across all chats with "$name"; deleting or clearing removes it locally.',
+          )
+        : s.text(
+            '该角色的所有对话共享；删除或清空后会从本地物理移除。',
+            'Shared across all chats with this character; deleting or clearing removes it locally.',
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -806,7 +891,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              '角色跨会话记忆 (${entries.length})',
+              s.text(
+                '角色跨会话记忆 (${entries.length})',
+                'Character cross-session memory (${entries.length})',
+              ),
               style: theme.textTheme.titleMedium,
             ),
             Row(
@@ -818,7 +906,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                       ? () => _editCharacterEntry(model)
                       : null,
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('新增'),
+                  label: Text(s.text('新增', 'Add')),
                 ),
                 if (entries.isNotEmpty)
                   TextButton.icon(
@@ -827,13 +915,21 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                         ? () async {
                             final targetName =
                                 (name != null && name.isNotEmpty)
-                                ? '「$name」的全部跨会话记忆'
-                                : '该角色的全部跨会话记忆';
+                                ? s.text(
+                                    '「$name」的全部跨会话记忆',
+                                    'all cross-session memories for "$name"',
+                                  )
+                                : s.text(
+                                    '该角色的全部跨会话记忆',
+                                    'all cross-session memories for this character',
+                                  );
                             final confirmed = await confirmDelete(
                               context,
                               targetName,
-                              message:
-                                  '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
+                              message: s.text(
+                                '将从本地物理删除这些跨会话记忆文档，所有会话不再注入，此操作无法撤销。',
+                                'These cross-session memory files will be permanently deleted from local storage and no longer injected.',
+                              ),
                             );
                             if (!confirmed ||
                                 !mounted ||
@@ -843,7 +939,13 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                             }
                             final ok = await model.forgetAllCharacterEntries();
                             if (ok && mounted) {
-                              showNyxNotice(context, '已物理遗忘全部角色跨会话记忆');
+                              showNyxNotice(
+                                context,
+                                s.text(
+                                  '已物理遗忘全部角色跨会话记忆',
+                                  'Permanently forgot all character cross-session memories',
+                                ),
+                              );
                             }
                           }
                         : null,
@@ -851,7 +953,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                       foregroundColor: theme.colorScheme.error,
                     ),
                     icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                    label: const Text('物理遗忘'),
+                    label: Text(s.text('物理遗忘', 'Forget all')),
                   ),
               ],
             ),
@@ -871,7 +973,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             actions: [
               TextButton(
                 onPressed: model.reloadCharacterEntries,
-                child: const Text('重新读取'),
+                child: Text(s.text('重新读取', 'Reload')),
               ),
               if (model.canResetCorruptedCharacterMemory)
                 TextButton(
@@ -881,12 +983,21 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                   ),
                   onPressed: () async {
                     final targetName = (name != null && name.isNotEmpty)
-                        ? '「$name」的损坏跨会话记忆文档'
-                        : '损坏的角色跨会话记忆文档';
+                        ? s.text(
+                            '「$name」的损坏跨会话记忆文档',
+                            'corrupted cross-session memory file for "$name"',
+                          )
+                        : s.text(
+                            '损坏的角色跨会话记忆文档',
+                            'corrupted character cross-session memory file',
+                          );
                     final confirmed = await confirmDelete(
                       context,
                       targetName,
-                      message: '将物理删除无法读取的本地侧车文档并清空角色跨会话记忆，此操作无法撤销。',
+                      message: s.text(
+                        '将物理删除无法读取的本地侧车文档并清空角色跨会话记忆，此操作无法撤销。',
+                        'This will permanently delete the unreadable local file and clear character cross-session memory.',
+                      ),
                     );
                     if (!confirmed ||
                         !mounted ||
@@ -896,19 +1007,28 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                     }
                     final ok = await model.forgetAllCharacterEntries();
                     if (ok && mounted) {
-                      showNyxNotice(context, '已清空并重建角色跨会话记忆');
+                      showNyxNotice(
+                        context,
+                        s.text(
+                          '已清空并重建角色跨会话记忆',
+                          'Cleared and rebuilt character cross-session memory',
+                        ),
+                      );
                     }
                   },
-                  child: const Text('清空重建'),
+                  child: Text(s.text('清空重建', 'Clear & rebuild')),
                 ),
             ],
           )
         else if (entries.isEmpty)
-          const Card(
+          Card(
             child: NyxEmptyNote(
-              '还没有角色跨会话记忆',
-              hint: '可点击上方「新增」，或将任意会话记忆升格至此',
-              padding: EdgeInsets.all(20),
+              s.text('还没有角色跨会话记忆', 'No character cross-session memories yet'),
+              hint: s.text(
+                '可点击上方「新增」，或将任意会话记忆升格至此',
+                'Tap "Add" above, or promote any session memory here',
+              ),
+              padding: const EdgeInsets.all(20),
             ),
           )
         else
@@ -944,7 +1064,10 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                           Row(
                             children: [
                               Semantics(
-                                label: '启用角色记忆条目',
+                                label: s.text(
+                                  '启用角色记忆条目',
+                                  'Enable character memory entry',
+                                ),
                                 child: Switch(
                                   value: entry.enabled,
                                   onChanged: editable
@@ -968,7 +1091,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                               const Spacer(),
                               IconButton(
                                 key: Key('character-memory-pin-${entry.id}'),
-                                tooltip: entry.pinned ? '取消固定' : '固定条目',
+                                tooltip: entry.pinned
+                                    ? s.text('取消固定', 'Unpin')
+                                    : s.text('固定条目', 'Pin entry'),
                                 isSelected: entry.pinned,
                                 icon: const Icon(Icons.push_pin_outlined),
                                 selectedIcon: const Icon(Icons.push_pin),
@@ -990,7 +1115,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                     : null,
                               ),
                               IconButton(
-                                tooltip: '物理遗忘条目',
+                                tooltip: s.text('物理遗忘条目', 'Forget entry'),
                                 icon: Icon(
                                   Icons.delete_outline_rounded,
                                   color: theme.colorScheme.error,
@@ -999,8 +1124,14 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                                     ? () async {
                                         final confirmed = await confirmDelete(
                                           context,
-                                          '这条角色跨会话记忆',
-                                          message: '将从本地物理移除这条跨会话记忆，此操作无法撤销。',
+                                          s.text(
+                                            '这条角色跨会话记忆',
+                                            'this character cross-session memory',
+                                          ),
+                                          message: s.text(
+                                            '将从本地物理移除这条跨会话记忆，此操作无法撤销。',
+                                            'This cross-session memory will be permanently removed from local storage.',
+                                          ),
                                         );
                                         if (!confirmed ||
                                             !mounted ||
@@ -1073,11 +1204,15 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final error = _validationError ?? widget.model.error;
       return AlertDialog(
         scrollable: true,
         title: Text(
-          widget.title ?? (widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
+          widget.title ??
+              (widget.initialText == null
+                  ? s.text('添加记忆条目', 'Add Memory Entry')
+                  : s.text('编辑记忆条目', 'Edit Memory Entry')),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1090,7 +1225,12 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
               minLines: 3,
               autofocus: true,
               decoration: InputDecoration(
-                hintText: widget.hintText ?? '记录关键人物关系、伏笔或世界状态…',
+                hintText:
+                    widget.hintText ??
+                    s.text(
+                      '记录关键人物关系、伏笔或世界状态…',
+                      'Record key relationships, foreshadowing, or world state…',
+                    ),
               ),
               onChanged: (_) {
                 if (_validationError != null) {
@@ -1117,11 +1257,11 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
               onPressed: widget.model.hasWritesInFlight
                   ? null
                   : () => unawaited(widget.model.retry()),
-              child: const Text('重试保存'),
+              child: Text(s.text('重试保存', 'Retry save')),
             ),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             key: const Key('memory-entry-save'),
@@ -1139,7 +1279,7 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
                     Navigator.pop(context);
                   }
                 : null,
-            child: const Text('保存'),
+            child: Text(s.save),
           ),
         ],
       );

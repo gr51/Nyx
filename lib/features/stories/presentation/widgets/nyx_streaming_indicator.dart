@@ -4,19 +4,20 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class NyxStreamingIndicator extends StatefulWidget {
   const NyxStreamingIndicator({
     super.key,
     this.compact = false,
-    this.label = '正在思考',
+    this.label,
     this.showElapsed = false,
     this.animateInTests = false,
   });
 
   final bool compact;
-  final String label;
+  final String? label;
   final bool showElapsed;
   final bool animateInTests;
 
@@ -98,18 +99,19 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
     super.dispose();
   }
 
-  String get _displayLabel {
+  String _displayLabel(BuildContext context) {
+    final base = widget.label ?? NyxStrings.tr(context, '正在思考', 'Thinking');
     if (!widget.showElapsed || _elapsedSeconds < 3) {
-      return widget.label;
+      return base;
     }
-    return '${widget.label} · ${_elapsedSeconds}s';
+    return '$base · ${_elapsedSeconds}s';
   }
 
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final theme = Theme.of(context);
-    final text = _displayLabel;
+    final text = _displayLabel(context);
     return Semantics(
       liveRegion: true,
       label: text,

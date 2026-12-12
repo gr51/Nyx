@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/backup_preview.dart';
 import '../../domain/backup_section.dart';
@@ -47,6 +48,7 @@ class _BackupPageState extends State<BackupPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final model = widget.model;
       final completed = model.restoreCommitted && model.canClose;
       final interrupted =
@@ -54,7 +56,7 @@ class _BackupPageState extends State<BackupPage> {
       return PopScope(
         canPop: model.canClose,
         child: NyxPageScaffold(
-          title: '备份与恢复',
+          title: s.settingsBackup,
           actions: [
             if (context
                     .findAncestorWidgetOfExactType<MaterialApp>()
@@ -62,7 +64,7 @@ class _BackupPageState extends State<BackupPage> {
                     ?.containsKey('/settings/restore-diagnosis') ==
                 true)
               IconButton(
-                tooltip: '恢复诊断',
+                tooltip: s.text('恢复诊断', 'Restore Diagnosis'),
                 onPressed: model.canClose
                     ? () => Navigator.of(
                         context,
@@ -72,7 +74,7 @@ class _BackupPageState extends State<BackupPage> {
               ),
             if (widget.onClose != null)
               IconButton(
-                tooltip: '关闭',
+                tooltip: s.close,
                 onPressed: model.canClose ? _close : null,
                 icon: const Icon(Icons.close),
               ),
@@ -81,9 +83,15 @@ class _BackupPageState extends State<BackupPage> {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
             children: [
               if (completed) ...[
-                Text('备份已恢复', style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  s.text('备份已恢复', 'Backup Restored'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 16),
-                FilledButton(onPressed: _close, child: const Text('返回应用')),
+                FilledButton(
+                  onPressed: _close,
+                  child: Text(s.text('返回应用', 'Return to App')),
+                ),
               ] else if (!interrupted && !model.restoreCommitted) ...[
                 if (model.preview case final preview?)
                   _RestoreSelection(
@@ -107,7 +115,7 @@ class _BackupPageState extends State<BackupPage> {
                         spacing: 12,
                         children: [
                           Text(
-                            '从备份恢复',
+                            s.text('从备份恢复', 'Restore from Backup'),
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           OutlinedButton.icon(
@@ -117,7 +125,7 @@ class _BackupPageState extends State<BackupPage> {
                               Icons.file_download_outlined,
                               size: 18,
                             ),
-                            label: const Text('选择备份文件'),
+                            label: Text(s.text('选择备份文件', 'Choose Backup File')),
                           ),
                         ],
                       ),
@@ -130,7 +138,10 @@ class _BackupPageState extends State<BackupPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: Text(
-                    '以下条目未能导出：${[for (final entry in model.skippedEntries.entries) '${backupSectionLabel(entry.key)} ${entry.value} 项'].join('、')}。请修复后重新导出。',
+                    s.text(
+                      '以下条目未能导出：${[for (final entry in model.skippedEntries.entries) '${backupSectionLabel(entry.key, strings: s)} ${entry.value} 项'].join('、')}。请修复后重新导出。',
+                      'Failed to export: ${[for (final entry in model.skippedEntries.entries) '${backupSectionLabel(entry.key, strings: s)} (${entry.value})'].join(', ')}. Fix and export again.',
+                    ),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),

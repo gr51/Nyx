@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/image_generation_protocol.dart';
@@ -96,10 +97,19 @@ class _InlineTaskChip extends StatelessWidget {
             Expanded(
               child: Text(
                 failed
-                    ? (task.errorMessage ?? '生图失败')
+                    ? (task.errorMessage ??
+                          NyxStrings.tr(context, '生图失败', 'Image generation failed'))
                     : (task.status == ImageGenerationTaskStatus.queued
-                          ? '正在排队生成配图…'
-                          : '正在生成配图…'),
+                          ? NyxStrings.tr(
+                              context,
+                              '正在排队生成配图…',
+                              'Queued for image generation…',
+                            )
+                          : NyxStrings.tr(
+                              context,
+                              '正在生成配图…',
+                              'Generating image…',
+                            )),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall,
@@ -208,11 +218,21 @@ class _InlineGeneratedImageCard extends StatelessWidget {
                         isPortraitSheet: item.isPortraitSheet,
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已加入重新生成队列')),
+                        SnackBar(
+                          content: Text(
+                            NyxStrings.tr(
+                              context,
+                              '已加入重新生成队列',
+                              'Added to regeneration queue',
+                            ),
+                          ),
+                        ),
                       );
                     },
                     icon: const Icon(Icons.refresh_rounded, size: 17),
-                    label: const Text('重新生成'),
+                    label: Text(
+                      NyxStrings.tr(dialogContext, '重新生成', 'Regenerate'),
+                    ),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () async {
@@ -222,18 +242,28 @@ class _InlineGeneratedImageCard extends StatelessWidget {
                         SnackBar(
                           content: Text(
                             savedPath != null
-                                ? '已保存：$savedPath'
-                                : '已取消或保存失败',
+                                ? NyxStrings.tr(
+                                    dialogContext,
+                                    '已保存：$savedPath',
+                                    'Saved: $savedPath',
+                                  )
+                                : NyxStrings.tr(
+                                    dialogContext,
+                                    '已取消或保存失败',
+                                    'Cancelled or failed to save',
+                                  ),
                           ),
                         ),
                       );
                     },
                     icon: const Icon(Icons.download_rounded, size: 17),
-                    label: const Text('存至本地'),
+                    label: Text(
+                      NyxStrings.tr(dialogContext, '存至本地', 'Save locally'),
+                    ),
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('关闭'),
+                    child: Text(NyxStrings.of(dialogContext).close),
                   ),
                 ],
               ),

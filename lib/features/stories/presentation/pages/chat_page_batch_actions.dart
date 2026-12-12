@@ -49,9 +49,17 @@ extension _ChatPageBatchActions on _ChatPageState {
   Future<void> _copyMessageText(String text) async {
     try {
       await Clipboard.setData(ClipboardData(text: text));
-      if (mounted) showNyxNotice(context, '已复制内容');
+      if (mounted) {
+        showNyxNotice(context, NyxStrings.tr(context, '已复制内容', 'Copied'));
+      }
     } on Exception {
-      if (mounted) showNyxNotice(context, '复制失败，请重试', isError: true);
+      if (mounted) {
+        showNyxNotice(
+          context,
+          NyxStrings.tr(context, '复制失败，请重试', 'Copy failed. Please try again.'),
+          isError: true,
+        );
+      }
     }
   }
 
@@ -83,7 +91,14 @@ extension _ChatPageBatchActions on _ChatPageState {
         ? _batchSelectedKeys.where((key) => key != openingKey).toSet()
         : _batchSelectedKeys;
     if (selectedKeys.isEmpty) {
-      showNyxNotice(context, '默认开场白不能删除');
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '默认开场白不能删除',
+          'Default greeting cannot be deleted',
+        ),
+      );
       _clearBatchSelection();
       return;
     }
@@ -110,7 +125,15 @@ extension _ChatPageBatchActions on _ChatPageState {
       final ok = await model.applyBatchVisibility(targets, visibility);
       if (!mounted) return;
       if (!ok) {
-        showNyxNotice(context, '消息已变化，批量操作未执行，请重试。', isError: true);
+        showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '消息已变化，批量操作未执行，请重试。',
+            'Messages changed. Batch action was not applied. Please try again.',
+          ),
+          isError: true,
+        );
       }
       _clearBatchSelection();
     } finally {

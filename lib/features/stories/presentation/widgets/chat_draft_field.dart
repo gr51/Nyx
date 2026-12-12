@@ -1,5 +1,6 @@
 // 在紧凑、舞台和展开输入间复用同一个编辑节点，保留选区和输入法组合状态，并按发送键设置处理回车。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import 'chat_send_key_scope.dart';
 
@@ -117,7 +118,11 @@ class _ChatDraftFieldState extends State<ChatDraftField> {
           : TextAlignVertical.center,
       onTapOutside: (_) => widget.focusNode.unfocus(),
       decoration: InputDecoration(
-        hintText: '输入对话或 *动作*…',
+        hintText: NyxStrings.tr(
+          context,
+          '输入对话或 *动作*…',
+          'Type dialogue or *actions*...',
+        ),
         hintStyle: theme.textTheme.bodyMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
           fontSize: widget.expanded ? 16 : 14,
@@ -146,7 +151,7 @@ class _ChatDraftFieldState extends State<ChatDraftField> {
       skipTraversal: true,
       onKeyEvent: sendKey.onKeyEvent,
       child: Semantics(
-        label: '消息',
+        label: NyxStrings.tr(context, '消息', 'Message'),
         child: fillHeight
             ? field
             : ConstrainedBox(

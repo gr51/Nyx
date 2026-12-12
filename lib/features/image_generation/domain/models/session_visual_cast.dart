@@ -166,7 +166,7 @@ final class SessionVisualState {
     required this.sessionId,
     this.stylePrompt = '',
     this.negativePrompt = '',
-    this.defaultAspectRatioId = '3:4',
+    this.defaultAspectRatioId = '4:3',
     this.autoGenerateImages = false,
     this.members = const [],
     this.gallery = const [],
@@ -265,7 +265,7 @@ final class SessionVisualState {
       sessionId: sessionId,
       stylePrompt: (json['stylePrompt'] as String?) ?? '',
       negativePrompt: (json['negativePrompt'] as String?) ?? '',
-      defaultAspectRatioId: (json['defaultAspectRatioId'] as String?) ?? '3:4',
+      defaultAspectRatioId: (json['defaultAspectRatioId'] as String?) ?? '4:3',
       autoGenerateImages: (json['autoGenerateImages'] as bool?) ?? false,
       members: [
         for (final item in (json['members'] as List? ?? const []))

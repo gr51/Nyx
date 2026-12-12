@@ -1,6 +1,7 @@
 // 展示人设列表中的一项：头像、名字、默认标记、描述摘要与操作菜单。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/persona.dart';
@@ -27,6 +28,7 @@ class PersonaTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.nyx;
+    final s = NyxStrings.of(context);
     final summary = persona.description.trim();
     return ListTile(
       contentPadding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
@@ -61,7 +63,7 @@ class PersonaTile extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '默认',
+                      s.text('默认', 'Default'),
                       maxLines: 1,
                       softWrap: false,
                       style: Theme.of(context).textTheme.labelSmall
@@ -78,22 +80,32 @@ class PersonaTile extends StatelessWidget {
       onTap: onAction == null ? null : () => onAction!(PersonaAction.edit),
       trailing: PopupMenuButton<PersonaAction>(
         enabled: onAction != null,
-        tooltip: '${persona.name}操作',
+        tooltip: s.text('${persona.name}操作', 'Actions for ${persona.name}'),
         icon: const Icon(Icons.more_vert),
         onSelected: onAction,
         itemBuilder: (_) => [
-          const PopupMenuItem(value: PersonaAction.edit, child: Text('编辑')),
+          PopupMenuItem(
+            value: PersonaAction.edit,
+            child: Text(s.text('编辑', 'Edit')),
+          ),
           isDefault
-              ? const PopupMenuItem(
+              ? PopupMenuItem(
                   value: PersonaAction.clearDefault,
-                  child: Text('取消默认'),
+                  child: Text(s.text('取消默认', 'Remove Default')),
                 )
-              : const PopupMenuItem(
+              : PopupMenuItem(
                   value: PersonaAction.makeDefault,
-                  child: Text('设为默认'),
+                  child: Text(s.text('设为默认', 'Set as Default')),
                 ),
-          if (canExport) const PopupMenuItem(value: PersonaAction.export, child: Text('导出')),
-          const PopupMenuItem(value: PersonaAction.delete, child: Text('删除')),
+          if (canExport)
+            PopupMenuItem(
+              value: PersonaAction.export,
+              child: Text(s.text('导出', 'Export')),
+            ),
+          PopupMenuItem(
+            value: PersonaAction.delete,
+            child: Text(s.delete),
+          ),
         ],
       ),
     );

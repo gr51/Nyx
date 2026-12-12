@@ -20,7 +20,11 @@ extension _ChatPageComposerActions on _ChatPageState {
       return;
     }
     if (model.draftImages.length >= ChatImageAttachment.maxPerMessage) {
-      showNyxNotice(context, '最多添加 4 张图片', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(context, '最多添加 4 张图片', 'Up to 4 images can be attached'),
+        isError: true,
+      );
       return;
     }
     final token = model.captureSettings();
@@ -41,23 +45,45 @@ extension _ChatPageComposerActions on _ChatPageState {
       final image = await widget.imageRepository.prepare(file.bytes);
       if (!mounted || !model.isSettingsCurrent(token)) return;
       if (!model.addDraftImage(image, expectedSessionId: sessionId)) {
-        showNyxNotice(context, '暂时无法添加图片，请稍后重试', isError: true);
+        showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '暂时无法添加图片，请稍后重试',
+            'Could not attach image. Please try again.',
+          ),
+          isError: true,
+        );
       }
     } on LocalDocumentTooLarge {
       if (mounted && model.sessionId == sessionId) {
-        showNyxNotice(context, '图片过大', isError: true);
+        showNyxNotice(
+          context,
+          NyxStrings.tr(context, '图片过大', 'Image is too large'),
+          isError: true,
+        );
       }
     } on ChatFailure catch (failure) {
       if (mounted && model.sessionId == sessionId) {
         showNyxNotice(
           context,
-          failure.kind == ChatFailureKind.imageTooLarge ? '图片过大' : '图片无法读取',
+          failure.kind == ChatFailureKind.imageTooLarge
+              ? NyxStrings.tr(context, '图片过大', 'Image is too large')
+              : NyxStrings.tr(context, '图片无法读取', 'Could not read image'),
           isError: true,
         );
       }
     } catch (_) {
       if (mounted && model.sessionId == sessionId) {
-        showNyxNotice(context, '图片无法读取，请重新选择', isError: true);
+        showNyxNotice(
+          context,
+          NyxStrings.tr(
+            context,
+            '图片无法读取，请重新选择',
+            'Could not read image. Please choose another.',
+          ),
+          isError: true,
+        );
       }
     } finally {
       _pickingImage = false;
@@ -139,9 +165,11 @@ extension _ChatPageComposerActions on _ChatPageState {
                         ? model.impersonate
                         : null,
                   )
-                : const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('会话已切换'),
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      NyxStrings.tr(context, '会话已切换', 'Session switched'),
+                    ),
                   ),
           );
         },

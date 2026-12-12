@@ -1,5 +1,6 @@
 // 为指定会话提供重命名和确认删除，失败时保留操作入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
@@ -33,7 +34,11 @@ class ChatSessionActions extends StatelessWidget {
           !await confirmDelete(
             context,
             session.title,
-            message: '此对话及草稿将从列表移除，角色和共享资源不受影响。',
+            message: NyxStrings.tr(
+              context,
+              '此对话及草稿将从列表移除，角色和共享资源不受影响。',
+              'This conversation and its draft will be removed. Characters and shared resources are unaffected.',
+            ),
           ) ||
           !context.mounted) {
         return;
@@ -52,7 +57,17 @@ class ChatSessionActions extends StatelessWidget {
     if (!saved && context.mounted) {
       showNyxNotice(
         context,
-        delete ? '删除失败，对话已保留，请重试。' : '重命名未保存，请重试。',
+        delete
+            ? NyxStrings.tr(
+                context,
+                '删除失败，对话已保留，请重试。',
+                'Delete failed. Conversation was kept. Please try again.',
+              )
+            : NyxStrings.tr(
+                context,
+                '重命名未保存，请重试。',
+                'Rename was not saved. Please try again.',
+              ),
         isError: true,
       );
     }
@@ -60,10 +75,11 @@ class ChatSessionActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     return PopupMenuButton<String>(
       key: ValueKey('session-actions:${session.id}'),
-      tooltip: '对话操作',
+      tooltip: s.text('对话操作', 'Conversation actions'),
       icon: Icon(
         Icons.more_horiz_rounded,
         size: 20,
@@ -97,7 +113,9 @@ class ChatSessionActions extends StatelessWidget {
             value: 'pin',
             child: _MenuActionRow(
               icon: pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-              label: pinned ? '取消置顶' : '置顶',
+              label: pinned
+                  ? s.text('取消置顶', 'Unpin')
+                  : s.text('置顶', 'Pin'),
             ),
           ),
         if (onToggleArchive != null)
@@ -107,15 +125,17 @@ class ChatSessionActions extends StatelessWidget {
               icon: archived
                   ? Icons.unarchive_outlined
                   : Icons.archive_outlined,
-              label: archived ? '取消归档' : '归档',
+              label: archived
+                  ? s.text('取消归档', 'Unarchive')
+                  : s.text('归档', 'Archive'),
             ),
           ),
         if (onRename != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'rename',
             child: _MenuActionRow(
               icon: Icons.drive_file_rename_outline_rounded,
-              label: '重命名',
+              label: s.text('重命名', 'Rename'),
             ),
           ),
         if (onDelete != null)
@@ -123,7 +143,7 @@ class ChatSessionActions extends StatelessWidget {
             value: 'delete',
             child: _MenuActionRow(
               icon: Icons.delete_outline_rounded,
-              label: '删除',
+              label: s.delete,
               color: colors.error,
             ),
           ),
@@ -188,27 +208,35 @@ class _RenameSessionDialogState extends State<_RenameSessionDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('重命名对话'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      textInputAction: TextInputAction.done,
-      onSubmitted: (_) => _submit(),
-      onChanged: (_) {
-        if (_invalid) setState(() => _invalid = false);
-      },
-      decoration: InputDecoration(
-        labelText: '对话名称',
-        errorText: _invalid ? '请输入 1–120 字的单行名称' : null,
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return AlertDialog(
+      title: Text(s.text('重命名对话', 'Rename conversation')),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        onChanged: (_) {
+          if (_invalid) setState(() => _invalid = false);
+        },
+        decoration: InputDecoration(
+          labelText: s.text('对话名称', 'Conversation title'),
+          errorText: _invalid
+              ? s.text(
+                  '请输入 1–120 字的单行名称',
+                  'Enter a single-line title (1–120 chars)',
+                )
+              : null,
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: _submit, child: const Text('确定')),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(s.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(s.confirm)),
+      ],
+    );
+  }
 }

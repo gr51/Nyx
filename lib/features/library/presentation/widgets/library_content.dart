@@ -1,5 +1,6 @@
 // 组合角色搜索、筛选、加载提示与列表或空状态内容。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 
@@ -40,6 +41,7 @@ class LibraryContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final characters = viewModel.visibleCharacters.toList(growable: false);
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -70,10 +72,15 @@ class LibraryContent extends StatelessWidget {
         ),
         if (loadStatus case final status?) SliverToBoxAdapter(child: status),
         if (testLoadFailed)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: ListTile(
-              title: Text('无法加载临时测试角色'),
-              subtitle: Text('检查测试目录中的角色卡与头像文件。'),
+              title: Text(s.text('无法加载临时测试角色', 'Could not load temporary test characters')),
+              subtitle: Text(
+                s.text(
+                  '检查测试目录中的角色卡与头像文件。',
+                  'Check the character cards and portrait files in the test directory.',
+                ),
+              ),
             ),
           ),
         SliverPadding(
@@ -85,7 +92,10 @@ class LibraryContent extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${characters.length} / ${viewModel.totalCount} 个角色',
+                  s.text(
+                    '${characters.length} / ${viewModel.totalCount} 个角色',
+                    '${characters.length} / ${viewModel.totalCount} characters',
+                  ),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -97,7 +107,7 @@ class LibraryContent extends StatelessWidget {
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
-                    child: const Text('重置筛选'),
+                    child: Text(s.text('重置筛选', 'Reset Filters')),
                   ),
               ],
             ),

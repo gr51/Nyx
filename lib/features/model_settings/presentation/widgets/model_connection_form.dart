@@ -1,5 +1,6 @@
 // 组装供应商名称、协议、地址和遮蔽密钥字段，内置供应商的密钥字段旁提供获取 Key 的外部链接。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -28,94 +29,102 @@ class ModelConnectionForm extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ModelProtocolSelector(viewModel: viewModel),
-      const SizedBox(height: 16),
-      ModelStreamingSelector(viewModel: viewModel),
-      const SizedBox(height: 18),
-      _LabeledConnectionField(
-        label: '名称',
-        isRequired: true,
-        field: TextField(
-          key: const Key('provider-name'),
-          controller: viewModel.name,
-          focusNode: nameFocus,
-          enabled: !viewModel.saving,
-          decoration: InputDecoration(
-            hintText: '填写供应商名称，如 DeepSeek / OpenRouter',
-            errorText: viewModel.nameError,
-            errorMaxLines: 4,
-          ),
-          textInputAction: TextInputAction.next,
-          onSubmitted: (_) => addressFocus.requestFocus(),
-        ),
-      ),
-      const SizedBox(height: 18),
-      _LabeledConnectionField(
-        label: '接口地址',
-        isRequired: true,
-        field: TextField(
-          key: const Key('connection-base-url'),
-          controller: viewModel.baseUrl,
-          focusNode: addressFocus,
-          enabled: !viewModel.saving,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.next,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            hintText: _addressHint,
-            errorText: viewModel.addressError,
-            errorMaxLines: 4,
-          ),
-          onSubmitted: (_) => keyFocus.requestFocus(),
-        ),
-      ),
-      const SizedBox(height: 18),
-      _LabeledConnectionField(
-        label: 'API Key',
-        trailing: _GetKeyButton(
-          link: ModelProviderKeyLinks.forBaseUrl(viewModel.baseUrl.text),
-        ),
-        field: TextField(
-          key: const Key('connection-api-key'),
-          controller: viewModel.apiKey,
-          focusNode: keyFocus,
-          enabled: !viewModel.saving,
-          obscureText: !viewModel.showKey,
-          keyboardType: TextInputType.visiblePassword,
-          textInputAction: TextInputAction.done,
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          smartDashesType: SmartDashesType.disabled,
-          smartQuotesType: SmartQuotesType.disabled,
-          decoration: InputDecoration(
-            hintText: 'sk-...',
-            errorText: viewModel.keyError,
-            errorMaxLines: 4,
-            suffixIcon: IconButton(
-              tooltip: viewModel.showKey ? '隐藏 API Key' : '显示 API Key',
-              style: IconButton.styleFrom(
-                minimumSize: const Size.square(kMinInteractiveDimension),
-                visualDensity: VisualDensity.standard,
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ModelProtocolSelector(viewModel: viewModel),
+        const SizedBox(height: 16),
+        ModelStreamingSelector(viewModel: viewModel),
+        const SizedBox(height: 18),
+        _LabeledConnectionField(
+          label: s.text('名称', 'Name'),
+          isRequired: true,
+          field: TextField(
+            key: const Key('provider-name'),
+            controller: viewModel.name,
+            focusNode: nameFocus,
+            enabled: !viewModel.saving,
+            decoration: InputDecoration(
+              hintText: s.text(
+                '填写供应商名称，如 DeepSeek / OpenRouter',
+                'Enter provider name, e.g. DeepSeek / OpenRouter',
               ),
-              onPressed: viewModel.saving
-                  ? null
-                  : viewModel.toggleKeyVisibility,
-              icon: Icon(
-                viewModel.showKey
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
+              errorText: viewModel.nameError,
+              errorMaxLines: 4,
+            ),
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => addressFocus.requestFocus(),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _LabeledConnectionField(
+          label: s.text('接口地址', 'Base URL'),
+          isRequired: true,
+          field: TextField(
+            key: const Key('connection-base-url'),
+            controller: viewModel.baseUrl,
+            focusNode: addressFocus,
+            enabled: !viewModel.saving,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.next,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              hintText: _addressHint,
+              errorText: viewModel.addressError,
+              errorMaxLines: 4,
+            ),
+            onSubmitted: (_) => keyFocus.requestFocus(),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _LabeledConnectionField(
+          label: 'API Key',
+          trailing: _GetKeyButton(
+            link: ModelProviderKeyLinks.forBaseUrl(viewModel.baseUrl.text),
+          ),
+          field: TextField(
+            key: const Key('connection-api-key'),
+            controller: viewModel.apiKey,
+            focusNode: keyFocus,
+            enabled: !viewModel.saving,
+            obscureText: !viewModel.showKey,
+            keyboardType: TextInputType.visiblePassword,
+            textInputAction: TextInputAction.done,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
+            decoration: InputDecoration(
+              hintText: 'sk-...',
+              errorText: viewModel.keyError,
+              errorMaxLines: 4,
+              suffixIcon: IconButton(
+                tooltip: viewModel.showKey
+                    ? s.text('隐藏 API Key', 'Hide API Key')
+                    : s.text('显示 API Key', 'Show API Key'),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(kMinInteractiveDimension),
+                  visualDensity: VisualDensity.standard,
+                ),
+                onPressed: viewModel.saving
+                    ? null
+                    : viewModel.toggleKeyVisibility,
+                icon: Icon(
+                  viewModel.showKey
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// 用外部浏览器打开供应商官方的 Key 管理页；自定义供应商没有链接时不占位。
@@ -132,7 +141,15 @@ class _GetKeyButton extends StatelessWidget {
       opened = false;
     }
     if (!opened && context.mounted) {
-      showNyxNotice(context, '无法打开浏览器，请手动访问 ${link.host}', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '无法打开浏览器，请手动访问 ${link.host}',
+          'Could not open browser. Visit ${link.host} manually.',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -150,7 +167,7 @@ class _GetKeyButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
       ),
       icon: const Icon(Icons.open_in_new_rounded, size: 16),
-      label: const Text('获取 Key'),
+      label: Text(NyxStrings.tr(context, '获取 Key', 'Get Key')),
     );
   }
 }

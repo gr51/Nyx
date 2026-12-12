@@ -95,7 +95,10 @@ final class HttpChatGenerationRepository
     required ModelConnection connection,
     required List<ChatMessage> messages,
     SamplingParameters sampling = const SamplingParameters(),
-  }) => _HttpChatGeneration(this, connection, messages, sampling);
+  }) => _maybeWrapRetry(
+    connection,
+    () => _HttpChatGeneration(this, connection, messages, sampling),
+  );
 
   @override
   ChatGeneration generateForPlugin({
@@ -103,12 +106,15 @@ final class HttpChatGenerationRepository
     required ModelConnection connection,
     required List<ChatMessage> messages,
     SamplingParameters sampling = const SamplingParameters(),
-  }) => _HttpChatGeneration(
-    this,
+  }) => _maybeWrapRetry(
     connection,
-    messages,
-    sampling,
-    pluginScope: scope,
+    () => _HttpChatGeneration(
+      this,
+      connection,
+      messages,
+      sampling,
+      pluginScope: scope,
+    ),
   );
 
   @override
@@ -118,14 +124,118 @@ final class HttpChatGenerationRepository
     required List<ChatMessage> messages,
     required NyxGenerationOptions options,
     SamplingParameters sampling = const SamplingParameters(),
-  }) => _HttpChatGeneration(
-    this,
+  }) => _maybeWrapRetry(
     connection,
-    messages,
-    sampling,
-    pluginScope: scope,
-    options: options,
+    () => _HttpChatGeneration(
+      this,
+      connection,
+      messages,
+      sampling,
+      pluginScope: scope,
+      options: options,
+    ),
   );
+
+  ChatGeneration _maybeWrapRetry(
+    ModelConnection connection,
+    ChatGeneration Function() create,
+  ) {
+    if (connection.maxRetries <= 0) return create();
+    return _RetryingChatGeneration(
+      maxRetries: connection.maxRetries,
+      create: create,
+    );
+  }
+}
+
+/// 在尚未输出任何正文前，对瞬时错误（超时、网络中断、429、5xx）按指数退避自动重试。
+final class _RetryingChatGeneration implements ChatGeneration {
+  _RetryingChatGeneration({required this.maxRetries, required this.create}) {
+    _controller = StreamController<ChatGenerationEvent>(
+      onListen: _startAttempt,
+      onCancel: cancel,
+    );
+  }
+
+  final int maxRetries;
+  final ChatGeneration Function() create;
+
+  late final StreamController<ChatGenerationEvent> _controller;
+  ChatGeneration? _current;
+  StreamSubscription<ChatGenerationEvent>? _sub;
+  Timer? _retryTimer;
+  int _attempt = 0;
+  bool _emittedOutput = false;
+  bool _cancelled = false;
+
+  @override
+  Stream<ChatGenerationEvent> get events => _controller.stream;
+
+  static bool _isRetryable(Object error) {
+    if (error is! ChatFailure) return false;
+    if (error.kind == ChatFailureKind.timeout ||
+        error.kind == ChatFailureKind.rateLimited ||
+        error.kind == ChatFailureKind.interrupted) {
+      return true;
+    }
+    if (error.kind == ChatFailureKind.request) {
+      final code = error.statusCode;
+      return code == null || code == 429 || (code >= 500 && code <= 599);
+    }
+    return false;
+  }
+
+  void _startAttempt() {
+    if (_cancelled || _controller.isClosed) return;
+    final gen = create();
+    _current = gen;
+    _sub = gen.events.listen(
+      (event) {
+        if (_cancelled || _controller.isClosed) return;
+        if (event is ChatTextDelta || event is ChatReasoningDelta) {
+          _emittedOutput = true;
+        }
+        _controller.add(event);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (_cancelled || _controller.isClosed) return;
+        if (!_emittedOutput && _attempt < maxRetries && _isRetryable(error)) {
+          _attempt++;
+          final delayMs = (600 * (1 << (_attempt - 1))).clamp(600, 5000);
+          _sub?.cancel();
+          _sub = null;
+          _current = null;
+          _retryTimer = Timer(Duration(milliseconds: delayMs), _startAttempt);
+          return;
+        }
+        _controller.addError(error, stack);
+        _controller.close();
+      },
+      onDone: () {
+        if (_cancelled || _controller.isClosed) return;
+        if (_retryTimer != null) return;
+        _controller.close();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  @override
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    final sub = _sub;
+    final current = _current;
+    _sub = null;
+    _current = null;
+    unawaited(sub?.cancel());
+    current?.cancel();
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
+  }
 }
 
 final class _HttpChatGeneration implements ChatGeneration {

@@ -73,11 +73,13 @@ final class NyxPluginAccess {
     final guardOk = requestCurrent is! bool Function() || requestCurrent();
     if (!isCurrent || !guardOk) {
       if (kDebugMode) {
-        debugPrint(
+        if (kDebugMode) {
+          debugPrint(
           'NyxImportTrace access stale plugin=${scope.pluginId} '
           'revoked=${!isCurrent} guard=$guardOk '
           'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
         );
+        }
       }
       throw const PluginStateException(PluginStateIssue.stale);
     }

@@ -1,6 +1,7 @@
 // 组装工坊共享配置与资源入口并在行尾显示当前值，备份与设置只在已装配时开放。
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -112,93 +113,94 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   Widget _build(BuildContext context, StudioSummary? values) {
-    String? count(int? n, String unit) =>
-        n == null || n == 0 ? null : '$n $unit';
+    final s = NyxStrings.of(context);
+    String? count(int? n, String zhUnit, String enUnit) =>
+        n == null || n == 0 ? null : '$n ${s.text(zhUnit, enUnit)}';
     final modules = <StudioModuleTile>[
       if (widget.onOpenAppearance case final open?)
         StudioModuleTile(
-          title: '默认外观',
+          title: s.workshopDefaultAppearance,
           icon: NyxIcons.appearance,
-          group: '外观与人设',
+          group: s.workshopAppearanceAndPersona,
           onTap: open,
         ),
       StudioModuleTile(
-        title: '人设',
+        title: s.chatPersona,
         value: values?.personaLabel,
         icon: NyxIcons.personas,
-        group: '外观与人设',
+        group: s.workshopAppearanceAndPersona,
         onTap: widget.onOpenPersonas,
       ),
       StudioModuleTile(
-        title: '世界书',
-        value: count(values?.worldbookCount, '本'),
+        title: s.chatWorldbook,
+        value: count(values?.worldbookCount, '本', 'books'),
         icon: NyxIcons.worldbook,
-        group: '创作资产',
+        group: s.workshopAssets,
         onTap: widget.onOpenLorebooks,
       ),
       StudioModuleTile(
-        title: '预设',
+        title: s.chatPreset,
         value: values?.presetLabel,
         icon: NyxIcons.presets,
-        group: '创作资产',
+        group: s.workshopAssets,
         onTap: widget.onOpenPresets,
       ),
       StudioModuleTile(
-        title: '正则',
-        value: count(values?.regexCount, '条'),
+        title: s.chatRegex,
+        value: count(values?.regexCount, '条', 'rules'),
         icon: NyxIcons.regex,
-        group: '创作资产',
+        group: s.workshopAssets,
         onTap: widget.onOpenRegex,
       ),
       if (widget.onOpenQuickPhrases case final open?)
         StudioModuleTile(
-          title: '快捷短语',
-          value: count(values?.quickPhraseCount, '条'),
+          title: s.chatQuickPhrases,
+          value: count(values?.quickPhraseCount, '条', 'items'),
           icon: NyxIcons.quickPhrases,
-          group: '创作资产',
+          group: s.workshopAssets,
           onTap: open,
         ),
       if (widget.onOpenResourceBackup case final open?)
         StudioModuleTile(
-          title: '资源备份',
+          title: s.workshopResourceBackup,
           icon: NyxIcons.backup,
-          group: '创作资产',
+          group: s.workshopAssets,
           onTap: open,
         ),
       if (widget.onOpenMemory case final open?)
         StudioModuleTile(
-          title: '长期记忆',
+          title: s.chatMemory,
           icon: NyxIcons.memory,
-          group: '扩展',
+          group: s.workshopExtensions,
           onTap: open,
         ),
       if (widget.onOpenImageGeneration case final open?)
         StudioModuleTile(
-          title: '图像生成',
+          title: s.workshopImageGen,
           icon: Icons.image_outlined,
-          group: '扩展',
+          group: s.workshopExtensions,
           onTap: open,
         ),
       StudioModuleTile(
-        title: '插件',
-        value: count(values?.enabledPluginCount, '个已启用'),
+        title: s.workshopPlugins,
+        value: count(values?.enabledPluginCount, '个已启用', 'enabled'),
         icon: NyxIcons.plugins,
-        group: '扩展',
+        group: s.workshopExtensions,
         onTap: widget.onOpenPlugins,
       ),
     ];
 
     final page = NyxPageScaffold(
-      title: '工坊',
+      title: s.workshopTitle,
       actions: [
         NyxAppBarPrimaryAction(
           icon: NyxIcons.addAction,
-          label: '导入',
+          label: s.importLabel,
           onPressed: widget.onImport,
         ),
         if (widget.onOpenSettings case final open?)
           IconButton(
-            tooltip: '设置',
+            tooltip: s.settingsTitle,
             onPressed: open,
             icon: const Icon(NyxIcons.settings),
           ),

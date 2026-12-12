@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
@@ -86,10 +87,11 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
   }
 
   Future<void> _remove() async {
+    final s = NyxStrings.of(context);
     if (!await confirmDelete(
       context,
-      worldbookEntryTitle(widget.entry),
-      message: '保存世界书后生效。',
+      worldbookEntryTitle(widget.entry, s),
+      message: s.text('保存世界书后生效。', 'Takes effect after saving the worldbook.'),
     )) {
       return;
     }
@@ -99,16 +101,19 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     return DraftPageScaffold(
-      title: widget.isNew ? '添加词条' : '编辑词条',
+      title: widget.isNew
+          ? s.text('添加词条', 'Add Entry')
+          : s.text('编辑词条', 'Edit Entry'),
       changes: _draft.changes,
       hasChanges: () => _draft.value != _draft.initial,
       onSave: _done,
-      saveLabel: '完成',
+      saveLabel: s.text('完成', 'Done'),
       actions: [
         if (!widget.isNew)
           IconButton(
-            tooltip: '删除',
+            tooltip: s.delete,
             onPressed: _remove,
             icon: const Icon(Icons.delete_outline),
           ),
@@ -122,14 +127,14 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: NyxSegmentedControl<_WorldbookEntryTab>(
                 compact: true,
-                segments: const [
+                segments: [
                   NyxSegment(
                     value: _WorldbookEntryTab.basic,
-                    label: '内容与触发',
+                    label: s.text('内容与触发', 'Content & Trigger'),
                   ),
                   NyxSegment(
                     value: _WorldbookEntryTab.advanced,
-                    label: '位置与进阶',
+                    label: s.text('位置与进阶', 'Position & Advanced'),
                   ),
                 ],
                 selected: _tab,
@@ -165,7 +170,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                                   key: const Key('worldbook-entry-enabled'),
                                   dense: true,
                                   contentPadding: EdgeInsets.zero,
-                                  title: const Text('启用词条'),
+                                  title: Text(s.text('启用词条', 'Enable Entry')),
                                   value: entry.enabled,
                                   onChanged: (enabled) => _draft.choose(
                                     (entry) => entry.copyWith(enabled: enabled),
@@ -178,18 +183,18 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                                 controller: _draft.name,
                                 maxLength: ResourceCatalogLimits.name,
                                 textInputAction: TextInputAction.next,
-                                decoration: const InputDecoration(
-                                  labelText: '名称',
+                                decoration: InputDecoration(
+                                  labelText: s.text('名称', 'Name'),
                                   floatingLabelBehavior:
                                       FloatingLabelBehavior.always,
-                                  helperText: '只用于列表，不发送',
+                                  helperText: s.text('只用于列表，不发送', 'List display only; not sent to model'),
                                   helperMaxLines: 2,
                                   errorMaxLines: 2,
                                   counterText: '',
                                 ),
                                 validator: (value) =>
                                     (value ?? '').contains(_controls)
-                                    ? '名称包含无效字符'
+                                    ? s.text('名称包含无效字符', 'Name contains invalid characters')
                                     : null,
                               ),
                               const SizedBox(height: 12),
@@ -204,23 +209,31 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                                     : widget.contentLimit,
                                 maxLengthEnforcement: MaxLengthEnforcement.none,
                                 keyboardType: TextInputType.multiline,
-                                decoration: const InputDecoration(
-                                  label: Text('正文 *', semanticsLabel: '正文，必填'),
+                                decoration: InputDecoration(
+                                  label: Text(
+                                    s.text('正文 *', 'Content *'),
+                                    semanticsLabel: s.text('正文，必填', 'Content, required'),
+                                  ),
                                   floatingLabelBehavior:
                                       FloatingLabelBehavior.always,
                                   alignLabelWithHint: true,
-                                  hintText: '触发时注入到对话中的世界设定内容…',
+                                  hintText: s.text('触发时注入到对话中的世界设定内容…', 'World info injected when triggered…'),
                                   errorMaxLines: 2,
                                   counterText: '',
                                 ),
                                 validator: (value) {
                                   final text = value ?? '';
-                                  if (text.trim().isEmpty) return '请填写正文';
+                                  if (text.trim().isEmpty) {
+                                    return s.text('请填写正文', 'Please enter content');
+                                  }
                                   if (text.length > widget.contentLimit) {
-                                    return '正文最多 ${widget.contentLimit} 个字符（受世界书总长度限制）';
+                                    return s.text(
+                                      '正文最多 ${widget.contentLimit} 个字符（受世界书总长度限制）',
+                                      'Up to ${widget.contentLimit} characters (worldbook size limit)',
+                                    );
                                   }
                                   return text.contains('\u0000')
-                                      ? '正文包含无效字符'
+                                      ? s.text('正文包含无效字符', 'Content contains invalid characters')
                                       : null;
                                 },
                               ),
@@ -260,7 +273,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                           padding: const EdgeInsets.all(14),
                           child: FoldedFields(
                             toggleKey: const Key('worldbook-entry-advanced'),
-                            title: '进阶匹配、节奏与分组',
+                            title: s.text('进阶匹配、节奏与分组', 'Advanced Matching, Timing & Groups'),
                             open: _advanced,
                             onToggle: () =>
                                 setState(() => _advanced = !_advanced),

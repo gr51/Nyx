@@ -1,5 +1,6 @@
 // 组织手动导出备份的范围选择，确认后固定本次范围并反馈平台保存结果。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/backup_repository.dart';
 import '../../domain/backup_section.dart';
@@ -32,8 +33,11 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
     try {
       final result = await widget.onExport(Set.unmodifiable(_selected));
       if (mounted && result == BackupExportOutcome.saved) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(const SnackBar(content: Text('备份已导出')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(NyxStrings.tr(context, '备份已导出', 'Backup exported')),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -42,6 +46,7 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final enabled = !widget.busy && !_exporting;
     return Card(
@@ -54,10 +59,13 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
             Row(
               children: [
                 Expanded(
-                  child: Text('导出备份', style: theme.textTheme.titleSmall),
+                  child: Text(
+                    s.text('导出备份', 'Export Backup'),
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
                 Text(
-                  '不含 API Key',
+                  s.text('不含 API Key', 'Excludes API keys'),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -71,11 +79,14 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: 8),
                 visualDensity: VisualDensity.compact,
-                title: const Text('导出范围'),
+                title: Text(s.text('导出范围', 'Export Scope')),
                 subtitle: Text(
                   _selected.length == BackupSection.values.length
-                      ? '全部类别'
-                      : '已选 ${_selected.length} 类',
+                      ? s.text('全部类别', 'All categories')
+                      : s.text(
+                          '已选 ${_selected.length} 类',
+                          '${_selected.length} selected',
+                        ),
                 ),
                 children: [
                   BackupSectionPicker(
@@ -93,7 +104,7 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
               key: const Key('backup-export'),
               onPressed: enabled && _selected.isNotEmpty ? _export : null,
               icon: const Icon(Icons.file_upload_outlined, size: 18),
-              label: const Text('导出备份'),
+              label: Text(s.text('导出备份', 'Export Backup')),
             ),
           ],
         ),

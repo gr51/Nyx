@@ -1,5 +1,6 @@
 // 资源编辑共用的称呼、名称校验、弹窗与文字字段，保持工坊表单一致。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
@@ -7,33 +8,45 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 
-String resourceKindTitle(ResourceKind kind) => switch (kind) {
-  ResourceKind.preset => '预设',
-  ResourceKind.worldbook => '世界书',
-  ResourceKind.regex => '正则',
-  ResourceKind.quickPhrase => '快捷短语',
-};
+String resourceKindTitle(ResourceKind kind, [NyxStrings? s]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
+  return switch (kind) {
+    ResourceKind.preset => tr('预设', 'Presets'),
+    ResourceKind.worldbook => tr('世界书', 'Worldbooks'),
+    ResourceKind.regex => tr('正则', 'Regex'),
+    ResourceKind.quickPhrase => tr('快捷短语', 'Quick Phrases'),
+  };
+}
 
 String resourceImportIssueMessage(
   ResourceKind kind,
-  ResourceImportIssue issue,
-) {
-  final title = resourceKindTitle(kind);
+  ResourceImportIssue issue, [
+  NyxStrings? s,
+]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
+  final title = resourceKindTitle(kind, s);
   return switch (issue) {
-    ResourceImportIssue.unreadable => '无法读取这个文件。',
-    ResourceImportIssue.unrecognized => '不是可识别的$title文件。',
-    ResourceImportIssue.tooLarge => '$title内容超出限制。',
+    ResourceImportIssue.unreadable => tr('无法读取这个文件。', 'Unable to read this file.'),
+    ResourceImportIssue.unrecognized => tr(
+      '不是可识别的$title文件。',
+      'Not a recognized $title file.',
+    ),
+    ResourceImportIssue.tooLarge => tr(
+      '$title内容超出限制。',
+      '$title content exceeds the limit.',
+    ),
   };
 }
 
 /// What is wrong with the name typed for a resource or one of its items, or
 /// null. Spaces around it are not kept.
-String? checkResourceName(String? value) {
+String? checkResourceName(String? value, [NyxStrings? s]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
   final text = (value ?? '').trim();
-  if (text.isEmpty) return '请填写名称';
+  if (text.isEmpty) return tr('请填写名称', 'Please enter a name');
   return ResourceCatalogLimits.validLabel(text, ResourceCatalogLimits.name)
       ? null
-      : '名称包含无效字符';
+      : tr('名称包含无效字符', 'Name contains invalid characters');
 }
 
 class ResourceFormDialog extends StatelessWidget {
@@ -101,11 +114,11 @@ class ResourceFormDialog extends StatelessWidget {
                 children: [
                   TextButton(
                     onPressed: busy ? null : () => Navigator.pop(context),
-                    child: const Text('取消'),
+                    child: Text(NyxStrings.of(context).cancel),
                   ),
                   FilledButton(
                     onPressed: busy ? null : onSave,
-                    child: const Text('保存'),
+                    child: Text(NyxStrings.of(context).save),
                   ),
                 ],
               ),
@@ -138,6 +151,7 @@ class ResourceTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final min = lines > 2 ? 2 : lines;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -154,23 +168,27 @@ class ResourceTextField extends StatelessWidget {
             keyboardType:
                 lines > 1 ? TextInputType.multiline : TextInputType.text,
             decoration: InputDecoration(
-              hintText: '填写$label',
+              hintText: s.text('填写$label', 'Enter $label'),
               counterText: '',
               errorMaxLines: 2,
             ),
-          validator: (value) {
-            final text = value ?? '';
-            if (text.trim().isEmpty) return '请填写$label';
-            if (text.length > max) return '最多 $max 个字符';
-            if (text.contains('\u0000') ||
-                (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
-              return '$label包含无效字符';
-            }
-            return null;
-          },
-        ),
-      ],
-    ),
-  );
+            validator: (value) {
+              final text = value ?? '';
+              if (text.trim().isEmpty) {
+                return s.text('请填写$label', 'Please enter $label');
+              }
+              if (text.length > max) {
+                return s.text('最多 $max 个字符', 'Up to $max characters');
+              }
+              if (text.contains('\u0000') ||
+                  (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
+                return s.text('$label包含无效字符', '$label contains invalid characters');
+              }
+              return null;
+            },
+          ),
+        ],
+      ),
+    );
   }
 }

@@ -1,4 +1,5 @@
 // 统一用量页的数值缩写、未知与下界标注，以及时间窗、用途文案。
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_query.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_report.dart';
@@ -17,23 +18,26 @@ String formatUsageCount(int value) {
 String formatTokenAmount(
   TokenAmount amount, [
   String Function(int) format = formatUsageCount,
+  NyxStrings? strings,
 ]) {
-  if (amount.isUnknown) return '未知';
+  if (amount.isUnknown) return strings?.text('未知', 'Unknown') ?? '未知';
   if (amount.isPartial) return '≥${format(amount.known)}';
   return format(amount.known);
 }
 
-String usageWindowLabel(UsageWindow window) => switch (window) {
-  UsageWindow.today => '今天',
-  UsageWindow.last7Days => '7 天',
-  UsageWindow.last30Days => '30 天',
-  UsageWindow.all => '全部',
-};
+String usageWindowLabel(UsageWindow window, {NyxStrings? strings}) =>
+    switch (window) {
+      UsageWindow.today => strings?.text('今天', 'Today') ?? '今天',
+      UsageWindow.last7Days => strings?.text('7 天', '7D') ?? '7 天',
+      UsageWindow.last30Days => strings?.text('30 天', '30D') ?? '30 天',
+      UsageWindow.all => strings?.text('全部', 'All') ?? '全部',
+    };
 
-String usagePurposeLabel(UsagePurpose? purpose) => switch (purpose) {
-  null => '全部用途',
-  UsagePurpose.chat => '聊天',
-  UsagePurpose.summary => '摘要',
-  UsagePurpose.plugin => '插件',
-  UsagePurpose.translation => '翻译',
-};
+String usagePurposeLabel(UsagePurpose? purpose, {NyxStrings? strings}) =>
+    switch (purpose) {
+      null => strings?.text('全部用途', 'All Uses') ?? '全部用途',
+      UsagePurpose.chat => strings?.text('聊天', 'Chat') ?? '聊天',
+      UsagePurpose.summary => strings?.text('摘要', 'Summary') ?? '摘要',
+      UsagePurpose.plugin => strings?.text('插件', 'Plugin') ?? '插件',
+      UsagePurpose.translation => strings?.text('翻译', 'Translation') ?? '翻译',
+    };

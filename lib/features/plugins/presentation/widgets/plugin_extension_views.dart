@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/extensions/nyx_plugin_extensions.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
@@ -514,6 +515,8 @@ class _PluginLayerContentState extends State<_PluginLayerContent> {
         isCurrent: current,
       );
     }
-    return _failed ? const Text('插件内容加载失败') : const SizedBox.shrink();
+    return _failed
+        ? Text(NyxStrings.tr(context, '插件内容加载失败', 'Failed to load plugin content'))
+        : const SizedBox.shrink();
   }
 }

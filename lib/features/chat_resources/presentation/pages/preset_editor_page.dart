@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/context_token_field.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
@@ -101,11 +102,12 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     }
     if (!validateAndReveal(context, _form.currentState!)) return;
     final draft = _draft;
+    final s = NyxStrings.of(context);
     switch (checkPreset(draft)) {
       case PresetProblem.tooLarge:
-        return failSave('提示词总长度超出限制。');
+        return failSave(s.text('提示词总长度超出限制。', 'Total prompt length exceeds limit.'));
       case PresetProblem.invalid:
-        return failSave('提示词结构无效，请检查后重试。');
+        return failSave(s.text('提示词结构无效，请检查后重试。', 'Invalid prompt structure; please check and retry.'));
       case null:
         await save(() => widget.onSave(draft));
     }
@@ -154,20 +156,23 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   Future<void> _restore(PresetSlot slot) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('恢复缺失的内置提示词？'),
-        content: Text(presetSlotLabel(slot)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('恢复'),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('恢复缺失的内置提示词？', 'Restore missing built-in prompt?')),
+          content: Text(presetSlotLabel(slot, s)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.text('恢复', 'Restore')),
+            ),
+          ],
+        );
+      },
     );
     if (mounted && confirmed == true && !saving) {
       _report(_prompts.restoreMissing(slot));
@@ -178,8 +183,9 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     setState(() => _promptsCollapsed = !_promptsCollapsed);
   }
 
-  String? _checkHeading(String? value) =>
-      (value ?? '').contains('\u0000') ? '包含无效字符' : null;
+  String? _checkHeading(String? value, NyxStrings s) => (value ?? '').contains('\u0000')
+      ? s.text('包含无效字符', 'Contains invalid characters')
+      : null;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -190,6 +196,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final canAdd = _prompts.canAdd;
     final visible = _prompts.visiblePrompts;
     final enabledCount = _prompts.prompts.where((p) => p.enabled).length;
@@ -202,7 +209,9 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         : visible.sublist(pageStart, math.min(totalCount, pageStart + _pageSize));
 
     return DraftPageScaffold(
-      title: widget.preset == null ? '新建预设' : '编辑预设',
+      title: widget.preset == null
+          ? s.text('新建预设', 'New Preset')
+          : s.text('编辑预设', 'Edit Preset'),
       changes: Listenable.merge([
         _name,
         _newChat,
@@ -227,13 +236,19 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 segments: [
                   NyxSegment(
                     value: _PresetEditorTab.prompts,
-                    label: '提示词 ($enabledCount/${_prompts.prompts.length})',
+                    label: s.text(
+                      '提示词 ($enabledCount/${_prompts.prompts.length})',
+                      'Prompts ($enabledCount/${_prompts.prompts.length})',
+                    ),
                   ),
-                  const NyxSegment(
+                  NyxSegment(
                     value: _PresetEditorTab.sampling,
-                    label: '采样',
+                    label: s.text('采样', 'Sampling'),
                   ),
-                  const NyxSegment(value: _PresetEditorTab.format, label: '格式'),
+                  NyxSegment(
+                    value: _PresetEditorTab.format,
+                    label: s.text('格式', 'Format'),
+                  ),
                 ],
                 selected: _tab,
                 onChanged: (next) => setState(() => _tab = next),
@@ -262,18 +277,18 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const NyxFieldLabel('名称', required: true),
+                                  NyxFieldLabel(s.text('名称', 'Name'), required: true),
                                   TextFormField(
                                     key: const Key('preset-name'),
                                     controller: _name,
                                     maxLength: ResourceCatalogLimits.name,
                                     textInputAction: TextInputAction.next,
-                                    decoration: const InputDecoration(
-                                      hintText: '为这套预设命名',
+                                    decoration: InputDecoration(
+                                      hintText: s.text('为这套预设命名', 'Name this preset'),
                                       counterText: '',
                                       errorMaxLines: 2,
                                     ),
-                                    validator: checkResourceName,
+                                    validator: (value) => checkResourceName(value, s),
                                   ),
                                   if (_source.promptOrders.isNotEmpty) ...[
                                     const SizedBox(height: 12),
@@ -299,7 +314,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                       ),
                       SliverToBoxAdapter(
                         child: FormSectionHeader(
-                          '提示词列表',
+                          s.text('提示词列表', 'Prompts'),
                           action: Flexible(
                             flex: 0,
                             child: Wrap(
@@ -328,7 +343,9 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                       size: 16,
                                     ),
                                     label: Text(
-                                      _promptsCollapsed ? '展开全部' : '收起全部',
+                                      _promptsCollapsed
+                                          ? s.text('展开全部', 'Expand All')
+                                          : s.text('收起全部', 'Collapse All'),
                                     ),
                                   ),
                                 TextButton.icon(
@@ -342,7 +359,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   icon: const Icon(Icons.add_rounded, size: 17),
-                                  label: const Text('添加'),
+                                  label: Text(s.text('添加', 'Add')),
                                 ),
                               ],
                             ),
@@ -367,12 +384,15 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                   color: nyx.muted,
                                 ),
                                 title: Text(
-                                  '已收起全部提示词（共 ${_prompts.prompts.length} 项，已启用 $enabledCount 项）',
+                                  s.text(
+                                    '已收起全部提示词（共 ${_prompts.prompts.length} 项，已启用 $enabledCount 项）',
+                                    'All prompts collapsed (${_prompts.prompts.length} total, $enabledCount enabled)',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 trailing: Text(
-                                  '展开',
+                                  s.text('展开', 'Expand'),
                                   style: theme.textTheme.labelMedium?.copyWith(
                                     color: nyx.accent,
                                     fontWeight: FontWeight.w600,
@@ -394,7 +414,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                 if (_page != 0) setState(() => _page = 0);
                                 _prompts.search(value);
                               },
-                              hintText: '搜索提示词名称或正文',
+                              hintText: s.text('搜索提示词名称或正文', 'Search prompt name or content'),
                             ),
                             if (_prompts.missingSlots.isNotEmpty) ...[
                               const SizedBox(height: 8),
@@ -405,13 +425,13 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                     final slot =
                                         await showNyxSelectSheet<PresetSlot>(
                                           context: context,
-                                          title: '恢复缺失内置项',
+                                          title: s.text('恢复缺失内置项', 'Restore Missing Built-ins'),
                                           options: [
                                             for (final item
                                                 in _prompts.missingSlots)
                                               NyxSelectOption<PresetSlot>(
                                                 value: item,
-                                                label: presetSlotLabel(item),
+                                                label: presetSlotLabel(item, s),
                                               ),
                                           ],
                                         );
@@ -421,7 +441,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                                     Icons.restore_rounded,
                                     size: 16,
                                   ),
-                                  label: const Text('恢复缺失内置项'),
+                                  label: Text(s.text('恢复缺失内置项', 'Restore Missing Built-ins')),
                                 ),
                               ),
                             ],
@@ -430,8 +450,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                         if (pageItems.isEmpty)
                           SliverToBoxAdapter(
                             child: _prompts.isSearching
-                                ? const NyxEmptyNote('没有匹配的提示词')
-                                : const NyxEmptyNote('还没有提示词'),
+                                ? NyxEmptyNote(s.text('没有匹配的提示词', 'No matching prompts'))
+                                : NyxEmptyNote(s.text('还没有提示词', 'No prompts yet')),
                           )
                         else ...[
                           SliverPadding(
@@ -499,7 +519,10 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                '留空的项不发送，由模型服务决定。',
+                                s.text(
+                                  '留空的项不发送，由模型服务决定。',
+                                  'Empty fields are omitted and decided by the model provider.',
+                                ),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -510,7 +533,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                               ContextTokenField(
                                 controller: _contextTokens,
                                 maxTokens: ResourceCatalogLimits.contextTokens,
-                                emptyHint: '留空沿用模型默认',
+                                emptyHint: s.text('留空沿用模型默认', 'Leave empty for model default'),
                               ),
                             ],
                           ),
@@ -527,40 +550,46 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const NyxFieldLabel('对话开始标记'),
+                              NyxFieldLabel(s.text('对话开始标记', 'New Chat Prompt')),
                               TextFormField(
                                 key: const Key('preset-new-chat'),
                                 controller: _newChat,
                                 maxLength: ResourceCatalogLimits.presetHeading,
-                                decoration: const InputDecoration(
-                                  hintText: '可选',
-                                  helperText: '作为系统消息放在对话记录之前，留空不发送',
+                                decoration: InputDecoration(
+                                  hintText: s.text('可选', 'Optional'),
+                                  helperText: s.text(
+                                    '作为系统消息放在对话记录之前，留空不发送',
+                                    'Sent as a system message before chat history; empty to omit',
+                                  ),
                                   helperMaxLines: 2,
                                   errorMaxLines: 2,
                                   counterText: '',
                                 ),
-                                validator: _checkHeading,
+                                validator: (value) => _checkHeading(value, s),
                               ),
                               const SizedBox(height: 12),
-                              const NyxFieldLabel('示例对话标记'),
+                              NyxFieldLabel(s.text('示例对话标记', 'New Example Chat Prompt')),
                               TextFormField(
                                 key: const Key('preset-new-example'),
                                 controller: _newExample,
                                 maxLength: ResourceCatalogLimits.presetHeading,
-                                decoration: const InputDecoration(
-                                  hintText: '可选',
-                                  helperText: '放在每段示例对话之前，留空不添加',
+                                decoration: InputDecoration(
+                                  hintText: s.text('可选', 'Optional'),
+                                  helperText: s.text(
+                                    '放在每段示例对话之前，留空不添加',
+                                    'Placed before each example dialogue; empty to omit',
+                                  ),
                                   helperMaxLines: 2,
                                   errorMaxLines: 2,
                                   counterText: '',
                                 ),
-                                validator: _checkHeading,
+                                validator: (value) => _checkHeading(value, s),
                               ),
                               const SizedBox(height: 8),
                               SwitchListTile(
                                 key: const Key('preset-squash'),
                                 contentPadding: EdgeInsets.zero,
-                                title: const Text('合并相邻的系统消息'),
+                                title: Text(s.text('合并相邻的系统消息', 'Squash System Messages')),
                                 value: _squash,
                                 onChanged: (value) =>
                                     setState(() => _squash = value),
@@ -607,11 +636,12 @@ class _PresetPromptRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final radius = BorderRadius.vertical(
       top: isFirst ? const Radius.circular(14) : Radius.zero,
       bottom: isLast ? const Radius.circular(14) : Radius.zero,
     );
-    final summary = presetPromptSummary(prompt);
+    final summary = presetPromptSummary(prompt, s);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -673,7 +703,9 @@ class _PresetPromptRow extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            prompt.name.isEmpty ? '未命名提示词' : prompt.name,
+                            prompt.name.isEmpty
+                                ? s.text('未命名提示词', 'Untitled Prompt')
+                                : prompt.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall?.copyWith(
@@ -697,7 +729,7 @@ class _PresetPromptRow extends StatelessWidget {
                   ),
                   if (canDuplicate)
                     IconButton(
-                      tooltip: '复制',
+                      tooltip: s.text('复制', 'Duplicate'),
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints.tightFor(
                         width: 34,
@@ -716,7 +748,7 @@ class _PresetPromptRow extends StatelessWidget {
                     Transform.scale(
                       scale: 0.84,
                       child: Semantics(
-                        label: '启用${prompt.name}',
+                        label: s.text('启用${prompt.name}', 'Enable ${prompt.name}'),
                         child: Switch(
                           value: prompt.enabled,
                           onChanged: onToggleEnabled,

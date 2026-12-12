@@ -1,5 +1,6 @@
 // 选择一批快捷短语以导出纯文本文件，取消或返回不写入文件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_export_repository.dart';
@@ -38,20 +39,31 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
       if (outcome == ResourceExportResult.saved) Navigator.of(context).pop();
     } on ResourceExportException catch (failure) {
       if (mounted) {
+        final s = NyxStrings.of(context);
         setState(() {
           _busy = false;
           _error = switch (failure.issue) {
-            ResourceExportIssue.tooLarge => '所选资源过大，请减少选项。',
-            ResourceExportIssue.unsupported => '选中的短语含宏或其他非纯文本内容，请取消选择。',
-            ResourceExportIssue.save => '无法导出文件，请重试。',
+            ResourceExportIssue.tooLarge => s.text(
+              '所选资源过大，请减少选项。',
+              'Selected resources are too large. Please select fewer items.',
+            ),
+            ResourceExportIssue.unsupported => s.text(
+              '选中的短语含宏或其他非纯文本内容，请取消选择。',
+              'Selected phrases contain macros or non-plain-text content. Please deselect them.',
+            ),
+            ResourceExportIssue.save => s.text(
+              '无法导出文件，请重试。',
+              'Unable to export file. Please retry.',
+            ),
           };
         });
       }
     } catch (_) {
       if (mounted) {
+        final s = NyxStrings.of(context);
         setState(() {
           _busy = false;
-          _error = '无法导出文件，请重试。';
+          _error = s.text('无法导出文件，请重试。', 'Unable to export file. Please retry.');
         });
       }
     }
@@ -60,6 +72,7 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final listMaxHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
       160.0,
       360.0,
@@ -67,7 +80,7 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
     return PopScope(
       canPop: !_busy,
       child: AlertDialog(
-        title: const Text('选择导出的快捷短语'),
+        title: Text(s.text('选择导出的快捷短语', 'Select Quick Phrases to Export')),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
@@ -75,7 +88,10 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '正文以明文保存，仅选要分享的短语。',
+                s.text(
+                  '正文以明文保存，仅选要分享的短语。',
+                  'Content is saved as plain text. Select only phrases you want to share.',
+                ),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -135,11 +151,13 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
         actions: [
           TextButton(
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: _busy || _selected.isEmpty ? null : _save,
-            child: Text('导出 ${_selected.length} 项'),
+            child: Text(
+              s.text('导出 ${_selected.length} 项', 'Export ${_selected.length}'),
+            ),
           ),
         ],
       ),

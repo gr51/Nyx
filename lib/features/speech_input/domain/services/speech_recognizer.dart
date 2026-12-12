@@ -8,6 +8,9 @@ enum SpeechInputFailure {
   /// 设备没有可用的系统识别服务。
   unavailable,
 
+  /// 未安装离线语音模型包且设备无系统识别服务。
+  modelMissing,
+
   /// 识别服务需要联网但网络不可用或超时。
   network,
 
@@ -50,4 +53,7 @@ abstract interface class SpeechRecognizer {
 
   /// 立即结束会话并丢弃未回送的结果。
   Future<void> cancel();
+
+  /// 释放底层录音与原生识别器资源。
+  Future<void> dispose();
 }

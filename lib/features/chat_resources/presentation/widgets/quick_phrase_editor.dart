@@ -1,5 +1,6 @@
 // 在弹窗里编辑一条快捷短语：名称、动作名称与插入的文字；保存失败时保留草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -60,7 +61,9 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
         ),
       );
     } catch (_) {
-      error = '无法保存资源，草稿已保留。';
+      error = mounted
+          ? NyxStrings.tr(context, '无法保存资源，草稿已保留。', 'Unable to save resource. Your draft was kept.')
+          : '无法保存资源，草稿已保留。';
     }
     if (!mounted) return;
     setState(() {
@@ -71,38 +74,43 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => ResourceFormDialog(
-    title: widget.phrase == null ? '新建快捷短语' : '编辑快捷短语',
-    formKey: _form,
-    onSave: _save,
-    busy: _saving,
-    error: _error,
-    fields: [
-      ResourceTextField(
-        controller: _name,
-        label: '名称',
-        max: ResourceCatalogLimits.name,
-        labelOnly: true,
-      ),
-      ResourceTextField(
-        controller: _action,
-        label: '动作名称',
-        max: ResourceCatalogLimits.name,
-        labelOnly: true,
-      ),
-      ResourceTextField(
-        controller: _text,
-        focusNode: _textFocus,
-        label: '插入文字',
-        max: ResourceCatalogLimits.phrase,
-        lines: 5,
-      ),
-      MacroInsertionButton(
-        controller: _text,
-        focusNode: _textFocus,
-        maxLength: ResourceCatalogLimits.phrase,
-        enabled: !_saving,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return ResourceFormDialog(
+      title: widget.phrase == null
+          ? s.text('新建快捷短语', 'New Quick Phrase')
+          : s.text('编辑快捷短语', 'Edit Quick Phrase'),
+      formKey: _form,
+      onSave: _save,
+      busy: _saving,
+      error: _error,
+      fields: [
+        ResourceTextField(
+          controller: _name,
+          label: s.text('名称', 'Name'),
+          max: ResourceCatalogLimits.name,
+          labelOnly: true,
+        ),
+        ResourceTextField(
+          controller: _action,
+          label: s.text('动作名称', 'Action Name'),
+          max: ResourceCatalogLimits.name,
+          labelOnly: true,
+        ),
+        ResourceTextField(
+          controller: _text,
+          focusNode: _textFocus,
+          label: s.text('插入文字', 'Text to Insert'),
+          max: ResourceCatalogLimits.phrase,
+          lines: 5,
+        ),
+        MacroInsertionButton(
+          controller: _text,
+          focusNode: _textFocus,
+          maxLength: ResourceCatalogLimits.phrase,
+          enabled: !_saving,
+        ),
+      ],
+    );
+  }
 }

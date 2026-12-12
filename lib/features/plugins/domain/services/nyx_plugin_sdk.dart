@@ -359,10 +359,12 @@ final class NyxPluginHostContext {
       final currentOk = current();
       if (!parentOk || !currentOk) {
         if (kDebugMode) {
-          debugPrint(
+          if (kDebugMode) {
+            debugPrint(
             'NyxImportTrace guard false parent=$parentOk current=$currentOk '
             'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
           );
+          }
         }
       }
       return parentOk && currentOk;

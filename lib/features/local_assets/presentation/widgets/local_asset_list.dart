@@ -1,5 +1,6 @@
 // 列出应用私有背景引用，并通过受备份管理的控制器导入、预览及设置工坊默认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/appearance/domain/models/background_image.dart';
 import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
 import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
@@ -56,12 +57,17 @@ class _LocalAssetListState extends State<LocalAssetList> {
         await _preview(controller, asset);
       }
     } on BackgroundImageException catch (error) {
-      if (!_isCurrent(controller)) return;
+      if (!mounted || !_isCurrent(controller)) return;
+      final s = NyxStrings.of(context);
       _showError(switch (error.issue) {
-        BackgroundImageIssue.tooLarge => '图片过大，请选择较小的图片',
-        BackgroundImageIssue.invalidImage => '请选择静态 PNG 或 JPEG 图片',
-        BackgroundImageIssue.unavailable => '无法读取图片，请重新选择',
-        BackgroundImageIssue.storage => '无法导入图片，请检查存储空间后重试',
+        BackgroundImageIssue.tooLarge =>
+          s.text('图片过大，请选择较小的图片', 'Image is too large, please choose a smaller one'),
+        BackgroundImageIssue.invalidImage =>
+          s.text('请选择静态 PNG 或 JPEG 图片', 'Please choose a static PNG or JPEG image'),
+        BackgroundImageIssue.unavailable =>
+          s.text('无法读取图片，请重新选择', 'Unable to read image, please choose again'),
+        BackgroundImageIssue.storage =>
+          s.text('无法导入图片，请检查存储空间后重试', 'Unable to import image, check storage and retry'),
       });
     }
   }
@@ -102,7 +108,9 @@ class _LocalAssetListState extends State<LocalAssetList> {
     } on BackgroundImageException {
       // 失败时仍保留原选择，可再次预览或移除默认设置。
     }
-    if (_isCurrent(controller)) _showError('无法更改工坊默认，请重试');
+    if (mounted && _isCurrent(controller)) {
+      _showError(NyxStrings.tr(context, '无法更改工坊默认，请重试', 'Unable to update Workshop default, please retry'));
+    }
   }
 
   Future<void> _confirmRemoveDefault(BackgroundImageViewModel controller) async {
@@ -115,21 +123,24 @@ class _LocalAssetListState extends State<LocalAssetList> {
     try {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('移除工坊默认？'),
-          scrollable: true,
-          content: const Text('保留图片与会话自选背景。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('移除'),
-            ),
-          ],
-        ),
+        builder: (context) {
+          final s = NyxStrings.of(context);
+          return AlertDialog(
+            title: Text(s.text('移除工坊默认？', 'Remove Workshop default?')),
+            scrollable: true,
+            content: Text(s.text('保留图片与会话自选背景。', 'Keeps the image and per-session custom backgrounds.')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(s.text('移除', 'Remove')),
+              ),
+            ],
+          );
+        },
       );
       if (confirmed == true &&
           selection == controller.selection &&
@@ -166,23 +177,24 @@ class _LocalAssetListState extends State<LocalAssetList> {
             if (assets.isEmpty) return _catalogStatus(controller, snapshot);
             final asset = assets[index - 1];
             final theme = Theme.of(context);
+            final s = NyxStrings.of(context);
             final isDefault = !controller.loadFailed &&
                 asset == controller.selection.asset;
             return ListTile(
               key: ValueKey(asset),
               enabled: controller.canPickImage,
               selected: isDefault,
-              title: Text('背景图 $index'),
+              title: Text(s.text('背景图 $index', 'Background $index')),
               subtitle: isDefault
                   ? Text(
-                      '工坊默认',
+                      s.text('工坊默认', 'Workshop default'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.primary,
                       ),
                     )
                   : null,
               trailing: Text(
-                '预览',
+                s.text('预览', 'Preview'),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: controller.canPickImage
                       ? theme.hintColor
@@ -201,6 +213,7 @@ class _LocalAssetListState extends State<LocalAssetList> {
 
   Widget _header(BackgroundImageViewModel controller, {bool? truncated}) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final caption = theme.textTheme.bodySmall?.copyWith(color: theme.hintColor);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -215,10 +228,10 @@ class _LocalAssetListState extends State<LocalAssetList> {
             children: [
               Semantics(
                 header: true,
-                child: Text('背景图', style: theme.textTheme.titleSmall),
+                child: Text(s.text('背景图', 'Backgrounds'), style: theme.textTheme.titleSmall),
               ),
               IconButton(
-                tooltip: '刷新背景图',
+                tooltip: s.text('刷新背景图', 'Refresh backgrounds'),
                 onPressed: controller.canPickImage
                     ? controller.refreshAssets
                     : null,
@@ -227,13 +240,13 @@ class _LocalAssetListState extends State<LocalAssetList> {
               FilledButton.tonalIcon(
                 onPressed: controller.canPickImage ? () => _pick(controller) : null,
                 icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-                label: const Text('导入背景图'),
+                label: Text(s.text('导入背景图', 'Import Background')),
               ),
             ],
           ),
           if (controller.loadFailed)
             LocalAssetEmptyContent(
-              message: '无法读取工坊默认',
+              message: s.text('无法读取工坊默认', 'Unable to load Workshop default'),
               onRetry: controller.canPickImage ? controller.reload : null,
             )
           else if (controller.selection.asset != null)
@@ -245,14 +258,14 @@ class _LocalAssetListState extends State<LocalAssetList> {
                   onPressed: controller.canSelectDefault
                       ? () => _confirmRemoveDefault(controller)
                       : null,
-                  child: const Text('移除工坊默认'),
+                  child: Text(s.text('移除工坊默认', 'Remove Workshop default')),
                 ),
-                Text('保留图片与会话自选背景。', style: caption),
+                Text(s.text('保留图片与会话自选背景。', 'Keeps the image and per-session custom backgrounds.'), style: caption),
               ],
             ),
           if (truncated == true) ...[
             const SizedBox(height: 8),
-            Text('仅显示部分背景图', style: caption),
+            Text(s.text('仅显示部分背景图', 'Showing only part of the backgrounds'), style: caption),
           ],
         ],
       ),
@@ -263,41 +276,47 @@ class _LocalAssetListState extends State<LocalAssetList> {
     BackgroundImageViewModel controller,
     AsyncSnapshot<BackgroundImageCatalogSnapshot?> snapshot,
   ) {
+    final s = NyxStrings.of(context);
     if (!controller.storageAvailable) {
-      return const LocalAssetEmptyContent(message: '背景图暂不可用');
+      return LocalAssetEmptyContent(message: s.text('背景图暂不可用', 'Backgrounds are currently unavailable'));
     }
     if (!controller.supportsCatalog) {
-      return const LocalAssetEmptyContent(message: '此存储不提供背景目录');
+      return LocalAssetEmptyContent(message: s.text('此存储不提供背景目录', 'This storage does not provide a background catalog'));
     }
     if (snapshot.connectionState == ConnectionState.waiting) {
-      return const LinearProgressIndicator(semanticsLabel: '正在读取背景图');
+      return LinearProgressIndicator(semanticsLabel: s.text('正在读取背景图', 'Loading backgrounds'));
     }
     if (snapshot.hasError || snapshot.data == null) {
       return LocalAssetEmptyContent(
-        message: '无法读取背景图',
+        message: s.text('无法读取背景图', 'Unable to load backgrounds'),
         onRetry: () => _retryCatalog(controller),
       );
     }
     return LocalAssetEmptyContent(
-      message: snapshot.data!.truncated ? '未列出背景图' : '暂无背景图',
+      message: snapshot.data!.truncated
+          ? s.text('未列出背景图', 'Backgrounds not listed')
+          : s.text('暂无背景图', 'No backgrounds yet'),
     );
   }
 
-  Widget _genericImport(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-    children: [
-      Semantics(
-        header: true,
-        child: Text('资源列表', style: Theme.of(context).textTheme.titleSmall),
-      ),
-      const SizedBox(height: 12),
-      const LocalAssetEmptyContent(message: '列表为空'),
-      const SizedBox(height: 20),
-      FilledButton.icon(
-        onPressed: widget.onImport,
-        icon: const Icon(Icons.file_open_outlined, size: 20),
-        label: const Text('选择文件导入'),
-      ),
-    ],
-  );
+  Widget _genericImport(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(s.text('资源列表', 'Resource List'), style: Theme.of(context).textTheme.titleSmall),
+        ),
+        const SizedBox(height: 12),
+        LocalAssetEmptyContent(message: s.text('列表为空', 'List is empty')),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: widget.onImport,
+          icon: const Icon(Icons.file_open_outlined, size: 20),
+          label: Text(s.text('选择文件导入', 'Select File to Import')),
+        ),
+      ],
+    );
+  }
 }

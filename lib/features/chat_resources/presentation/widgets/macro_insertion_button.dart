@@ -1,54 +1,95 @@
 // 显式选择并在有效选区插入受支持宏，不展开宏，不打断输入法或覆盖迟到编辑。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/editing/selection_insertion.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 
-const _tokens = <String, List<(String, String)>>{
-  '名称': [('{{user}}', '用户名称'), ('{{char}}', '角色名称')],
-  '角色与人设': [
-    ('{{${MacroValue.persona}}}', '用户人设'),
-    ('{{${MacroValue.description}}}', '角色描述'),
-    ('{{${MacroValue.personality}}}', '角色性格'),
-    ('{{${MacroValue.scenario}}}', '场景'),
-    ('{{${MacroValue.charPrompt}}}', '主提示词'),
-    ('{{${MacroValue.charInstruction}}}', '后置指令'),
-    ('{{${MacroValue.messageExamples}}}', '对话示例'),
-    ('{{${MacroValue.depthPrompt}}}', '深度提示词'),
-    ('{{${MacroValue.creatorNotes}}}', '创作者备注'),
-    ('{{${MacroValue.greeting}}}', '开场白'),
-    ('{{${MacroValue.charVersion}}}', '角色版本'),
-    ('{{${MacroValue.original}}}', '被替换的原提示词'),
-  ],
-  '消息': [
-    ('{{${MacroValue.lastMessage}}}', '最近消息'),
-    ('{{${MacroValue.lastUserMessage}}}', '最近用户消息'),
-    ('{{${MacroValue.lastCharMessage}}}', '最近角色消息'),
-  ],
-  '日期时间': [
-    ('{{time}}', '当前时间'),
-    ('{{time::UTC+8}}', 'UTC+8时间'),
-    ('{{isotime}}', 'ISO时间'),
-    ('{{date}}', '当前日期'),
-    ('{{isodate}}', 'ISO日期'),
-    ('{{weekday}}', '星期'),
-  ],
-  '文本工具': [
-    ('{{newline::1}}', '换行'),
-    ('{{space::1}}', '空格'),
-    ('{{trim}}', '去除相邻换行'),
-    ('{{reverse::文字}}', '反转文字'),
-    ('{{comment::备注}}', '注释'),
-    ('{{//备注}}', '简写注释'),
-    ('{{noop}}', '空文字'),
-  ],
-  '随机': [
-    ('{{random::选项一::选项二}}', '随机选择'),
-    ('{{pick::选项一::选项二}}', '会话固定选择'),
-    ('{{roll::1d20}}', '掷骰'),
-  ],
-};
+typedef _MacroCategory = ({
+  String id,
+  String zh,
+  String en,
+  List<({String token, String zh, String en})> items,
+});
+
+const _macroCategories = <_MacroCategory>[
+  (
+    id: 'name',
+    zh: '名称',
+    en: 'Names',
+    items: [
+      (token: '{{user}}', zh: '用户名称', en: 'User name'),
+      (token: '{{char}}', zh: '角色名称', en: 'Character name'),
+    ],
+  ),
+  (
+    id: 'character',
+    zh: '角色与人设',
+    en: 'Character & Persona',
+    items: [
+      (token: '{{${MacroValue.persona}}}', zh: '用户人设', en: 'User persona'),
+      (token: '{{${MacroValue.description}}}', zh: '角色描述', en: 'Character description'),
+      (token: '{{${MacroValue.personality}}}', zh: '角色性格', en: 'Character personality'),
+      (token: '{{${MacroValue.scenario}}}', zh: '场景', en: 'Scenario'),
+      (token: '{{${MacroValue.charPrompt}}}', zh: '主提示词', en: 'Main prompt'),
+      (token: '{{${MacroValue.charInstruction}}}', zh: '后置指令', en: 'Post-history instructions'),
+      (token: '{{${MacroValue.messageExamples}}}', zh: '对话示例', en: 'Example dialogue'),
+      (token: '{{${MacroValue.depthPrompt}}}', zh: '深度提示词', en: 'Depth prompt'),
+      (token: '{{${MacroValue.creatorNotes}}}', zh: '创作者备注', en: 'Creator notes'),
+      (token: '{{${MacroValue.greeting}}}', zh: '开场白', en: 'Greeting'),
+      (token: '{{${MacroValue.charVersion}}}', zh: '角色版本', en: 'Character version'),
+      (token: '{{${MacroValue.original}}}', zh: '被替换的原提示词', en: 'Replaced original prompt'),
+    ],
+  ),
+  (
+    id: 'message',
+    zh: '消息',
+    en: 'Messages',
+    items: [
+      (token: '{{${MacroValue.lastMessage}}}', zh: '最近消息', en: 'Last message'),
+      (token: '{{${MacroValue.lastUserMessage}}}', zh: '最近用户消息', en: 'Last user message'),
+      (token: '{{${MacroValue.lastCharMessage}}}', zh: '最近角色消息', en: 'Last character message'),
+    ],
+  ),
+  (
+    id: 'datetime',
+    zh: '日期时间',
+    en: 'Date & Time',
+    items: [
+      (token: '{{time}}', zh: '当前时间', en: 'Current time'),
+      (token: '{{time::UTC+8}}', zh: 'UTC+8时间', en: 'UTC+8 time'),
+      (token: '{{isotime}}', zh: 'ISO时间', en: 'ISO time'),
+      (token: '{{date}}', zh: '当前日期', en: 'Current date'),
+      (token: '{{isodate}}', zh: 'ISO日期', en: 'ISO date'),
+      (token: '{{weekday}}', zh: '星期', en: 'Weekday'),
+    ],
+  ),
+  (
+    id: 'text',
+    zh: '文本工具',
+    en: 'Text Utilities',
+    items: [
+      (token: '{{newline::1}}', zh: '换行', en: 'Newline'),
+      (token: '{{space::1}}', zh: '空格', en: 'Space'),
+      (token: '{{trim}}', zh: '去除相邻换行', en: 'Trim adjacent newlines'),
+      (token: '{{reverse::文字}}', zh: '反转文字', en: 'Reverse text'),
+      (token: '{{comment::备注}}', zh: '注释', en: 'Comment'),
+      (token: '{{//备注}}', zh: '简写注释', en: 'Short comment'),
+      (token: '{{noop}}', zh: '空文字', en: 'Empty string'),
+    ],
+  ),
+  (
+    id: 'random',
+    zh: '随机',
+    en: 'Random',
+    items: [
+      (token: '{{random::选项一::选项二}}', zh: '随机选择', en: 'Random choice'),
+      (token: '{{pick::选项一::选项二}}', zh: '会话固定选择', en: 'Session-fixed pick'),
+      (token: '{{roll::1d20}}', zh: '掷骰', en: 'Dice roll'),
+    ],
+  ),
+];
 
 class MacroInsertionButton extends StatefulWidget {
   const MacroInsertionButton({
@@ -108,8 +149,13 @@ class _MacroInsertionButtonState extends State<MacroInsertionButton> {
       maxLength: widget.maxLength,
     );
     if (updated == null) {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(const SnackBar(content: Text('插入后超出字数限制。')));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            NyxStrings.tr(context, '插入后超出字数限制。', 'Exceeds character limit after insertion.'),
+          ),
+        ),
+      );
       return;
     }
     editable.userUpdateTextEditingValue(
@@ -120,23 +166,27 @@ class _MacroInsertionButtonState extends State<MacroInsertionButton> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<TextEditingValue>(
-        valueListenable: widget.controller,
-        builder: (context, value, _) => TextFieldTapRegion(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Tooltip(
-              message: value.composing.isCollapsed ? '在正文选区插入宏' : '请先完成输入法输入',
-              child: TextButton.icon(
-                onPressed: !_picking && _canInsert(value) ? _open : null,
-                icon: const Icon(Icons.code, size: 18),
-                label: const Text('插入宏'),
-              ),
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.controller,
+      builder: (context, value, _) => TextFieldTapRegion(
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Tooltip(
+            message: value.composing.isCollapsed
+                ? s.text('在正文选区插入宏', 'Insert macro at cursor')
+                : s.text('请先完成输入法输入', 'Finish composing text first'),
+            child: TextButton.icon(
+              onPressed: !_picking && _canInsert(value) ? _open : null,
+              icon: const Icon(Icons.code, size: 18),
+              label: Text(s.text('插入宏', 'Insert Macro')),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _MacroPicker extends StatefulWidget {
@@ -146,14 +196,19 @@ class _MacroPicker extends StatefulWidget {
 }
 
 class _MacroPickerState extends State<_MacroPicker> {
-  String _category = '名称';
+  String _categoryId = 'name';
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final availableHeight = MediaQuery.sizeOf(context).height - viewInsets;
     final sheetHeight = (availableHeight * 0.55).clamp(200.0, 380.0);
+    final activeCategory = _macroCategories.firstWhere(
+      (cat) => cat.id == _categoryId,
+      orElse: () => _macroCategories.first,
+    );
     return SafeArea(
       top: false,
       child: Padding(
@@ -168,12 +223,12 @@ class _MacroPickerState extends State<_MacroPicker> {
                   children: [
                     Expanded(
                       child: Text(
-                        '插入宏',
+                        s.text('插入宏', 'Insert Macro'),
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
                     IconButton(
-                      tooltip: '关闭',
+                      tooltip: s.close,
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
                     ),
@@ -185,14 +240,15 @@ class _MacroPickerState extends State<_MacroPicker> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Row(
                   children: [
-                    for (final category in _tokens.keys)
+                    for (final category in _macroCategories)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: NyxOptionChip(
-                          label: category,
+                          label: s.text(category.zh, category.en),
                           compact: true,
-                          selected: category == _category,
-                          onTap: () => setState(() => _category = category),
+                          selected: category.id == _categoryId,
+                          onTap: () =>
+                              setState(() => _categoryId = category.id),
                         ),
                       ),
                   ],
@@ -203,10 +259,10 @@ class _MacroPickerState extends State<_MacroPicker> {
                 child: ListView(
                   padding: const EdgeInsets.only(bottom: 12),
                   children: [
-                    for (final token in _tokens[_category]!)
+                    for (final item in activeCategory.items)
                       ListTile(
                         title: Text(
-                          token.$1,
+                          item.token,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium?.copyWith(
@@ -216,11 +272,11 @@ class _MacroPickerState extends State<_MacroPicker> {
                           ),
                         ),
                         subtitle: Text(
-                          token.$2,
+                          s.text(item.zh, item.en),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onTap: () => Navigator.pop(context, token.$1),
+                        onTap: () => Navigator.pop(context, item.token),
                       ),
                   ],
                 ),

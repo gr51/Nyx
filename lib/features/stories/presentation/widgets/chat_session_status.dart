@@ -1,5 +1,6 @@
 // 组合会话读取、存储和生成反馈，分别连接保存与回复重试。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/chat_failure.dart';
@@ -59,7 +60,9 @@ class ChatSessionStatus extends StatelessWidget {
                 TextButton(
                   onPressed: onChooseCharacter,
                   style: nyxBannerActionStyle(context),
-                  child: const Text('选择角色'),
+                  child: Text(
+                    NyxStrings.tr(context, '选择角色', 'Choose character'),
+                  ),
                 ),
               ],
             ),

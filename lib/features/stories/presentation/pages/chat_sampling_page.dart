@@ -1,6 +1,7 @@
 // 以核心三项 + 可折叠更多参数紧凑调节当前会话采样参数，不修改共享预设。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
@@ -10,10 +11,10 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
 import '../view_models/chat_sampling_draft.dart';
 
-String _modeLabel(ChatSamplingMode mode) => switch (mode) {
-  ChatSamplingMode.inherit => '沿用预设',
-  ChatSamplingMode.value => '自定',
-  ChatSamplingMode.omit => '不发送',
+String _modeLabel(NyxStrings s, ChatSamplingMode mode) => switch (mode) {
+  ChatSamplingMode.inherit => s.text('沿用预设', 'Preset'),
+  ChatSamplingMode.value => s.text('自定', 'Custom'),
+  ChatSamplingMode.omit => s.text('不发送', 'Omit'),
 };
 
 const _primaryFields = <ChatSamplingField>[
@@ -54,34 +55,36 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     for (final field in ChatSamplingField.values)
       field: TextEditingController(text: _draft.text[field]),
   };
-  late final _modeSegments = {
-    for (final field in ChatSamplingField.values)
-      field: [
-        for (final mode in ChatSamplingMode.values)
-          NyxSegment<ChatSamplingMode>(
-            value: mode,
-            label: _modeLabel(mode),
-            semanticsLabel: '${_fieldLabel(field)}，${_modeLabel(mode)}',
-          ),
-      ],
-  };
+  List<NyxSegment<ChatSamplingMode>> _buildModeSegments(
+    NyxStrings s,
+    ChatSamplingField field,
+  ) => [
+    for (final mode in ChatSamplingMode.values)
+      NyxSegment<ChatSamplingMode>(
+        value: mode,
+        label: _modeLabel(s, mode),
+        semanticsLabel: '${_fieldLabel(s, field)}，${_modeLabel(s, mode)}',
+      ),
+  ];
   late bool _showMore = _secondaryFields.any(
     (field) => _draft.modes[field] != ChatSamplingMode.inherit,
   );
   bool _saving = false;
   bool _failed = false;
 
-  String _fieldLabel(ChatSamplingField field) => switch (field) {
-    ChatSamplingField.temperature => '温度 (Temperature)',
-    ChatSamplingField.topP => '核采样 (Top P)',
-    ChatSamplingField.frequencyPenalty => '频率惩罚',
-    ChatSamplingField.presencePenalty => '存在惩罚',
-    ChatSamplingField.maxTokens => '最大回复长度',
+  String _fieldLabel(NyxStrings s, ChatSamplingField field) => switch (field) {
+    ChatSamplingField.temperature => s.text('温度 (Temperature)', 'Temperature'),
+    ChatSamplingField.topP => s.text('核采样 (Top P)', 'Top P'),
+    ChatSamplingField.frequencyPenalty =>
+      s.text('频率惩罚', 'Frequency penalty'),
+    ChatSamplingField.presencePenalty => s.text('存在惩罚', 'Presence penalty'),
+    ChatSamplingField.maxTokens => s.text('最大回复长度', 'Max tokens'),
     ChatSamplingField.topK => 'Top K',
     ChatSamplingField.minP => 'Min P',
-    ChatSamplingField.repetitionPenalty => '重复惩罚',
-    ChatSamplingField.stop => '停止序列',
-    ChatSamplingField.seed => '种子 (Seed)',
+    ChatSamplingField.repetitionPenalty =>
+      s.text('重复惩罚', 'Repetition penalty'),
+    ChatSamplingField.stop => s.text('停止序列', 'Stop sequences'),
+    ChatSamplingField.seed => s.text('种子 (Seed)', 'Seed'),
   };
 
   /// 停止序列与种子没有连续取值范围，只用输入框编辑。
@@ -114,26 +117,34 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     return raw.clamp(min, max);
   }
 
-  String? _fieldError(ChatSamplingField field) {
+  String? _fieldError(NyxStrings s, ChatSamplingField field) {
     if (_draft.modes[field] != ChatSamplingMode.value) return null;
     final raw = _draft.text[field]?.trim() ?? '';
     if (field == ChatSamplingField.stop) {
       final lines = ChatSamplingDraft.stopLines(raw);
-      if (lines.isEmpty) return '每行填写一个停止序列';
+      if (lines.isEmpty) {
+        return s.text('每行填写一个停止序列', 'Enter one stop sequence per line');
+      }
       if (!SamplingParameters.validStop(lines)) {
-        return '最多 ${SamplingParameters.maxStopSequences} 条，'
-            '每条不超过 ${SamplingParameters.maxStopLength} 字';
+        return s.text(
+          '最多 ${SamplingParameters.maxStopSequences} 条，'
+              '每条不超过 ${SamplingParameters.maxStopLength} 字',
+          'Up to ${SamplingParameters.maxStopSequences} sequences, '
+              'max ${SamplingParameters.maxStopLength} chars each',
+        );
       }
       return null;
     }
-    if (raw.isEmpty) return '请调节或输入有效数值';
+    if (raw.isEmpty) {
+      return s.text('请调节或输入有效数值', 'Adjust or enter a valid number');
+    }
     if (field == ChatSamplingField.topK || field == ChatSamplingField.seed) {
       final value = int.tryParse(raw);
       final max = field == ChatSamplingField.topK
           ? SamplingParameters.maxTopK
           : SamplingParameters.maxSeed;
       if (value == null || value < 0 || value > max) {
-        return '请输入 0–$max 的整数';
+        return s.text('请输入 0–$max 的整数', 'Enter an integer from 0 to $max');
       }
       return null;
     }
@@ -142,22 +153,28 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
       if (value == null ||
           value < 1 ||
           value > SamplingParameters.maxTokensLimit) {
-        return '请输入 1–${SamplingParameters.maxTokensLimit} 的整数';
+        return s.text(
+          '请输入 1–${SamplingParameters.maxTokensLimit} 的整数',
+          'Enter an integer from 1 to ${SamplingParameters.maxTokensLimit}',
+        );
       }
       return null;
     }
     final value = double.tryParse(raw);
-    if (value == null || !value.isFinite) return '请输入有效数值';
+    if (value == null || !value.isFinite) {
+      return s.text('请输入有效数值', 'Enter a valid number');
+    }
     return switch (field) {
       ChatSamplingField.temperature when value < 0 || value > 2 =>
-        '范围应在 0 到 2 之间',
-      ChatSamplingField.topP ||
-      ChatSamplingField.minP when value < 0 || value > 1 => '范围应在 0 到 1 之间',
+        s.text('范围应在 0 到 2 之间', 'Must be between 0 and 2'),
+      ChatSamplingField.topP || ChatSamplingField.minP
+          when value < 0 || value > 1 =>
+        s.text('范围应在 0 到 1 之间', 'Must be between 0 and 1'),
       ChatSamplingField.repetitionPenalty when value < 0 || value > 3 =>
-        '范围应在 0 到 3 之间',
+        s.text('范围应在 0 到 3 之间', 'Must be between 0 and 3'),
       ChatSamplingField.frequencyPenalty || ChatSamplingField.presencePenalty
           when value < -2 || value > 2 =>
-        '范围应在 -2 到 2 之间',
+        s.text('范围应在 -2 到 2 之间', 'Must be between -2 and 2'),
       _ => null,
     };
   }
@@ -212,17 +229,17 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     if (saved) Navigator.pop(context);
   }
 
-  Widget _buildFieldRow(ChatSamplingField field, bool editable) =>
+  Widget _buildFieldRow(NyxStrings s, ChatSamplingField field, bool editable) =>
       _SamplingFieldRow(
-        label: _fieldLabel(field),
+        label: _fieldLabel(s, field),
         mode: _draft.modes[field]!,
-        modeSegments: _modeSegments[field]!,
+        modeSegments: _buildModeSegments(s, field),
         editable: editable,
         sliderValue: _sliderValue(field),
         sliderSpec: _sliderSpec(field),
         formatSliderValue: (value) => _formatValue(field, value),
         controller: _controllers[field]!,
-        errorText: _fieldError(field),
+        errorText: _fieldError(s, field),
         isInt: field.isInteger,
         multiline: field == ChatSamplingField.stop,
         onModeChanged: (mode) => _selectMode(field, mode),
@@ -251,6 +268,7 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final editable = widget.canApply && !_saving;
     final theme = Theme.of(context);
     final nyx = context.nyx;
@@ -264,14 +282,14 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
               .where((f) => _draft.modes[f] != ChatSamplingMode.inherit)
               .length;
           return NyxPageScaffold(
-            title: '会话采样',
+            title: s.text('会话采样', 'Session sampling'),
             actions: [
               NyxAppBarTextAction(
-                label: '恢复沿用',
+                label: s.text('恢复沿用', 'Reset'),
                 onPressed: editable ? _reset : null,
               ),
               NyxAppBarPrimaryAction(
-                label: '应用',
+                label: s.text('应用', 'Apply'),
                 onPressed: editable && _draft.value != null ? _apply : null,
               ),
             ],
@@ -287,13 +305,16 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                     children: [
                       if (_failed)
                         NyxNoticeBanner(
-                          message: '未保存或设置已变化，请重试。',
+                          message: s.text(
+                            '未保存或设置已变化，请重试。',
+                            'Not saved or settings changed. Please try again.',
+                          ),
                           actions: [
                             TextButton(
                               onPressed: editable && _draft.value != null
                                   ? _apply
                                   : null,
-                              child: const Text('重试'),
+                              child: Text(s.retry),
                             ),
                           ],
                         ),
@@ -313,7 +334,7 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                                     height: 20,
                                     color: nyx.border.withValues(alpha: 0.45),
                                   ),
-                                _buildFieldRow(_primaryFields[i], editable),
+                                _buildFieldRow(s, _primaryFields[i], editable),
                               ],
                             ],
                           ),
@@ -341,12 +362,15 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            '更多采样参数',
+                                            s.text('更多采样参数', 'More parameters'),
                                             style: theme.textTheme.titleSmall,
                                           ),
                                           if (secondaryCustomized > 0)
                                             Text(
-                                              '已覆盖 $secondaryCustomized 项',
+                                              s.text(
+                                                '已覆盖 $secondaryCustomized 项',
+                                                '$secondaryCustomized overridden',
+                                              ),
                                               style: theme.textTheme.labelSmall
                                                   ?.copyWith(color: nyx.accent),
                                             ),
@@ -387,6 +411,7 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                                         ),
                                       ),
                                       _buildFieldRow(
+                                        s,
                                         _secondaryFields[i],
                                         editable,
                                       ),
@@ -446,13 +471,16 @@ class _SamplingFieldRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final statusLabel = switch (mode) {
-      ChatSamplingMode.inherit => '沿用预设',
-      ChatSamplingMode.omit => '不发送',
-      ChatSamplingMode.value when multiline => '自定',
+      ChatSamplingMode.inherit => s.text('沿用预设', 'Preset'),
+      ChatSamplingMode.omit => s.text('不发送', 'Omit'),
+      ChatSamplingMode.value when multiline => s.text('自定', 'Custom'),
       ChatSamplingMode.value =>
-        controller.text.trim().isEmpty ? '自定' : controller.text.trim(),
+        controller.text.trim().isEmpty
+            ? s.text('自定', 'Custom')
+            : controller.text.trim(),
     };
     final spec = sliderSpec;
     return Column(
@@ -489,7 +517,7 @@ class _SamplingFieldRow extends StatelessWidget {
         ),
         if (mode == ChatSamplingMode.value && spec == null)
           Semantics(
-            label: '$label，当前值',
+            label: s.text('$label，当前值', '$label, current value'),
             child: TextField(
               controller: controller,
               enabled: editable,
@@ -501,7 +529,9 @@ class _SamplingFieldRow extends StatelessWidget {
               onChanged: onTextChanged,
               decoration: InputDecoration(
                 isDense: true,
-                hintText: multiline ? '每行一个序列' : null,
+                hintText: multiline
+                    ? s.text('每行一个序列', 'One sequence per line')
+                    : null,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -526,7 +556,7 @@ class _SamplingFieldRow extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Semantics(
-                label: '$label，当前值',
+                label: s.text('$label，当前值', '$label, current value'),
                 child: SizedBox(
                   width: 78,
                   child: TextField(
@@ -556,7 +586,7 @@ class _SamplingFieldRow extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: '$label 减小',
+                tooltip: s.text('$label 减小', 'Decrease $label'),
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints.tightFor(
                   width: 30,
@@ -570,7 +600,7 @@ class _SamplingFieldRow extends StatelessWidget {
                 icon: const Icon(Icons.remove_rounded, size: 17),
               ),
               IconButton(
-                tooltip: '$label 增大',
+                tooltip: s.text('$label 增大', 'Increase $label'),
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints.tightFor(
                   width: 30,

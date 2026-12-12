@@ -1,5 +1,6 @@
 // 管理人设编辑草稿（含头像选图）、原始字段变更与可保存条件，保存进度由页面独立控制。
 import 'package:flutter/widgets.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -7,11 +8,15 @@ import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_avatar_repository.dart';
 
-String personaAvatarIssueMessage(PersonaAvatarIssue issue) => switch (issue) {
-  PersonaAvatarIssue.tooLarge => '图片过大，请换一张较小的图片。',
-  PersonaAvatarIssue.invalidImage => '无法识别这张图片，请换一张 PNG、JPG 或 WebP。',
-  PersonaAvatarIssue.unavailable => '无法打开所选图片，请重试。',
-  PersonaAvatarIssue.storage => '无法保存头像，请重试。',
+String personaAvatarIssueMessage(PersonaAvatarIssue issue, [NyxStrings? s]) => switch (issue) {
+  PersonaAvatarIssue.tooLarge =>
+    s?.text('图片过大，请换一张较小的图片。', 'Image is too large. Please choose a smaller image.') ?? '图片过大，请换一张较小的图片。',
+  PersonaAvatarIssue.invalidImage =>
+    s?.text('无法识别这张图片，请换一张 PNG、JPG 或 WebP。', 'Unrecognized image. Please choose a PNG, JPG, or WebP file.') ?? '无法识别这张图片，请换一张 PNG、JPG 或 WebP。',
+  PersonaAvatarIssue.unavailable =>
+    s?.text('无法打开所选图片，请重试。', 'Unable to open selected image. Please retry.') ?? '无法打开所选图片，请重试。',
+  PersonaAvatarIssue.storage =>
+    s?.text('无法保存头像，请重试。', 'Unable to save avatar. Please retry.') ?? '无法保存头像，请重试。',
 };
 
 final class PersonaEditorViewModel extends ChangeNotifier {
@@ -86,16 +91,24 @@ final class PersonaEditorViewModel extends ChangeNotifier {
     );
   }
 
-  String? checkName(String? value) {
+  String? checkName(String? value, [NyxStrings? s]) {
     final text = value ?? '';
-    if (text.trim().isEmpty) return '请填写名字';
-    return PersonaLimits.validName(text) ? null : '名字包含无效字符或超出长度限制';
+    if (text.trim().isEmpty) {
+      return s?.text('请填写名字', 'Please enter a name') ?? '请填写名字';
+    }
+    return PersonaLimits.validName(text)
+        ? null
+        : (s?.text('名字包含无效字符或超出长度限制', 'Name contains invalid characters or exceeds the length limit') ?? '名字包含无效字符或超出长度限制');
   }
 
-  String? checkDescription(String? value) {
+  String? checkDescription(String? value, [NyxStrings? s]) {
     final text = value ?? '';
-    if (text.length > PersonaLimits.description) return '描述超出长度限制';
-    return text.contains('\u0000') ? '描述包含无效字符' : null;
+    if (text.length > PersonaLimits.description) {
+      return s?.text('描述超出长度限制', 'Description exceeds the length limit') ?? '描述超出长度限制';
+    }
+    return text.contains('\u0000')
+        ? (s?.text('描述包含无效字符', 'Description contains invalid characters') ?? '描述包含无效字符')
+        : null;
   }
 
   void changePlacement(PersonaPlacement value) {

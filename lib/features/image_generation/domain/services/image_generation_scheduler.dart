@@ -92,9 +92,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
         })
         .catchError((_) {
           _loadingSessions.remove(sessionId);
-          final fallback = SessionVisualState(sessionId: sessionId);
-          _states[sessionId] = fallback;
-          return fallback;
+          return SessionVisualState(sessionId: sessionId);
         });
   }
 
@@ -140,6 +138,14 @@ final class ImageGenerationScheduler extends ChangeNotifier {
     return null;
   }
 
+  void _putImageCache(String relativePath, Uint8List bytes) {
+    _imageCache.remove(relativePath);
+    while (_imageCache.length >= _maxImageCacheEntries) {
+      _imageCache.remove(_imageCache.keys.first);
+    }
+    _imageCache[relativePath] = bytes;
+  }
+
   Future<Uint8List?> loadImageBytes(String relativePath) async {
     final hit = _imageCache.remove(relativePath);
     if (hit != null) {
@@ -148,10 +154,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
     }
     final bytes = await visualRepository.readImageBytes(relativePath);
     if (bytes != null) {
-      while (_imageCache.length >= _maxImageCacheEntries) {
-        _imageCache.remove(_imageCache.keys.first);
-      }
-      _imageCache[relativePath] = bytes;
+      _putImageCache(relativePath, bytes);
       _notify();
     }
     return bytes;
@@ -461,7 +464,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
           final bytes = await file.readAsBytes();
           if (bytes.isNotEmpty) {
             refPath = await visualRepository.saveImageBytes(bytes);
-            _imageCache[refPath] = bytes;
+            _putImageCache(refPath, bytes);
           }
         }
       }
@@ -484,7 +487,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
       String? refPath;
       if (personaAvatarBytes != null && personaAvatarBytes.isNotEmpty) {
         refPath = await visualRepository.saveImageBytes(personaAvatarBytes);
-        _imageCache[refPath] = personaAvatarBytes;
+        _putImageCache(refPath, personaAvatarBytes);
       }
       await upsertCastMember(
         sessionId: sessionId,
@@ -707,7 +710,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
       );
 
       final imagePath = await visualRepository.saveImageBytes(result.bytes);
-      _imageCache[imagePath] = result.bytes;
+      _putImageCache(imagePath, result.bytes);
       final record = SessionGeneratedImage(
         id: 'img-${DateTime.now().millisecondsSinceEpoch}-${++_sequence}',
         imagePath: imagePath,
@@ -721,7 +724,12 @@ final class ImageGenerationScheduler extends ChangeNotifier {
       );
       await _updateState(
         task.sessionId,
-        (s) => s.copyWith(gallery: [record, ...s.gallery].take(80).toList()),
+        (s) => s.copyWith(
+          gallery: [record, ...s.gallery].take(80).toList(),
+          // 视觉小说/剧情生图完成后自动更新舞台：定妆照作为立绘，场景图作为舞台背景。
+          stageBackgroundPath: task.isPortraitSheet ? null : imagePath,
+          stageSpritePath: task.isPortraitSheet ? imagePath : null,
+        ),
       );
       if (task.bindToMemberId case final memberId?) {
         await bindImagePathToMember(
@@ -769,7 +777,7 @@ final class ImageGenerationScheduler extends ChangeNotifier {
     }
     buffer.writeln(basePrompt);
     if (stylePrompt.isNotEmpty) {
-      buffer.write('画风：$stylePrompt');
+      buffer.write('Art style: $stylePrompt');
     }
     return buffer.toString().trim();
   }

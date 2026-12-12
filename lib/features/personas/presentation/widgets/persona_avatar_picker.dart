@@ -1,6 +1,7 @@
 // 人设编辑页顶部的头像选择入口：点击选图，已有头像时可移除。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import 'persona_avatar.dart';
 
@@ -64,7 +65,9 @@ class PersonaAvatarPicker extends StatelessWidget {
         children: [
           Semantics(
             button: true,
-            label: avatarId == null ? '选择头像' : '更换头像',
+            label: avatarId == null
+                ? NyxStrings.tr(context, '选择头像', 'Choose Avatar')
+                : NyxStrings.tr(context, '更换头像', 'Change Avatar'),
             child: InkResponse(
               key: const Key('persona-avatar-pick'),
               onTap: onPick,
@@ -86,7 +89,7 @@ class PersonaAvatarPicker extends StatelessWidget {
             TextButton(
               key: const Key('persona-avatar-remove'),
               onPressed: onRemove,
-              child: const Text('移除头像'),
+              child: Text(NyxStrings.tr(context, '移除头像', 'Remove Avatar')),
             ),
           ],
         ],

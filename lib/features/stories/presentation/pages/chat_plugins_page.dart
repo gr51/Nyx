@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -212,7 +213,13 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         .where((item) => item.manifest.id == required)
         .firstOrNull;
     if (target == null) {
-      _say('角色卡需要插件「$required」，请先在插件中心安装');
+      _say(
+        NyxStrings.tr(
+          context,
+          '角色卡需要插件「$required」，请先在插件中心安装',
+          'Character card requires plugin "$required". Install it in Plugin Center first.',
+        ),
+      );
       return;
     }
     final workshop = _workshopIds(installed);
@@ -239,11 +246,23 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
 
     visit(target);
     if (toEnable.any((item) => !workshop.contains(item.manifest.id))) {
-      _say('请先在插件中心启用所需插件及其依赖');
+      _say(
+        NyxStrings.tr(
+          context,
+          '请先在插件中心启用所需插件及其依赖',
+          'Enable the required plugin and its dependencies in Plugin Center first.',
+        ),
+      );
       return;
     }
     if (toEnable.any((item) => !_canRun(item))) {
-      _say('所需插件未声明可运行的会话能力');
+      _say(
+        NyxStrings.tr(
+          context,
+          '所需插件未声明可运行的会话能力',
+          'Required plugin declares no runnable session capabilities.',
+        ),
+      );
       return;
     }
     final replaced = {for (final item in toEnable) item.manifest.id};
@@ -266,21 +285,39 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   Future<void> _apply(List<ChatPluginGrant> next) async {
     if (_saving || !widget.canChange) return;
     if (next.length > ChatPluginGrant.maxPerSession) {
-      _say('每个会话最多启用 ${ChatPluginGrant.maxPerSession} 个插件');
+      _say(
+        NyxStrings.tr(
+          context,
+          '每个会话最多启用 ${ChatPluginGrant.maxPerSession} 个插件',
+          'Up to ${ChatPluginGrant.maxPerSession} plugins per session',
+        ),
+      );
       return;
     }
     final List<ChatPluginGrant> validated;
     try {
       validated = ChatPluginGrant.validated(next);
     } on FormatException {
-      _say('会话插件授权无效，请重新选择');
+      _say(
+        NyxStrings.tr(
+          context,
+          '会话插件授权无效，请重新选择',
+          'Invalid session plugin grant. Please select again.',
+        ),
+      );
       return;
     }
     final previous = widget.grants;
     final added = validated.where((grant) => !previous.contains(grant));
     final resolved = _resolve(validated, _installed ?? const []);
     if (added.any((grant) => !resolved.allows(grant))) {
-      _say('插件或依赖不可用，请检查插件中心启用状态');
+      _say(
+        NyxStrings.tr(
+          context,
+          '插件或依赖不可用，请检查插件中心启用状态',
+          'Plugin or dependency unavailable. Check Plugin Center status.',
+        ),
+      );
       return;
     }
     setState(() => _saving = true);
@@ -300,7 +337,15 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    if (!saved) _say('会话插件授权未保存，请重试');
+    if (!saved) {
+      _say(
+        NyxStrings.tr(
+          context,
+          '会话插件授权未保存，请重试',
+          'Could not save session plugin grants. Please try again.',
+        ),
+      );
+    }
   }
 
   void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(
@@ -362,22 +407,31 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
   Future<bool> _confirmCascade(String name, List<String> dependents) async =>
       await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text('停用 $name'),
-          content: SingleChildScrollView(
-            child: Text('以下插件依赖它，将一并停用：\n${dependents.join('\n')}'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+        builder: (context) {
+          final s = NyxStrings.of(context);
+          final list = dependents.join('\n');
+          return AlertDialog(
+            title: Text(s.text('停用 $name', 'Disable $name')),
+            content: SingleChildScrollView(
+              child: Text(
+                s.text(
+                  '以下插件依赖它，将一并停用：\n$list',
+                  'The following plugins depend on it and will also be disabled:\n$list',
+                ),
+              ),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('一并停用'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(s.cancel),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(s.text('一并停用', 'Disable all')),
+              ),
+            ],
+          );
+        },
       ) ??
       false;
 
@@ -421,6 +475,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final installed = _installed;
@@ -463,14 +518,14 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         children: [
           if (_loadFailed)
             NyxNoticeBanner(
-              message: '未能读取已安装插件',
+              message: s.text('未能读取已安装插件', 'Could not load installed plugins'),
               actions: [
                 TextButton(
                   style: TextButton.styleFrom(
                     minimumSize: const Size.square(kMinInteractiveDimension),
                   ),
                   onPressed: _load,
-                  child: const Text('重试'),
+                  child: Text(s.retry),
                 ),
               ],
             )
@@ -489,14 +544,17 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '尚未安装任何插件',
+                        s.text('尚未安装任何插件', 'No plugins installed'),
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '前往插件中心安装或启用插件后，即可在此为当前会话开启。',
+                        s.text(
+                          '前往插件中心安装或启用插件后，即可在此为当前会话开启。',
+                          'Install or enable plugins in Plugin Center to turn them on for this session.',
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: nyx.muted,
                         ),
@@ -506,7 +564,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                         FilledButton.tonalIcon(
                           onPressed: _openPluginCenter,
                           icon: const Icon(Icons.extension_outlined, size: 18),
-                          label: const Text('前往插件中心'),
+                          label: Text(
+                            s.text('前往插件中心', 'Open Plugin Center'),
+                          ),
                         ),
                       ],
                     ],
@@ -514,7 +574,12 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 ),
               ),
             if (missingGrants.isNotEmpty) ...[
-              _SectionTitle(title: '已失效授权 · ${missingGrants.length}'),
+              _SectionTitle(
+                title: s.text(
+                  '已失效授权 · ${missingGrants.length}',
+                  'Missing grants · ${missingGrants.length}',
+                ),
+              ),
               _SurfaceCard(
                 child: Column(
                   children: [
@@ -527,14 +592,14 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                           glyph: Icons.widgets_outlined,
                           active: false,
                         ),
-                        title: const Text('插件已卸载'),
+                        title: Text(s.text('插件已卸载', 'Plugin uninstalled')),
                         subtitle: Text(
                           grant.id,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         trailing: IconButton(
-                          tooltip: '移除授权',
+                          tooltip: s.text('移除授权', 'Remove grant'),
                           onPressed: enabled
                               ? () => _removeGrant(grant.id)
                               : null,
@@ -549,10 +614,16 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             ],
             if (availablePlugins.isNotEmpty) ...[
               _SectionTitle(
-                title: '会话中可用 · ${availablePlugins.length}',
+                title: s.text(
+                  '会话中可用 · ${availablePlugins.length}',
+                  'Available in session · ${availablePlugins.length}',
+                ),
                 trailing: enabledIds.isEmpty
                     ? null
-                    : '已开启 ${enabledIds.length}',
+                    : s.text(
+                        '已开启 ${enabledIds.length}',
+                        '${enabledIds.length} enabled',
+                      ),
               ),
               _SurfaceCard(
                 child: Column(
@@ -585,7 +656,10 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          '插件中心暂无已启用的插件',
+                          s.text(
+                            '插件中心暂无已启用的插件',
+                            'No enabled plugins in Plugin Center',
+                          ),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: nyx.muted,
                           ),
@@ -594,7 +668,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                       if (_installationRepository != null)
                         TextButton(
                           onPressed: _openPluginCenter,
-                          child: const Text('去启用'),
+                          child: Text(s.text('去启用', 'Enable')),
                         ),
                     ],
                   ),
@@ -625,7 +699,10 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                '已在插件中心停用 · ${disabledInCenter.length}',
+                                s.text(
+                                  '已在插件中心停用 · ${disabledInCenter.length}',
+                                  'Disabled in Plugin Center · ${disabledInCenter.length}',
+                                ),
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: nyx.muted,
                                   fontWeight: FontWeight.w500,
@@ -633,7 +710,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                               ),
                             ),
                             Text(
-                              _showDisabledGroup ? '收起' : '展开',
+                              _showDisabledGroup
+                                  ? s.text('收起', 'Collapse')
+                                  : s.text('展开', 'Expand'),
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: nyx.muted,
                               ),
@@ -711,12 +790,12 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     }
 
     return NyxPageScaffold(
-      title: '会话插件',
+      title: s.text('会话插件', 'Session plugins'),
       actions: [
         if (_installationRepository != null)
           NyxAppBarPrimaryAction(
             icon: NyxIcons.plugins,
-            label: '管理插件',
+            label: s.text('管理插件', 'Manage'),
             onPressed: _openPluginCenter,
           ),
       ],
@@ -731,6 +810,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     required Set<String> enabledIds,
     required ChatPluginAuthorization authorization,
   }) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final manifest = value.manifest;
@@ -746,26 +826,42 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         if (saved == null || saved.capabilities.contains(item.id)) item,
     ].length;
     final issue = switch (authorization.issues[manifest.id]) {
-      ChatPluginAuthorizationIssue.notInstalled => '插件已卸载',
-      ChatPluginAuthorizationIssue.globallyDisabled => '已在插件中心停用',
-      ChatPluginAuthorizationIssue.versionUnavailable =>
+      ChatPluginAuthorizationIssue.notInstalled =>
+        s.text('插件已卸载', 'Plugin uninstalled'),
+      ChatPluginAuthorizationIssue.globallyDisabled =>
+        s.text('已在插件中心停用', 'Disabled in Plugin Center'),
+      ChatPluginAuthorizationIssue.versionUnavailable => s.text(
         '授权版本不可用，请关闭后重新开启',
-      ChatPluginAuthorizationIssue.capabilitiesChanged =>
+        'Granted version unavailable. Turn off and re-enable.',
+      ),
+      ChatPluginAuthorizationIssue.capabilitiesChanged => s.text(
         '授权能力已变更，请关闭后重新开启',
-      ChatPluginAuthorizationIssue.dependencyUnavailable => '依赖缺失，无法运行',
+        'Capabilities changed. Turn off and re-enable.',
+      ),
+      ChatPluginAuthorizationIssue.dependencyUnavailable =>
+        s.text('依赖缺失，无法运行', 'Missing dependency'),
       null => null,
     };
     final subtitle =
         issue ??
         (!runnable && !active
-            ? '当前不支持在会话中运行'
+            ? s.text('当前不支持在会话中运行', 'Not runnable in session')
             : missing.isNotEmpty && !active
-            ? '需先启用：${missing.join('、')}'
+            ? s.text(
+                '需先启用：${missing.join('、')}',
+                'Requires: ${missing.join(', ')}',
+              )
             : active && saved.digest != value.digest
-            ? '会话版本 v${version.manifest.version}'
+            ? s.text(
+                '会话版本 v${version.manifest.version}',
+                'Session v${version.manifest.version}',
+              )
             : permissionCount == 0
             ? 'v${version.manifest.version}'
-            : 'v${version.manifest.version} · $permissionCount 项权限');
+            : s.text(
+                'v${version.manifest.version} · $permissionCount 项权限',
+                'v${version.manifest.version} · $permissionCount permissions',
+              ));
 
     final settings = active ? _declaredSettingsFor(value, saved) : null;
     final canToggle =
@@ -829,7 +925,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
               const SizedBox(width: 4),
               IconButton(
                 key: ValueKey('chat-plugin-settings-${manifest.id}'),
-                tooltip: '${manifest.name} 设置',
+                tooltip: s.text('${manifest.name} 设置', '${manifest.name} settings'),
                 onPressed: () => _openPluginSettingsSheet(
                   glyph: glyph,
                   title: manifest.name,
@@ -845,7 +941,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             ],
             const SizedBox(width: 2),
             Semantics(
-              label: '${manifest.name} 开关',
+              label: s.text('${manifest.name} 开关', 'Toggle ${manifest.name}'),
               toggled: active,
               child: Switch.adaptive(
                 value: active,
@@ -863,6 +959,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     required PluginInstallation value,
     required bool enabled,
   }) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final manifest = value.manifest;
@@ -903,7 +1000,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '需先在插件中心启用',
+                  s.text('需先在插件中心启用', 'Enable in Plugin Center first'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -920,7 +1017,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
               ),
-              child: const Text('移除授权'),
+              child: Text(s.text('移除授权', 'Remove grant')),
             )
           else
             Container(
@@ -930,7 +1027,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
-                '已停用',
+                s.text('已停用', 'Disabled'),
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: nyx.muted,
                 ),

@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -423,7 +424,25 @@ final class QuickJsLocalPluginRuntime {
             throw QuickJsHostError('unsupported_compression_format', format);
         }
         try {
-          return base64Encode(decoder.convert(compressed));
+          const maxInflateBytes = 32 * 1024 * 1024;
+          final output = BytesBuilder(copy: false);
+          final sink = ByteConversionSink.withCallback((_) {});
+          final chunked = decoder.startChunkedConversion(
+            ChunkedConversionSink<List<int>>.withCallback((chunks) {
+              for (final chunk in chunks) {
+                if (output.length + chunk.length > maxInflateBytes) {
+                  throw const QuickJsHostError('response_too_large');
+                }
+                output.add(chunk);
+              }
+            }),
+          );
+          chunked.add(compressed);
+          chunked.close();
+          sink.close();
+          return base64Encode(output.takeBytes());
+        } on QuickJsHostError {
+          rethrow;
         } catch (error) {
           throw QuickJsHostError('decompression_failed', error.toString());
         }

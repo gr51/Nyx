@@ -89,10 +89,10 @@ final class VisualCastExtractor {
     final raw = await _runTextModel(
       sessionTarget: sessionTarget,
       systemPrompt: '''你是一个视觉设定与角色档案提炼助手。请根据给定的世界观、世界书、角色设定与剧情，提炼：
-1. stylePrompt：适合本故事世界观的统一固定画风词（艺术媒介、光影色调、时代氛围、构图质感，适合直接用于 AI 绘图，保证角色定妆照与剧情画面画风一致；若已有固定画风可直接沿用或留空）。
+1. stylePrompt：适合本故事世界观的统一固定画风词，必须使用英文逗号分隔的 AI 绘图风格标签（如 anime illustration, clean lineart, soft lighting, atmospheric color palette, high detail；不要使用油画、厚涂、impasto、oil painting、painterly 等词），保证角色定妆照与剧情画面画风一致；若已有固定画风可直接沿用或留空。
 2. characters：所有有名字的主要人物（包括主角"我"、主角色和重要 NPC）的固定外貌特征。
 严格只输出 JSON 对象，不要输出 Markdown 代码块或任何解释。格式：
-{"stylePrompt":"统一画风词","characters":[{"name":"角色名","aliases":["别名"],"role":"protagonist|character|npc","appearance":"外貌特征（发色发型、瞳色、年龄感、脸型气质、常穿服饰与标志配饰，适合直接用于生图提示词）"}]}
+{"stylePrompt":"English style tags separated by commas","characters":[{"name":"角色名","aliases":["别名"],"role":"protagonist|character|npc","appearance":"外貌特征（发色发型、瞳色、年龄感、脸型气质、常穿服饰与标志配饰，适合直接用于生图提示词）"}]}
 若已有角色名在已有列表中，只补充未收录的新角色或完善外貌特征。最多输出 8 个角色。''',
       userPrompt: userBuffer.toString(),
     );

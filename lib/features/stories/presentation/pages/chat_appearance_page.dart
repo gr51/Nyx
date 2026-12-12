@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
@@ -105,11 +106,12 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
             ),
           ];
 
+    final s = NyxStrings.of(context);
     return NyxPageScaffold(
-      title: '会话外观',
+      title: s.text('会话外观', 'Session appearance'),
       actions: [
         NyxAppBarTextAction(
-          label: '恢复全局',
+          label: s.text('恢复全局', 'Use global'),
           endPadding: 8,
           onPressed: enabled && overrides != null
               ? () => widget.onChanged(null)
@@ -152,7 +154,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                 visualDensity: VisualDensity.compact,
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  '仅此会话',
+                  s.text('仅此会话', 'This session only'),
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w500,
                   ),
@@ -168,13 +170,22 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
             ),
             NyxSegmentedControl<_ChatAppearanceTab>(
               compact: true,
-              segments: const [
-                NyxSegment(value: _ChatAppearanceTab.theme, label: '主题'),
-                NyxSegment(value: _ChatAppearanceTab.canvas, label: '画布'),
-                NyxSegment(value: _ChatAppearanceTab.bubble, label: '气泡'),
+              segments: [
+                NyxSegment(
+                  value: _ChatAppearanceTab.theme,
+                  label: s.text('主题', 'Theme'),
+                ),
+                NyxSegment(
+                  value: _ChatAppearanceTab.canvas,
+                  label: s.text('画布', 'Canvas'),
+                ),
+                NyxSegment(
+                  value: _ChatAppearanceTab.bubble,
+                  label: s.text('气泡', 'Bubble'),
+                ),
                 NyxSegment(
                   value: _ChatAppearanceTab.typography,
-                  label: '字体',
+                  label: s.text('字体', 'Typography'),
                 ),
               ],
               selected: _tab,
@@ -187,55 +198,59 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
     );
   }
 
-  List<Widget> _buildThemeTab(BuildContext context) => [
-    AppearanceControlPanel(
-      children: [
-        const AppearanceSectionHeading('主题'),
-        AppearanceThemeGrid(
-          onSelect: widget.enabled
-              ? (theme) => _update(
-                  ChatAppearanceAdapter.selectPreset(
-                    widget.overrides,
-                    widget.defaults,
-                    theme,
-                    MediaQuery.platformBrightnessOf(context),
-                  ),
-                )
-              : null,
-        ),
-      ],
-    ),
-    AppearanceControlPanel(
-      children: [
-        AppearanceSectionHeading(
-          '阅读排版',
-          trailing: AppearanceResetButton(
-            tooltip: '恢复全局排版',
-            onPressed: widget.enabled && widget.overrides?.layout != null
-                ? () => widget.onChanged(
-                    widget.overrides!.reset(ChatAppearanceField.layout),
+  List<Widget> _buildThemeTab(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return [
+      AppearanceControlPanel(
+        children: [
+          AppearanceSectionHeading(s.text('主题', 'Theme')),
+          AppearanceThemeGrid(
+            onSelect: widget.enabled
+                ? (theme) => _update(
+                    ChatAppearanceAdapter.selectPreset(
+                      widget.overrides,
+                      widget.defaults,
+                      theme,
+                      MediaQuery.platformBrightnessOf(context),
+                    ),
                   )
                 : null,
           ),
-        ),
-        ReadingLayoutSelector(
-          compact: false,
-          galgameDisabledReason: widget.galgameDisabledReason,
-          onChanged: widget.enabled
-              ? (layout) {
-                  if (layout == NyxLayoutMode.galgame &&
-                      widget.galgameDisabledReason?.trim().isNotEmpty == true) {
-                    return;
+        ],
+      ),
+      AppearanceControlPanel(
+        children: [
+          AppearanceSectionHeading(
+            s.text('阅读排版', 'Reading layout'),
+            trailing: AppearanceResetButton(
+              tooltip: s.text('恢复全局排版', 'Reset to global layout'),
+              onPressed: widget.enabled && widget.overrides?.layout != null
+                  ? () => widget.onChanged(
+                      widget.overrides!.reset(ChatAppearanceField.layout),
+                    )
+                  : null,
+            ),
+          ),
+          ReadingLayoutSelector(
+            compact: false,
+            galgameDisabledReason: widget.galgameDisabledReason,
+            onChanged: widget.enabled
+                ? (layout) {
+                    if (layout == NyxLayoutMode.galgame &&
+                        widget.galgameDisabledReason?.trim().isNotEmpty ==
+                            true) {
+                      return;
+                    }
+                    _update(
+                      ChatAppearanceAdapter.setLayout(widget.overrides, layout),
+                    );
                   }
-                  _update(
-                    ChatAppearanceAdapter.setLayout(widget.overrides, layout),
-                  );
-                }
-              : null,
-        ),
-      ],
-    ),
-  ];
+                : null,
+          ),
+        ],
+      ),
+    ];
+  }
 
   List<Widget> _buildCanvasTab() => [
     BackgroundImageControls(
@@ -252,6 +267,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
   ];
 
   List<Widget> _buildBubbleTab(BuildContext context) {
+    final s = NyxStrings.of(context);
     final overrides = widget.overrides;
     final enabled = widget.enabled;
     final hasCustomBubble =
@@ -267,9 +283,9 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
       AppearanceControlPanel(
         children: [
           AppearanceSectionHeading(
-            '气泡排版',
+            s.text('气泡排版', 'Bubble layout'),
             trailing: AppearanceResetButton(
-              tooltip: '恢复全局气泡设置',
+              tooltip: s.text('恢复全局气泡设置', 'Reset to global bubble settings'),
               onPressed: enabled && hasCustomBubble
                   ? () {
                       var next = overrides;
@@ -327,7 +343,9 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                             overrides!.reset(ChatAppearanceField.composerStyle),
                           )
                         : null,
-                    child: const Text('恢复全局输入区样式'),
+                    child: Text(
+                      s.text('恢复全局输入区样式', 'Reset composer style'),
+                    ),
                   ),
                 if (overrides?.glassDegradeOnLowPerf != null)
                   TextButton(
@@ -338,7 +356,9 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                             ),
                           )
                         : null,
-                    child: const Text('恢复全局材质降级设置'),
+                    child: Text(
+                      s.text('恢复全局材质降级设置', 'Reset glass fallback'),
+                    ),
                   ),
               ],
             ),
@@ -348,6 +368,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
   }
 
   List<Widget> _buildTypographyTab(BuildContext context) {
+    final s = NyxStrings.of(context);
     final overrides = widget.overrides;
     final enabled = widget.enabled;
     return [
@@ -360,7 +381,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                 : null,
           ),
           AppearanceSlider(
-            label: '正文字号',
+            label: s.text('正文字号', 'Font size'),
             value: context.nyx.readingSize.clamp(
               nyxMinReadingSize,
               nyxMaxReadingSize,
@@ -370,12 +391,15 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
             divisions:
                 ((nyxMaxReadingSize - nyxMinReadingSize) / nyxReadingSizeStep)
                     .round(),
-            formatValue: (value) => '${value.toStringAsFixed(1)} 像素',
+            formatValue: (value) => s.text(
+              '${value.toStringAsFixed(1)} 像素',
+              '${value.toStringAsFixed(1)} px',
+            ),
             onChanged: (value) =>
                 _update(ChatAppearanceAdapter.setReadingSize(overrides, value)),
           ),
           AppearanceSlider(
-            label: '正文行高',
+            label: s.text('正文行高', 'Line height'),
             value: context.nyx.lineHeight ?? 1.68,
             min: 1.35,
             max: 2.1,
@@ -391,7 +415,7 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                         overrides!.reset(ChatAppearanceField.lineHeight),
                       )
                     : null,
-                child: const Text('恢复全局行高'),
+                child: Text(s.text('恢复全局行高', 'Reset line height')),
               ),
             ),
         ],

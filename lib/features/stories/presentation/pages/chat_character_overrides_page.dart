@@ -1,5 +1,6 @@
 // 编辑并显式应用会话角色提示覆盖，保存失败时保留独立草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
@@ -76,10 +77,11 @@ class _ChatCharacterOverridesPageState
   }
 
   Widget _buildField(ChatCharacterField field, {required bool editable}) {
+    final s = NyxStrings.of(context);
     final label = switch (field) {
-      ChatCharacterField.description => '角色描述',
-      ChatCharacterField.personality => '角色性格',
-      ChatCharacterField.scenario => '场景设定',
+      ChatCharacterField.description => s.text('角色描述', 'Description'),
+      ChatCharacterField.personality => s.text('角色性格', 'Personality'),
+      ChatCharacterField.scenario => s.text('场景设定', 'Scenario'),
     };
     final value = _draft.field(field);
     final controller = _controllers[field]!;
@@ -93,10 +95,10 @@ class _ChatCharacterOverridesPageState
               contentPadding: EdgeInsets.zero,
               minTileHeight: kMinInteractiveDimension,
               visualDensity: VisualDensity.standard,
-              title: Text('覆盖$label'),
+              title: Text(s.text('覆盖$label', 'Override $label')),
               subtitle: switch (value) {
-                null => const Text('沿用角色卡'),
-                '' => const Text('清空此字段'),
+                null => Text(s.text('沿用角色卡', 'Inherit from character card')),
+                '' => Text(s.text('清空此字段', 'Clear this field')),
                 _ => null,
               },
               value: value != null,
@@ -117,7 +119,7 @@ class _ChatCharacterOverridesPageState
                 onChanged: (text) => _draft.setField(field, text),
                 decoration: InputDecoration(
                   isDense: false,
-                  hintText: '留空表示清空此字段',
+                  hintText: s.text('留空表示清空此字段', 'Leave empty to clear field'),
                   hintMaxLines: 3,
                   counterText: '',
                 ),
@@ -138,6 +140,7 @@ class _ChatCharacterOverridesPageState
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final editable = widget.canApply && !_saving;
     return PopScope(
       canPop: !_saving,
@@ -148,15 +151,15 @@ class _ChatCharacterOverridesPageState
             (field) => _draft.field(field) != null,
           );
           return NyxPageScaffold(
-            title: '角色提示词',
+            title: s.text('角色提示词', 'Character prompts'),
             actions: [
               if (hasAnyOverride)
                 NyxAppBarTextAction(
-                  label: '恢复默认',
+                  label: s.text('恢复默认', 'Reset'),
                   onPressed: editable ? _resetAll : null,
                 ),
               NyxAppBarPrimaryAction(
-                label: '应用到此会话',
+                label: s.text('应用到此会话', 'Apply to session'),
                 onPressed: editable && _draft.value.isValid ? _apply : null,
               ),
             ],
@@ -166,21 +169,29 @@ class _ChatCharacterOverridesPageState
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
               children: [
                 if (!_draft.value.isValid)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 10),
-                    child: NyxNoticeBanner(message: '内容过长或包含空字符'),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: NyxNoticeBanner(
+                      message: s.text(
+                        '内容过长或包含空字符',
+                        'Content is too long or contains null characters',
+                      ),
+                    ),
                   ),
                 if (_failed)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: NyxNoticeBanner(
-                      message: '未保存或设置已变化，请重试。',
+                      message: s.text(
+                        '未保存或设置已变化，请重试。',
+                        'Not saved or settings changed. Please try again.',
+                      ),
                       actions: [
                         TextButton(
                           onPressed: editable && _draft.value.isValid
                               ? _apply
                               : null,
-                          child: const Text('重试'),
+                          child: Text(s.retry),
                         ),
                       ],
                     ),

@@ -1,9 +1,11 @@
 // 组装三种聊天排版与有界消息兼容面，保留独立输入区、原生滚动和正文操作。
 import 'dart:async' show unawaited;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -120,6 +122,52 @@ class _ChatConversationState extends State<ChatConversation> {
   bool _immersiveReading = false;
   bool _immersiveModeEnabled = false;
   bool _immersiveHeaderVisible = false;
+  Uint8List? _cachedStageSpriteBytes;
+  ImageProvider? _cachedStageSpriteProvider;
+  Uint8List? _cachedStageBgBytes;
+  ImageProvider? _cachedStageBgProvider;
+
+  ImageProvider? _stageMemoryImage(
+    BuildContext context,
+    Uint8List? bytes, {
+    required bool isBackground,
+  }) {
+    if (bytes == null || bytes.isEmpty) {
+      if (isBackground) {
+        _cachedStageBgBytes = null;
+        _cachedStageBgProvider = null;
+      } else {
+        _cachedStageSpriteBytes = null;
+        _cachedStageSpriteProvider = null;
+      }
+      return null;
+    }
+    final cachedBytes = isBackground
+        ? _cachedStageBgBytes
+        : _cachedStageSpriteBytes;
+    final cachedProvider = isBackground
+        ? _cachedStageBgProvider
+        : _cachedStageSpriteProvider;
+    if (identical(cachedBytes, bytes) && cachedProvider != null) {
+      return cachedProvider;
+    }
+    final screenSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final targetWidth = (screenSize.width * dpr).round().clamp(360, 1440);
+    final provider = ResizeImage.resizeIfNeeded(
+      targetWidth,
+      null,
+      MemoryImage(bytes),
+    );
+    if (isBackground) {
+      _cachedStageBgBytes = bytes;
+      _cachedStageBgProvider = provider;
+    } else {
+      _cachedStageSpriteBytes = bytes;
+      _cachedStageSpriteProvider = provider;
+    }
+    return provider;
+  }
   bool _confirmingSend = false;
   int _latestRequest = 0;
   int? _scrollToIndex;
@@ -326,24 +374,27 @@ class _ChatConversationState extends State<ChatConversation> {
     try {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('发送这条消息？'),
-          content: Text(
-            text.isEmpty ? '发送所选图片' : text,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+        builder: (context) {
+          final s = NyxStrings.of(context);
+          return AlertDialog(
+            title: Text(s.text('发送这条消息？', 'Send this message?')),
+            content: Text(
+              text.isEmpty ? s.text('发送所选图片', 'Send selected images') : text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('发送'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(s.text('发送', 'Send')),
+              ),
+            ],
+          );
+        },
       );
       if (confirmed == true && mounted && _canSend) {
         _dispatchSubmit(text);
@@ -668,7 +719,9 @@ class _ChatConversationState extends State<ChatConversation> {
                             final active = idx == _search.index;
                             final msg = messages[m.message];
                             final speaker = msg is ChatDialogueMessage
-                                ? (msg.isUser ? '你' : (msg.speaker ?? ''))
+                                ? (msg.isUser
+                                      ? NyxStrings.tr(context, '你', 'You')
+                                      : (msg.speaker ?? ''))
                                 : '';
                             return ListTile(
                               dense: true,
@@ -717,7 +770,7 @@ class _ChatConversationState extends State<ChatConversation> {
                 widget.onCloseBookmark?.call();
               },
               icon: const Icon(Icons.close, size: 18),
-              label: const Text('清除定位'),
+              label: Text(NyxStrings.tr(context, '清除定位', 'Clear highlight')),
             ),
           ),
         Expanded(
@@ -857,16 +910,14 @@ class _ChatConversationState extends State<ChatConversation> {
                 visualState!.stageBackgroundPath,
               );
         // 优先级：用户手动设为当前舞台的图 > 插件/卡片脚本 stage.set > 表情立绘 > 默认立绘/头像
-        final effectiveSprite = userSpriteBytes != null
-            ? MemoryImage(userSpriteBytes)
-            : (stageOverride?.spriteBytes != null
-                  ? MemoryImage(stageOverride!.spriteBytes!)
-                  : expressionSprite);
-        final effectiveBackground = userBgBytes != null
-            ? MemoryImage(userBgBytes)
-            : (stageOverride?.backgroundBytes != null
-                  ? MemoryImage(stageOverride!.backgroundBytes!)
-                  : widget.stageBackground);
+        final spriteSourceBytes = userSpriteBytes ?? stageOverride?.spriteBytes;
+        final effectiveSprite =
+            _stageMemoryImage(context, spriteSourceBytes, isBackground: false) ??
+            expressionSprite;
+        final bgSourceBytes = userBgBytes ?? stageOverride?.backgroundBytes;
+        final effectiveBackground =
+            _stageMemoryImage(context, bgSourceBytes, isBackground: true) ??
+            widget.stageBackground;
         return ChatInputStateBuilder(
           inputState: widget.inputState,
           builder: (context, _) => NyxGalgameStage(
@@ -983,7 +1034,16 @@ class _ChatConversationState extends State<ChatConversation> {
             children: [
               Expanded(child: _buildTranscript(messages)),
               ?hud,
-              ?widget.pluginPanel,
+              if (widget.pluginPanel case final panel?)
+                Flexible(
+                  flex: 0,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+                    ),
+                    child: panel,
+                  ),
+                ),
               widget.bottomOverlay ??
                   ChatComposer(
                     controller: _draft,

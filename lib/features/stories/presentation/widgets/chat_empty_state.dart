@@ -1,6 +1,7 @@
 // 根据选角和历史状态提示开始或选择对话，提供直接进入历史的入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class ChatEmptyState extends StatelessWidget {
   const ChatEmptyState({
@@ -20,6 +21,7 @@ class ChatEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final chooseHistory = onOpenHistory != null;
@@ -58,7 +60,9 @@ class ChatEmptyState extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  chooseHistory ? '选择一段对话' : '还没有对话',
+                  chooseHistory
+                      ? s.text('选择一段对话', 'Choose a conversation')
+                      : s.text('还没有对话', 'No conversations yet'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -69,8 +73,19 @@ class ChatEmptyState extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 chooseHistory
-                    ? '打开历史对话，继续上次的故事。'
-                    : (hasCharacter ? '在下方输入消息，开始对话。' : '选择一位角色，开始新的对话。'),
+                    ? s.text(
+                        '打开历史对话，继续上次的故事。',
+                        'Open conversation history to continue your story.',
+                      )
+                    : (hasCharacter
+                          ? s.text(
+                              '在下方输入消息，开始对话。',
+                              'Type a message below to start chatting.',
+                            )
+                          : s.text(
+                              '选择一位角色，开始新的对话。',
+                              'Choose a character to start a new conversation.',
+                            )),
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: nyx.muted,
@@ -97,7 +112,9 @@ class ChatEmptyState extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      chooseHistory ? '打开历史对话' : '浏览角色',
+                      chooseHistory
+                          ? s.text('打开历史对话', 'Open history')
+                          : s.text('浏览角色', 'Browse characters'),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -113,7 +130,9 @@ class ChatEmptyState extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      chooseHistory ? '浏览角色' : '导入角色卡',
+                      chooseHistory
+                          ? s.text('浏览角色', 'Browse characters')
+                          : s.text('导入角色卡', 'Import character'),
                       textAlign: TextAlign.center,
                     ),
                   ),

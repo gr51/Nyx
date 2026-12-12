@@ -1,6 +1,7 @@
 // 以紧凑 Bento 网格卡片渲染工坊分组模块与当前状态值，并将导航交由应用回调处理。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import 'studio_module_tile.dart';
 
@@ -16,7 +17,8 @@ class StudioModuleNavigation extends StatelessWidget {
     final nyx = context.nyx;
     final groups = <({String title, List<StudioModuleTile> items})>[];
     for (final module in modules) {
-      final heading = module.group ?? '高级资产';
+      final heading =
+          module.group ?? NyxStrings.tr(context, '高级资产', 'Advanced Assets');
       final last = groups.lastOrNull;
       if (last != null && last.title == heading) {
         last.items.add(module);

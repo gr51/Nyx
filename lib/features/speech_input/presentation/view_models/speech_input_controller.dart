@@ -214,7 +214,7 @@ final class SpeechInputController extends ChangeNotifier {
     _session++;
     _target = null;
     _listeningTarget = null;
-    _recognizer.cancel().catchError((_) {});
+    _recognizer.dispose().catchError((_) {});
     super.dispose();
   }
 }

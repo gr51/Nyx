@@ -1,6 +1,7 @@
 // 角色详情页头部：立绘、名字、标签、作者与版本，以及可展开的简介。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/services/character_macros.dart';
@@ -27,6 +28,7 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -36,9 +38,9 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
     final portraitHeight = (width * 0.62).clamp(180.0, 260.0);
     final meta = [
       if (card.creator.trim().isNotEmpty)
-        (Icons.account_circle_outlined, '作者', card.creator.trim()),
+        (Icons.account_circle_outlined, s.text('作者', 'Creator'), card.creator.trim()),
       if (card.characterVersion.trim().isNotEmpty)
-        (Icons.bookmark_outline_rounded, '版本', card.characterVersion.trim()),
+        (Icons.bookmark_outline_rounded, s.text('版本', 'Version'), card.characterVersion.trim()),
     ];
 
     return Column(
@@ -135,7 +137,9 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
                     child: Semantics(
                       button: true,
                       expanded: _expanded,
-                      hint: _expanded ? '收起简介' : '展开简介',
+                      hint: _expanded
+                          ? s.text('收起简介', 'Collapse description')
+                          : s.text('展开简介', 'Expand description'),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 48),
                         child: Padding(

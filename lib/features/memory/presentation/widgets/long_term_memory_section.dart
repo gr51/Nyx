@@ -1,5 +1,6 @@
 // 展示启用长期记忆注入的开关，由页面决定设置的作用域。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class LongTermMemorySection extends StatelessWidget {
   const LongTermMemorySection({
@@ -22,7 +23,9 @@ class LongTermMemorySection extends StatelessWidget {
           child: SwitchListTile(
             value: enabled,
             onChanged: onChanged,
-            title: const Text('启用长期记忆 (LTM)'),
+            title: Text(
+              NyxStrings.tr(context, '启用长期记忆 (LTM)', 'Enable Long-Term Memory (LTM)'),
+            ),
             secondary: ExcludeSemantics(
               child: Icon(
                 Icons.psychology_outlined,

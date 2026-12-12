@@ -1,5 +1,6 @@
 // 输入框右侧的麦克风按钮：点按开始或停止语音识别，识别中高亮并更新读屏文案，失败时给出一行提示。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import '../../domain/services/speech_recognizer.dart';
@@ -26,14 +27,16 @@ class SpeechInputButton extends StatefulWidget {
 class _SpeechInputButtonState extends State<SpeechInputButton> {
   SpeechInputController? _speech;
 
-  static String _message(SpeechInputFailure failure) => switch (failure) {
-    SpeechInputFailure.permissionDenied => '未获得麦克风权限，请在系统设置中允许后重试',
-    SpeechInputFailure.unavailable => '此设备没有可用的系统语音识别服务',
-    SpeechInputFailure.network => '语音识别需要网络，请检查网络后重试',
-    SpeechInputFailure.busy => '语音识别正被占用，请稍后重试',
-    SpeechInputFailure.noSpeech => '没有识别到语音',
-    SpeechInputFailure.failed => '语音识别失败，请重试',
-  };
+  static String _message(NyxStrings s, SpeechInputFailure failure) =>
+      switch (failure) {
+        SpeechInputFailure.permissionDenied => s.speechFailurePermissionDenied,
+        SpeechInputFailure.unavailable => s.speechFailureUnavailable,
+        SpeechInputFailure.modelMissing => s.speechFailureModelMissing,
+        SpeechInputFailure.network => s.speechFailureNetwork,
+        SpeechInputFailure.busy => s.speechFailureBusy,
+        SpeechInputFailure.noSpeech => s.speechFailureNoSpeech,
+        SpeechInputFailure.failed => s.speechFailureFailed,
+      };
 
   @override
   void didChangeDependencies() {
@@ -62,7 +65,13 @@ class _SpeechInputButtonState extends State<SpeechInputButton> {
     _speech?.toggle(
       widget.controller,
       onFailure: (failure) {
-        if (mounted) showNyxNotice(context, _message(failure), isError: true);
+        if (mounted) {
+          showNyxNotice(
+            context,
+            _message(NyxStrings.of(context), failure),
+            isError: true,
+          );
+        }
       },
     );
   }
@@ -71,6 +80,7 @@ class _SpeechInputButtonState extends State<SpeechInputButton> {
   Widget build(BuildContext context) {
     final speech = _speech;
     if (speech == null) return const SizedBox.shrink();
+    final s = NyxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final listening = speech.isListeningTo(widget.controller);
     final preparing = listening && speech.status == SpeechInputStatus.preparing;
@@ -79,13 +89,13 @@ class _SpeechInputButtonState extends State<SpeechInputButton> {
     final onPressed = !widget.enabled || speech.unavailable ? null : _toggle;
     final String tooltip;
     if (listening) {
-      tooltip = '停止语音输入';
+      tooltip = s.speechInputStopTooltip;
     } else if (speech.unavailable) {
-      tooltip = '语音输入（设备不支持）';
+      tooltip = s.speechInputUnavailableTooltip;
     } else if (blocked) {
-      tooltip = '语音输入（需要麦克风权限）';
+      tooltip = s.speechInputPermissionTooltip;
     } else {
-      tooltip = '语音输入';
+      tooltip = s.speechInputTooltip;
     }
     final muted = colors.onSurfaceVariant.withValues(alpha: 0.55);
     return Semantics(

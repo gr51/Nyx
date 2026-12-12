@@ -1,5 +1,6 @@
 // 只在当前会话选择资源引用，取消不提交，缺失引用可移除，快捷短语只插入草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
@@ -63,22 +64,32 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       if (requiresConsent) {
         final accepted = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('使用角色卡自带正则？'),
-            content: const SingleChildScrollView(
-              child: Text('这些规则可能改写消息、显示内容或发送给模型的文字。仅应用于当前会话。'),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
+          builder: (context) {
+            final s = NyxStrings.of(context);
+            return AlertDialog(
+              title: Text(
+                s.text('使用角色卡自带正则？', 'Use character card regex rules?'),
               ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('使用'),
+              content: SingleChildScrollView(
+                child: Text(
+                  s.text(
+                    '这些规则可能改写消息、显示内容或发送给模型的文字。仅应用于当前会话。',
+                    'These rules may rewrite messages, displayed text, or text sent to the model. Applied to this session only.',
+                  ),
+                ),
               ),
-            ],
-          ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(s.cancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(s.text('使用', 'Use')),
+                ),
+              ],
+            );
+          },
         );
         if (!mounted || accepted != true) return;
       }
@@ -101,8 +112,13 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     } else if (ids.length < 32) {
       ids.add(id);
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('最多选择 32 项')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            NyxStrings.tr(context, '最多选择 32 项', 'Up to 32 items can be selected'),
+          ),
+        ),
+      );
       return;
     }
     setState(() => _selected = _selected.withIds(widget.kind, ids));
@@ -148,93 +164,119 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     if (inserted) {
       Navigator.of(context).pop();
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('短语不可用，请重新读取或检查会话选择')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            NyxStrings.tr(
+              context,
+              '短语不可用，请重新读取或检查会话选择',
+              'Phrase unavailable. Reload or check session selection.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      leading: IconButton(
-        tooltip: '取消选择',
-        onPressed: () => Navigator.of(context).pop(),
-        icon: const Icon(Icons.close_rounded),
-      ),
-      title: Text('会话${widget.title}'),
-      actions: [
-        if (widget.kind == ResourceKind.worldbook &&
-            widget.onWorldbookSettings != null)
-          IconButton(
-            tooltip: '扫描与预算',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: widget.canChange ? widget.onWorldbookSettings : null,
-          ),
-      ],
-    ),
-    body: SafeArea(
-      top: false,
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        children: [
-          _PickerSectionLabel(
-            widget.kind == ResourceKind.preset ? '应用方式' : '快捷开关',
-          ),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                if (widget.kind == ResourceKind.preset) ...[
-                  _presetOption('沿用全局', ChatPresetMode.inherit),
-                  const Divider(height: 1, indent: 16),
-                  _presetOption('不使用预设', ChatPresetMode.none),
-                ] else
-                  ListTile(
-                    key: const Key('chat-resource-off'),
-                    title: const Text('全部关闭'),
-                    selected: _allOff,
-                    trailing: _allOff
-                        ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
-                        : null,
-                    onTap: widget.canChange ? _turnAllOff : null,
-                  ),
-              ],
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: s.text('取消选择', 'Cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        title: Text(s.text('会话${widget.title}', 'Session ${widget.title}')),
+        actions: [
+          if (widget.kind == ResourceKind.worldbook &&
+              widget.onWorldbookSettings != null)
+            IconButton(
+              tooltip: s.text('扫描与预算', 'Scan & budget'),
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: widget.canChange ? widget.onWorldbookSettings : null,
             ),
-          ),
-          const SizedBox(height: 16),
-          ChatResourceCatalog(repository: widget.repository, builder: _catalog),
         ],
       ),
-    ),
-    bottomNavigationBar: DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-      ),
-      child: SafeArea(
+      body: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-        child: FilledButton(
-          key: const Key('chat-resource-confirm'),
-          onPressed: widget.canChange && !_inserting && !_confirming
-              ? _confirm
-              : null,
-          child: const Text('使用此选择'),
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            _PickerSectionLabel(
+              widget.kind == ResourceKind.preset
+                  ? s.text('应用方式', 'Mode')
+                  : s.text('快捷开关', 'Quick toggle'),
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  if (widget.kind == ResourceKind.preset) ...[
+                    _presetOption(
+                      s.text('沿用全局', 'Use global'),
+                      ChatPresetMode.inherit,
+                    ),
+                    const Divider(height: 1, indent: 16),
+                    _presetOption(
+                      s.text('不使用预设', 'No preset'),
+                      ChatPresetMode.none,
+                    ),
+                  ] else
+                    ListTile(
+                      key: const Key('chat-resource-off'),
+                      title: Text(s.text('全部关闭', 'Turn all off')),
+                      selected: _allOff,
+                      trailing: _allOff
+                          ? Icon(
+                              Icons.check_rounded,
+                              semanticLabel: s.text('当前选择', 'Selected'),
+                            )
+                          : null,
+                      onTap: widget.canChange ? _turnAllOff : null,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            ChatResourceCatalog(repository: widget.repository, builder: _catalog),
+          ],
         ),
       ),
-    ),
-  );
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          border: Border(
+            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+          child: FilledButton(
+            key: const Key('chat-resource-confirm'),
+            onPressed: widget.canChange && !_inserting && !_confirming
+                ? _confirm
+                : null,
+            child: Text(s.text('使用此选择', 'Apply selection')),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _presetOption(String label, ChatPresetMode mode) => ListTile(
     key: ValueKey('chat-resource-preset-${mode.name}'),
     title: Text(label),
     selected: _selected.presetMode == mode,
     trailing: _selected.presetMode == mode
-        ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
+        ? Icon(
+            Icons.check_rounded,
+            semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
+          )
         : null,
     onTap: widget.canChange ? () => _preset(mode) : null,
   );
@@ -314,19 +356,20 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         ? selectedIds.where(availableIds.contains).toList(growable: false)
         : const <String>[];
 
+    final s = NyxStrings.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (own != null) ...[
-          const _PickerSectionLabel('角色专属'),
+          _PickerSectionLabel(s.text('角色专属', 'Character-specific')),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             child: SwitchListTile(
               key: const Key('chat-resource-character-worldbook'),
               title: Text(own.name),
-              subtitle: const Text('角色卡自带'),
+              subtitle: Text(s.text('角色卡自带', 'Bundled with character card')),
               value:
                   _selected.characterWorldbookId == own.id ||
                   selectedIds.contains(own.id),
@@ -349,7 +392,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
             child: Text(
-              _globalPresetLabel(catalog),
+              _globalPresetLabel(s, catalog),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -369,7 +412,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
             ),
           ),
         if (missingSelected.isNotEmpty) ...[
-          const _PickerSectionLabel('已失效引用'),
+          _PickerSectionLabel(s.text('已失效引用', 'Missing references')),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -378,10 +421,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                 for (final (index, id) in missingSelected.indexed) ...[
                   if (index > 0) const Divider(height: 1, indent: 16),
                   ListTile(
-                    title: Text(catalog == null ? '已选引用' : '资源已失效'),
+                    title: Text(
+                      catalog == null
+                          ? s.text('已选引用', 'Selected reference')
+                          : s.text('资源已失效', 'Resource missing'),
+                    ),
                     subtitle: Text(id),
                     trailing: IconButton(
-                      tooltip: '移除引用',
+                      tooltip: s.text('移除引用', 'Remove reference'),
                       onPressed: widget.canChange ? () => _remove(id) : null,
                       icon: const Icon(Icons.link_off_rounded),
                     ),
@@ -393,7 +440,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           const SizedBox(height: 16),
         ],
         if (activeRegex.isNotEmpty) ...[
-          const _PickerSectionLabel('已启用规则（按执行顺序）'),
+          _PickerSectionLabel(
+            s.text('已启用规则（按执行顺序）', 'Enabled rules (in execution order)'),
+          ),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -429,7 +478,10 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                '暂无${widget.title}，可在工坊创建或导入',
+                s.text(
+                  '暂无${widget.title}，可在工坊创建或导入',
+                  'No ${widget.title} yet. Create or import in Workshop.',
+                ),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -439,8 +491,8 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         else if (unchosenEntries.isNotEmpty) ...[
           _PickerSectionLabel(
             widget.kind == ResourceKind.regex && activeRegex.isNotEmpty
-                ? '可添加规则'
-                : '可用${widget.title}',
+                ? s.text('可添加规则', 'Available rules')
+                : s.text('可用${widget.title}', 'Available ${widget.title}'),
           ),
           Card(
             margin: EdgeInsets.zero,
@@ -457,9 +509,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                           _selected.presetMode == ChatPresetMode.selected &&
                           _selected.presetId == entry.id,
                       trailing: _selected.presetId == entry.id
-                          ? const Icon(
+                          ? Icon(
                               Icons.check_rounded,
-                              semanticLabel: '当前选择',
+                              semanticLabel: s.text('当前选择', 'Selected'),
                             )
                           : null,
                       onTap: widget.canChange
@@ -471,10 +523,15 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                       key: ValueKey('chat-resource-${entry.id}'),
                       title: Text(entry.name),
                       subtitle: selectedIds.contains(entry.id)
-                          ? Text('顺序 ${selectedIds.indexOf(entry.id) + 1}')
+                          ? Text(
+                              s.text(
+                                '顺序 ${selectedIds.indexOf(entry.id) + 1}',
+                                'Order ${selectedIds.indexOf(entry.id) + 1}',
+                              ),
+                            )
                           : widget.kind == ResourceKind.regex &&
                                 isCharacterRegexRuleId(entry.id)
-                          ? const Text('角色卡自带')
+                          ? Text(s.text('角色卡自带', 'Bundled with character card'))
                           : null,
                       value: selectedIds.contains(entry.id),
                       controlAffinity: ListTileControlAffinity.leading,
@@ -494,7 +551,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               ]
               case final phrases when phrases.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const _PickerSectionLabel('快捷插入'),
+            _PickerSectionLabel(s.text('快捷插入', 'Quick insert')),
             for (final plugin in phrases)
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
@@ -502,7 +559,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                 child: ListTile(
                   leading: const Icon(Icons.add_comment_outlined),
                   title: Text(plugin.actionName),
-                  subtitle: const Text('插入当前草稿'),
+                  subtitle: Text(s.text('插入当前草稿', 'Insert into draft')),
                   onTap: !_inserting && widget.onInsertQuickPhrase != null
                       ? () => _insert(plugin.id)
                       : null,
@@ -514,13 +571,15 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     );
   }
 
-  String _globalPresetLabel(ResourceCatalogSnapshot catalog) {
+  String _globalPresetLabel(NyxStrings s, ResourceCatalogSnapshot catalog) {
     final id = catalog.defaultPresetId;
-    if (id == null) return '全局未设预设';
+    if (id == null) return s.text('全局未设预设', 'No global preset set');
     for (final preset in catalog.presets) {
-      if (preset.id == id) return '全局预设：${preset.name}';
+      if (preset.id == id) {
+        return s.text('全局预设：${preset.name}', 'Global preset: ${preset.name}');
+      }
     }
-    return '全局预设已失效';
+    return s.text('全局预设已失效', 'Global preset is missing');
   }
 }
 
@@ -570,6 +629,7 @@ class _ActiveRegexOrderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -579,7 +639,7 @@ class _ActiveRegexOrderTile extends StatelessWidget {
           value: true,
           onChanged: canChange ? (_) => onToggle() : null,
           title: Text(name),
-          subtitle: Text('顺序 $order / $total'),
+          subtitle: Text(s.text('顺序 $order / $total', 'Order $order / $total')),
         ),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 8),
@@ -590,12 +650,12 @@ class _ActiveRegexOrderTile extends StatelessWidget {
             runSpacing: 4,
             children: [
               IconButton(
-                tooltip: '上移规则',
+                tooltip: s.text('上移规则', 'Move rule up'),
                 onPressed: canChange ? onMoveUp : null,
                 icon: const Icon(Icons.arrow_upward_rounded, size: 18),
               ),
               IconButton(
-                tooltip: '下移规则',
+                tooltip: s.text('下移规则', 'Move rule down'),
                 onPressed: canChange ? onMoveDown : null,
                 icon: const Icon(Icons.arrow_downward_rounded, size: 18),
               ),

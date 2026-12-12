@@ -421,37 +421,48 @@ extension _LocalCharacterRestoreDelete on LocalCharacterRepository {
         final next = CharacterVariableDocument.fenceForRemoval(source, id);
         final trash = trashRepository;
         if (trash != null) {
-          final card = decodeCharacterDocument(source, id: id);
-          await trash.moveToTrash(
-            TrashItem.forDeletion(
-              category: TrashItemCategory.character,
-              originalId: id,
-              title: card.name,
-              payload: {
-                'format': 'nyx-character-trash',
-                'version': 1,
-                'characterId': id,
-                'document': _restoreComparisonDocument(
-                  _restoreJson(source),
-                  const <String, dynamic>{},
-                ),
-                if (await _readExportPortrait(directory) case final portrait?)
-                  'portrait': base64Encode(portrait),
-                if (await _readExportOfflineAssets(directory, source)
-                    case final assets when assets.isNotEmpty)
-                  'offlineAssets': {
-                    for (final entry in assets.entries)
-                      entry.key: base64Encode(entry.value),
-                  },
-                if (await _readExportNativeScriptFiles(directory, source)
-                    case final scripts when scripts.isNotEmpty)
-                  'nativeScriptFiles': {
-                    for (final entry in scripts.entries)
-                      entry.key: base64Encode(entry.value),
-                  },
-              },
-            ),
-          );
+          try {
+            final card = decodeCharacterDocument(source, id: id);
+            await trash.moveToTrash(
+              TrashItem.forDeletion(
+                category: TrashItemCategory.character,
+                originalId: id,
+                title: card.name,
+                payload: {
+                  'format': 'nyx-character-trash',
+                  'version': 1,
+                  'characterId': id,
+                  'document': _restoreComparisonDocument(
+                    _restoreJson(source),
+                    const <String, dynamic>{},
+                  ),
+                  if (await _readExportPortrait(directory) case final portrait?)
+                    'portrait': base64Encode(portrait),
+                  if (await _readExportOfflineAssets(directory, source)
+                      case final assets when assets.isNotEmpty)
+                    'offlineAssets': {
+                      for (final entry in assets.entries)
+                        entry.key: base64Encode(entry.value),
+                    },
+                  if (await _readExportNativeScriptFiles(directory, source)
+                      case final scripts when scripts.isNotEmpty)
+                    'nativeScriptFiles': {
+                      for (final entry in scripts.entries)
+                        entry.key: base64Encode(entry.value),
+                    },
+                },
+              ),
+            );
+          } catch (error, stackTrace) {
+            // 回收站快照超出容量或写入失败时不阻断角色移除。
+            developer.log(
+              '角色移入回收站失败，降级为直接移除',
+              name: 'Nyx.library',
+              level: 900,
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
         }
         if (isCurrent != null && !isCurrent()) {
           throw const CharacterSaveException(CharacterSaveIssue.unavailable);

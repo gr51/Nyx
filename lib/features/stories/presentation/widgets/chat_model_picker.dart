@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
@@ -120,9 +121,10 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
           !_model.loading && !_model.loadFailed && _model.available(_selected);
 
+      final s = NyxStrings.of(context);
       return ModelPickerScaffold(
 
-        title: '会话模型',
+        title: s.text('会话模型', 'Session model'),
 
         search: NyxSearchCapsule(
 
@@ -130,7 +132,7 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
           compact: true,
 
-          hintText: '搜索模型或路由组',
+          hintText: s.text('搜索模型或路由组', 'Search models or route groups'),
 
           hasQuery: _query.isNotEmpty,
 
@@ -148,7 +150,7 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
         selectedCount: _selected == null ? 0 : 1,
 
-        confirmLabel: '使用此选择',
+        confirmLabel: s.text('使用此选择', 'Apply selection'),
 
         onCancel: () => Navigator.of(context).pop(),
 
@@ -172,7 +174,7 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
                   onPressed: _model.load,
 
-                  child: const Text('重新读取模型配置'),
+                  child: Text(s.text('重新读取模型配置', 'Reload model settings')),
 
                 ),
 
@@ -190,7 +192,7 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
                       key: const Key('chat-model-use-global'),
 
-                      title: const Text('沿用全局'),
+                      title: Text(s.text('沿用全局', 'Use global')),
 
                       subtitle: Text(
 
@@ -206,11 +208,11 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
                       trailing: _selected == null
 
-                          ? const Icon(
+                          ? Icon(
 
                               Icons.check_rounded,
 
-                              semanticLabel: '当前选择',
+                              semanticLabel: s.text('当前选择', 'Selected'),
 
                             )
 

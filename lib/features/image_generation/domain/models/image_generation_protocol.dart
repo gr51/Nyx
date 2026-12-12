@@ -143,6 +143,6 @@ enum ImageAspectRatio {
     for (final item in values) {
       if (item.id == value) return item;
     }
-    return portrait34;
+    return landscape43;
   }
 }

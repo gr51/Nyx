@@ -1,5 +1,6 @@
 // 展示已验证备份的恢复范围，并在替换现有数据前要求明确确认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/backup_preview.dart';
 import '../../domain/backup_section.dart';
@@ -38,24 +39,31 @@ class _BackupRestorePreviewState extends State<BackupRestorePreview> {
     }
     setState(() => _confirming = true);
     try {
+      final s = NyxStrings.of(context);
+      final sectionNames = scope
+          .map((section) => backupSectionLabel(section, strings: s))
+          .join(s.text('、', ', '));
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('替换所选数据？'),
+          title: Text(s.text('替换所选数据？', 'Replace Selected Data?')),
           content: SingleChildScrollView(
             child: Text(
-              '${scope.map(backupSectionLabel).join('、')}将被备份中的内容替换，不是追加。其他类别保持不变。',
+              s.text(
+                '$sectionNames将被备份中的内容替换，不是追加。其他类别保持不变。',
+                '$sectionNames will be replaced with data from the backup, not merged. Other categories remain unchanged.',
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               key: const Key('backup-confirm-restore'),
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('替换并恢复'),
+              child: Text(s.text('替换并恢复', 'Replace & Restore')),
             ),
           ],
         ),
@@ -73,6 +81,7 @@ class _BackupRestorePreviewState extends State<BackupRestorePreview> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -80,20 +89,33 @@ class _BackupRestorePreviewState extends State<BackupRestorePreview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('恢复备份', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
         Text(
-          MaterialLocalizations.of(context)
-              .formatFullDate(widget.preview.createdAt.toLocal()),
+          s.text('恢复备份', 'Restore Backup'),
+          style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
-        Text('所选类别将整体替换。备份不含 API Key。', style: muted),
+        Text(
+          MaterialLocalizations.of(
+            context,
+          ).formatFullDate(widget.preview.createdAt.toLocal()),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          s.text(
+            '所选类别将整体替换。备份不含 API Key。',
+            'Selected categories will be replaced in full. Backups exclude API keys.',
+          ),
+          style: muted,
+        ),
         if (widget.preview.containsRetiredCompatibility) ...[
           const SizedBox(height: 8),
           Text(
             widget.preview.availableSections.isEmpty
-                ? '此备份没有可恢复的内容。'
-                : '备份中已停用的旧版数据会被跳过，其他内容正常恢复。',
+                ? s.text('此备份没有可恢复的内容。', 'This backup has no restorable content.')
+                : s.text(
+                    '备份中已停用的旧版数据会被跳过，其他内容正常恢复。',
+                    'Deprecated legacy data in this backup will be skipped; all other data will restore normally.',
+                  ),
             key: const Key('backup-retired-compatibility-notice'),
             style: muted,
           ),
@@ -114,14 +136,14 @@ class _BackupRestorePreviewState extends State<BackupRestorePreview> {
           children: [
             TextButton(
               onPressed: widget.busy || _confirming ? null : widget.onCancel,
-              child: const Text('取消恢复'),
+              child: Text(s.text('取消恢复', 'Cancel Restore')),
             ),
             FilledButton(
               key: const Key('backup-restore'),
               onPressed: widget.busy || _confirming || widget.selected.isEmpty
                   ? null
                   : _confirm,
-              child: const Text('恢复所选类别'),
+              child: Text(s.text('恢复所选类别', 'Restore Selected')),
             ),
           ],
         ),

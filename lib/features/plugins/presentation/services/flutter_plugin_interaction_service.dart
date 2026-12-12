@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
@@ -289,7 +290,9 @@ final class _PluginPopupDialogState extends State<_PluginPopupDialog> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 20, 22, 10),
                     child: Text(
-                      request.title.isEmpty ? '插件交互' : request.title,
+                      request.title.isEmpty
+                          ? NyxStrings.tr(context, '插件交互', 'Plugin Prompt')
+                          : request.title,
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: nyx.text,
                         fontWeight: FontWeight.w700,
@@ -321,9 +324,9 @@ final class _PluginPopupDialogState extends State<_PluginPopupDialog> {
                             textInputAction: request.multiline
                                 ? TextInputAction.newline
                                 : TextInputAction.done,
-                            decoration: const InputDecoration(
-                              labelText: '输入内容',
-                              hintText: '请输入内容',
+                            decoration: InputDecoration(
+                              labelText: NyxStrings.tr(context, '输入内容', 'Input'),
+                              hintText: NyxStrings.tr(context, '请输入内容', 'Enter text'),
                               counterText: '',
                             ),
                             onSubmitted: request.multiline

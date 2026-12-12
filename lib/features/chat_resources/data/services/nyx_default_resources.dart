@@ -1,5 +1,4 @@
-// 生成首次启动默认的原生预设、世界书与正则起始包，按系统语言自动选择中文或英文。
-import 'dart:ui' show PlatformDispatcher;
+// 生成首次启动默认的原生预设、世界书与正则起始包（默认中文）。
 
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
@@ -20,10 +19,9 @@ abstract final class NyxDefaultResources {
   static const defaultThinkRegexId = 'nyx_default_regex_think_v1';
   static const defaultBlankLineRegexId = 'nyx_default_regex_spacing_v1';
 
-  static bool _isChineseSystem() =>
-      PlatformDispatcher.instance.locale.languageCode.toLowerCase() == 'zh';
+  static bool _isChineseSystem() => true;
 
-  /// 为全新空目录提供可立即开启对话的一套默认预设、世界书与显示清洗正则。
+  /// 为全新空目录提供可立即开启对话的一套默认预设、世界书与显示清洗正则（固定中文）。
   static List<CatalogResource> starterDrafts({bool? isChinese}) {
     final zh = isChinese ?? _isChineseSystem();
     return [

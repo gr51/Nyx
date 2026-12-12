@@ -1,5 +1,6 @@
 // 展示同一批表格行的窄屏卡片和宽屏滚动视图，并提供单元格与行操作。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/table_row.dart';
 import '../../domain/models/table_schema.dart';
@@ -28,6 +29,7 @@ class TableRowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final hasActions =
         (row.sourceMessageId != null && onJumpToMessageId != null) ||
         onDelete != null;
@@ -68,7 +70,7 @@ class TableRowCard extends StatelessWidget {
                       Expanded(
                         flex: 3,
                         child: Text(
-                          tableCellLabel(row.cells[column.id]),
+                          tableCellLabel(row.cells[column.id], s),
                           maxLines: 4,
                           overflow: TextOverflow.ellipsis,
                           style: _isEmptyCell(row.cells[column.id])
@@ -137,6 +139,7 @@ class TableRowsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final rowMaxHeight = MediaQuery.textScalerOf(context).scale(68).clamp(64.0, 148.0);
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -171,7 +174,7 @@ class TableRowsGrid extends StatelessWidget {
                         ),
                       ),
                     ),
-                  const DataColumn(label: Text('操作')),
+                  DataColumn(label: Text(s.text('操作', 'Actions'))),
                 ],
                 rows: [
                   for (final row in rows)
@@ -183,7 +186,7 @@ class TableRowsGrid extends StatelessWidget {
                             SizedBox(
                               width: 148,
                               child: Text(
-                                tableCellLabel(row.cells[column.id]),
+                                tableCellLabel(row.cells[column.id], s),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: column.type == TableColumnType.number
@@ -227,11 +230,11 @@ class TableRowsGrid extends StatelessWidget {
 
 bool _isEmptyCell(Object? value) => value == null || value == '';
 
-String tableCellLabel(Object? value) => switch (value) {
-  null => '未设置',
-  '' => '空文本',
-  true => '是',
-  false => '否',
+String tableCellLabel(Object? value, [NyxStrings? s]) => switch (value) {
+  null => s?.text('未设置', 'Unset') ?? '未设置',
+  '' => s?.text('空文本', 'Empty text') ?? '空文本',
+  true => s?.text('是', 'Yes') ?? '是',
+  false => s?.text('否', 'No') ?? '否',
   _ => value.toString(),
 };
 
@@ -249,7 +252,7 @@ class _SourceButton extends StatelessWidget {
       style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
       onPressed: () => onJump!(messageId),
       icon: const Icon(Icons.link, size: 18),
-      label: const Text('来源消息'),
+      label: Text(NyxStrings.tr(context, '来源消息', 'Source Message')),
     );
   }
 }
@@ -262,7 +265,7 @@ class _DeleteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: '删除行',
+    tooltip: NyxStrings.tr(context, '删除行', 'Delete Row'),
     constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
     onPressed: onDelete == null ? null : () => onDelete!(row),
     icon: Icon(

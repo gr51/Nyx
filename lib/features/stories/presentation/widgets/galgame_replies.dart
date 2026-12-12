@@ -1,6 +1,7 @@
 // 提供视觉小说与聊天回复的备选分页控件、水平轻扫切换与轻触觉反馈。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class GalgameReplyPager extends StatelessWidget {
   const GalgameReplyPager({
@@ -24,6 +25,7 @@ class GalgameReplyPager extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final buttonStyle = IconButton.styleFrom(
@@ -48,13 +50,16 @@ class GalgameReplyPager extends StatelessWidget {
         children: [
           IconButton(
             style: buttonStyle,
-            tooltip: '上一个备选回复',
+            tooltip: s.text('上一个备选回复', 'Previous reply'),
             onPressed: onPrevious == null ? null : () => _step(onPrevious),
             icon: const Icon(Icons.chevron_left_rounded, size: 18),
           ),
           Semantics(
-            label: '备选回复',
-            value: '第 ${index + 1} 条，共 $total 条',
+            label: s.text('备选回复', 'Alternative replies'),
+            value: s.text(
+              '第 ${index + 1} 条，共 $total 条',
+              '${index + 1} of $total',
+            ),
             excludeSemantics: true,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -69,7 +74,7 @@ class GalgameReplyPager extends StatelessWidget {
           ),
           IconButton(
             style: buttonStyle,
-            tooltip: '下一个备选回复',
+            tooltip: s.text('下一个备选回复', 'Next reply'),
             onPressed: onNext == null ? null : () => _step(onNext),
             icon: const Icon(Icons.chevron_right_rounded, size: 18),
           ),

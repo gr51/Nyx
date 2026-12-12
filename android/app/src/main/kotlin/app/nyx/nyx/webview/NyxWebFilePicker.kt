@@ -74,7 +74,7 @@ internal class NyxWebFilePicker : FlutterPlugin, ActivityAware, PluginRegistry.A
         }
         try {
             val types = acceptMimeTypes(params.acceptTypes.orEmpty())
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 type = if (types.size == 1) types.single() else "*/*"

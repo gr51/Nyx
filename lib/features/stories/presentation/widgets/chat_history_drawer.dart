@@ -1,6 +1,7 @@
 // 组装紧凑顶栏（对话标题与角色、工坊短入口）及下方可滚动的本机会话列表。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 
 import '../../domain/models/chat_session.dart';
@@ -25,7 +26,7 @@ class ChatHistoryDrawer extends StatelessWidget {
     this.sessionActions,
     this.controls,
     this.transferActions,
-    this.emptyMessage = '还没有对话',
+    this.emptyMessage,
     this.isPinned,
   });
 
@@ -44,11 +45,12 @@ class ChatHistoryDrawer extends StatelessWidget {
   final Widget? Function(ChatSession)? sessionActions;
   final Widget? controls;
   final Widget? transferActions;
-  final String emptyMessage;
+  final String? emptyMessage;
   final bool Function(String)? isPinned;
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final isDark = theme.brightness == Brightness.dark;
@@ -101,8 +103,8 @@ class ChatHistoryDrawer extends StatelessWidget {
                           ? nyx.accent
                           : nyx.muted.withValues(alpha: 0.5),
                     ),
-                    label: const Text(
-                      '角色',
+                    label: Text(
+                      s.charactersTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -115,8 +117,8 @@ class ChatHistoryDrawer extends StatelessWidget {
                       size: 15,
                       color: nyx.muted,
                     ),
-                    label: const Text(
-                      '工坊',
+                    label: Text(
+                      s.workshopTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -124,7 +126,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                   final heading = Semantics(
                     header: true,
                     child: Text(
-                      '对话',
+                      s.conversationsTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -192,7 +194,8 @@ class ChatHistoryDrawer extends StatelessWidget {
                       loadFailed: loadFailed,
                       hasUnreadableRecords: hasUnreadableRecords,
                       empty: sessions.isEmpty,
-                      emptyMessage: emptyMessage,
+                      emptyMessage:
+                          emptyMessage ?? s.text('还没有对话', 'No conversations yet'),
                       onRetryLoad: onRetryLoad,
                     ),
                   ),

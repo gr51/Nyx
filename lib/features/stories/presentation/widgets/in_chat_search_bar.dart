@@ -1,6 +1,7 @@
 // 提供会话搜索输入、可访问的匹配计数与前后导航和关闭入口。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../view_models/chat_search_view_model.dart';
 
@@ -36,11 +37,15 @@ class InChatSearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final count = searching
-        ? '搜索中…'
+        ? s.text('搜索中…', 'Searching...')
         : matchCount == 0
-        ? '无匹配${limited ? ' · 已限量' : ''}'
+        ? s.text(
+            '无匹配${limited ? ' · 已限量' : ''}',
+            'No matches${limited ? ' · limited' : ''}',
+          )
         : '${currentMatch ?? 0}/$matchCount${limited ? '+' : ''}';
     return Material(
       color: colors.surface,
@@ -68,14 +73,14 @@ class InChatSearchBar extends StatelessWidget {
                     ),
                   ],
                   textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    labelText: '搜索当前对话内容',
+                  decoration: InputDecoration(
+                    labelText: s.text('搜索当前对话内容', 'Search in conversation'),
                     floatingLabelBehavior: FloatingLabelBehavior.never,
                     filled: false,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
                 Row(
@@ -86,8 +91,11 @@ class InChatSearchBar extends StatelessWidget {
                               liveRegion: true,
                               excludeSemantics: true,
                               label: searching
-                                  ? '正在搜索'
-                                  : '${matchCount == 0 ? '无匹配' : '第${currentMatch ?? 0}个匹配，共$matchCount个'}${limited ? '，搜索达到上限，仅显示部分结果' : ''}',
+                                  ? s.text('正在搜索', 'Searching')
+                                  : s.text(
+                                      '${matchCount == 0 ? '无匹配' : '第${currentMatch ?? 0}个匹配，共$matchCount个'}${limited ? '，搜索达到上限，仅显示部分结果' : ''}',
+                                      '${matchCount == 0 ? 'No matches' : 'Match ${currentMatch ?? 0} of $matchCount'}${limited ? ', search limit reached' : ''}',
+                                    ),
                               child: Text(
                                 count,
                                 maxLines: 1,
@@ -107,17 +115,17 @@ class InChatSearchBar extends StatelessWidget {
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                        child: const Text('定位'),
+                        child: Text(s.text('定位', 'Jump')),
                       ),
                     IconButton(
-                      tooltip: '上一个匹配',
+                      tooltip: s.text('上一个匹配', 'Previous match'),
                       onPressed: currentMatch == null || currentMatch! <= 1
                           ? null
                           : onPrevious,
                       icon: const Icon(Icons.keyboard_arrow_up_rounded),
                     ),
                     IconButton(
-                      tooltip: '下一个匹配',
+                      tooltip: s.text('下一个匹配', 'Next match'),
                       onPressed:
                           currentMatch == null ||
                               currentMatch! >= (matchCount ?? 0)
@@ -126,7 +134,7 @@ class InChatSearchBar extends StatelessWidget {
                       icon: const Icon(Icons.keyboard_arrow_down_rounded),
                     ),
                     IconButton(
-                      tooltip: '关闭搜索',
+                      tooltip: s.text('关闭搜索', 'Close search'),
                       onPressed: onClose,
                       icon: const Icon(Icons.close_rounded),
                     ),

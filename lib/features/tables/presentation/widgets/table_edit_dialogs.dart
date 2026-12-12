@@ -1,5 +1,6 @@
 // 提供新建表、添加行与单元格编辑弹窗，并保留提交失败时的输入。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
@@ -38,10 +39,10 @@ Future<void> showTableRowEditor(
   );
 }
 
-String _typeLabel(TableColumnType type) => switch (type) {
-  TableColumnType.text => '文本',
-  TableColumnType.number => '数字',
-  TableColumnType.boolean => '布尔值',
+String _typeLabel(TableColumnType type, NyxStrings s) => switch (type) {
+  TableColumnType.text => s.text('文本', 'Text'),
+  TableColumnType.number => s.text('数字', 'Number'),
+  TableColumnType.boolean => s.text('布尔值', 'Boolean'),
 };
 
 class _CreateTableDialog extends StatefulWidget {
@@ -152,209 +153,220 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
     } else {
       setState(() {
         _saving = false;
-        _error = widget.model.actionError ?? '无法新建表格';
+        _error = widget.model.actionError ??
+            NyxStrings.tr(context, '无法新建表格', 'Unable to create table');
       });
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: AlertDialog(
-      title: const Text('新建表格'),
-      scrollable: true,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('快速套用预设', style: Theme.of(context).textTheme.labelMedium),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final preset in TablePresetSchemas.all)
-                  ActionChip(
-                    label: Text(preset.name),
-                    visualDensity: VisualDensity.standard,
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                    onPressed: _saving ? null : () => _applyPreset(preset),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _name,
-              autofocus: true,
-              enabled: !_saving,
-              decoration: const InputDecoration(labelText: '表名'),
-            ),
-            for (final column in _columns)
-              Padding(
-                key: ObjectKey(column),
-                padding: const EdgeInsets.only(top: 12),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: column.name,
-                        enabled: !_saving,
-                        decoration: InputDecoration(
-                          labelText: '列名',
-                          suffixIcon: _columns.length == 1
-                              ? null
-                              : IconButton(
-                                  tooltip:
-                                      '移除第 ${_columns.indexOf(column) + 1} 列',
-                                  onPressed: _saving
-                                      ? null
-                                      : () {
-                                          setState(() {
-                                            _columns.remove(column);
-                                            if (_primaryKey == column.id) {
-                                              _primaryKey = null;
-                                            }
-                                          });
-                                          WidgetsBinding.instance
-                                              .addPostFrameCallback(
-                                                (_) => column.name.dispose(),
-                                              );
-                                        },
-                                  icon: const Icon(Icons.close),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      NyxSelectField<TableColumnType>(
-                        label: '列类型',
-                        dense: true,
-                        value: column.type,
-                        enabled: !_saving,
-                        options: [
-                          for (final type in TableColumnType.values)
-                            NyxSelectOption<TableColumnType>(
-                              value: type,
-                              label: _typeLabel(type),
-                            ),
-                        ],
-                        onChanged: _saving
-                            ? null
-                            : (value) {
-                                setState(() {
-                                  if (column.type != value) {
-                                    column.type = value;
-                                    column.defaultValue = null;
-                                  }
-                                });
-                              },
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          NyxOptionChip(
-                            label: '必填',
-                            compact: true,
-                            selected:
-                                column.required || _primaryKey == column.id,
-                            onTap: _saving || _primaryKey == column.id
-                                ? null
-                                : () => setState(
-                                    () => column.required = !column.required,
-                                  ),
-                          ),
-                          NyxOptionChip(
-                            label: '唯一',
-                            compact: true,
-                            selected: column.unique || _primaryKey == column.id,
-                            onTap: _saving || _primaryKey == column.id
-                                ? null
-                                : () => setState(
-                                    () => column.unique = !column.unique,
-                                  ),
-                          ),
-                          NyxOptionChip(
-                            label: '主键',
-                            compact: true,
-                            selected: _primaryKey == column.id,
-                            onTap: _saving
-                                ? null
-                                : () => setState(() {
-                                    _primaryKey = _primaryKey == column.id
-                                        ? null
-                                        : column.id;
-                                  }),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text(s.text('新建表格', 'New Table')),
+        scrollable: true,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.text('快速套用预设', 'Quick Presets'),
+                style: Theme.of(context).textTheme.labelMedium,
               ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _saving || _columns.length >= 64
-                  ? null
-                  : () => setState(() => _columns.add(_NewColumn())),
-              icon: const Icon(Icons.add),
-              label: const Text('添加列'),
-            ),
-            TextButton.icon(
-              onPressed: _saving
-                  ? null
-                  : () => setState(() => _showSettings = !_showSettings),
-              icon: Icon(_showSettings ? Icons.expand_less : Icons.expand_more),
-              label: const Text('表 ID 与提示词'),
-            ),
-            if (_showSettings) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final preset in TablePresetSchemas.all)
+                    ActionChip(
+                      label: Text(preset.name),
+                      visualDensity: VisualDensity.standard,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      onPressed: _saving ? null : () => _applyPreset(preset),
+                    ),
+                ],
+              ),
               const SizedBox(height: 8),
               TextField(
-                controller: _id,
+                controller: _name,
+                autofocus: true,
                 enabled: !_saving,
-                decoration: const InputDecoration(labelText: '表 ID'),
+                decoration: InputDecoration(labelText: s.text('表名', 'Table Name')),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _promptTemplate,
-                enabled: !_saving,
-                minLines: 3,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  labelText: '提示词模板',
-                  helperText:
-                      '可用：{{tableId}}、{{tableName}}、{{columns}}、{{rows}}',
-                  helperMaxLines: 2,
+              for (final column in _columns)
+                Padding(
+                  key: ObjectKey(column),
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: column.name,
+                          enabled: !_saving,
+                          decoration: InputDecoration(
+                            labelText: s.text('列名', 'Column Name'),
+                            suffixIcon: _columns.length == 1
+                                ? null
+                                : IconButton(
+                                    tooltip: s.text(
+                                      '移除第 ${_columns.indexOf(column) + 1} 列',
+                                      'Remove column ${_columns.indexOf(column) + 1}',
+                                    ),
+                                    onPressed: _saving
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              _columns.remove(column);
+                                              if (_primaryKey == column.id) {
+                                                _primaryKey = null;
+                                              }
+                                            });
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback(
+                                                  (_) => column.name.dispose(),
+                                                );
+                                          },
+                                    icon: const Icon(Icons.close),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        NyxSelectField<TableColumnType>(
+                          label: s.text('列类型', 'Column Type'),
+                          dense: true,
+                          value: column.type,
+                          enabled: !_saving,
+                          options: [
+                            for (final type in TableColumnType.values)
+                              NyxSelectOption<TableColumnType>(
+                                value: type,
+                                label: _typeLabel(type, s),
+                              ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    if (column.type != value) {
+                                      column.type = value;
+                                      column.defaultValue = null;
+                                    }
+                                  });
+                                },
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            NyxOptionChip(
+                              label: s.text('必填', 'Required'),
+                              compact: true,
+                              selected:
+                                  column.required || _primaryKey == column.id,
+                              onTap: _saving || _primaryKey == column.id
+                                  ? null
+                                  : () => setState(
+                                      () => column.required = !column.required,
+                                    ),
+                            ),
+                            NyxOptionChip(
+                              label: s.text('唯一', 'Unique'),
+                              compact: true,
+                              selected: column.unique || _primaryKey == column.id,
+                              onTap: _saving || _primaryKey == column.id
+                                  ? null
+                                  : () => setState(
+                                      () => column.unique = !column.unique,
+                                    ),
+                            ),
+                            NyxOptionChip(
+                              label: s.text('主键', 'Primary Key'),
+                              compact: true,
+                              selected: _primaryKey == column.id,
+                              onTap: _saving
+                                  ? null
+                                  : () => setState(() {
+                                      _primaryKey = _primaryKey == column.id
+                                          ? null
+                                          : column.id;
+                                    }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _saving || _columns.length >= 64
+                    ? null
+                    : () => setState(() => _columns.add(_NewColumn())),
+                icon: const Icon(Icons.add),
+                label: Text(s.text('添加列', 'Add Column')),
               ),
+              TextButton.icon(
+                onPressed: _saving
+                    ? null
+                    : () => setState(() => _showSettings = !_showSettings),
+                icon: Icon(_showSettings ? Icons.expand_less : Icons.expand_more),
+                label: Text(s.text('表 ID 与提示词', 'Table ID & Prompt')),
+              ),
+              if (_showSettings) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _id,
+                  enabled: !_saving,
+                  decoration: InputDecoration(labelText: s.text('表 ID', 'Table ID')),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _promptTemplate,
+                  enabled: !_saving,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: InputDecoration(
+                    labelText: s.text('提示词模板', 'Prompt Template'),
+                    helperText: s.text(
+                      '可用：{{tableId}}、{{tableName}}、{{columns}}、{{rows}}',
+                      'Available: {{tableId}}, {{tableName}}, {{columns}}, {{rows}}',
+                    ),
+                    helperMaxLines: 2,
+                  ),
+                ),
+              ],
+              _DialogError(_error),
             ],
-            _DialogError(_error),
-          ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(s.text('创建', 'Create')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: const Text('创建'),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 final class _NewColumn {
@@ -454,14 +466,17 @@ class _TableRowEditorState extends State<_TableRowEditor> {
     } else {
       setState(() {
         _saving = false;
-        _error = widget.model.actionError ?? '无法保存这行数据';
+        _error = widget.model.actionError ??
+            NyxStrings.tr(context, '无法保存这行数据', 'Unable to save this row');
       });
     }
   }
 
-  Widget _field(_CellInput input) {
+  Widget _field(_CellInput input, NyxStrings s) {
     final column = input.column;
-    final label = input.required ? '${column.name}（必填）' : column.name;
+    final label = input.required
+        ? s.text('${column.name}（必填）', '${column.name} (Required)')
+        : column.name;
     if (column.type == TableColumnType.boolean) {
       return NyxSelectField<_BooleanInput>(
         label: label,
@@ -472,16 +487,16 @@ class _TableRowEditorState extends State<_TableRowEditor> {
           if (!input.required || input.boolean == _BooleanInput.unset)
             NyxSelectOption<_BooleanInput>(
               value: _BooleanInput.unset,
-              label: '未设置',
+              label: s.text('未设置', 'Unset'),
               enabled: !input.required,
             ),
-          const NyxSelectOption<_BooleanInput>(
+          NyxSelectOption<_BooleanInput>(
             value: _BooleanInput.yes,
-            label: '是',
+            label: s.text('是', 'Yes'),
           ),
-          const NyxSelectOption<_BooleanInput>(
+          NyxSelectOption<_BooleanInput>(
             value: _BooleanInput.no,
-            label: '否',
+            label: s.text('否', 'No'),
           ),
         ],
         onChanged: _saving
@@ -501,11 +516,11 @@ class _TableRowEditorState extends State<_TableRowEditor> {
       maxLines: isText ? 4 : 1,
       decoration: InputDecoration(
         labelText: label,
-        hintText: input.hasValue ? null : '未设置',
+        hintText: input.hasValue ? null : s.text('未设置', 'Unset'),
         suffixIcon: input.required
             ? null
             : IconButton(
-                tooltip: '清空${column.name}的值',
+                tooltip: s.text('清空${column.name}的值', 'Clear value of ${column.name}'),
                 onPressed: _saving || !input.hasValue
                     ? null
                     : () => setState(() {
@@ -521,41 +536,48 @@ class _TableRowEditorState extends State<_TableRowEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: AlertDialog(
-      title: Text(widget.row == null ? '添加行' : '编辑单元格'),
-      scrollable: true,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final input in _inputs)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _field(input),
-                ),
-              _DialogError(_error),
-            ],
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text(
+          widget.row == null
+              ? s.text('添加行', 'Add Row')
+              : s.text('编辑单元格', 'Edit Cell'),
+        ),
+        scrollable: true,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final input in _inputs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _field(input, s),
+                  ),
+                _DialogError(_error),
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(s.save),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: const Text('保存'),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 enum _BooleanInput { unset, yes, no }

@@ -1,5 +1,6 @@
 // 展示角色头像及缺图占位，并提供可选的放大查看交互。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class CharacterPortrait extends StatelessWidget {
   const CharacterPortrait({
@@ -133,7 +134,11 @@ class CharacterPortrait extends StatelessWidget {
               Material(
                 type: MaterialType.transparency,
                 child: Tooltip(
-                  message: '查看$name的原图',
+                  message: NyxStrings.tr(
+                    context,
+                    '查看$name的原图',
+                    'View full portrait of $name',
+                  ),
                   child: Semantics(
                     button: true,
                     child: InkWell(
@@ -151,38 +156,42 @@ class CharacterPortrait extends StatelessWidget {
   void _viewPortrait(BuildContext context, ImageProvider<Object> provider) {
     showDialog<void>(
       context: context,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 560,
-          height: MediaQuery.sizeOf(context).height * 0.82,
-          child: Column(
-            children: [
-              ListTile(
-                title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  tooltip: '关闭原图',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: InteractiveViewer(
-                  child: Image(
-                    image: provider,
-                    fit: BoxFit.contain,
-                    semanticLabel: '$name的角色图片',
-                    errorBuilder: (_, _, _) =>
-                        const Center(child: Text('无法打开图片')),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: 560,
+            height: MediaQuery.sizeOf(context).height * 0.82,
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: IconButton(
+                    tooltip: s.text('关闭原图', 'Close image'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-            ],
+                Expanded(
+                  child: InteractiveViewer(
+                    child: Image(
+                      image: provider,
+                      fit: BoxFit.contain,
+                      semanticLabel: s.text('$name的角色图片', 'Portrait of $name'),
+                      errorBuilder: (_, _, _) => Center(
+                        child: Text(s.text('无法打开图片', 'Could not open image')),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

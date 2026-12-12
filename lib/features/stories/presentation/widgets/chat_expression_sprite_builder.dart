@@ -104,7 +104,17 @@ class _ChatExpressionSpriteBuilderState extends State<ChatExpressionSpriteBuilde
       final map = character.expressionSprites;
       final selected = resolveCharacterExpressionSprite(map, expression);
       final bytes = _assets[selected] ?? _assets[map[characterExpressionFallback]];
-      if (bytes != null && bytes.isNotEmpty) sprite = MemoryImage(bytes);
+      if (bytes != null && bytes.isNotEmpty) {
+        final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+        final targetWidth = (MediaQuery.sizeOf(context).width * dpr)
+            .round()
+            .clamp(360, 1440);
+        sprite = ResizeImage.resizeIfNeeded(
+          targetWidth,
+          null,
+          MemoryImage(bytes),
+        );
+      }
     }
     return widget.builder(context, sprite);
   }

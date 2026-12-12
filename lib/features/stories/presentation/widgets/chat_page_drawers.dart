@@ -1,5 +1,6 @@
 // 装配聊天页左右抽屉：会话历史列表、当前会话设置入口与导入导出动作。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/stories/domain/models/chat_group.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_bookmarks_view_model.dart';
@@ -42,6 +43,7 @@ class ChatPageHistoryDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final history = this.history;
     final model = this.model;
     return ChatHistoryDrawer(
@@ -67,10 +69,10 @@ class ChatPageHistoryDrawer extends StatelessWidget {
             ),
       isPinned: history?.isPinned,
       emptyMessage: history?.query.trim().isNotEmpty == true
-          ? '没有匹配的对话'
+          ? s.text('没有匹配的对话', 'No matching conversations')
           : history?.archivedView == true
-          ? '没有已归档的对话'
-          : '还没有对话',
+          ? s.text('没有已归档的对话', 'No archived conversations')
+          : s.text('还没有对话', 'No conversations yet'),
       selectedSessionId: model?.sessionId,
       loading: model?.loading ?? false,
       loadFailed: model?.loadFailed ?? false,
@@ -197,6 +199,7 @@ class ChatPageSessionDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final model = this.model;
     final session = model?.currentSession;
     final bookmarks = this.bookmarks;
@@ -209,7 +212,8 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenCharacterOverrides: onOpenCharacterOverrides,
       onOpenSessionNote: onOpenSessionNote,
       onOpenStoryScript: onOpenStoryScript,
-      storyScriptSummary: model?.storyScript.summaryLabel ?? '未启用',
+      storyScriptSummary:
+          model?.storyScript.summaryLabel ?? s.text('未启用', 'Off'),
       onOpenSessionMemory: onOpenSessionMemory,
       onOpenVisualStudio: onOpenVisualStudio,
       autoGenerateImages: autoGenerateImages,
@@ -223,18 +227,27 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenPersona: onOpenPersona,
       onOpenGroup: onOpenGroup,
       groupSummary: session?.group == null
-          ? '添加群聊成员'
-          : '${session!.group!.members.length} 人 · '
-                '${switch (session.group!.turnMode) {
-                  ChatGroupTurnMode.roundRobin => '轮转',
-                  ChatGroupTurnMode.modelPicks => '模型选人',
-                  ChatGroupTurnMode.manual => '手动',
-                }}',
-      personaLabel: model?.persona?.name ?? '未设置人设',
+          ? s.text('添加群聊成员', 'Add group members')
+          : s.text(
+              '${session!.group!.members.length} 人 · '
+                  '${switch (session.group!.turnMode) {
+                    ChatGroupTurnMode.roundRobin => '轮转',
+                    ChatGroupTurnMode.modelPicks => '模型选人',
+                    ChatGroupTurnMode.manual => '手动',
+                  }}',
+              '${session.group!.members.length} members · '
+                  '${switch (session.group!.turnMode) {
+                    ChatGroupTurnMode.roundRobin => 'Round robin',
+                    ChatGroupTurnMode.modelPicks => 'Model picks',
+                    ChatGroupTurnMode.manual => 'Manual',
+                  }}',
+            ),
+      personaLabel: model?.persona?.name ?? s.text('未设置人设', 'No persona'),
       followsDefaultPersona:
           session?.personaId == null ||
           model?.persona?.id != session?.personaId,
-      modelLabel: modelChoices?.label(session?.modelTarget) ?? '模型',
+      modelLabel:
+          modelChoices?.label(session?.modelTarget) ?? s.text('模型', 'Model'),
       followsGlobalModel: session?.modelTarget == null,
       hasSession: hasSession,
       canChangeModel: canChangeModel,
@@ -253,9 +266,10 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenRules: onOpenRules,
       presetSummary: switch (session?.resources.presetMode) {
         ChatPresetMode.selected =>
-          presetNames[session?.resources.presetId] ?? '已指定',
-        ChatPresetMode.none => '已关闭',
-        ChatPresetMode.inherit => '沿用全局',
+          presetNames[session?.resources.presetId] ??
+              s.text('已指定', 'Selected'),
+        ChatPresetMode.none => s.text('已关闭', 'Off'),
+        ChatPresetMode.inherit => s.text('沿用全局', 'Global'),
         null => null,
       },
       worldbookSummary: () {
@@ -264,27 +278,38 @@ class ChatPageSessionDrawer extends StatelessWidget {
         final count =
             resources.worldbookIds.length +
             (resources.characterWorldbookId != null ? 1 : 0);
-        return count > 0 ? '$count 本' : '未启用';
+        return count > 0
+            ? s.text('$count 本', '$count active')
+            : s.text('未启用', 'Off');
       }(),
       regexSummary: () {
         final resources = session?.resources;
         if (resources == null) return null;
         return resources.regexRuleIds.isNotEmpty
-            ? '${resources.regexRuleIds.length} 条'
-            : '未启用';
+            ? s.text(
+                '${resources.regexRuleIds.length} 条',
+                '${resources.regexRuleIds.length} active',
+              )
+            : s.text('未启用', 'Off');
       }(),
       quickPhraseSummary: () {
         final resources = session?.resources;
         if (resources == null) return null;
         return resources.quickPhraseIds.isNotEmpty
-            ? '${resources.quickPhraseIds.length} 条'
-            : '未启用';
+            ? s.text(
+                '${resources.quickPhraseIds.length} 条',
+                '${resources.quickPhraseIds.length} active',
+              )
+            : s.text('未启用', 'Off');
       }(),
       bookmarkSummary: bookmarks == null
           ? null
           : (bookmarks.bookmarks.isNotEmpty
-                ? '${bookmarks.bookmarks.length} 条'
-                : '暂无'),
+                ? s.text(
+                    '${bookmarks.bookmarks.length} 条',
+                    '${bookmarks.bookmarks.length}',
+                  )
+                : s.text('暂无', 'None')),
       transferActions: transfer == null && (model == null || session == null)
           ? null
           : ChatTransferActions(

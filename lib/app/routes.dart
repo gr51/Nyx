@@ -54,6 +54,7 @@ import 'package:nyx/features/image_generation/data/repositories/local_image_gene
 import 'package:nyx/features/image_generation/domain/repositories/image_generation_repository.dart';
 import 'package:nyx/features/image_generation/presentation/pages/image_generation_settings_page.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
+import 'package:nyx/features/speech_input/presentation/pages/offline_speech_settings_page.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/storage_stats/presentation/pages/storage_management_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
@@ -74,6 +75,7 @@ abstract final class NyxRoutes {
   static const trash = '/settings/trash';
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
+  static const offlineSpeech = '/settings/offline-speech';
   static const characters = '/characters';
   static const studio = '/studio';
   static const memory = '/memory';
@@ -189,6 +191,8 @@ abstract final class NyxRoutes {
           onOpenUsageStats: usageStatsRepository == null
               ? null
               : () => Navigator.of(context).pushNamed(usageStats),
+          onOpenOfflineSpeech: () =>
+              Navigator.of(context).pushNamed(offlineSpeech),
           onOpenOnboarding: onOpenOnboarding,
           sendKey: appearance.sendKey,
           onSendKeyChanged: appearance.setSendKey,
@@ -225,6 +229,7 @@ abstract final class NyxRoutes {
       if (usageStatsRepository != null)
         usageStats: (context) =>
             UsageStatsPage(repository: usageStatsRepository),
+      offlineSpeech: (context) => const OfflineSpeechSettingsPage(),
       if (memoryRepository != null)
         memory: (context) => MemorySettingsPage(
           repository: memoryRepository,
@@ -318,7 +323,13 @@ abstract final class NyxRoutes {
           onBackgroundChanged: appearance.setBackground,
           onDimChanged: appearance.setBackgroundDim,
           onBlurChanged: appearance.setBackgroundBlur,
-          error: appearance.failure.value == null ? null : '外观设置未能保存，请重试',
+          error: appearance.failure.value == null
+              ? null
+              : NyxStrings.tr(
+                  context,
+                  '外观设置未能保存，请重试',
+                  'Could not save appearance settings. Please try again.',
+                ),
           onRetry: appearance.retrySave,
         ),
       ),
@@ -330,7 +341,13 @@ abstract final class NyxRoutes {
           onLineHeightChanged: appearance.setLineHeight,
           onReadingFontChanged: appearance.setReadingFont,
           onResetLineHeight: appearance.resetLineHeight,
-          error: appearance.failure.value == null ? null : '外观设置未能保存，请重试',
+          error: appearance.failure.value == null
+              ? null
+              : NyxStrings.tr(
+                  context,
+                  '外观设置未能保存，请重试',
+                  'Could not save appearance settings. Please try again.',
+                ),
           onRetry: appearance.retrySave,
         ),
       ),

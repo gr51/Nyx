@@ -130,6 +130,7 @@ abstract final class ModelConfigurationMapper {
             if (p.modelStreaming.isNotEmpty) 'modelStreaming': p.modelStreaming,
             if (p.requestTimeoutSeconds != null)
               'requestTimeoutSeconds': p.requestTimeoutSeconds,
+            if (p.maxRetries > 0) 'maxRetries': p.maxRetries,
           },
       ],
       'groups': [
@@ -174,6 +175,10 @@ abstract final class ModelConfigurationMapper {
         version >= 5 &&
         value is Map<String, dynamic> &&
         value.containsKey('modelStreaming');
+    final hasMaxRetries =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('maxRetries');
     final map = ModelReferenceMapper.object(value, {
       'id',
       'name',
@@ -189,10 +194,13 @@ abstract final class ModelConfigurationMapper {
       if (hasStreaming) 'streaming',
       if (hasModelStreaming) 'modelStreaming',
       if (hasTimeout) 'requestTimeoutSeconds',
+      if (hasMaxRetries) 'maxRetries',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
     final timeout = hasTimeout ? map['requestTimeoutSeconds'] : null;
     if (timeout != null && timeout is! int) throw const FormatException();
+    final maxRetries = hasMaxRetries ? map['maxRetries'] : 0;
+    if (maxRetries is! int) throw const FormatException();
     final streaming = hasStreaming ? map['streaming'] : true;
     if (streaming is! bool) throw const FormatException();
     if (ids.any((v) => v is! String)) throw const FormatException();
@@ -229,6 +237,7 @@ abstract final class ModelConfigurationMapper {
           ? _readModelStreaming(map['modelStreaming'])
           : const {},
       requestTimeoutSeconds: timeout as int?,
+      maxRetries: maxRetries,
     );
   }
 

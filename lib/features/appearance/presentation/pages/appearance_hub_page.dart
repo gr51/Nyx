@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../widgets/appearance_controls.dart';
@@ -35,20 +36,51 @@ class AppearanceHubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final modules = [
-      (Icons.wallpaper_rounded, '画布与背景', '背景图、暗化与模糊', onOpenCanvas),
+      (
+        Icons.wallpaper_rounded,
+        s.text('画布与背景', 'Canvas & Background'),
+        s.text('背景图、暗化与模糊', 'Wallpaper, dim & blur'),
+        onOpenCanvas,
+      ),
       if (onOpenLocalAssets case final open?)
-        (Icons.photo_library_outlined, '本地背景图库', '导入与管理背景图片', open),
-      (Icons.forum_outlined, '气泡与排版', '阅读模式、气泡与输入区', onOpenBubbleLayout),
-      (Icons.text_fields_rounded, '字体与高亮', '正文字号、行高与配色', onOpenTypography),
-      (Icons.brush_outlined, '自定义气泡样式', '实时预览与默认样式', onOpenCustomStyle),
+        (
+          Icons.photo_library_outlined,
+          s.text('本地背景图库', 'Local Backgrounds'),
+          s.text('导入与管理背景图片', 'Import & manage images'),
+          open,
+        ),
+      (
+        Icons.forum_outlined,
+        s.text('气泡与排版', 'Bubbles & Layout'),
+        s.text('阅读模式、气泡与输入区', 'Reading mode, bubbles & composer'),
+        onOpenBubbleLayout,
+      ),
+      (
+        Icons.text_fields_rounded,
+        s.text('字体与高亮', 'Typography & Colors'),
+        s.text('正文字号、行高与配色', 'Font size, line height & colors'),
+        onOpenTypography,
+      ),
+      (
+        Icons.brush_outlined,
+        s.text('自定义气泡样式', 'Custom Bubble Style'),
+        s.text('实时预览与默认样式', 'Live preview & defaults'),
+        onOpenCustomStyle,
+      ),
       if (onOpenTokenExchange != null)
-        (Icons.import_export_rounded, '外观备份', '导入与导出外观配置', onOpenTokenExchange!),
+        (
+          Icons.import_export_rounded,
+          s.text('外观备份', 'Theme Backup'),
+          s.text('导入与导出外观配置', 'Import & export theme settings'),
+          onOpenTokenExchange!,
+        ),
     ];
     return NyxPageScaffold(
-      title: '外观',
+      title: s.settingsAppearance,
       body: AppearancePageBody(
         children: [
           const AppearancePreview(),
@@ -57,22 +89,22 @@ class AppearanceHubPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
               children: [
-                const AppearanceSectionHeading('明暗模式'),
+                AppearanceSectionHeading(s.settingsThemeMode),
                 NyxSegmentedControl<ThemeMode>(
-                  segments: const [
+                  segments: [
                     NyxSegment(
                       value: ThemeMode.system,
-                      label: '跟随系统',
+                      label: s.settingsThemeSystem,
                       icon: Icons.brightness_auto_outlined,
                     ),
                     NyxSegment(
                       value: ThemeMode.light,
-                      label: '浅色',
+                      label: s.settingsThemeLight,
                       icon: Icons.light_mode_outlined,
                     ),
                     NyxSegment(
                       value: ThemeMode.dark,
-                      label: '深色',
+                      label: s.settingsThemeDark,
                       icon: Icons.dark_mode_outlined,
                     ),
                   ],
@@ -88,7 +120,7 @@ class AppearanceHubPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 10,
             children: [
-              const AppearanceSectionHeading('自定义'),
+              AppearanceSectionHeading(s.text('自定义', 'Customize')),
               LayoutBuilder(
                 builder: (context, constraints) {
                   const gap = 10.0;

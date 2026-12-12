@@ -1,5 +1,6 @@
 // 为新会话显式选择默认插件，依赖一并勾选且不静默截断授权数量。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 
@@ -54,7 +55,11 @@ class _ChatDefaultPluginPickerState extends State<ChatDefaultPluginPicker> {
       next.addAll(_withDependencies(id));
       if (next.length > ChatPluginGrant.maxPerSession) {
         setState(() {
-          _error = '含依赖最多选择 ${ChatPluginGrant.maxPerSession} 个插件';
+          _error = NyxStrings.tr(
+            context,
+            '含依赖最多选择 ${ChatPluginGrant.maxPerSession} 个插件',
+            'Select up to ${ChatPluginGrant.maxPerSession} plugins (including dependencies)',
+          );
         });
         return;
       }
@@ -72,15 +77,21 @@ class _ChatDefaultPluginPickerState extends State<ChatDefaultPluginPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     return AlertDialog(
-      title: const Text('选择本次会话插件'),
+      title: Text(s.text('选择本次会话插件', 'Select session plugins')),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('已选 ${_selected.length} / ${ChatPluginGrant.maxPerSession}（含依赖）'),
+            Text(
+              s.text(
+                '已选 ${_selected.length} / ${ChatPluginGrant.maxPerSession}（含依赖）',
+                'Selected ${_selected.length} / ${ChatPluginGrant.maxPerSession} (with dependencies)',
+              ),
+            ),
             if (_error case final error?) ...[
               const SizedBox(height: 8),
               Text(
@@ -101,10 +112,16 @@ class _ChatDefaultPluginPickerState extends State<ChatDefaultPluginPicker> {
                         title: Text(item.manifest.name),
                         subtitle: Text(
                           !_available.contains(item.manifest.id)
-                              ? '依赖缺失或存在循环，无法启用'
+                              ? s.text(
+                                  '依赖缺失或存在循环，无法启用',
+                                  'Missing or circular dependencies',
+                                )
                               : _dependencies[item.manifest.id]!.isEmpty
                               ? item.manifest.version
-                              : '同时启用：${_withDependencies(item.manifest.id).where((id) => id != item.manifest.id).map((id) => _byId[id]?.manifest.name ?? id).join('、')}',
+                              : s.text(
+                                  '同时启用：${_withDependencies(item.manifest.id).where((id) => id != item.manifest.id).map((id) => _byId[id]?.manifest.name ?? id).join('、')}',
+                                  'Also enables: ${_withDependencies(item.manifest.id).where((id) => id != item.manifest.id).map((id) => _byId[id]?.manifest.name ?? id).join(', ')}',
+                                ),
                         ),
                         value: _selected.contains(item.manifest.id),
                         onChanged: _available.contains(item.manifest.id)
@@ -121,7 +138,7 @@ class _ChatDefaultPluginPickerState extends State<ChatDefaultPluginPicker> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
         FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop([
@@ -129,7 +146,7 @@ class _ChatDefaultPluginPickerState extends State<ChatDefaultPluginPicker> {
               if (_selected.contains(item.manifest.id))
                 ChatPluginAuthorization.grantFor(item),
           ]),
-          child: const Text('继续'),
+          child: Text(s.text('继续', 'Continue')),
         ),
       ],
     );

@@ -1,6 +1,7 @@
 // 提供模型、路由与供应商管理入口，以工坊主卡展示当前模型连接状态；窄屏大字号时将管理动作移到状态下方。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 /// Navigation to model management with the current model as hero card.
@@ -20,15 +21,16 @@ class StudioModelSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final needsSetup = configured == false;
     final isReady = configured == true && (modelLabel?.isNotEmpty ?? false);
     final statusText = needsSetup
-        ? '未配置模型连接'
+        ? s.text('未配置模型连接', 'No model connection configured')
         : isReady
         ? modelLabel!
-        : '点击管理模型与路由';
+        : s.text('点击管理模型与路由', 'Tap to manage models and routing');
     final isDark = theme.brightness == Brightness.dark;
     final action = Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
@@ -47,7 +49,9 @@ class StudioModelSummary extends StatelessWidget {
         spacing: 2,
         children: [
           Text(
-            needsSetup ? '去配置' : '管理',
+            needsSetup
+                ? s.text('去配置', 'Set up')
+                : s.text('管理', 'Manage'),
             style: theme.textTheme.labelSmall?.copyWith(
               color: needsSetup ? nyx.accentText : nyx.text,
               fontWeight: FontWeight.w600,
@@ -130,7 +134,7 @@ class StudioModelSummary extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text(
-                                  '模型配置',
+                                  s.text('模型配置', 'Model Setup'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleSmall?.copyWith(

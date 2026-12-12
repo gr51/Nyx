@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -96,7 +97,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     if (saving || !validateAndReveal(context, _form.currentState!)) return;
     final draft = _draft;
     if (checkWorldbook(draft) == WorldbookProblem.tooLarge) {
-      return failSave('词条正文总长度超出限制。');
+      final s = NyxStrings.of(context);
+      return failSave(s.text('词条正文总长度超出限制。', 'Total entry content length exceeds limit.'));
     }
     await save(() => widget.onSave(draft));
   }
@@ -140,7 +142,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     }
     final entry = _model.newEntry();
     if (entry == null) {
-      _report('无法添加词条，请重试。');
+      final s = NyxStrings.of(context);
+      _report(s.text('无法添加词条，请重试。', 'Unable to add entry, please retry.'));
       return;
     }
     final edit = await _open(entry, isNew: true);
@@ -176,6 +179,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
   Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final searchable = _model.searchable;
     final filtered = _model.shown
         .where(
@@ -197,7 +201,9 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
         : filtered.sublist(pageStart, math.min(totalCount, pageStart + _pageSize));
 
     return DraftPageScaffold(
-      title: widget.worldbook == null ? '新建世界书' : '编辑世界书',
+      title: widget.worldbook == null
+          ? s.text('新建世界书', 'New Worldbook')
+          : s.text('编辑世界书', 'Edit Worldbook'),
       changes: Listenable.merge([_name, _model]),
       hasChanges: () => _draft != _initial,
       busy: saving,
@@ -209,7 +215,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             key: const Key('worldbook-trial-open'),
             onPressed: saving ? null : _trial,
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: const Text('试算'),
+            label: Text(s.text('试算', 'Trial')),
             style: TextButton.styleFrom(
               minimumSize: const Size(0, 38),
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -233,16 +239,16 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const NyxFieldLabel('名称', required: true),
+                        NyxFieldLabel(s.text('名称', 'Name'), required: true),
                         TextFormField(
                           key: const Key('worldbook-name'),
                           controller: _name,
                           maxLength: ResourceCatalogLimits.name,
-                          decoration: const InputDecoration(
-                            hintText: '为这本世界书命名',
+                          decoration: InputDecoration(
+                            hintText: s.text('为这本世界书命名', 'Name this worldbook'),
                             counterText: '',
                           ),
-                          validator: checkResourceName,
+                          validator: (value) => checkResourceName(value, s),
                         ),
                       ],
                     ),
@@ -252,7 +258,10 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             ),
             SliverToBoxAdapter(
               child: FormSectionHeader(
-                '词条（$enabledCount/${_model.entries.length}）',
+                s.text(
+                  '词条（$enabledCount/${_model.entries.length}）',
+                  'Entries ($enabledCount/${_model.entries.length})',
+                ),
                 action: Flexible(
                   flex: 0,
                   child: Wrap(
@@ -275,7 +284,11 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                                 : Icons.unfold_less_rounded,
                             size: 16,
                           ),
-                          label: Text(_entriesCollapsed ? '展开全部' : '收起全部'),
+                          label: Text(
+                            _entriesCollapsed
+                                ? s.text('展开全部', 'Expand All')
+                                : s.text('收起全部', 'Collapse All'),
+                          ),
                         ),
                       if (!_model.selecting)
                         TextButton(
@@ -292,7 +305,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                             minimumSize: const Size(0, 36),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          child: const Text('多选'),
+                          child: Text(s.text('多选', 'Select')),
                         ),
                       TextButton.icon(
                         onPressed: _model.addProblem == null ? _add : null,
@@ -302,7 +315,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         icon: const Icon(Icons.add_rounded, size: 17),
-                        label: const Text('添加'),
+                        label: Text(s.text('添加', 'Add')),
                       ),
                     ],
                   ),
@@ -325,12 +338,15 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                         color: nyx.muted,
                       ),
                       title: Text(
-                        '已收起全部词条（共 ${_model.entries.length} 项，已启用 $enabledCount 项）',
+                        s.text(
+                          '已收起全部词条（共 ${_model.entries.length} 项，已启用 $enabledCount 项）',
+                          'All entries collapsed (${_model.entries.length} total, $enabledCount enabled)',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       trailing: Text(
-                        '展开',
+                        s.text('展开', 'Expand'),
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: nyx.accent,
                           fontWeight: FontWeight.w600,
@@ -348,15 +364,18 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                   children: [
                     NyxSegmentedControl<_WorldbookEntryFilter>(
                       compact: true,
-                      segments: const [
-                        NyxSegment(value: _WorldbookEntryFilter.all, label: '全部'),
+                      segments: [
+                        NyxSegment(
+                          value: _WorldbookEntryFilter.all,
+                          label: s.text('全部', 'All'),
+                        ),
                         NyxSegment(
                           value: _WorldbookEntryFilter.enabled,
-                          label: '已启用',
+                          label: s.text('已启用', 'Enabled'),
                         ),
                         NyxSegment(
                           value: _WorldbookEntryFilter.constant,
-                          label: '常驻',
+                          label: s.text('常驻', 'Constant'),
                         ),
                       ],
                       selected: _filter,
@@ -379,7 +398,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                         if (_page != 0) setState(() => _page = 0);
                         _model.search(value);
                       },
-                      hintText: '搜索名称、关键词或正文',
+                      hintText: s.text('搜索名称、关键词或正文', 'Search name, keywords, or content'),
                     ),
                   ],
                 ),
@@ -402,8 +421,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                 ),
               if (pageItems.isEmpty)
                 _model.entries.isEmpty
-                    ? _note('还没有词条')
-                    : _note('没有匹配的词条')
+                    ? _note(s.text('还没有词条', 'No entries yet'))
+                    : _note(s.text('没有匹配的词条', 'No matching entries'))
               else ...[
                 SliverList.builder(
                   itemCount: pageItems.length,
@@ -477,12 +496,13 @@ class _WorldbookEntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final radius = BorderRadius.vertical(
       top: isFirst ? const Radius.circular(14) : Radius.zero,
       bottom: isLast ? const Radius.circular(14) : Radius.zero,
     );
-    final title = worldbookEntryTitle(entry);
-    final summary = worldbookEntrySummary(entry);
+    final title = worldbookEntryTitle(entry, s);
+    final summary = worldbookEntrySummary(entry, s);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -520,7 +540,7 @@ class _WorldbookEntryRow extends StatelessWidget {
                     Checkbox(
                       value: selected,
                       onChanged: (_) => onToggleSelected(),
-                      semanticLabel: '选择$title',
+                      semanticLabel: s.text('选择$title', 'Select $title'),
                     ),
                   Expanded(
                     child: AnimatedOpacity(
@@ -569,7 +589,7 @@ class _WorldbookEntryRow extends StatelessWidget {
                   ),
                   if (!selecting)
                     IconButton(
-                      tooltip: '复制',
+                      tooltip: s.text('复制', 'Duplicate'),
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints.tightFor(
                         width: 34,
@@ -588,7 +608,7 @@ class _WorldbookEntryRow extends StatelessWidget {
                     Transform.scale(
                       scale: 0.84,
                       child: Semantics(
-                        label: '启用$title',
+                        label: s.text('启用$title', 'Enable $title'),
                         child: Switch(
                           value: entry.enabled,
                           onChanged: onToggleEnabled,

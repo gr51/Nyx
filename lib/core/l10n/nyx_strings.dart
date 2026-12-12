@@ -40,6 +40,13 @@ abstract class NyxStrings {
 
   bool get isEnglish;
 
+  /// 内联双语文案助手：在英文环境下返回 [en]，中文环境下返回 [zh]。
+  String text(String zh, String en) => isEnglish ? en : zh;
+
+  /// 根据当前 [BuildContext] 的语言环境返回中文或英文文案。
+  static String tr(BuildContext context, String zh, String en) =>
+      of(context).isEnglish ? en : zh;
+
   // 通用
   String get cancel;
   String get confirm;
@@ -83,9 +90,37 @@ abstract class NyxStrings {
   String get settingsTrash;
   String get settingsStorage;
   String get settingsUsageStats;
+  String get settingsOfflineSpeech;
+  String get settingsOfflineSpeechSubtitle;
   String get settingsKernelDiagnosis;
   String get settingsOnboarding;
   String get settingsSaveFailed;
+
+  // 离线语音输入
+  String get speechInputTooltip;
+  String get speechInputStopTooltip;
+  String get speechInputUnavailableTooltip;
+  String get speechInputPermissionTooltip;
+  String get speechFailurePermissionDenied;
+  String get speechFailureUnavailable;
+  String get speechFailureModelMissing;
+  String get speechFailureNetwork;
+  String get speechFailureBusy;
+  String get speechFailureNoSpeech;
+  String get speechFailureFailed;
+  String get offlineSpeechIntro;
+  String get offlineSpeechActiveBadge;
+  String get offlineSpeechDownloadAndEnable;
+  String get offlineSpeechEnable;
+  String get offlineSpeechUseSystem;
+  String get offlineSpeechDownloadFailed;
+  String offlineSpeechDownloading(String received, String total);
+  String get offlineSpeechZipformerName;
+  String get offlineSpeechZipformerSubtitle;
+  String get offlineSpeechZipformerDesc;
+  String get offlineSpeechSenseVoiceName;
+  String get offlineSpeechSenseVoiceSubtitle;
+  String get offlineSpeechSenseVoiceDesc;
 
   // 对话页
   String get chatComposerHint;
@@ -207,11 +242,69 @@ final class _NyxStringsZh extends NyxStrings {
   @override
   String get settingsUsageStats => '用量统计';
   @override
+  String get settingsOfflineSpeech => '离线语音输入';
+  @override
+  String get settingsOfflineSpeechSubtitle => '按需下载本地语音识别包';
+  @override
   String get settingsKernelDiagnosis => '内核诊断';
   @override
   String get settingsOnboarding => '重新查看引导';
   @override
   String get settingsSaveFailed => '设置未能写入本机';
+
+  @override
+  String get speechInputTooltip => '语音输入';
+  @override
+  String get speechInputStopTooltip => '停止语音输入';
+  @override
+  String get speechInputUnavailableTooltip => '语音输入（设备不支持）';
+  @override
+  String get speechInputPermissionTooltip => '语音输入（需要麦克风权限）';
+  @override
+  String get speechFailurePermissionDenied => '未获得麦克风权限，请在系统设置中允许后重试';
+  @override
+  String get speechFailureUnavailable => '此设备没有可用的系统语音识别服务';
+  @override
+  String get speechFailureModelMissing =>
+      '当前设备无系统语音服务，请在「设置 › 离线语音输入」中下载语音包';
+  @override
+  String get speechFailureNetwork => '语音识别需要网络，请检查网络后重试';
+  @override
+  String get speechFailureBusy => '语音识别正被占用，请稍后重试';
+  @override
+  String get speechFailureNoSpeech => '没有识别到语音';
+  @override
+  String get speechFailureFailed => '语音识别失败，请重试';
+  @override
+  String get offlineSpeechIntro =>
+      '部分手机未内置系统语音识别服务。下载任意离线语音包后，聊天输入框的麦克风按钮将直接在本地识别语音，无需联网或谷歌服务；未启用离线包时默认使用系统语音服务。';
+  @override
+  String get offlineSpeechActiveBadge => '当前使用';
+  @override
+  String get offlineSpeechDownloadAndEnable => '下载并启用';
+  @override
+  String get offlineSpeechEnable => '启用';
+  @override
+  String get offlineSpeechUseSystem => '切回系统语音识别';
+  @override
+  String get offlineSpeechDownloadFailed => '下载失败，请检查网络后重试';
+  @override
+  String offlineSpeechDownloading(String received, String total) =>
+      '正在下载 $received / $total';
+  @override
+  String get offlineSpeechZipformerName => '中文轻量流式包';
+  @override
+  String get offlineSpeechZipformerSubtitle => '约 25 MB · 实时上屏';
+  @override
+  String get offlineSpeechZipformerDesc =>
+      '基于 Zipformer 14M，边说边出字，下载快、内存占用低，适合日常中文语音输入。';
+  @override
+  String get offlineSpeechSenseVoiceName => '多语种高精度包';
+  @override
+  String get offlineSpeechSenseVoiceSubtitle => '约 228 MB · 自动标点';
+  @override
+  String get offlineSpeechSenseVoiceDesc =>
+      '基于 SenseVoice Small，支持中/英/日/韩/粤语自动识别与标点恢复，说完后整句出字。';
 
   @override
   String get chatComposerHint => '输入对话或 *动作*...';
@@ -358,11 +451,77 @@ final class _NyxStringsEn extends NyxStrings {
   @override
   String get settingsUsageStats => 'Usage Stats';
   @override
+  String get settingsOfflineSpeech => 'Offline Voice Input';
+  @override
+  String get settingsOfflineSpeechSubtitle =>
+      'Download optional on-device speech packs';
+  @override
   String get settingsKernelDiagnosis => 'Kernel Diagnostics';
   @override
   String get settingsOnboarding => 'Replay Onboarding';
   @override
   String get settingsSaveFailed => 'Failed to save settings locally';
+
+  @override
+  String get speechInputTooltip => 'Voice input';
+  @override
+  String get speechInputStopTooltip => 'Stop voice input';
+  @override
+  String get speechInputUnavailableTooltip => 'Voice input (unavailable)';
+  @override
+  String get speechInputPermissionTooltip =>
+      'Voice input (microphone permission required)';
+  @override
+  String get speechFailurePermissionDenied =>
+      'Microphone permission denied. Please allow it in system settings and try again.';
+  @override
+  String get speechFailureUnavailable =>
+      'No system speech recognition service is available on this device.';
+  @override
+  String get speechFailureModelMissing =>
+      'No system speech service found. Download a voice pack in Settings › Offline Voice Input.';
+  @override
+  String get speechFailureNetwork =>
+      'Speech recognition requires a network connection. Please check and try again.';
+  @override
+  String get speechFailureBusy =>
+      'Speech recognition is busy. Please try again later.';
+  @override
+  String get speechFailureNoSpeech => 'No speech detected.';
+  @override
+  String get speechFailureFailed =>
+      'Speech recognition failed. Please try again.';
+  @override
+  String get offlineSpeechIntro =>
+      'Some devices do not include a built-in system speech recognition service. After downloading an offline voice pack, the microphone button transcribes locally without internet or Google services. When disabled, Nyx uses the system speech service.';
+  @override
+  String get offlineSpeechActiveBadge => 'Active';
+  @override
+  String get offlineSpeechDownloadAndEnable => 'Download & Enable';
+  @override
+  String get offlineSpeechEnable => 'Enable';
+  @override
+  String get offlineSpeechUseSystem => 'Switch back to system speech';
+  @override
+  String get offlineSpeechDownloadFailed =>
+      'Download failed. Please check your network and try again.';
+  @override
+  String offlineSpeechDownloading(String received, String total) =>
+      'Downloading $received / $total';
+  @override
+  String get offlineSpeechZipformerName => 'Chinese Lightweight Streaming';
+  @override
+  String get offlineSpeechZipformerSubtitle => '~25 MB · Real-time';
+  @override
+  String get offlineSpeechZipformerDesc =>
+      'Powered by Zipformer 14M. Streams Chinese text as you speak with a small download and low memory footprint.';
+  @override
+  String get offlineSpeechSenseVoiceName => 'Multilingual High-Accuracy';
+  @override
+  String get offlineSpeechSenseVoiceSubtitle => '~228 MB · Auto punctuation';
+  @override
+  String get offlineSpeechSenseVoiceDesc =>
+      'Powered by SenseVoice Small. Auto-detects Chinese, English, Japanese, Korean, and Cantonese with punctuation.';
 
   @override
   String get chatComposerHint => 'Type dialogue or *action*...';

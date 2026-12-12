@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
@@ -54,9 +55,10 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final report = _model.report;
     return NyxPageScaffold(
-      title: '用量统计',
+      title: s.settingsUsageStats,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
         children: [
@@ -67,7 +69,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
               for (final window in UsageWindow.values)
                 NyxSegment<UsageWindow>(
                   value: window,
-                  label: usageWindowLabel(window),
+                  label: usageWindowLabel(window, strings: s),
                 ),
             ],
             selected: _model.window,
@@ -86,7 +88,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                     ...UsagePurpose.values,
                   ])
                     NyxOptionChip(
-                      label: usagePurposeLabel(purpose),
+                      label: usagePurposeLabel(purpose, strings: s),
                       selected: _model.purpose == purpose,
                       compact: true,
                       onTap: () => _model.selectPurpose(purpose),
@@ -117,9 +119,11 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
             )
           else if (_model.error != null)
             NyxNoticeBanner(
-              message: _model.error!,
+              message: _model.error == '读取失败，请重试'
+                  ? s.text('读取失败，请重试', 'Failed to load. Please retry')
+                  : _model.error!,
               actions: [
-                TextButton(onPressed: _model.load, child: const Text('重试')),
+                TextButton(onPressed: _model.load, child: Text(s.retry)),
               ],
             )
           else if (report != null)
@@ -130,6 +134,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
   }
 
   List<Widget> _reportBody(BuildContext context, UsageReport report) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final muted = theme.textTheme.bodySmall?.copyWith(color: nyx.muted);
@@ -151,21 +156,26 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
           Expanded(
             child: _StatBentoCard(
               icon: Icons.bolt_rounded,
-              title: '请求次数',
+              title: s.text('请求次数', 'Requests'),
               value: formatUsageCount(report.requestCount),
               detail: report.requestCount == 0
-                  ? '暂无请求'
-                  : '成功率 ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
+                  ? s.text('暂无请求', 'No requests')
+                  : s.text(
+                      '成功率 ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
+                      'Success ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
+                    ),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: _StatBentoCard(
               icon: Icons.data_usage_rounded,
-              title: 'Token 总量',
-              value: formatTokenAmount(report.total),
-              detail:
-                  '入 ${formatTokenAmount(report.input)} · 出 ${formatTokenAmount(report.output)}',
+              title: s.text('Token 总量', 'Total Tokens'),
+              value: formatTokenAmount(report.total, formatUsageCount, s),
+              detail: s.text(
+                '入 ${formatTokenAmount(report.input, formatUsageCount, s)} · 出 ${formatTokenAmount(report.output, formatUsageCount, s)}',
+                'In ${formatTokenAmount(report.input, formatUsageCount, s)} · Out ${formatTokenAmount(report.output, formatUsageCount, s)}',
+              ),
             ),
           ),
         ],
@@ -183,7 +193,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '输入 / 输出分布',
+                      s.text('输入 / 输出分布', 'Input / Output Split'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: nyx.muted,
                         fontWeight: FontWeight.w600,
@@ -230,13 +240,21 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                   children: [
                     _LegendItem(
                       color: nyx.accent.withValues(alpha: 0.35),
-                      label: '输入',
-                      value: formatTokenAmount(report.input),
+                      label: s.text('输入', 'Input'),
+                      value: formatTokenAmount(
+                        report.input,
+                        formatUsageCount,
+                        s,
+                      ),
                     ),
                     _LegendItem(
                       color: nyx.accent,
-                      label: '输出',
-                      value: formatTokenAmount(report.output),
+                      label: s.text('输出', 'Output'),
+                      value: formatTokenAmount(
+                        report.output,
+                        formatUsageCount,
+                        s,
+                      ),
                     ),
                   ],
                 ),
@@ -259,7 +277,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                   Semantics(
                     header: true,
                     child: Text(
-                      '每日 Token 趋势',
+                      s.text('每日 Token 趋势', 'Daily Token Trend'),
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
@@ -269,9 +287,12 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                     children: [
                       _DotLegend(
                         color: nyx.accent.withValues(alpha: 0.38),
-                        label: '输入',
+                        label: s.text('输入', 'Input'),
                       ),
-                      _DotLegend(color: nyx.accent, label: '输出'),
+                      _DotLegend(
+                        color: nyx.accent,
+                        label: s.text('输出', 'Output'),
+                      ),
                     ],
                   ),
                 ],
@@ -289,7 +310,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '当前时段暂无请求记录',
+                        s.text('当前时段暂无请求记录', 'No requests in this period'),
                         textAlign: TextAlign.center,
                         style: muted,
                       ),
@@ -304,12 +325,21 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
       ),
       if (missing > 0) ...[
         const SizedBox(height: 10),
-        Text('$missing 次请求的 Token 用量由服务端未上报', style: muted),
+        Text(
+          s.text(
+            '$missing 次请求的 Token 用量由服务端未上报',
+            '$missing requests had no token usage reported by the server',
+          ),
+          style: muted,
+        ),
       ],
       if (report.query.purpose != null && report.untaggedCount > 0) ...[
         const SizedBox(height: 4),
         Text(
-          '另有 ${report.untaggedCount} 次历史请求未区分用途，计入「全部用途」',
+          s.text(
+            '另有 ${report.untaggedCount} 次历史请求未区分用途，计入「全部用途」',
+            '${report.untaggedCount} earlier requests had no purpose tag and are counted under "All Uses"',
+          ),
           style: muted,
         ),
       ],

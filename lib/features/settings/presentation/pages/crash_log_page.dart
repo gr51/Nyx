@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/diagnostics/nyx_crash_log_store.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
@@ -40,7 +41,10 @@ class _CrashLogPageState extends State<CrashLogPage> {
     if (_log.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: _log));
     if (!mounted) return;
-    showNyxNotice(context, '已复制诊断日志');
+    showNyxNotice(
+      context,
+      NyxStrings.tr(context, '已复制诊断日志', 'Diagnostics log copied'),
+    );
   }
 
   Future<void> _export() async {
@@ -59,11 +63,17 @@ class _CrashLogPageState extends State<CrashLogPage> {
       );
       if (!mounted) return;
       if (result == LocalDocumentSaveResult.saved) {
-        showNyxNotice(context, '已导出诊断日志');
+        showNyxNotice(
+          context,
+          NyxStrings.tr(context, '已导出诊断日志', 'Diagnostics log exported'),
+        );
       }
     } catch (_) {
       if (!mounted) return;
-      showNyxNotice(context, '导出日志失败，请重试');
+      showNyxNotice(
+        context,
+        NyxStrings.tr(context, '导出日志失败，请重试', 'Failed to export log. Please try again'),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -71,19 +81,25 @@ class _CrashLogPageState extends State<CrashLogPage> {
 
   Future<void> _clear() async {
     if (_log.isEmpty || _busy) return;
+    final s = NyxStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('清空诊断日志'),
-        content: const Text('将删除本机保存的所有未捕获异常与崩溃记录。'),
+        title: Text(s.text('清空诊断日志', 'Clear Diagnostics Log')),
+        content: Text(
+          s.text(
+            '将删除本机保存的所有未捕获异常与崩溃记录。',
+            'This will delete all locally saved uncaught exception and crash records.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
+            child: Text(s.text('清空', 'Clear')),
           ),
         ],
       ),
@@ -100,26 +116,27 @@ class _CrashLogPageState extends State<CrashLogPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final hasLog = _log.isNotEmpty;
 
     return NyxPageScaffold(
-      title: '崩溃与诊断日志',
+      title: s.text('崩溃与诊断日志', 'Crash & Diagnostics Log'),
       actions: [
         if (hasLog) ...[
           IconButton(
-            tooltip: '复制日志',
+            tooltip: s.text('复制日志', 'Copy log'),
             onPressed: _busy ? null : _copy,
             icon: const Icon(Icons.copy_rounded),
           ),
           IconButton(
-            tooltip: '导出日志',
+            tooltip: s.text('导出日志', 'Export log'),
             onPressed: _busy ? null : _export,
             icon: const Icon(Icons.ios_share_rounded),
           ),
           IconButton(
-            tooltip: '清空日志',
+            tooltip: s.text('清空日志', 'Clear log'),
             onPressed: _busy ? null : _clear,
             icon: const Icon(Icons.delete_outline_rounded),
           ),
@@ -128,13 +145,16 @@ class _CrashLogPageState extends State<CrashLogPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : !hasLog
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(24),
+                padding: const EdgeInsets.all(24),
                 child: NyxEmptyStateCard(
                   icon: Icons.verified_user_outlined,
-                  title: '暂无异常记录',
-                  description: '未捕获的 Dart 与 Android 异常会自动脱敏并保存在此处，方便排查与导出。',
+                  title: s.text('暂无异常记录', 'No Exception Records'),
+                  description: s.text(
+                    '未捕获的 Dart 与 Android 异常会自动脱敏并保存在此处，方便排查与导出。',
+                    'Uncaught Dart and Android exceptions are automatically sanitized and saved here for troubleshooting and export.',
+                  ),
                 ),
               ),
             )

@@ -1,5 +1,6 @@
 // 列出供应商的自定义请求头并提供添加、编辑与删除入口，值始终遮蔽不回显。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/model_provider.dart';
@@ -19,6 +20,7 @@ class ModelRequestHeaders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final headers = viewModel.headers;
     final locked = viewModel.saving;
     return Column(
@@ -35,7 +37,7 @@ class ModelRequestHeaders extends StatelessWidget {
               spacing: 8,
               runSpacing: 2,
               children: [
-                Text('请求头', style: theme.textTheme.labelLarge),
+                Text(s.text('请求头', 'Headers'), style: theme.textTheme.labelLarge),
                 Text(
                   '${headers.length}/${ModelProvider.maxHeaders}',
                   style: theme.textTheme.labelMedium?.copyWith(
@@ -50,7 +52,7 @@ class ModelRequestHeaders extends StatelessWidget {
                   ? null
                   : () => _edit(context),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('添加请求头'),
+              label: Text(s.text('添加请求头', 'Add header')),
             ),
           ],
         ),
@@ -83,12 +85,15 @@ class ModelRequestHeaders extends StatelessWidget {
                           // which is how copied and imported providers arrive.
                           subtitle: entry.value.isEmpty
                               ? Text(
-                                  '未填写',
+                                  s.text('未填写', 'Not set'),
                                   style: TextStyle(
                                     color: theme.colorScheme.error,
                                   ),
                                 )
-                              : const Text('••••••••', semanticsLabel: '值已隐藏'),
+                              : Text(
+                                  '••••••••',
+                                  semanticsLabel: s.text('值已隐藏', 'Value hidden'),
+                                ),
                           onTap: locked
                               ? null
                               : () => _edit(context, entry.key),
@@ -96,7 +101,7 @@ class ModelRequestHeaders extends StatelessWidget {
                             key: ValueKey(
                               'provider-header-remove:${entry.key}',
                             ),
-                            tooltip: '删除请求头',
+                            tooltip: s.text('删除请求头', 'Remove header'),
                             onPressed: locked
                                 ? null
                                 : () => viewModel.removeHeader(entry.key),

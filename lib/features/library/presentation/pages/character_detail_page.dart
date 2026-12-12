@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
@@ -83,6 +84,7 @@ class _CharacterDetailPageState extends State<CharacterDetailPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _viewModel,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final card = _viewModel.card;
       final path = card.portraitPath;
       return NyxPageScaffold(
@@ -91,8 +93,8 @@ class _CharacterDetailPageState extends State<CharacterDetailPage> {
           if (widget.onEdit != null)
             IconButton(
               tooltip: card.source == TestCharacterSource.builtIn
-                  ? '创建${card.name}的副本'
-                  : '编辑${card.name}',
+                  ? s.text('创建${card.name}的副本', 'Duplicate ${card.name}')
+                  : s.text('编辑${card.name}', 'Edit ${card.name}'),
               onPressed: _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
@@ -152,6 +154,7 @@ class _CharacterDetailActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     const size = Size.fromHeight(48);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -168,14 +171,14 @@ class _CharacterDetailActions extends StatelessWidget {
                 child: OutlinedButton(
                   onPressed: onResume,
                   style: OutlinedButton.styleFrom(minimumSize: size),
-                  child: const Text('继续最近对话'),
+                  child: Text(s.text('继续最近对话', 'Resume Recent Chat')),
                 ),
               ),
             Expanded(
               child: FilledButton(
                 onPressed: onStart,
                 style: FilledButton.styleFrom(minimumSize: size),
-                child: const Text('开始新对话'),
+                child: Text(s.text('开始新对话', 'Start New Chat')),
               ),
             ),
           ],

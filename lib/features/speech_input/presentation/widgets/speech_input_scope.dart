@@ -1,7 +1,7 @@
 // 在应用根部持有唯一的语音输入控制器，向各输入框提供识别状态与开始、停止入口。
 import 'package:material_ui/material_ui.dart';
 
-import '../../data/services/system_speech_recognizer.dart';
+import '../../data/services/hybrid_speech_recognizer.dart';
 import '../../domain/services/speech_recognizer.dart';
 import '../view_models/speech_input_controller.dart';
 
@@ -9,7 +9,7 @@ import '../view_models/speech_input_controller.dart';
 class SpeechInputHost extends StatefulWidget {
   const SpeechInputHost({super.key, this.recognizer, required this.child});
 
-  /// 为空时使用系统识别服务。
+  /// 为空时优先使用已启用的离线语音包，否则回退到系统识别服务。
   final SpeechRecognizer? recognizer;
   final Widget child;
 
@@ -19,7 +19,7 @@ class SpeechInputHost extends StatefulWidget {
 
 class _SpeechInputHostState extends State<SpeechInputHost> {
   late final _controller = SpeechInputController(
-    widget.recognizer ?? SystemSpeechRecognizer(),
+    widget.recognizer ?? HybridSpeechRecognizer(),
   );
 
   @override

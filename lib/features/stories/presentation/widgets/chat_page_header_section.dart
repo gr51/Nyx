@@ -1,5 +1,6 @@
 // 组装聊天页顶栏的角色标题、群聊副标题与头像，并转发左右抽屉入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
@@ -19,7 +20,7 @@ class ChatPageHeaderSection extends StatelessWidget {
     required this.groupSpeakerName,
     required this.diagnosticCount,
     this.isGenerating = false,
-    this.generatingLabel = '正在回应',
+    this.generatingLabel,
     required this.onShowDiagnostics,
     required this.onOpenHistory,
     required this.onOpenSessionContext,
@@ -33,13 +34,14 @@ class ChatPageHeaderSection extends StatelessWidget {
   final String? groupSpeakerName;
   final int diagnosticCount;
   final bool isGenerating;
-  final String generatingLabel;
+  final String? generatingLabel;
   final VoidCallback onShowDiagnostics;
   final VoidCallback onOpenHistory;
   final VoidCallback onOpenSessionContext;
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final name = (character?.name ?? characterName)?.trim();
     final hasCharacter = name != null && name.isNotEmpty;
     final customTitle = sessionTitle?.trim();
@@ -50,15 +52,19 @@ class ChatPageHeaderSection extends StatelessWidget {
     return ChatHeader(
       diagnosticCount: diagnosticCount,
       isGenerating: isGenerating,
-      generatingLabel: generatingLabel,
+      generatingLabel: generatingLabel ?? s.text('正在回应', 'Responding'),
       onShowDiagnostics: onShowDiagnostics,
       title: effectiveTitle,
       subtitle: group != null
-          ? '群聊 · ${group!.members.length} 人 · '
-                '${groupSpeakerName ?? '待选择发言者'}'
+          ? s.text(
+              '群聊 · ${group!.members.length} 人 · '
+                  '${groupSpeakerName ?? '待选择发言者'}',
+              'Group · ${group!.members.length} · '
+                  '${groupSpeakerName ?? 'Select speaker'}',
+            )
           : hasCharacter
           ? null
-          : '未选择角色',
+          : s.text('未选择角色', 'No character selected'),
       portrait: !hasCharacter
           ? null
           : CharacterPortrait(

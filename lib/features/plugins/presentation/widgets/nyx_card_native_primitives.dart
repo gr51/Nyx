@@ -1,6 +1,7 @@
 // 将 NyxCard 声明式状态原语映射为宿主拥有的只读 Flutter 组件。
 import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 /// 仅消费宿主已投影的显示数据；不会解释卡片脚本或创建任意 Widget。
 final class NyxCardNativePrimitive extends StatelessWidget {
@@ -96,11 +97,12 @@ final class NyxCardNativeLeafPrimitive extends StatelessWidget {
         ),
       );
     }
+    final s = NyxStrings.of(context);
     final rawValue = metadata['value'];
     final display = metadata['displayText'];
     final value = display is String ? display : switch (rawValue) {
       String text => text,
-      bool flag => flag ? '是' : '否',
+      bool flag => flag ? s.text('是', 'Yes') : s.text('否', 'No'),
       num number when number.isFinite => '$number',
       _ => '—',
     };

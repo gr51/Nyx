@@ -1,5 +1,6 @@
 // 呈现待审阅的表格提取草稿，并列出批准前可检查的具体变更。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/table_batch.dart';
@@ -23,7 +24,9 @@ class TableReviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final name = model.tableFor(draft.tableId)?.schema.name ?? '表格';
+    final s = NyxStrings.of(context);
+    final name =
+        model.tableFor(draft.tableId)?.schema.name ?? s.text('表格', 'Table');
     final stale = model.isDraftStale(draft.id);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -33,8 +36,8 @@ class TableReviewCard extends StatelessWidget {
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
           stale
-              ? '${draft.operations.length} 项待复核'
-              : '${draft.operations.length} 项待审阅',
+              ? s.text('${draft.operations.length} 项待复核', '${draft.operations.length} items need re-check')
+              : s.text('${draft.operations.length} 项待审阅', '${draft.operations.length} items pending review'),
           style: stale ? TextStyle(color: theme.colorScheme.error) : null,
         ),
         trailing: const Icon(Icons.chevron_right),
@@ -81,7 +84,8 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _error = widget.model.actionError ?? '无法提交草稿';
+        _error = widget.model.actionError ??
+            NyxStrings.tr(context, '无法提交草稿', 'Unable to submit draft');
       });
       return;
     }
@@ -91,7 +95,8 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
     } else {
       setState(() {
         _submitting = false;
-        _error = widget.model.actionError ?? '无法提交草稿';
+        _error = widget.model.actionError ??
+            NyxStrings.tr(context, '无法提交草稿', 'Unable to submit draft');
       });
     }
   }
@@ -100,6 +105,7 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final model = widget.model;
       final draft = widget.draft;
       final source = draft.sourceMessageId;
@@ -109,9 +115,9 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
       final stale = sourceStale || revisionStale;
       final steps = _preview(draft, table, stale: stale);
       final error = sourceStale
-          ? '来源已变更，请丢弃草稿后重新提取。'
+          ? s.text('来源已变更，请丢弃草稿后重新提取。', 'Source changed. Discard draft and extract again.')
           : revisionStale
-          ? '表格已变更，请丢弃草稿后重新提取。'
+          ? s.text('表格已变更，请丢弃草稿后重新提取。', 'Table changed. Discard draft and extract again.')
           : _error;
       final maxDialogHeight = (MediaQuery.sizeOf(context).height * 0.55).clamp(
         180.0,
@@ -120,7 +126,12 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
       return PopScope(
         canPop: !_submitting,
         child: AlertDialog(
-          title: Text('审阅提取 · ${table?.schema.name ?? '表格'}'),
+          title: Text(
+            s.text(
+              '审阅提取 · ${table?.schema.name ?? '表格'}',
+              'Review Extraction · ${table?.schema.name ?? 'Table'}',
+            ),
+          ),
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 440,
@@ -141,7 +152,7 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
                               widget.onJumpToMessageId!(source);
                             },
                       icon: const Icon(Icons.link),
-                      label: const Text('来源消息'),
+                      label: Text(s.text('来源消息', 'Source Message')),
                     ),
                   if (error != null)
                     Padding(
@@ -169,7 +180,7 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
           actions: [
             TextButton(
               onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
+              child: Text(s.close),
             ),
             TextButton(
               onPressed: model.writing || _submitting
@@ -178,13 +189,13 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
                       model.discardDraft(draft.id);
                       Navigator.of(context).pop();
                     },
-              child: const Text('丢弃'),
+              child: Text(s.text('丢弃', 'Discard')),
             ),
             FilledButton(
               onPressed: model.writing || _submitting || stale
                   ? null
                   : _approve,
-              child: const Text('批准提交'),
+              child: Text(s.text('批准提交', 'Approve & Commit')),
             ),
           ],
         ),
@@ -249,13 +260,14 @@ class _DraftOperation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final op = step.operation;
     final previousCells = step.previous;
     final type = switch (op.kind) {
-      TableBatchOpKind.insertRow => '新增行',
-      TableBatchOpKind.updateCell => '修改单元格',
-      TableBatchOpKind.updateRow => '修改行',
-      TableBatchOpKind.deleteRow => '删除行',
+      TableBatchOpKind.insertRow => s.text('新增行', 'Insert Row'),
+      TableBatchOpKind.updateCell => s.text('修改单元格', 'Update Cell'),
+      TableBatchOpKind.updateRow => s.text('修改行', 'Update Row'),
+      TableBatchOpKind.deleteRow => s.text('删除行', 'Delete Row'),
     };
     final names = {
       for (final column in schema?.columns ?? const <TableColumn>[])
@@ -273,12 +285,12 @@ class _DraftOperation extends StatelessWidget {
             '${index + 1}. $type',
             style: Theme.of(context).textTheme.titleSmall,
           ),
-          if (op.rowId case final id?) Text('行 ID：$id'),
+          if (op.rowId case final id?) Text(s.text('行 ID：$id', 'Row ID: $id')),
           for (final entry in step.cells.entries)
             Text(
-              '${names[entry.key] ?? entry.key}：'
-              '${previousCells != null && update ? '${tableCellLabel(previousCells[entry.key])} → ' : ''}'
-              '${tableCellLabel(entry.value)}',
+              '${names[entry.key] ?? entry.key}${s.text('：', ': ')}'
+              '${previousCells != null && update ? '${tableCellLabel(previousCells[entry.key], s)} → ' : ''}'
+              '${tableCellLabel(entry.value, s)}',
             ),
         ],
       ),

@@ -1,5 +1,6 @@
 // 统一的内联状态与错误提示卡片，提供干净的卡片底色、细边框、语义图标徽章与紧凑操作区。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 enum NyxStatusTone { error, info, success }
@@ -12,7 +13,7 @@ class NyxStatusBanner extends StatelessWidget {
     this.icon,
     this.actions = const [],
     this.onDismiss,
-    this.dismissTooltip = '关闭提示',
+    this.dismissTooltip,
     this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 10),
     this.borderRadius = 14,
     this.liveRegion = true,
@@ -24,7 +25,7 @@ class NyxStatusBanner extends StatelessWidget {
   final IconData? icon;
   final List<Widget> actions;
   final VoidCallback? onDismiss;
-  final String dismissTooltip;
+  final String? dismissTooltip;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
   final bool liveRegion;
@@ -112,7 +113,8 @@ class NyxStatusBanner extends StatelessWidget {
                 if (onDismiss != null) ...[
                   const SizedBox(width: 4),
                   IconButton(
-                    tooltip: dismissTooltip,
+                    tooltip: dismissTooltip ??
+                        NyxStrings.tr(context, '关闭提示', 'Dismiss'),
                     onPressed: onDismiss,
                     constraints: const BoxConstraints(
                       minWidth: 40,

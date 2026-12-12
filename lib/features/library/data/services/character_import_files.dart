@@ -56,21 +56,25 @@ final class CharacterImportFiles {
       Object? importerFailure;
       final registry = NyxImporterRegistry.instance;
       await registry.applicationReady?.call();
-      debugPrint(
+      if (kDebugMode) {
+        debugPrint(
         'NyxImportTrace input=${file.bytes.length} importers=${registry.importers.map((item) => item.id).join(',')}',
       );
+      }
       final resolved = await registry.resolveWithLease(
         file.name,
         file.bytes,
         accepts: (result) => result.character != null,
         onError: (failure) {
-          debugPrint(
+          if (kDebugMode) {
+            debugPrint(
             'NyxImportTrace importer error=${failure.runtimeType} code=${failure is PlatformException ? failure.code : '-'}',
           );
+          }
           importerFailure ??= failure;
         },
       );
-      debugPrint('NyxImportTrace resolved=${resolved != null}');
+      if (kDebugMode) debugPrint('NyxImportTrace resolved=${resolved != null}');
       if (resolved == null) {
         if (importerFailure case final CharacterImportException failure) {
           throw failure;

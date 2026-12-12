@@ -1,6 +1,7 @@
 // 提供表格 JSON 与 CSV 的粘贴导入和可复制导出弹窗。
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/table_row.dart';
 import '../view_models/tables_view_model.dart';
@@ -66,18 +67,21 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
       _input.text = text;
       setState(() => _export = text);
     } on Object {
-      if (mounted) setState(() => _error = '无法导出表格');
+      if (mounted) {
+        setState(() => _error = NyxStrings.tr(context, '无法导出表格', 'Unable to export table'));
+      }
     }
   }
 
   Future<void> _save() async {
     if (_busy) return;
+    final s = NyxStrings.of(context);
     if (_input.text.trim().isEmpty) {
-      setState(() => _error = '请粘贴要导入的数据');
+      setState(() => _error = s.text('请粘贴要导入的数据', 'Please paste data to import'));
       return;
     }
     if (widget.csv && _createNew && _tableName.text.trim().isEmpty) {
-      setState(() => _error = '请输入新表名称');
+      setState(() => _error = s.text('请输入新表名称', 'Please enter a name for the new table'));
       return;
     }
     setState(() {
@@ -95,7 +99,8 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
     } else {
       setState(() {
         _busy = false;
-        _error = widget.model.actionError ?? '无法导入表格';
+        _error = widget.model.actionError ??
+            NyxStrings.tr(context, '无法导入表格', 'Unable to import table');
       });
     }
   }
@@ -107,7 +112,11 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
       await Clipboard.setData(ClipboardData(text: text));
       if (mounted) setState(() => _copied = true);
     } on Object {
-      if (mounted) setState(() => _error = '无法复制，请手动选择文本');
+      if (mounted) {
+        setState(
+          () => _error = NyxStrings.tr(context, '无法复制，请手动选择文本', 'Unable to copy, please select text manually'),
+        );
+      }
     }
   }
 
@@ -121,10 +130,13 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final border =
         theme.inputDecorationTheme.border ?? const OutlineInputBorder();
     final format = widget.csv ? 'CSV' : 'JSON';
-    final action = widget.importing ? '导入' : '导出';
+    final action = widget.importing
+        ? s.text('导入', 'Import')
+        : s.text('导出', 'Export');
     final text = _export;
     return PopScope(
       canPop: !_busy,
@@ -141,7 +153,7 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                 if (widget.csv && widget.table != null)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('新建表格'),
+                    title: Text(s.text('新建表格', 'Create New Table')),
                     value: _createNew,
                     onChanged: _busy
                         ? null
@@ -152,10 +164,13 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                   ),
                 Text(
                   !widget.csv
-                      ? '导入新表。同 ID 的现有表不会被覆盖。'
+                      ? s.text('导入新表。同 ID 的现有表不会被覆盖。', 'Imports new tables. Existing tables with the same ID will not be overwritten.')
                       : _createNew
-                      ? '按 CSV 表头新建文本列。导入时保留原始文本。'
-                      : '合并到「${widget.table!.schema.name}」。遇到唯一值冲突会取消整次导入。',
+                      ? s.text('按 CSV 表头新建文本列。导入时保留原始文本。', 'Creates text columns from CSV headers. Preserves raw text on import.')
+                      : s.text(
+                          '合并到「${widget.table!.schema.name}」。遇到唯一值冲突会取消整次导入。',
+                          'Merges into "${widget.table!.schema.name}". Unique constraint conflicts cancel the entire import.',
+                        ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -166,8 +181,8 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                     controller: _tableName,
                     enabled: !_busy,
                     maxLength: 160,
-                    decoration: const InputDecoration(
-                      labelText: '新表名称',
+                    decoration: InputDecoration(
+                      labelText: s.text('新表名称', 'New Table Name'),
                       counterText: '',
                     ),
                   ),
@@ -180,7 +195,7 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                   maxLines: 8,
                   decoration: InputDecoration(
                     border: border,
-                    hintText: '粘贴 $format',
+                    hintText: s.text('粘贴 $format', 'Paste $format'),
                   ),
                 ),
               ] else if (text != null)
@@ -209,17 +224,19 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
         actions: [
           TextButton(
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: Text(widget.importing ? '取消' : '关闭'),
+            child: Text(widget.importing ? s.cancel : s.close),
           ),
           if (widget.importing)
             FilledButton(
               onPressed: _busy ? null : _save,
-              child: const Text('导入'),
+              child: Text(s.importLabel),
             )
           else
             FilledButton(
               onPressed: text == null ? null : _copy,
-              child: Text(_copied ? '已复制' : '复制'),
+              child: Text(
+                _copied ? s.text('已复制', 'Copied') : s.text('复制', 'Copy'),
+              ),
             ),
         ],
       ),

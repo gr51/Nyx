@@ -1,6 +1,7 @@
 // 提供历史对话的搜索过滤、清晰清除入口及进行中/已归档视图分段切换。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
@@ -60,6 +61,7 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -72,7 +74,7 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
           controller: _controller,
           enabled: widget.enabled,
           compact: true,
-          hintText: '搜索标题或角色',
+          hintText: s.text('搜索标题或角色', 'Search title or character'),
           hasQuery: widget.query.isNotEmpty,
           onChanged: widget.onQueryChanged,
           onClear: _clear,
@@ -95,7 +97,7 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
                   child: _HistoryFilterTab(
                     key: const ValueKey('chat-history-active'),
                     icon: Icons.chat_bubble_outline_rounded,
-                    label: '对话',
+                    label: s.conversationsTitle,
                     selected: !widget.archivedView,
                     enabled: widget.enabled,
                     duration: duration,
@@ -107,7 +109,7 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
                   child: _HistoryFilterTab(
                     key: const ValueKey('chat-history-archived'),
                     icon: Icons.inventory_2_outlined,
-                    label: '已归档',
+                    label: s.archivedTitle,
                     selected: widget.archivedView,
                     enabled: widget.enabled,
                     duration: duration,
@@ -123,13 +125,19 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
           NyxStatusBanner(
             compact: true,
             message: widget.loadFailed
-                ? '无法读取置顶和归档设置。'
-                : '置顶或归档未保存，请重新读取后重试。',
+                ? s.text(
+                    '无法读取置顶和归档设置。',
+                    'Could not load pin and archive settings.',
+                  )
+                : s.text(
+                    '置顶或归档未保存，请重新读取后重试。',
+                    'Pin or archive was not saved. Reload and try again.',
+                  ),
             actions: [
               TextButton(
                 onPressed: widget.onRetry,
                 style: nyxBannerActionStyle(context),
-                child: const Text('重新读取设置'),
+                child: Text(s.text('重新读取设置', 'Reload settings')),
               ),
             ],
           ),

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/appearance_defaults.dart';
@@ -15,6 +16,14 @@ extension AppearanceBackgroundPresentation on AppearanceBackground {
     AppearanceBackground.mist => '靛青夜雾',
     AppearanceBackground.paper => '宣纸肌理',
   };
+  String labelFor(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return switch (this) {
+      AppearanceBackground.plain => s.text('纯色无图', 'Solid'),
+      AppearanceBackground.mist => s.text('靛青夜雾', 'Indigo Mist'),
+      AppearanceBackground.paper => s.text('宣纸肌理', 'Paper Texture'),
+    };
+  }
   Gradient? get gradient => switch (this) {
     AppearanceBackground.plain => null,
     AppearanceBackground.mist => const LinearGradient(

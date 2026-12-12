@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -30,8 +31,9 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
     builder: (context, _) {
       final theme = Theme.of(context);
       final nyx = context.nyx;
+      final s = NyxStrings.of(context);
       return NyxPageScaffold(
-        title: '资源备份',
+        title: s.text('资源备份', 'Resource Backup'),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -52,7 +54,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                           Icons.file_upload_outlined,
                           color: nyx.accent,
                         ),
-                        title: const Text('导出资源包'),
+                        title: Text(s.text('导出资源包', 'Export Resource Bundle')),
                         trailing: Icon(
                           Icons.chevron_right_rounded,
                           color: nyx.muted,
@@ -69,7 +71,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                           Icons.file_download_outlined,
                           color: nyx.muted,
                         ),
-                        title: const Text('导入资源包'),
+                        title: Text(s.text('导入资源包', 'Import Resource Bundle')),
                         trailing: Icon(
                           Icons.chevron_right_rounded,
                           color: nyx.muted,
@@ -82,7 +84,10 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
                   child: Text(
-                    '包含世界书、预设、正则与快捷短语；导入仅追加副本，不覆盖现有内容。',
+                    s.text(
+                      '包含世界书、预设、正则与快捷短语；导入仅追加副本，不覆盖现有内容。',
+                      'Includes worldbooks, presets, regex rules, and quick phrases. Importing appends copies without overwriting existing items.',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: nyx.muted,
                     ),
@@ -114,14 +119,14 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '待追加内容',
+                                  s.text('待追加内容', 'Items to Append'),
                                   style: theme.textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
                               Text(
-                                '共 ${preview.resources.length} 项',
+                                s.text('共 ${preview.resources.length} 项', '${preview.resources.length} total'),
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: nyx.muted,
                                 ),
@@ -147,7 +152,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      '${resourceKindTitle(kind)} ${preview.resources.where((resource) => resource.kind == kind).length}',
+                                      '${resourceKindTitle(kind, s)} ${preview.resources.where((resource) => resource.kind == kind).length}',
                                       style: theme.textTheme.labelMedium
                                           ?.copyWith(color: nyx.text),
                                     ),
@@ -191,7 +196,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                                   onPressed: _model.busy
                                       ? null
                                       : _model.discard,
-                                  child: const Text('取消'),
+                                  child: Text(s.cancel),
                                 ),
                               ),
                               Expanded(
@@ -199,7 +204,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                                   onPressed: _model.busy
                                       ? null
                                       : _model.confirm,
-                                  child: const Text('确认追加'),
+                                  child: Text(s.text('确认追加', 'Confirm Append')),
                                 ),
                               ),
                             ],

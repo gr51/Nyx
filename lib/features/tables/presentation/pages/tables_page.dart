@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -89,7 +90,7 @@ class _TablesPageState extends State<TablesPage> {
 
   Future<void> _delete(TableDocument table, TableRowRecord row) async {
     final model = _model;
-    if (await confirmDelete(context, '这行数据') &&
+    if (await confirmDelete(context, NyxStrings.tr(context, '这行数据', 'this row')) &&
         mounted &&
         identical(model, _model)) {
       await model.deleteRow(table, row.rowId);
@@ -101,56 +102,60 @@ class _TablesPageState extends State<TablesPage> {
     TablesViewModel model,
     TableDocument? selected,
     bool locked,
-  ) => [
-    IconButton(
-      tooltip: '新建表格',
-      onPressed: locked ? null : () => showCreateTableDialog(context, model),
-      icon: const Icon(Icons.add),
-    ),
-    PopupMenuButton<_ExchangeAction>(
-      tooltip: '导入与导出',
-      enabled: !locked,
-      onSelected: (action) {
-        if (!mounted || !identical(model, _model)) return;
-        showTableExchangeDialog(
-          context,
-          model,
-          importing:
-              action == _ExchangeAction.importJson ||
-              action == _ExchangeAction.importCsv,
-          csv:
-              action == _ExchangeAction.importCsv ||
-              action == _ExchangeAction.exportCsv,
-          table: selected,
-        );
-      },
-      itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: _ExchangeAction.importJson,
-          child: Text('导入 JSON'),
-        ),
-        PopupMenuItem(
-          value: _ExchangeAction.exportJson,
-          enabled: model.tables.isNotEmpty,
-          child: const Text('导出会话 JSON'),
-        ),
-        const PopupMenuItem(
-          value: _ExchangeAction.importCsv,
-          child: Text('导入 CSV'),
-        ),
-        PopupMenuItem(
-          value: _ExchangeAction.exportCsv,
-          enabled: selected != null,
-          child: const Text('导出当前表 CSV'),
-        ),
-      ],
-    ),
-  ];
+  ) {
+    final s = NyxStrings.of(context);
+    return [
+      IconButton(
+        tooltip: s.text('新建表格', 'New Table'),
+        onPressed: locked ? null : () => showCreateTableDialog(context, model),
+        icon: const Icon(Icons.add),
+      ),
+      PopupMenuButton<_ExchangeAction>(
+        tooltip: s.text('导入与导出', 'Import & Export'),
+        enabled: !locked,
+        onSelected: (action) {
+          if (!mounted || !identical(model, _model)) return;
+          showTableExchangeDialog(
+            context,
+            model,
+            importing:
+                action == _ExchangeAction.importJson ||
+                action == _ExchangeAction.importCsv,
+            csv:
+                action == _ExchangeAction.importCsv ||
+                action == _ExchangeAction.exportCsv,
+            table: selected,
+          );
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: _ExchangeAction.importJson,
+            child: Text(s.text('导入 JSON', 'Import JSON')),
+          ),
+          PopupMenuItem(
+            value: _ExchangeAction.exportJson,
+            enabled: model.tables.isNotEmpty,
+            child: Text(s.text('导出会话 JSON', 'Export Session JSON')),
+          ),
+          PopupMenuItem(
+            value: _ExchangeAction.importCsv,
+            child: Text(s.text('导入 CSV', 'Import CSV')),
+          ),
+          PopupMenuItem(
+            value: _ExchangeAction.exportCsv,
+            enabled: selected != null,
+            child: Text(s.text('导出当前表 CSV', 'Export Current Table CSV')),
+          ),
+        ],
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final model = _model;
       final selected = model.selectedTable;
       final locked = model.writing || model.loading;
@@ -175,7 +180,10 @@ class _TablesPageState extends State<TablesPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '结构化记忆表格 · 随本会话保存并按需注入',
+                      s.text(
+                        '结构化记忆表格 · 随本会话保存并按需注入',
+                        'Structured memory tables · saved with this session and injected on demand',
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -193,7 +201,7 @@ class _TablesPageState extends State<TablesPage> {
         );
       }
       return NyxPageScaffold(
-        title: '记忆表格',
+        title: s.text('记忆表格', 'Memory Tables'),
         actions: actions,
         body: body,
       );
@@ -206,6 +214,7 @@ class _TablesPageState extends State<TablesPage> {
     TableDocument? table, {
     required bool grid,
   }) {
+    final s = NyxStrings.of(context);
     final rows = model.visibleRows.toList();
     final drafts = model.drafts;
     final error = model.actionError ?? model.readError;
@@ -237,7 +246,7 @@ class _TablesPageState extends State<TablesPage> {
                       if (model.readError != null)
                         TextButton(
                           onPressed: model.load,
-                          child: const Text('重新加载'),
+                          child: Text(s.text('重新加载', 'Reload')),
                         ),
                     ],
                   ),
@@ -245,7 +254,7 @@ class _TablesPageState extends State<TablesPage> {
                 ],
                 if (table != null) ...[
                   NyxSelectField<String>(
-                    label: '当前表格',
+                    label: s.text('当前表格', 'Current Table'),
                     value: table.tableId,
                     enabled: !model.writing,
                     options: [
@@ -266,12 +275,12 @@ class _TablesPageState extends State<TablesPage> {
                       setState(() {});
                     },
                     decoration: InputDecoration(
-                      hintText: '搜索表格内容',
+                      hintText: s.text('搜索表格内容', 'Search table content'),
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: _searchController.text.isEmpty
                           ? null
                           : IconButton(
-                              tooltip: '清空搜索',
+                              tooltip: s.text('清空搜索', 'Clear search'),
                               onPressed: () {
                                 _searchController.clear();
                                 model.setSearch('');
@@ -294,11 +303,11 @@ class _TablesPageState extends State<TablesPage> {
                             ? null
                             : () => showTableRowEditor(context, model, table),
                         icon: const Icon(Icons.add),
-                        label: const Text('添加行'),
+                        label: Text(s.text('添加行', 'Add Row')),
                       ),
                       if (model.canUndoLastCommit)
                         IconButton.filledTonal(
-                          tooltip: '撤销最近一次表格提交',
+                          tooltip: s.text('撤销最近一次表格提交', 'Undo last table commit'),
                           onPressed: model.writing
                               ? null
                               : model.undoLastCommit,
@@ -310,18 +319,22 @@ class _TablesPageState extends State<TablesPage> {
                               ? null
                               : model.extractSelected,
                           icon: const Icon(Icons.auto_awesome_outlined),
-                          label: Text(model.extracting ? '正在提取…' : '提取数据'),
+                          label: Text(
+                            model.extracting
+                                ? s.text('正在提取…', 'Extracting...')
+                                : s.text('提取数据', 'Extract Data'),
+                          ),
                         ),
                     ],
                   ),
                 ] else if (model.readError == null)
-                  const SizedBox(
+                  SizedBox(
                     width: double.infinity,
                     child: Card(
                       child: NyxEmptyNote(
-                        '暂无表格',
-                        hint: '点击右上角 + 新建表格或导入 JSON',
-                        padding: EdgeInsets.all(20),
+                        s.text('暂无表格', 'No tables yet'),
+                        hint: s.text('点击右上角 + 新建表格或导入 JSON', 'Tap + in the top right to create a table or import JSON'),
+                        padding: const EdgeInsets.all(20),
                       ),
                     ),
                   ),
@@ -329,7 +342,7 @@ class _TablesPageState extends State<TablesPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 16, bottom: 8),
                     child: Text(
-                      '待审阅提取 · ${drafts.length}',
+                      s.text('待审阅提取 · ${drafts.length}', 'Pending Review · ${drafts.length}'),
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
@@ -356,8 +369,12 @@ class _TablesPageState extends State<TablesPage> {
             sliver: SliverToBoxAdapter(
               child: Card(
                 child: NyxEmptyNote(
-                  table.rows.isEmpty ? '此表还没有数据。' : '没有符合搜索条件的行。',
-                  hint: table.rows.isEmpty ? '点击「添加行」录入第一条数据' : null,
+                  table.rows.isEmpty
+                      ? s.text('此表还没有数据。', 'This table has no data yet.')
+                      : s.text('没有符合搜索条件的行。', 'No rows match the search.'),
+                  hint: table.rows.isEmpty
+                      ? s.text('点击「添加行」录入第一条数据', 'Tap "Add Row" to enter the first row')
+                      : null,
                   padding: const EdgeInsets.all(20),
                 ),
               ),
@@ -371,7 +388,7 @@ class _TablesPageState extends State<TablesPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${model.filteredCount} 行',
+                      s.text('${model.filteredCount} 行', '${model.filteredCount} rows'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -379,7 +396,7 @@ class _TablesPageState extends State<TablesPage> {
                   ),
                   if (model.pageCount > 1) ...[
                     IconButton(
-                      tooltip: '上一页',
+                      tooltip: s.text('上一页', 'Previous Page'),
                       onPressed: model.page == 0
                           ? null
                           : () => model.setPage(model.page - 1),
@@ -387,7 +404,7 @@ class _TablesPageState extends State<TablesPage> {
                     ),
                     Text('${model.page + 1} / ${model.pageCount}'),
                     IconButton(
-                      tooltip: '下一页',
+                      tooltip: s.text('下一页', 'Next Page'),
                       onPressed: model.page + 1 >= model.pageCount
                           ? null
                           : () => model.setPage(model.page + 1),

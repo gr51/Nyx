@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/backup_section.dart';
@@ -40,7 +41,7 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) => NyxPageScaffold(
-      title: '恢复诊断',
+      title: NyxStrings.tr(context, '恢复诊断', 'Restore Diagnosis'),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: _body(context),
@@ -49,6 +50,7 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
   );
 
   List<Widget> _body(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final diagnosis = _model.diagnosis;
@@ -63,10 +65,8 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
     if (_model.loadFailed && diagnosis == null) {
       return [
         NyxNoticeBanner(
-          message: '无法读取恢复状态',
-          actions: [
-            TextButton(onPressed: _model.load, child: const Text('重试')),
-          ],
+          message: s.text('无法读取恢复状态', 'Unable to read restore status'),
+          actions: [TextButton(onPressed: _model.load, child: Text(s.retry))],
         ),
       ];
     }
@@ -78,29 +78,43 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
         child: Column(
           children: [
             _Row(
-              label: '最近一次恢复',
+              label: s.text('最近一次恢复', 'Last Restore'),
               value: last == null
-                  ? (diagnosis?.historyUnreadable == true ? '记录无法读取' : '无记录')
+                  ? (diagnosis?.historyUnreadable == true
+                        ? s.text('记录无法读取', 'Record unreadable')
+                        : s.text('无记录', 'No record'))
                   : _formatTime(last.at),
             ),
             if (last != null) ...[
               const Divider(height: 1),
-              _Row(label: '结果', value: _outcomeLabel(last.outcome)),
+              _Row(
+                label: s.text('结果', 'Outcome'),
+                value: _outcomeLabel(s, last.outcome),
+              ),
               const Divider(height: 1),
-              _Row(label: '涉及分区', value: _sectionsLabel(last.sections)),
+              _Row(
+                label: s.text('涉及分区', 'Sections'),
+                value: _sectionsLabel(s, last.sections),
+              ),
             ],
             const Divider(height: 1),
             _Row(
               key: const Key('restore-diagnosis-pending'),
-              label: '未完成的回滚',
-              value: _pendingLabel(diagnosis),
+              label: s.text('未完成的回滚', 'Pending Rollback'),
+              value: _pendingLabel(s, diagnosis),
               emphasize: pending != null || diagnosis?.journalUnreadable == true,
             ),
             if (pending != null) ...[
               const Divider(height: 1),
-              _Row(label: '遗留事务分区', value: _sectionsLabel(pending.sections)),
+              _Row(
+                label: s.text('遗留事务分区', 'Pending Sections'),
+                value: _sectionsLabel(s, pending.sections),
+              ),
               const Divider(height: 1),
-              _Row(label: '遗留事务更新于', value: _formatTime(pending.updatedAt)),
+              _Row(
+                label: s.text('遗留事务更新于', 'Pending Updated'),
+                value: _formatTime(pending.updatedAt),
+              ),
             ],
           ],
         ),
@@ -109,12 +123,14 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
       if (_model.retrying)
         Semantics(
           liveRegion: true,
-          child: const Column(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('正在恢复，请勿关闭应用…'),
-              SizedBox(height: 12),
-              LinearProgressIndicator(),
+              Text(
+                s.text('正在恢复，请勿关闭应用…', 'Restoring, please keep the app open…'),
+              ),
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
             ],
           ),
         )
@@ -125,7 +141,10 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                '恢复仍未完成，请检查可用空间后重试。',
+                s.text(
+                  '恢复仍未完成，请检查可用空间后重试。',
+                  'Restore is still incomplete. Check available storage and retry.',
+                ),
                 style: TextStyle(color: colors.error),
               ),
             ),
@@ -133,40 +152,55 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
         FilledButton(
           key: const Key('restore-diagnosis-retry'),
           onPressed: _model.canRetry ? _model.retry : null,
-          child: const Text('重试恢复'),
+          child: Text(s.text('重试恢复', 'Retry Restore')),
         ),
       ] else
         Text(
-          '无异常',
+          s.text('无异常', 'No Issues'),
           key: const Key('restore-diagnosis-ok'),
           style: theme.textTheme.titleMedium,
         ),
     ];
   }
 
-  String _pendingLabel(RestoreDiagnosis? diagnosis) {
-    if (diagnosis?.journalUnreadable == true) return '恢复记录损坏，无法确认';
+  String _pendingLabel(NyxStrings s, RestoreDiagnosis? diagnosis) {
+    if (diagnosis?.journalUnreadable == true) {
+      return s.text('恢复记录损坏，无法确认', 'Restore journal corrupted; unable to verify');
+    }
     if (_model.sessionRecoveryPending && diagnosis?.pending == null) {
-      return '本次恢复未完成';
+      return s.text('本次恢复未完成', 'Current restore incomplete');
     }
     return switch (diagnosis?.pending?.stage) {
-      null => '无',
-      PendingRestoreStage.rollback => '有，需要撤销未提交的恢复',
-      PendingRestoreStage.cleanup => '数据已恢复，收尾未完成',
-      PendingRestoreStage.rollbackCleanup => '已撤销，收尾未完成',
+      null => s.text('无', 'None'),
+      PendingRestoreStage.rollback => s.text(
+        '有，需要撤销未提交的恢复',
+        'Yes, uncommitted restore needs rollback',
+      ),
+      PendingRestoreStage.cleanup => s.text(
+        '数据已恢复，收尾未完成',
+        'Data restored, cleanup pending',
+      ),
+      PendingRestoreStage.rollbackCleanup => s.text(
+        '已撤销，收尾未完成',
+        'Rolled back, cleanup pending',
+      ),
     };
   }
 
-  static String _outcomeLabel(RestoreOutcome outcome) => switch (outcome) {
-    RestoreOutcome.restored => '已恢复',
-    RestoreOutcome.rolledBack => '已撤销，数据保持恢复前',
-    RestoreOutcome.interrupted => '未完成',
-  };
+  static String _outcomeLabel(NyxStrings s, RestoreOutcome outcome) =>
+      switch (outcome) {
+        RestoreOutcome.restored => s.text('已恢复', 'Restored'),
+        RestoreOutcome.rolledBack => s.text(
+          '已撤销，数据保持恢复前',
+          'Rolled back; original data preserved',
+        ),
+        RestoreOutcome.interrupted => s.text('未完成', 'Interrupted'),
+      };
 
-  static String _sectionsLabel(Set<BackupSection> sections) => [
+  static String _sectionsLabel(NyxStrings s, Set<BackupSection> sections) => [
     for (final section in BackupSection.values)
-      if (sections.contains(section)) backupSectionLabel(section),
-  ].join('、');
+      if (sections.contains(section)) backupSectionLabel(section, strings: s),
+  ].join(s.text('、', ', '));
 
   static String _formatTime(DateTime utc) {
     final t = utc.toLocal();

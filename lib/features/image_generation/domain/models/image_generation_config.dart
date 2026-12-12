@@ -9,12 +9,13 @@ final class ImageGenerationProfile {
     required this.baseUrl,
     this.apiKey = '',
     this.modelId = '',
-    this.defaultAspectRatio = ImageAspectRatio.portrait34,
+    this.defaultAspectRatio = ImageAspectRatio.landscape43,
     this.defaultStylePrompt = '',
     this.defaultNegativePrompt =
         'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
     this.customWorkflowJson = '',
     this.timeoutSeconds = 120,
+    this.maxRetries = 0,
   });
 
   final String id;
@@ -28,6 +29,7 @@ final class ImageGenerationProfile {
   final String defaultNegativePrompt;
   final String customWorkflowJson;
   final int timeoutSeconds;
+  final int maxRetries;
 
   bool get isReady {
     if (baseUrl.trim().isEmpty) return false;
@@ -50,6 +52,7 @@ final class ImageGenerationProfile {
     String? defaultNegativePrompt,
     String? customWorkflowJson,
     int? timeoutSeconds,
+    int? maxRetries,
   }) => ImageGenerationProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -62,6 +65,7 @@ final class ImageGenerationProfile {
     defaultNegativePrompt: defaultNegativePrompt ?? this.defaultNegativePrompt,
     customWorkflowJson: customWorkflowJson ?? this.customWorkflowJson,
     timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+    maxRetries: maxRetries ?? this.maxRetries,
   );
 
   Map<String, Object?> toJson({bool includeSecret = true}) => {
@@ -76,6 +80,7 @@ final class ImageGenerationProfile {
     'defaultNegativePrompt': defaultNegativePrompt,
     'customWorkflowJson': customWorkflowJson,
     'timeoutSeconds': timeoutSeconds,
+    'maxRetries': maxRetries,
   };
 
   factory ImageGenerationProfile.fromJson(
@@ -103,6 +108,7 @@ final class ImageGenerationProfile {
           'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
       customWorkflowJson: (json['customWorkflowJson'] as String?) ?? '',
       timeoutSeconds: (json['timeoutSeconds'] as int?)?.clamp(15, 600) ?? 120,
+      maxRetries: (json['maxRetries'] as int?)?.clamp(0, 5) ?? 0,
     );
   }
 }

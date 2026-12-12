@@ -1,6 +1,7 @@
 // 预设的采样参数输入：留空的项不随请求发送，进阶参数在展开后编辑。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 /// Text controllers for the sampling values of one preset draft.
@@ -108,157 +109,167 @@ class _PresetSamplingFieldsState extends State<PresetSamplingFields> {
   late bool _advanced = draft.hasAdvanced;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
-      final singleColumn = (constraints.maxWidth - 12) / 2 < 140 * textScale;
-      final width = singleColumn
-          ? constraints.maxWidth
-          : (constraints.maxWidth - 12) / 2;
-      Widget half(Widget child) => SizedBox(width: width, child: child);
-      return Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          half(
-            _DecimalField(
-              fieldKey: const Key('preset-temperature'),
-              controller: draft.temperature,
-              label: '温度',
-              min: 0,
-              max: SamplingParameters.maxTemperature,
-            ),
-          ),
-          half(
-            _DecimalField(
-              fieldKey: const Key('preset-top-p'),
-              controller: draft.topP,
-              label: 'Top P',
-              min: 0,
-              max: 1,
-            ),
-          ),
-          half(
-            _DecimalField(
-              fieldKey: const Key('preset-frequency-penalty'),
-              controller: draft.frequencyPenalty,
-              label: '频率惩罚',
-              min: -SamplingParameters.maxPenalty,
-              max: SamplingParameters.maxPenalty,
-            ),
-          ),
-          half(
-            _DecimalField(
-              fieldKey: const Key('preset-presence-penalty'),
-              controller: draft.presencePenalty,
-              label: '存在惩罚',
-              min: -SamplingParameters.maxPenalty,
-              max: SamplingParameters.maxPenalty,
-            ),
-          ),
-          SizedBox(
-            width: constraints.maxWidth,
-            child: TextFormField(
-              key: const Key('preset-max-tokens'),
-              controller: draft.maxTokens,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: const InputDecoration(
-                labelText: '回复长度上限（token）',
-                errorMaxLines: 2,
-              ),
-              validator: (value) {
-                final text = (value ?? '').trim();
-                if (text.isEmpty) return null;
-                final tokens = int.tryParse(text);
-                return tokens == null ||
-                        tokens < 1 ||
-                        tokens > SamplingParameters.maxTokensLimit
-                    ? '填写 1 到 ${SamplingParameters.maxTokensLimit}'
-                    : null;
-              },
-            ),
-          ),
-          if (!_advanced)
-            SizedBox(
-              width: constraints.maxWidth,
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  key: const Key('preset-sampling-more'),
-                  onPressed: () => setState(() => _advanced = true),
-                  icon: const Icon(Icons.expand_more_rounded),
-                  label: const Text('更多参数'),
-                ),
-              ),
-            ),
-          if (_advanced) ...[
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
+        final singleColumn = (constraints.maxWidth - 12) / 2 < 140 * textScale;
+        final width = singleColumn
+            ? constraints.maxWidth
+            : (constraints.maxWidth - 12) / 2;
+        Widget half(Widget child) => SizedBox(width: width, child: child);
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
             half(
-              _IntegerField(
-                fieldKey: const Key('preset-top-k'),
-                controller: draft.topK,
-                label: 'Top K',
-                max: SamplingParameters.maxTopK,
+              _DecimalField(
+                fieldKey: const Key('preset-temperature'),
+                controller: draft.temperature,
+                label: s.text('温度', 'Temperature'),
+                min: 0,
+                max: SamplingParameters.maxTemperature,
               ),
             ),
             half(
               _DecimalField(
-                fieldKey: const Key('preset-min-p'),
-                controller: draft.minP,
-                label: 'Min P',
+                fieldKey: const Key('preset-top-p'),
+                controller: draft.topP,
+                label: 'Top P',
                 min: 0,
                 max: 1,
               ),
             ),
             half(
               _DecimalField(
-                fieldKey: const Key('preset-repetition-penalty'),
-                controller: draft.repetitionPenalty,
-                label: '重复惩罚',
-                min: 0,
-                max: SamplingParameters.maxRepetitionPenalty,
+                fieldKey: const Key('preset-frequency-penalty'),
+                controller: draft.frequencyPenalty,
+                label: s.text('频率惩罚', 'Frequency Penalty'),
+                min: -SamplingParameters.maxPenalty,
+                max: SamplingParameters.maxPenalty,
               ),
             ),
             half(
-              _IntegerField(
-                fieldKey: const Key('preset-seed'),
-                controller: draft.seed,
-                label: '种子',
-                max: SamplingParameters.maxSeed,
+              _DecimalField(
+                fieldKey: const Key('preset-presence-penalty'),
+                controller: draft.presencePenalty,
+                label: s.text('存在惩罚', 'Presence Penalty'),
+                min: -SamplingParameters.maxPenalty,
+                max: SamplingParameters.maxPenalty,
               ),
             ),
             SizedBox(
               width: constraints.maxWidth,
               child: TextFormField(
-                key: const Key('preset-stop'),
-                controller: draft.stop,
-                keyboardType: TextInputType.multiline,
-                minLines: 1,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: '停止序列',
-                  helperText: '每行一个',
-                  helperMaxLines: 2,
+                key: const Key('preset-max-tokens'),
+                controller: draft.maxTokens,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                decoration: InputDecoration(
+                  labelText: s.text('回复长度上限（token）', 'Max Reply Length (tokens)'),
                   errorMaxLines: 2,
                 ),
                 validator: (value) {
-                  final lines = PresetSamplingDraft.stopLines(value ?? '');
-                  if (lines.isEmpty) return null;
-                  return SamplingParameters.validStop(lines)
-                      ? null
-                      : '最多 ${SamplingParameters.maxStopSequences} 行，'
-                            '每行不超过 ${SamplingParameters.maxStopLength} 字';
+                  final text = (value ?? '').trim();
+                  if (text.isEmpty) return null;
+                  final tokens = int.tryParse(text);
+                  return tokens == null ||
+                          tokens < 1 ||
+                          tokens > SamplingParameters.maxTokensLimit
+                      ? s.text(
+                          '填写 1 到 ${SamplingParameters.maxTokensLimit}',
+                          'Enter 1 to ${SamplingParameters.maxTokensLimit}',
+                        )
+                      : null;
                 },
               ),
             ),
+            if (!_advanced)
+              SizedBox(
+                width: constraints.maxWidth,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('preset-sampling-more'),
+                    onPressed: () => setState(() => _advanced = true),
+                    icon: const Icon(Icons.expand_more_rounded),
+                    label: Text(s.text('更多参数', 'More Parameters')),
+                  ),
+                ),
+              ),
+            if (_advanced) ...[
+              half(
+                _IntegerField(
+                  fieldKey: const Key('preset-top-k'),
+                  controller: draft.topK,
+                  label: 'Top K',
+                  max: SamplingParameters.maxTopK,
+                ),
+              ),
+              half(
+                _DecimalField(
+                  fieldKey: const Key('preset-min-p'),
+                  controller: draft.minP,
+                  label: 'Min P',
+                  min: 0,
+                  max: 1,
+                ),
+              ),
+              half(
+                _DecimalField(
+                  fieldKey: const Key('preset-repetition-penalty'),
+                  controller: draft.repetitionPenalty,
+                  label: s.text('重复惩罚', 'Repetition Penalty'),
+                  min: 0,
+                  max: SamplingParameters.maxRepetitionPenalty,
+                ),
+              ),
+              half(
+                _IntegerField(
+                  fieldKey: const Key('preset-seed'),
+                  controller: draft.seed,
+                  label: s.text('种子', 'Seed'),
+                  max: SamplingParameters.maxSeed,
+                ),
+              ),
+              SizedBox(
+                width: constraints.maxWidth,
+                child: TextFormField(
+                  key: const Key('preset-stop'),
+                  controller: draft.stop,
+                  keyboardType: TextInputType.multiline,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText: s.text('停止序列', 'Stop Sequences'),
+                    helperText: s.text('每行一个', 'One per line'),
+                    helperMaxLines: 2,
+                    errorMaxLines: 2,
+                  ),
+                  validator: (value) {
+                    final lines = PresetSamplingDraft.stopLines(value ?? '');
+                    if (lines.isEmpty) return null;
+                    return SamplingParameters.validStop(lines)
+                        ? null
+                        : s.text(
+                            '最多 ${SamplingParameters.maxStopSequences} 行，'
+                                '每行不超过 ${SamplingParameters.maxStopLength} 字',
+                            'Up to ${SamplingParameters.maxStopSequences} lines, '
+                                'max ${SamplingParameters.maxStopLength} chars each',
+                          );
+                  },
+                ),
+              ),
+            ],
           ],
-        ],
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 class _IntegerField extends StatelessWidget {
@@ -275,29 +286,32 @@ class _IntegerField extends StatelessWidget {
   final int max;
 
   @override
-  Widget build(BuildContext context) => TextFormField(
-    key: fieldKey,
-    controller: controller,
-    keyboardType: TextInputType.number,
-    inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter('$max'.length),
-    ],
-    decoration: InputDecoration(
-      labelText: label,
-      helperText: '0 到 $max',
-      helperMaxLines: 2,
-      errorMaxLines: 2,
-    ),
-    validator: (value) {
-      final text = (value ?? '').trim();
-      if (text.isEmpty) return null;
-      final number = int.tryParse(text);
-      return number == null || number < 0 || number > max
-          ? '填写 0 到 $max'
-          : null;
-    },
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return TextFormField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter('$max'.length),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: s.text('0 到 $max', '0 to $max'),
+        helperMaxLines: 2,
+        errorMaxLines: 2,
+      ),
+      validator: (value) {
+        final text = (value ?? '').trim();
+        if (text.isEmpty) return null;
+        final number = int.tryParse(text);
+        return number == null || number < 0 || number > max
+            ? s.text('填写 0 到 $max', 'Enter 0 to $max')
+            : null;
+      },
+    );
+  }
 }
 
 class _DecimalField extends StatelessWidget {
@@ -317,35 +331,41 @@ class _DecimalField extends StatelessWidget {
 
   static final _allowed = RegExp(r'[0-9.\-]');
 
-  String get _range =>
-      '${min == min.roundToDouble() ? min.round() : min} 到 '
-      '${max == max.roundToDouble() ? max.round() : max}';
+  String _range(NyxStrings s) {
+    final minStr = '${min == min.roundToDouble() ? min.round() : min}';
+    final maxStr = '${max == max.roundToDouble() ? max.round() : max}';
+    return s.text('$minStr 到 $maxStr', '$minStr to $maxStr');
+  }
 
   @override
-  Widget build(BuildContext context) => TextFormField(
-    key: fieldKey,
-    controller: controller,
-    keyboardType: TextInputType.numberWithOptions(
-      decimal: true,
-      signed: min < 0,
-    ),
-    inputFormatters: [
-      FilteringTextInputFormatter.allow(_allowed),
-      LengthLimitingTextInputFormatter(6),
-    ],
-    decoration: InputDecoration(
-      labelText: label,
-      helperText: _range,
-      helperMaxLines: 2,
-      errorMaxLines: 2,
-    ),
-    validator: (value) {
-      final text = (value ?? '').trim();
-      if (text.isEmpty) return null;
-      final number = double.tryParse(text);
-      return number == null || number < min || number > max
-          ? '填写 $_range'
-          : null;
-    },
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    final range = _range(s);
+    return TextFormField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: true,
+        signed: min < 0,
+      ),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(_allowed),
+        LengthLimitingTextInputFormatter(6),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: range,
+        helperMaxLines: 2,
+        errorMaxLines: 2,
+      ),
+      validator: (value) {
+        final text = (value ?? '').trim();
+        if (text.isEmpty) return null;
+        final number = double.tryParse(text);
+        return number == null || number < min || number > max
+            ? s.text('填写 $range', 'Enter $range')
+            : null;
+      },
+    );
+  }
 }

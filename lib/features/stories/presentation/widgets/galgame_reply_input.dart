@@ -1,6 +1,7 @@
 // 提供自适应窄屏的舞台回复与语音输入，尾端在空草稿与有草稿间切换麦克风和发送键。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 
@@ -47,6 +48,7 @@ class GalgameReplyInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -63,7 +65,7 @@ class GalgameReplyInput extends StatelessWidget {
     final leading = onOpenActions == null
         ? null
         : IconButton(
-            tooltip: '快捷动作',
+            tooltip: s.text('快捷动作', 'Quick actions'),
             onPressed: inputEnabled ? onOpenActions : null,
             padding: EdgeInsets.zero,
             style: buttonStyle.copyWith(
@@ -87,7 +89,7 @@ class GalgameReplyInput extends StatelessWidget {
         child:
             editor ??
             Semantics(
-              label: '消息',
+              label: s.text('消息', 'Message'),
               child: TextField(
                 controller: controller,
                 enabled: inputEnabled,
@@ -102,7 +104,7 @@ class GalgameReplyInput extends StatelessWidget {
                     : TextAlignVertical.center,
                 onTapOutside: (_) => focusNode.unfocus(),
                 decoration: InputDecoration(
-                  hintText: '输入你的台词或动作…',
+                  hintText: s.text('输入你的台词或动作…', 'Type your line or action…'),
                   hintStyle: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                     fontSize: 14,
@@ -130,7 +132,7 @@ class GalgameReplyInput extends StatelessWidget {
     final trailing = <Widget>[
       if (onExpand != null)
         IconButton(
-          tooltip: '展开草稿编辑器',
+          tooltip: s.text('展开草稿编辑器', 'Expand draft editor'),
           onPressed: inputEnabled ? onExpand : null,
           padding: EdgeInsets.zero,
           style: buttonStyle,
@@ -152,7 +154,9 @@ class GalgameReplyInput extends StatelessWidget {
             );
           }
           return IconButton.filled(
-            tooltip: _canSend ? '发送' : '发送（暂不可用）',
+            tooltip: _canSend
+                ? s.text('发送', 'Send')
+                : s.text('发送（暂不可用）', 'Send (unavailable)'),
             onPressed: _canSend && hasText ? _submit : null,
             padding: EdgeInsets.zero,
             style: buttonStyle.copyWith(

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/library/data/services/nyx_default_characters.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -210,16 +211,22 @@ class _LibraryPageState extends State<LibraryPage> {
       }
       final result = await _viewModel.exportCard(card, format: selected);
       if (!mounted || result != CharacterExportResult.saved) return;
-      showNyxNotice(context, '已导出角色卡');
+      showNyxNotice(
+        context,
+        NyxStrings.tr(context, '已导出角色卡', 'Character card exported'),
+      );
     } on CharacterExportException catch (error) {
       if (!mounted) return;
+      final s = NyxStrings.of(context);
       final changeFormat = selected != CharacterExportFormat.json &&
           _viewModel.canChooseExportFormat &&
           characterExportCanChangeFormat(error.issue);
       showNyxNotice(
         context,
-        characterExportFailureMessage(error.issue),
-        actionLabel: changeFormat ? '更换格式' : '重试',
+        characterExportFailureMessage(error.issue, context: context),
+        actionLabel: changeFormat
+            ? s.text('更换格式', 'Change Format')
+            : s.retry,
         onAction: () => unawaited(
           _exportCharacter(card, format: changeFormat ? null : selected),
         ),
@@ -247,10 +254,11 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _favorite(CharacterCard card) async {
     final saved = await _viewModel.toggleFavorite(card);
     if (!mounted || saved) return;
+    final s = NyxStrings.of(context);
     showNyxNotice(
       context,
-      '无法更新收藏，请重试。',
-      actionLabel: '重试',
+      s.text('无法更新收藏，请重试。', 'Could not update favorite. Please retry.'),
+      actionLabel: s.retry,
       onAction: () => _favorite(card),
       isError: true,
     );
@@ -272,22 +280,23 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     return NyxPageScaffold(
-      title: '角色',
+      title: s.charactersTitle,
       actions: [
         if (widget.repository != null)
           IconButton(
-            tooltip: '新建角色',
+            tooltip: s.text('新建角色', 'New Character'),
             onPressed: _editCharacter,
             icon: const Icon(Icons.person_add_alt_1_outlined),
           ),
         IconButton(
-          tooltip: '导入角色卡',
+          tooltip: s.text('导入角色卡', 'Import Character Card'),
           onPressed: _import,
           icon: const Icon(Icons.file_upload_outlined),
         ),
         IconButton(
-          tooltip: '设置',
+          tooltip: s.settingsTitle,
           onPressed: _openSettings,
           icon: const Icon(Icons.settings_outlined),
         ),
@@ -306,24 +315,31 @@ class _LibraryPageState extends State<LibraryPage> {
               : null,
           exportingId: _viewModel.exportingId,
           onImport: _import,
-          loadStatus: _loadStatus(),
+          loadStatus: _loadStatus(context),
           testLoadFailed: _viewModel.testLoadFailed,
         ),
       ),
     );
   }
 
-  Widget? _loadStatus() {
+  Widget? _loadStatus(BuildContext context) {
+    final s = NyxStrings.of(context);
     if (_viewModel.loading) {
-      return const LinearProgressIndicator(semanticsLabel: '正在加载角色');
+      return LinearProgressIndicator(
+        semanticsLabel: s.text('正在加载角色', 'Loading characters'),
+      );
     }
     if (!_viewModel.loadFailed && !_viewModel.organizationLoadFailed) {
       return null;
     }
     return ListTile(
-      title: Text(_viewModel.loadFailed ? '无法加载已导入的角色卡' : '无法加载收藏与本地标签'),
+      title: Text(
+        _viewModel.loadFailed
+            ? s.text('无法加载已导入的角色卡', 'Could not load imported character cards')
+            : s.text('无法加载收藏与本地标签', 'Could not load favorites and local tags'),
+      ),
       trailing: IconButton(
-        tooltip: '重新加载角色',
+        tooltip: s.text('重新加载角色', 'Reload characters'),
         onPressed: _viewModel.loadImported,
         icon: const Icon(Icons.refresh),
       ),

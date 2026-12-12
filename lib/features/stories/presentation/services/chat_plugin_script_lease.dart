@@ -1,7 +1,7 @@
 // 将一个脚本文档的 JSON SDK 调用绑定到当前会话宿主，并同步撤销旧文档租约。
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/features/plugins/bridge/nyx_plugin_script_bridge.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
@@ -57,7 +57,7 @@ final class ChatPluginScriptLease {
     if (!current()) throw StateError('脚本文档已撤销');
     prepare();
     if (_context?.isCurrent == false) {
-      debugPrint('NyxImportTrace lease re-attach plugin=${release.manifest.id}');
+      if (kDebugMode) debugPrint('NyxImportTrace lease re-attach plugin=${release.manifest.id}');
       _bridge?.dispose();
       _bridge = null;
       _context = null;
@@ -87,7 +87,7 @@ final class ChatPluginScriptLease {
       owner: owner,
       explicitPermissions: explicitPermissions,
     );
-    debugPrint('NyxImportTrace lease attach plugin=${release.manifest.id}');
+    if (kDebugMode) debugPrint('NyxImportTrace lease attach plugin=${release.manifest.id}');
     if (!current()) {
       host.detachScript(release.manifest.id, owner: owner);
       throw StateError('脚本文档已撤销');

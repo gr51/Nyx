@@ -1,6 +1,7 @@
 // 合并模型 ID 输入、服务商目录拉取与关键字实时过滤的单一输入框组件。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/model_connection_failure.dart';
@@ -72,19 +73,27 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
 
   void _addModel(String raw, {bool clearInput = true}) {
     if (_model.saving) return;
+    final s = NyxStrings.of(context);
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
-      _setError('请输入模型 ID。');
+      _setError(s.text('请输入模型 ID。', 'Enter a model ID.'));
       return;
     }
     if (_model.modelIds.length >= ModelConfigurationValidation.maxModels) {
-      _setError('最多添加 ${ModelConfigurationValidation.maxModels} 个模型。');
+      _setError(
+        s.text(
+          '最多添加 ${ModelConfigurationValidation.maxModels} 个模型。',
+          'Up to ${ModelConfigurationValidation.maxModels} models allowed.',
+        ),
+      );
       return;
     }
     try {
       final normalized = ModelConnectionValidation.normalizeModelId(trimmed);
       if (_model.modelIds.contains(normalized)) {
-        _setError('模型「$normalized」已添加。');
+        _setError(
+          s.text('模型「$normalized」已添加。', 'Model "$normalized" is already added.'),
+        );
         return;
       }
       _setError(null);
@@ -106,6 +115,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final catalogStale = _fetchedRevision != _model.endpointRevision;
     final catalog = catalogStale ? const <String>[] : _model.catalog;
     final query = _controller.text.trim();
@@ -120,7 +130,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const NyxFieldLabel('模型 ID / 搜索模型'),
+        NyxFieldLabel(s.text('模型 ID / 搜索模型', 'Model ID / Search')),
         TextField(
           key: const Key('provider-model-id-input'),
           controller: _controller,
@@ -142,7 +152,10 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
             }
           },
           decoration: InputDecoration(
-            hintText: '输入模型 ID，或点右侧按钮拉取并搜索目录',
+            hintText: s.text(
+              '输入模型 ID，或点右侧按钮拉取并搜索目录',
+              'Enter model ID, or tap right button to fetch catalog',
+            ),
             errorText: _localError,
             errorMaxLines: 2,
             suffixIcon: Row(
@@ -151,7 +164,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
                 if (query.isNotEmpty)
                   IconButton(
                     key: const Key('provider-model-id-add'),
-                    tooltip: '添加此模型',
+                    tooltip: s.text('添加此模型', 'Add this model'),
                     onPressed: _model.saving ? null : () => _addModel(query),
                     icon: Icon(
                       Icons.add_circle_outline_rounded,
@@ -170,7 +183,9 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
                 else
                   IconButton(
                     key: const Key('provider-model-catalog-fetch'),
-                    tooltip: hasCatalog ? '刷新模型列表' : '获取模型列表',
+                    tooltip: hasCatalog
+                        ? s.text('刷新模型列表', 'Refresh model list')
+                        : s.text('获取模型列表', 'Fetch model list'),
                     onPressed: _model.saving ? null : () => _fetchCatalog(),
                     icon: Icon(
                       hasCatalog
@@ -181,7 +196,9 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
                   ),
                 IconButton(
                   key: const Key('provider-model-catalog-toggle'),
-                  tooltip: _dropdownOpen ? '收起候选模型' : '展开候选模型',
+                  tooltip: _dropdownOpen
+                      ? s.text('收起候选模型', 'Collapse candidates')
+                      : s.text('展开候选模型', 'Expand candidates'),
                   onPressed: _model.saving ? null : _toggleDropdown,
                   icon: Icon(
                     _dropdownOpen
@@ -212,6 +229,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
                 theme: theme,
                 colors: colors,
                 nyx: nyx,
+                s: s,
                 query: query,
                 canAddTyped: canAddTyped,
                 hasCatalog: hasCatalog,
@@ -228,6 +246,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
     required ThemeData theme,
     required ColorScheme colors,
     required NyxTheme nyx,
+    required NyxStrings s,
     required String query,
     required bool canAddTyped,
     required bool hasCatalog,
@@ -237,17 +256,17 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
         ? _model.catalogError
         : null;
     if (_model.fetching) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
+      return Padding(
+        padding: const EdgeInsets.all(16),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SizedBox.square(
+            const SizedBox.square(
               dimension: 16,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            SizedBox(width: 10),
-            Text('正在获取模型列表…'),
+            const SizedBox(width: 10),
+            Text(s.text('正在获取模型列表…', 'Fetching model list…')),
           ],
         ),
       );
@@ -267,7 +286,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
             ),
             TextButton(
               onPressed: () => _fetchCatalog(),
-              child: const Text('重试'),
+              child: Text(s.retry),
             ),
           ],
         ),
@@ -280,13 +299,16 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
           children: [
             Expanded(
               child: Text(
-                '可直接输入模型 ID 添加，或点右侧拉取服务商目录',
+                s.text(
+                  '可直接输入模型 ID 添加，或点右侧拉取服务商目录',
+                  'Type a model ID to add, or tap right to fetch provider catalog',
+                ),
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               ),
             ),
             TextButton(
               onPressed: () => _fetchCatalog(),
-              child: const Text('获取列表'),
+              child: Text(s.text('获取列表', 'Fetch list')),
             ),
           ],
         ),
@@ -302,7 +324,10 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
       return Padding(
         padding: const EdgeInsets.all(14),
         child: Text(
-          '没有匹配的模型，可直接手输模型 ID 后点 + 添加',
+          s.text(
+            '没有匹配的模型，可直接手输模型 ID 后点 + 添加',
+            'No matching models. Enter a model ID and tap + to add.',
+          ),
           style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
         ),
       );
@@ -322,7 +347,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
             dense: true,
             leading: Icon(Icons.add_rounded, size: 18, color: nyx.accent),
             title: Text(
-              '添加自定义模型「$query」',
+              s.text('添加自定义模型「$query」', 'Add custom model "$query"'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -344,7 +369,7 @@ class _ModelIdSearchFieldState extends State<ModelIdSearchField> {
           ),
           trailing: added
               ? Text(
-                  '已添加',
+                  s.text('已添加', 'Added'),
                   style: theme.textTheme.labelSmall?.copyWith(color: nyx.muted),
                 )
               : Icon(Icons.add_rounded, size: 18, color: nyx.accent),

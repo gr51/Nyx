@@ -1,6 +1,7 @@
 // 多协议图像生成 HTTP 适配器：统一调度 OpenAI Images/Chat、Gemini、Seedream、NovelAI、ComfyUI 与 SD WebUI。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -20,6 +21,27 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
 
   @override
   Future<ImageGenerationResult> generate({
+    required ImageGenerationProfile profile,
+    required ImageGenerationRequest request,
+  }) async {
+    final maxRetries = profile.maxRetries.clamp(0, 5);
+    var attempt = 0;
+    while (true) {
+      try {
+        return await _generateOnce(profile: profile, request: request);
+      } on ImageGenerationFailure catch (error) {
+        final retryable =
+            error.kind == ImageGenerationFailureKind.network ||
+            error.kind == ImageGenerationFailureKind.rateLimited;
+        if (!retryable || attempt >= maxRetries) rethrow;
+        attempt++;
+        final delayMs = (800 * (1 << (attempt - 1))).clamp(800, 6000);
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+      }
+    }
+  }
+
+  Future<ImageGenerationResult> _generateOnce({
     required ImageGenerationProfile profile,
     required ImageGenerationRequest request,
   }) async {
@@ -511,14 +533,18 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       _throwHttpStatus(resp.statusCode, resp.body);
     }
-    final archive = ZipDecoder().decodeBytes(resp.bodyBytes);
-    for (final file in archive.files) {
-      if (file.isFile && file.content is List<int>) {
-        return ImageGenerationResult(
-          bytes: Uint8List.fromList(file.content as List<int>),
-          seed: seed,
-        );
+    final bodyBytes = resp.bodyBytes;
+    final extracted = await Isolate.run<Uint8List?>(() {
+      final archive = ZipDecoder().decodeBytes(bodyBytes);
+      for (final file in archive.files) {
+        if (file.isFile && file.content is List<int>) {
+          return Uint8List.fromList(file.content as List<int>);
+        }
       }
+      return null;
+    });
+    if (extracted != null) {
+      return ImageGenerationResult(bytes: extracted, seed: seed);
     }
     throw const ImageGenerationFailure(
       ImageGenerationFailureKind.invalidResponse,

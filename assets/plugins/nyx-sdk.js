@@ -133,10 +133,18 @@ export function createNyxSdk(transport, legacyGeneration) {
           const chunk = await wire('bytes.read', {id, offset}, true);
           guard();
           if (typeof chunk.data !== 'string' || chunk.data.length > Math.ceil(byteChunk / 3) * 4) throw makeError('invalid_arguments');
-          const bytes = globalThis.atob(chunk.data);
-          if (!bytes.length || bytes.length > byteChunk || offset + bytes.length > length ||
-              chunk.offset !== offset + bytes.length || chunk.done !== (chunk.offset === length)) throw makeError('invalid_arguments');
-          for (let i = 0; i < bytes.length; i++) result[offset + i] = bytes.charCodeAt(i);
+          if (typeof globalThis.__nyxBase64ToBytes === 'function') {
+            const bytes = globalThis.__nyxBase64ToBytes(chunk.data);
+            if (!bytes.length || bytes.length > byteChunk || offset + bytes.length > length ||
+                chunk.offset !== offset + bytes.length || chunk.done !== (chunk.offset === length)) throw makeError('invalid_arguments');
+            if (result instanceof Uint8Array) result.set(bytes, offset);
+            else for (let i = 0; i < bytes.length; i++) result[offset + i] = bytes[i];
+          } else {
+            const bytes = globalThis.atob(chunk.data);
+            if (!bytes.length || bytes.length > byteChunk || offset + bytes.length > length ||
+                chunk.offset !== offset + bytes.length || chunk.done !== (chunk.offset === length)) throw makeError('invalid_arguments');
+            for (let i = 0; i < bytes.length; i++) result[offset + i] = bytes.charCodeAt(i);
+          }
           offset = chunk.offset;
         }
         guard();

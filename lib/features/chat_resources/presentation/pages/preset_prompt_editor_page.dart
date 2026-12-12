@@ -1,6 +1,7 @@
 // 编辑预设条目的正文、发送身份、位置与生成时机，改动随预设保存。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -100,7 +101,13 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   void _done() {
     if (!validateAndReveal(context, _form.currentState!)) return;
     if (_draft.content.length > widget.contentLimit) {
-      setState(() => _error = '提示词总长度超出限制，请缩短正文。');
+      final s = NyxStrings.of(context);
+      setState(
+        () => _error = s.text(
+          '提示词总长度超出限制，请缩短正文。',
+          'Total prompt length exceeds limit. Please shorten the content.',
+        ),
+      );
       return;
     }
     Navigator.of(context).pop(ItemChanged(_draft));
@@ -113,23 +120,32 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
     if (source == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('恢复此内置提示词的默认值？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('恢复'),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('恢复此内置提示词的默认值？', 'Restore default for this built-in prompt?')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.text('恢复', 'Restore')),
+            ),
+          ],
+        );
+      },
     );
     if (!mounted || confirmed != true) return;
     if (source.content.length > widget.contentLimit) {
-      setState(() => _error = '恢复后总长度超出限制，草稿未更改。');
+      final s = NyxStrings.of(context);
+      setState(
+        () => _error = s.text(
+          '恢复后总长度超出限制，草稿未更改。',
+          'Restoring would exceed the length limit; draft unchanged.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -147,7 +163,12 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   }
 
   Future<void> _remove() async {
-    if (!await confirmDelete(context, _initial.name, message: '保存预设后生效。')) {
+    final s = NyxStrings.of(context);
+    if (!await confirmDelete(
+      context,
+      _initial.name,
+      message: s.text('保存预设后生效。', 'Takes effect after saving the preset.'),
+    )) {
       return;
     }
     if (mounted) Navigator.of(context).pop(const ItemRemoved<PresetPrompt>());
@@ -156,24 +177,27 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final slot = _slot;
     return DraftPageScaffold(
-      title: widget.isNew ? '添加提示词' : '编辑提示词',
+      title: widget.isNew
+          ? s.text('添加提示词', 'Add Prompt')
+          : s.text('编辑提示词', 'Edit Prompt'),
       changes: Listenable.merge([_name, _content, _depth, _order]),
       hasChanges: () => _draft != _initial,
       onSave: _done,
-      saveLabel: '完成',
+      saveLabel: s.text('完成', 'Done'),
       error: _error,
       actions: [
         if (slot != null)
           IconButton(
-            tooltip: '恢复默认值',
+            tooltip: s.text('恢复默认值', 'Restore Defaults'),
             onPressed: _restoreDefaults,
             icon: const Icon(Icons.restore),
           ),
         if (slot == null && !widget.isNew)
           IconButton(
-            tooltip: '删除',
+            tooltip: s.delete,
             onPressed: _remove,
             icon: const Icon(Icons.delete_outline),
           ),
@@ -190,22 +214,22 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const NyxFieldLabel('名称', required: true),
+                    NyxFieldLabel(s.text('名称', 'Name'), required: true),
                     TextFormField(
                       key: const Key('preset-prompt-name'),
                       controller: _name,
                       maxLength: ResourceCatalogLimits.name,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        hintText: '为这条提示词命名',
+                      decoration: InputDecoration(
+                        hintText: s.text('为这条提示词命名', 'Name this prompt'),
                         counterText: '',
                         errorMaxLines: 2,
                       ),
-                      validator: checkResourceName,
+                      validator: (value) => checkResourceName(value, s),
                     ),
                     if (_initial.hasContent) ...[
                       const SizedBox(height: 14),
-                      const NyxFieldLabel('正文'),
+                      NyxFieldLabel(s.text('正文', 'Content')),
                       TextFormField(
                         key: const Key('preset-prompt-content'),
                         controller: _content,
@@ -214,14 +238,14 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                         maxLines: 9,
                         maxLength: ResourceCatalogLimits.promptContent,
                         keyboardType: TextInputType.multiline,
-                        decoration: const InputDecoration(
-                          hintText: '编写系统或上下文提示词…',
+                        decoration: InputDecoration(
+                          hintText: s.text('编写系统或上下文提示词…', 'Write system or context prompt…'),
                           counterText: '',
                           errorMaxLines: 2,
                         ),
                         validator: (value) =>
                             (value ?? '').contains('\u0000')
-                            ? '正文包含无效字符'
+                            ? s.text('正文包含无效字符', 'Content contains invalid characters')
                             : null,
                       ),
                       const SizedBox(height: 4),
@@ -234,7 +258,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                     if (slot != null && !slot.hasContent) ...[
                       const SizedBox(height: 12),
                       Text(
-                        presetSlotSource(slot),
+                        presetSlotSource(slot, s),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -245,8 +269,8 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                       SwitchListTile(
                         key: const Key('preset-prompt-card-override'),
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('允许角色卡替换'),
-                        subtitle: Text(presetSlotSource(slot)),
+                        title: Text(s.text('允许角色卡替换', 'Allow Character Card Override')),
+                        subtitle: Text(presetSlotSource(slot, s)),
                         value: _cardOverride,
                         onChanged: (value) =>
                             setState(() => _cardOverride = value),
@@ -275,7 +299,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                       if (slot != PresetSlot.history &&
                           widget.canEditGeneration) ...[
                         const SizedBox(height: 16),
-                        Text('生成时机', style: theme.textTheme.labelLarge),
+                        Text(s.text('生成时机', 'Triggers'), style: theme.textTheme.labelLarge),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
@@ -283,7 +307,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                           children: [
                             NyxOptionChip(
                               key: const Key('preset-prompt-trigger-any'),
-                              label: '不限',
+                              label: s.text('不限', 'Any'),
                               selected: _generationTriggers.isUnrestricted,
                               onTap: () {
                                 if (!_generationTriggers.isUnrestricted) {
@@ -299,7 +323,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                                 key: Key(
                                   'preset-prompt-trigger-${mode.externalName}',
                                 ),
-                                label: presetGenerationModeLabel(mode),
+                                label: presetGenerationModeLabel(mode, s),
                                 selected: _generationTriggers.modes.contains(
                                   mode,
                                 ),
@@ -314,12 +338,12 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                       if (_placeable) ...[
                         if (_slot != PresetSlot.history)
                           const SizedBox(height: 16),
-                        Text('位置', style: theme.textTheme.labelLarge),
+                        Text(s.text('位置', 'Position'), style: theme.textTheme.labelLarge),
                         const SizedBox(height: 8),
                         NyxSegmentedControl<bool>(
-                          segments: const [
-                            NyxSegment(value: false, label: '按列表顺序'),
-                            NyxSegment(value: true, label: '插入对话'),
+                          segments: [
+                            NyxSegment(value: false, label: s.text('按列表顺序', 'Relative')),
+                            NyxSegment(value: true, label: s.text('插入对话', 'In-Chat')),
                           ],
                           selected: _inChat,
                           onChanged: (value) => setState(() => _inChat = value),
@@ -341,8 +365,8 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                                   key: const Key('preset-prompt-order'),
                                   controller: _order,
                                   max: PresetPrompt.maxOrder,
-                                  label: '次序',
-                                  helper: '同一深度内，数值大的更靠后',
+                                  label: s.text('次序', 'Order'),
+                                  helper: s.text('同一深度内，数值大的更靠后', 'Higher values appear later at the same depth'),
                                 ),
                               ],
                             ),

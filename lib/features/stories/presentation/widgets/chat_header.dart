@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
@@ -20,7 +21,7 @@ class ChatHeader extends StatelessWidget {
     this.portrait,
     this.progress,
     this.isGenerating = false,
-    this.generatingLabel = '正在回应',
+    this.generatingLabel,
     this.diagnosticCount = 0,
     this.onShowDiagnostics,
   });
@@ -32,7 +33,7 @@ class ChatHeader extends StatelessWidget {
   final Widget? portrait;
   final double? progress;
   final bool isGenerating;
-  final String generatingLabel;
+  final String? generatingLabel;
   final int diagnosticCount;
   final VoidCallback? onShowDiagnostics;
   final VoidCallback onOpenHistory;
@@ -40,6 +41,9 @@ class ChatHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    final resolvedGeneratingLabel =
+        generatingLabel ?? s.text('正在回应', 'Responding');
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = theme.extension<NyxTheme>();
@@ -66,7 +70,7 @@ class ChatHeader extends StatelessWidget {
             child: Row(
               children: [
                 _HeaderButton(
-                  tooltip: '打开对话抽屉',
+                  tooltip: s.text('打开对话抽屉', 'Open conversations drawer'),
                   icon: NyxIcons.drawer,
                   onPressed: onOpenHistory,
                 ),
@@ -112,7 +116,7 @@ class ChatHeader extends StatelessWidget {
                               ),
                               if (isGenerating)
                                 _HeaderGeneratingTag(
-                                  label: generatingLabel,
+                                  label: resolvedGeneratingLabel,
                                   color: nyx?.accent ?? colors.primary,
                                   labelColor: colors.onSurfaceVariant,
                                   style: theme.textTheme.bodySmall,
@@ -121,7 +125,7 @@ class ChatHeader extends StatelessWidget {
                           )
                         else if (isGenerating)
                           _HeaderGeneratingTag(
-                            label: generatingLabel,
+                            label: resolvedGeneratingLabel,
                             color: nyx?.accent ?? colors.primary,
                             labelColor: colors.onSurfaceVariant,
                             style: theme.textTheme.bodySmall,
@@ -161,13 +165,16 @@ class ChatHeader extends StatelessWidget {
                 ),
                 if (diagnosticCount > 0 && onShowDiagnostics != null)
                   _HeaderButton(
-                    tooltip: '查看 NyxCard 的 $diagnosticCount 项诊断',
+                    tooltip: s.text(
+                      '查看 NyxCard 的 $diagnosticCount 项诊断',
+                      'View $diagnosticCount NyxCard diagnostics',
+                    ),
                     icon: Icons.warning_amber_rounded,
                     color: colors.error,
                     onPressed: onShowDiagnostics!,
                   ),
                 _HeaderButton(
-                  tooltip: '打开当前会话侧栏',
+                  tooltip: s.text('打开当前会话侧栏', 'Open session sidebar'),
                   icon: NyxIcons.sessionPanel,
                   onPressed: onOpenSessionContext,
                 ),
@@ -176,7 +183,7 @@ class ChatHeader extends StatelessWidget {
           ),
           if (progress case final value?)
             LinearProgressIndicator(
-              semanticsLabel: '会话进度',
+              semanticsLabel: s.text('会话进度', 'Session progress'),
               value: value.clamp(0.0, 1.0),
               minHeight: 1.5,
               backgroundColor: colors.outlineVariant.withValues(alpha: 0.35),

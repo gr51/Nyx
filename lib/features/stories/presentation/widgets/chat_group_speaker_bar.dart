@@ -1,6 +1,7 @@
 // 在输入区上方显示群聊当前发言者，允许在未静音成员间手动切换并进入成员设置。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/chat_group.dart';
@@ -23,6 +24,7 @@ class ChatGroupSpeakerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     final current = speaker?.id;
     return Padding(
@@ -44,7 +46,12 @@ class ChatGroupSpeakerBar extends StatelessWidget {
                         child: NyxOptionChip(
                           key: ValueKey('group-speaker:${member.id}'),
                           compact: true,
-                          label: member.muted ? '${member.name}（静音）' : member.name,
+                          label: member.muted
+                              ? s.text(
+                                  '${member.name}（静音）',
+                                  '${member.name} (muted)',
+                                )
+                              : member.name,
                           selected: member.id == current,
                           onTap:
                               enabled && member.canSpeak && member.id != current
@@ -59,7 +66,7 @@ class ChatGroupSpeakerBar extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: '群聊设置',
+            tooltip: s.text('群聊设置', 'Group settings'),
             constraints: const BoxConstraints.tightFor(width: 38, height: 38),
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(

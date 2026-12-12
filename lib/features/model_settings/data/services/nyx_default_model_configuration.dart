@@ -14,7 +14,7 @@ abstract final class NyxDefaultModelConfiguration {
   static const defaultProviderId = 'nyx-default-kilo-gateway';
   static const defaultProviderName = 'Kilo AI Gateway';
   static const defaultBaseUrl = 'https://ai-gateway.kilo.ai/api/v1';
-  static const defaultApiKey = 'nyx-default-key';
+  static const defaultApiKey = '';
   static const defaultModelId = 'kilo-auto/free';
 
   static const _markerDirName = 'app-state-v1';
@@ -43,6 +43,7 @@ abstract final class NyxDefaultModelConfiguration {
       baseUrl: defaultBaseUrl,
       apiKey: defaultApiKey,
       modelIds: const [defaultModelId],
+      streaming: false,
     );
     final updated = await repository.commitConfiguration(
       ModelConfiguration(

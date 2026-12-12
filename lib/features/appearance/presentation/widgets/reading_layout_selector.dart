@@ -1,6 +1,7 @@
 // 提供气泡、小说与视觉小说阅读模式的胶囊滑槽分段选择器。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class ReadingLayoutSelector extends StatelessWidget {
@@ -22,6 +23,7 @@ class ReadingLayoutSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -40,9 +42,15 @@ class ReadingLayoutSelector extends StatelessWidget {
               for (final mode in NyxLayoutMode.values)
                 _LayoutOption(
                   label: switch (mode) {
-                    NyxLayoutMode.bubble => compact ? '气泡' : '气泡模式',
-                    NyxLayoutMode.novel => compact ? '小说' : '小说模式',
-                    NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
+                    NyxLayoutMode.bubble => compact
+                        ? s.text('气泡', 'Bubble')
+                        : s.text('气泡模式', 'Bubble Mode'),
+                    NyxLayoutMode.novel => compact
+                        ? s.text('小说', 'Novel')
+                        : s.text('小说模式', 'Novel Mode'),
+                    NyxLayoutMode.galgame => compact
+                        ? s.text('视觉小说', 'VN')
+                        : s.text('视觉小说模式', 'Visual Novel'),
                   },
                   compact: compact,
                   selected:

@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/galgame_dialogue_box.dart';
 import 'package:nyx/core/widgets/galgame_scene.dart';
 
@@ -30,6 +31,7 @@ class AppearancePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final style = theme.textTheme.bodyMedium?.copyWith(
@@ -37,20 +39,31 @@ class AppearancePreview extends StatelessWidget {
       height: lineHeight ?? nyx.lineHeight ?? 1.68,
       fontFamily: nyx.readingFontFamily,
     );
+    final userSpeaker = s.text('你', 'You');
+    final userAvatar = s.text('你', 'Y');
+    final aiSpeaker = s.text('星野 · 零', 'Hoshino · Zero');
+    final aiAvatar = s.text('零', 'Z');
+    final userLine = s.text('今晚月色真好。', 'The moonlight is lovely tonight.');
     final sample = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 4,
       children: [
         Text(
-          '星芒在观测窗上微微闪烁。',
+          s.text(
+            '星芒在观测窗上微微闪烁。',
+            'Starlight flickers softly across the observation window.',
+          ),
           style: style?.copyWith(
             color: actionColor ?? nyx.emColor,
             fontStyle: FontStyle.italic,
           ),
         ),
         Text(
-          '“这里的排版、圆角与配色都是实时同步的。”',
+          s.text(
+            '“这里的排版、圆角与配色都是实时同步的。”',
+            '"Layout, corners, and colors update here in real time."',
+          ),
           style: style?.copyWith(color: quoteColor ?? nyx.quoteColor),
         ),
         if (transparentCard case final transparent?)
@@ -61,7 +74,10 @@ class AppearancePreview extends StatelessWidget {
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Text('网页卡片示例', style: theme.textTheme.labelSmall),
+              child: Text(
+                s.text('网页卡片示例', 'Web Card Sample'),
+                style: theme.textTheme.labelSmall,
+              ),
             ),
           ),
       ],
@@ -92,14 +108,14 @@ class AppearancePreview extends StatelessWidget {
                   children: [
                     _PreviewBubbleRow(
                       isUser: true,
-                      speaker: '你',
-                      avatarLabel: '你',
+                      speaker: userSpeaker,
+                      avatarLabel: userAvatar,
                       maxWidth: constraints.maxWidth,
                       radius: radius,
                       blur: blur,
                       nyx: nyx,
                       body: Text(
-                        '今晚月色真好。',
+                        userLine,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: style?.copyWith(color: nyx.bubbleUserText),
@@ -108,8 +124,8 @@ class AppearancePreview extends StatelessWidget {
                     SizedBox(height: nyx.messageSpacing),
                     _PreviewBubbleRow(
                       isUser: false,
-                      speaker: '星野 · 零',
-                      avatarLabel: '零',
+                      speaker: aiSpeaker,
+                      avatarLabel: aiAvatar,
                       maxWidth: constraints.maxWidth,
                       radius: radius,
                       blur: blur,
@@ -139,13 +155,13 @@ class AppearancePreview extends StatelessWidget {
                         children: [
                           if (nyx.showName)
                             Text(
-                              '你',
+                              userSpeaker,
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: nyx.muted,
                               ),
                             ),
                           Text(
-                            '今晚月色真好。',
+                            userLine,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: style?.copyWith(color: nyx.text),
@@ -173,7 +189,7 @@ class AppearancePreview extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '星野 · 零',
+                              aiSpeaker,
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: nyx.muted,
                               ),
@@ -188,9 +204,14 @@ class AppearancePreview extends StatelessWidget {
               NyxLayoutMode.galgame => Padding(
                 padding: const EdgeInsets.only(top: 20),
                 child: GalgameDialogueBox(
-                  speaker: nyx.showName ? '星野 · 零' : '',
+                  speaker: nyx.showName ? aiSpeaker : '',
                   speakerAvatar: nyx.showAvatar
-                      ? _PreviewAvatar(label: '零', isUser: false, nyx: nyx, size: 32)
+                      ? _PreviewAvatar(
+                          label: aiAvatar,
+                          isUser: false,
+                          nyx: nyx,
+                          size: 32,
+                        )
                       : null,
                   dialogue: sample,
                   blur: bubbleBlur ?? (nyx.bubbleBlur > 0 ? nyx.bubbleBlur : nyx.blurSigma),

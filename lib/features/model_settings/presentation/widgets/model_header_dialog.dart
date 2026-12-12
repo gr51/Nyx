@@ -1,5 +1,6 @@
 // 编辑单个自定义请求头，值按凭据遮蔽，被拒绝时保留输入并在对应字段下提示。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../view_models/model_provider_view_model.dart';
@@ -78,12 +79,17 @@ class _HeaderDialogState extends State<_HeaderDialog> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.viewModel,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final message = widget.viewModel.headerError;
       final aboutValue =
           widget.viewModel.headerErrorKind ==
           ModelRequestParametersFailureKind.invalidHeaderValue;
       return AlertDialog(
-        title: Text(widget.original == null ? '添加请求头' : '编辑请求头'),
+        title: Text(
+          widget.original == null
+              ? s.text('添加请求头', 'Add Header')
+              : s.text('编辑请求头', 'Edit Header'),
+        ),
         scrollable: true,
         content: SizedBox(
           width: 360,
@@ -100,7 +106,7 @@ class _HeaderDialogState extends State<_HeaderDialog> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  labelText: '名称',
+                  labelText: s.text('名称', 'Name'),
                   hintText: 'X-Api-Key',
                   errorText: aboutValue ? null : message,
                   errorMaxLines: 4,
@@ -122,11 +128,13 @@ class _HeaderDialogState extends State<_HeaderDialog> {
                 smartDashesType: SmartDashesType.disabled,
                 smartQuotesType: SmartQuotesType.disabled,
                 decoration: InputDecoration(
-                  labelText: '值',
+                  labelText: s.text('值', 'Value'),
                   errorText: aboutValue ? message : null,
                   errorMaxLines: 4,
                   suffixIcon: IconButton(
-                    tooltip: _show ? '隐藏值' : '显示值',
+                    tooltip: _show
+                        ? s.text('隐藏值', 'Hide value')
+                        : s.text('显示值', 'Show value'),
                     onPressed: () => setState(() => _show = !_show),
                     icon: Icon(
                       _show
@@ -144,12 +152,12 @@ class _HeaderDialogState extends State<_HeaderDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             key: const Key('provider-header-confirm'),
             onPressed: _name.text.trim().isEmpty ? null : _submit,
-            child: const Text('确定'),
+            child: Text(s.confirm),
           ),
         ],
       );

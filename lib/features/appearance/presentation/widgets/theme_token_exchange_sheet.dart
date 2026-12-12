@@ -1,6 +1,7 @@
 // 提供原生主题令牌导出与导入弹窗，隔离会话数据并校验配置格式。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import '../../domain/models/appearance_defaults.dart';
@@ -49,13 +50,22 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
   Future<void> _copyExport() async {
     await Clipboard.setData(ClipboardData(text: _exportJson()));
     if (!mounted) return;
-    showNyxNotice(context, '已复制外观配置');
+    showNyxNotice(
+      context,
+      NyxStrings.tr(context, '已复制外观配置', 'Theme settings copied'),
+    );
   }
 
   void _importTokens() {
     final raw = _inputController.text.trim();
     if (raw.isEmpty) {
-      setState(() => _error = '请先粘贴外观配置');
+      setState(
+        () => _error = NyxStrings.tr(
+          context,
+          '请先粘贴外观配置',
+          'Paste theme settings first',
+        ),
+      );
       return;
     }
     try {
@@ -64,12 +74,19 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
       Navigator.of(context).pop();
     } catch (_) {
       // 解析错误含内部字段名，统一给出可操作的原因。
-      setState(() => _error = '无法识别这段配置，请粘贴完整的导出内容');
+      setState(
+        () => _error = NyxStrings.tr(
+          context,
+          '无法识别这段配置，请粘贴完整的导出内容',
+          'Unrecognized config. Please paste the full exported JSON',
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     return SafeArea(
       top: false,
@@ -86,9 +103,15 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
-              Text('外观备份', style: theme.textTheme.titleLarge),
               Text(
-                '只包含配色、字体、排版和输入区样式，不包含对话或角色数据。',
+                s.text('外观备份', 'Theme Backup'),
+                style: theme.textTheme.titleLarge,
+              ),
+              Text(
+                s.text(
+                  '只包含配色、字体、排版和输入区样式，不包含对话或角色数据。',
+                  'Includes colors, fonts, layout, and composer style only. Excludes chats and character data.',
+                ),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -96,7 +119,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
               OutlinedButton.icon(
                 onPressed: _copyExport,
                 icon: const Icon(Icons.copy_all_rounded, size: 18),
-                label: const Text('复制当前配置'),
+                label: Text(s.text('复制当前配置', 'Copy Current Config')),
               ),
               TextField(
                 controller: _inputController,
@@ -106,7 +129,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
                   if (_error != null) setState(() => _error = null);
                 },
                 decoration: InputDecoration(
-                  labelText: '粘贴外观配置',
+                  labelText: s.text('粘贴外观配置', 'Paste Theme Config'),
                   hintText: '{"schema":"nyx.theme.tokens","version":1,...}',
                   errorText: _error,
                   errorMaxLines: 3,
@@ -114,7 +137,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
               ),
               FilledButton(
                 onPressed: _importTokens,
-                child: const Text('导入并应用'),
+                child: Text(s.text('导入并应用', 'Import & Apply')),
               ),
             ],
           ),

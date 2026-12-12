@@ -58,7 +58,8 @@ abstract final class ModelConfigurationValidation {
           ModelConnectionValidation.normalizeApiKey(p.apiKey) != p.apiKey) {
         invalid();
       }
-      if (!ModelConnection.validRequestTimeout(p.requestTimeoutSeconds)) {
+      if (!ModelConnection.validRequestTimeout(p.requestTimeoutSeconds) ||
+          !ModelConnection.validMaxRetries(p.maxRetries)) {
         invalid();
       }
       try {

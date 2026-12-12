@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/features/model_settings/data/services/model_catalog_client.dart';
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
@@ -106,12 +107,13 @@ class _ImageGenerationSettingsPageState
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     return NyxPageScaffold(
-      title: '图像生成',
+      title: s.text('图像生成', 'Image Generation'),
       actions: [
         NyxAppBarPrimaryAction(
           icon: Icons.add_rounded,
-          label: '新增',
+          label: s.text('新增', 'Add'),
           onPressed: () => _editProfile(),
         ),
       ],
@@ -160,12 +162,15 @@ class _EmptyProfilesCard extends StatelessWidget {
           children: [
             Icon(Icons.image_outlined, size: 34, color: nyx.muted),
             const SizedBox(height: 10),
-            Text('暂无生图配置', style: theme.textTheme.titleSmall),
+            Text(
+              NyxStrings.tr(context, '暂无生图配置', 'No image generation profiles'),
+              style: theme.textTheme.titleSmall,
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: onAdd,
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('添加接口'),
+              label: Text(NyxStrings.tr(context, '添加接口', 'Add endpoint')),
             ),
           ],
         ),
@@ -234,7 +239,7 @@ class _ProfileCard extends StatelessWidget {
                         if (!profile.isReady) ...[
                           const SizedBox(width: 6),
                           Text(
-                            '未完善',
+                            NyxStrings.tr(context, '未完善', 'Incomplete'),
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: theme.colorScheme.error,
                             ),
@@ -255,12 +260,12 @@ class _ProfileCard extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: '编辑',
+                tooltip: NyxStrings.tr(context, '编辑', 'Edit'),
                 onPressed: onEdit,
                 icon: const Icon(Icons.edit_outlined, size: 19),
               ),
               IconButton(
-                tooltip: '删除',
+                tooltip: NyxStrings.of(context).delete,
                 onPressed: onDelete,
                 icon: const Icon(Icons.delete_outline_rounded, size: 19),
               ),
@@ -298,6 +303,8 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
   late final TextEditingController _stylePrompt;
   late final TextEditingController _negativePrompt;
   late final TextEditingController _workflowJson;
+  late final TextEditingController _timeoutSeconds;
+  late int _maxRetries;
   bool _obscureKey = true;
   bool _fetchingModels = false;
   String? _fetchError;
@@ -308,7 +315,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
     super.initState();
     final e = widget.existing;
     _protocol = e?.protocol ?? ImageGenerationProtocol.openAiImages;
-    _aspectRatio = e?.defaultAspectRatio ?? ImageAspectRatio.portrait34;
+    _aspectRatio = e?.defaultAspectRatio ?? ImageAspectRatio.landscape43;
     _name = TextEditingController(text: e?.name ?? _protocol.label);
     _baseUrl = TextEditingController(
       text: e?.baseUrl ?? _protocol.defaultBaseUrl,
@@ -324,6 +331,10 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
           'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
     );
     _workflowJson = TextEditingController(text: e?.customWorkflowJson ?? '');
+    _timeoutSeconds = TextEditingController(
+      text: (e?.timeoutSeconds ?? 120).toString(),
+    );
+    _maxRetries = (e?.maxRetries ?? 0).clamp(0, 5);
   }
 
   @override
@@ -335,6 +346,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
     _stylePrompt.dispose();
     _negativePrompt.dispose();
     _workflowJson.dispose();
+    _timeoutSeconds.dispose();
     super.dispose();
   }
 
@@ -383,11 +395,12 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
   }
 
   void _importFromTextProvider(ModelProvider provider) {
+    final s = NyxStrings.of(context);
     setState(() {
       _baseUrl.text = provider.baseUrl;
       _apiKey.text = provider.apiKey;
       if (_name.text.trim() == _protocol.label) {
-        _name.text = '${provider.name}（生图）';
+        _name.text = s.text('${provider.name}（生图）', '${provider.name} (Image)');
       }
     });
     if (_supportsModelDiscovery) {
@@ -396,9 +409,12 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
   }
 
   Future<void> _fetchModels() async {
+    final s = NyxStrings.of(context);
     final baseUrl = _baseUrl.text.trim();
     if (baseUrl.isEmpty) {
-      setState(() => _fetchError = '请先填写接口地址');
+      setState(
+        () => _fetchError = s.text('请先填写接口地址', 'Please enter Base URL first'),
+      );
       return;
     }
     setState(() {
@@ -425,7 +441,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
         _fetchingModels = false;
         _discoveredModels = sorted;
         if (sorted.isEmpty) {
-          _fetchError = '未发现可用模型';
+          _fetchError = s.text('未发现可用模型', 'No available models found');
         }
       });
       if (sorted.isNotEmpty && mounted) {
@@ -438,7 +454,10 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
       if (!mounted) return;
       setState(() {
         _fetchingModels = false;
-        _fetchError = '获取失败，请检查地址与密钥';
+        _fetchError = s.text(
+          '获取失败，请检查地址与密钥',
+          'Failed to fetch. Check URL and API key.',
+        );
       });
     }
   }
@@ -513,6 +532,8 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
     final id =
         widget.existing?.id ??
         'img-profile-${DateTime.now().millisecondsSinceEpoch}';
+    final parsedTimeout = int.tryParse(_timeoutSeconds.text.trim());
+    final timeoutSeconds = (parsedTimeout ?? 120).clamp(15, 600);
     Navigator.pop(
       context,
       ImageGenerationProfile(
@@ -526,6 +547,8 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
         defaultStylePrompt: _stylePrompt.text.trim(),
         defaultNegativePrompt: _negativePrompt.text.trim(),
         customWorkflowJson: _workflowJson.text.trim(),
+        timeoutSeconds: timeoutSeconds,
+        maxRetries: _maxRetries,
       ),
     );
   }
@@ -534,6 +557,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, bottom + 20),
@@ -543,12 +567,14 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.existing == null ? '新增生图接口' : '编辑生图接口',
+              widget.existing == null
+                  ? s.text('新增生图接口', 'Add Image Endpoint')
+                  : s.text('编辑生图接口', 'Edit Image Endpoint'),
               style: theme.textTheme.titleMedium,
             ),
             const SizedBox(height: 14),
             Text(
-              '协议',
+              s.text('协议', 'Protocol'),
               style: theme.textTheme.labelMedium?.copyWith(color: nyx.muted),
             ),
             const SizedBox(height: 8),
@@ -569,7 +595,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
               Row(
                 children: [
                   Text(
-                    '复用连接',
+                    s.text('复用连接', 'Reuse connection'),
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: nyx.muted,
                     ),
@@ -582,7 +608,12 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       onPressed: _pickTextProvider,
-                      child: Text('全部 (${widget.textProviders.length})'),
+                      child: Text(
+                        s.text(
+                          '全部 (${widget.textProviders.length})',
+                          'All (${widget.textProviders.length})',
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -607,7 +638,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
             const SizedBox(height: 14),
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: '名称'),
+              decoration: InputDecoration(labelText: s.text('名称', 'Name')),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -641,8 +672,8 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                   Expanded(
                     child: TextField(
                       controller: _modelId,
-                      decoration: const InputDecoration(
-                        labelText: '模型 ID',
+                      decoration: InputDecoration(
+                        labelText: s.text('模型 ID', 'Model ID'),
                         hintText: 'gpt-image-1 / gemini-2.5-flash-image-preview',
                       ),
                     ),
@@ -659,7 +690,9 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                             )
                           : const Icon(Icons.auto_awesome_outlined, size: 16),
                       label: Text(
-                        _discoveredModels.isEmpty ? '获取模型' : '选择模型',
+                        _discoveredModels.isEmpty
+                            ? s.text('获取模型', 'Fetch models')
+                            : s.text('选择模型', 'Select model'),
                       ),
                     ),
                   ],
@@ -677,7 +710,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
             ],
             const SizedBox(height: 14),
             Text(
-              '默认比例',
+              s.text('默认比例', 'Default aspect ratio'),
               style: theme.textTheme.labelMedium?.copyWith(color: nyx.muted),
             ),
             const SizedBox(height: 8),
@@ -696,9 +729,12 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _stylePrompt,
-              decoration: const InputDecoration(
-                labelText: '默认画风',
-                hintText: '日系厚涂插画，电影级光影',
+              decoration: InputDecoration(
+                labelText: s.text('默认画风', 'Default style'),
+                hintText: s.text(
+                  '日系厚涂插画，电影级光影',
+                  'Anime impasto illustration, cinematic lighting',
+                ),
               ),
               maxLines: 2,
             ),
@@ -706,7 +742,9 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
               const SizedBox(height: 10),
               TextField(
                 controller: _negativePrompt,
-                decoration: const InputDecoration(labelText: '默认负面提示词'),
+                decoration: InputDecoration(
+                  labelText: s.text('默认负面提示词', 'Default negative prompt'),
+                ),
                 maxLines: 2,
               ),
             ],
@@ -714,16 +752,54 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
               const SizedBox(height: 10),
               TextField(
                 controller: _workflowJson,
-                decoration: const InputDecoration(
-                  labelText: 'ComfyUI 工作流 JSON',
+                decoration: InputDecoration(
+                  labelText: s.text('ComfyUI 工作流 JSON', 'ComfyUI Workflow JSON'),
                   hintText: '{{prompt}} / {{negative}} / {{ref_image_1}}',
                 ),
                 minLines: 4,
                 maxLines: 8,
               ),
             ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _timeoutSeconds,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: s.text('超时时间（秒）', 'Timeout (s)'),
+                      hintText: '120',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _maxRetries,
+                    decoration: InputDecoration(
+                      labelText: s.text('失败重试次数', 'Auto retries'),
+                    ),
+                    items: [
+                      for (var i = 0; i <= 5; i++)
+                        DropdownMenuItem<int>(
+                          value: i,
+                          child: Text(
+                            i == 0
+                                ? s.text('不重试（0 次）', 'No retry (0)')
+                                : s.text('$i 次', '$i'),
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => _maxRetries = value);
+                    },
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 18),
-            FilledButton(onPressed: _submit, child: const Text('保存')),
+            FilledButton(onPressed: _submit, child: Text(s.save)),
           ],
         ),
       ),
@@ -811,9 +887,9 @@ class _ImageModelPickerSheetState extends State<_ImageModelPickerSheet> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: TextField(
               onChanged: (v) => setState(() => _query = v),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded, size: 20),
-                hintText: '搜索模型',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                hintText: NyxStrings.tr(context, '搜索模型', 'Search models'),
                 isDense: true,
               ),
             ),
@@ -855,7 +931,7 @@ class _ImageModelPickerSheetState extends State<_ImageModelPickerSheet> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '图像',
+                            NyxStrings.tr(context, '图像', 'Image'),
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: nyx.accent,
                               fontWeight: FontWeight.w600,
@@ -908,9 +984,13 @@ class _TextProviderPickerSheetState extends State<_TextProviderPickerSheet> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: TextField(
               onChanged: (v) => setState(() => _query = v),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded, size: 20),
-                hintText: '搜索已有连接名称或地址',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                hintText: NyxStrings.tr(
+                  context,
+                  '搜索已有连接名称或地址',
+                  'Search existing connection name or URL',
+                ),
                 isDense: true,
               ),
             ),

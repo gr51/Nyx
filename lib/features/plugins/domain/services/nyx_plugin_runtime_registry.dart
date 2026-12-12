@@ -168,9 +168,8 @@ final class NyxScriptSandboxConnection {
       final pending = _pending.contains(ended);
       final widget = live && !closed && pending ? (isCurrent?.call() ?? true) : true;
       final ok = live && !closed && pending && widget;
-      if (!ok) {
-        // ignore: avoid_print
-        print(
+      if (!ok && kDebugMode) {
+        debugPrint(
           'NyxImportTrace connection false live=$live closed=$closed '
           'pending=$pending widget=$widget '
           'session=${request.sessionId} sandbox=${request.sandboxId}',

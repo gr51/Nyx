@@ -1,6 +1,7 @@
 // 在当前会话插件页展示运行中的插件配置入口，随插件租约变化刷新。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
@@ -28,7 +29,7 @@ class ChatPluginSettingsSection extends StatelessWidget {
               child: Semantics(
                 header: true,
                 child: Text(
-                  '扩展配置',
+                  NyxStrings.tr(context, '扩展配置', 'Extension settings'),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: nyx.muted,
                     fontWeight: FontWeight.w600,

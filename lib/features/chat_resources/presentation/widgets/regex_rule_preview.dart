@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
@@ -108,6 +109,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
     final isEdit = _mode == _RegexPreviewMode.edit;
     final stage = isEdit ? RegexStage.message : _stage;
     final depth = isEdit ? null : int.tryParse(_depth.text);
+    final s = mounted ? NyxStrings.of(context) : null;
     ({String text, bool failed})? outcome;
     var retryable = false;
     if (sample.isNotEmpty && rule.pattern.isNotEmpty) {
@@ -115,7 +117,10 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
           (depth == null ||
               depth < 0 ||
               depth > ResourceCatalogLimits.regexDepth)) {
-        outcome = (text: '请填写有效的预览深度', failed: true);
+        outcome = (
+          text: s?.text('请填写有效的预览深度', 'Please enter a valid preview depth') ?? '请填写有效的预览深度',
+          failed: true,
+        );
       } else if (!regexRuleApplies(
         rule,
         stage: stage,
@@ -124,7 +129,8 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
         isEdit: isEdit,
       )) {
         outcome = (
-          text: '此规则不适用于当前预览条件',
+          text: s?.text('此规则不适用于当前预览条件', 'Rule does not apply to current preview conditions') ??
+              '此规则不适用于当前预览条件',
           failed: true,
         );
       } else {
@@ -139,23 +145,39 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
             macros: _macros,
           );
           outcome = result == sample
-              ? (text: '文本未发生变化', failed: true)
-              : (text: result.isEmpty ? '（空文本）' : result, failed: false);
+              ? (
+                  text: s?.text('文本未发生变化', 'No changes') ?? '文本未发生变化',
+                  failed: true,
+                )
+              : (
+                  text: result.isEmpty
+                      ? (s?.text('（空文本）', '(empty)') ?? '（空文本）')
+                      : result,
+                  failed: false,
+                );
         } on RegexFailure catch (failure) {
           outcome = (
             text: switch (failure.kind) {
               RegexFailureKind.invalid => switch (failure.patternProblem) {
-                final problem? => regexPatternProblemMessage(problem),
-                null => '不是有效的正则表达式',
+                final problem? => regexPatternProblemMessage(problem, s),
+                null => s?.text('不是有效的正则表达式', 'Invalid regular expression') ??
+                    '不是有效的正则表达式',
               },
-              RegexFailureKind.timeout => '匹配超时或暂不可用，请重试或简化查找式',
-              RegexFailureKind.tooLarge => '结果过长，请缩短示例文本或替换内容',
+              RegexFailureKind.timeout =>
+                s?.text('匹配超时或暂不可用，请重试或简化查找式', 'Match timed out or unavailable; retry or simplify the pattern') ??
+                    '匹配超时或暂不可用，请重试或简化查找式',
+              RegexFailureKind.tooLarge =>
+                s?.text('结果过长，请缩短示例文本或替换内容', 'Result too long; shorten the sample text or replacement') ??
+                    '结果过长，请缩短示例文本或替换内容',
             },
             failed: true,
           );
           retryable = failure.kind == RegexFailureKind.timeout;
         } catch (_) {
-          outcome = (text: '预览执行失败，请重试', failed: true);
+          outcome = (
+            text: s?.text('预览执行失败，请重试', 'Preview failed, please retry') ?? '预览执行失败，请重试',
+            failed: true,
+          );
           retryable = true;
         }
       }
@@ -171,17 +193,18 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     final outcome = _outcome;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('试一试', style: theme.textTheme.titleSmall),
+        Text(s.text('试一试', 'Try It'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 12),
         NyxSegmentedControl<_RegexPreviewMode>(
           key: const Key('regex-preview-mode'),
-          segments: const [
-            NyxSegment(value: _RegexPreviewMode.normal, label: '正常运行'),
-            NyxSegment(value: _RegexPreviewMode.edit, label: '手动编辑'),
+          segments: [
+            NyxSegment(value: _RegexPreviewMode.normal, label: s.text('正常运行', 'Normal')),
+            NyxSegment(value: _RegexPreviewMode.edit, label: s.text('手动编辑', 'On Edit')),
           ],
           selected: _mode,
           onChanged: (value) {
@@ -196,10 +219,10 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
           const SizedBox(height: 12),
           NyxSegmentedControl<RegexStage>(
             key: const Key('regex-preview-stage'),
-            segments: const [
-              NyxSegment(value: RegexStage.message, label: '消息'),
-              NyxSegment(value: RegexStage.display, label: '显示'),
-              NyxSegment(value: RegexStage.prompt, label: '发送'),
+            segments: [
+              NyxSegment(value: RegexStage.message, label: s.text('消息', 'Message')),
+              NyxSegment(value: RegexStage.display, label: s.text('显示', 'Display')),
+              NyxSegment(value: RegexStage.prompt, label: s.text('发送', 'Prompt')),
             ],
             selected: _stage,
             onChanged: (value) {
@@ -211,10 +234,10 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
         const SizedBox(height: 12),
         OptionField<RegexPlacement>(
           key: const Key('regex-preview-placement'),
-          label: '消息身份',
+          label: s.text('消息身份', 'Message Role'),
           value: _placement,
           options: [
-            for (final option in regexPlacementOptions)
+            for (final option in regexPlacementOptionsFor(s))
               if (_mode != _RegexPreviewMode.edit ||
                   option.$1 != RegexPlacement.worldInfo)
                 option,
@@ -231,7 +254,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
               key: const Key('regex-preview-depth'),
               controller: _depth,
               max: ResourceCatalogLimits.regexDepth,
-              label: '预览深度',
+              label: s.text('预览深度', 'Preview Depth'),
               helper: null,
             ),
           ),
@@ -244,8 +267,8 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
           maxLines: 6,
           maxLength: ResourceCatalogLimits.sample,
           keyboardType: TextInputType.multiline,
-          decoration: const InputDecoration(
-            labelText: '示例文本',
+          decoration: InputDecoration(
+            labelText: s.text('示例文本', 'Sample Text'),
             alignLabelWithHint: true,
             counterText: '',
           ),
@@ -260,7 +283,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     liveRegion: true,
-                    label: outcome.failed ? null : '改写结果',
+                    label: outcome.failed ? null : s.text('改写结果', 'Rewritten Result'),
                     child: outcome.failed
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,7 +299,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
                                 TextButton(
                                   key: const Key('regex-preview-retry'),
                                   onPressed: _retry,
-                                  child: const Text('重试'),
+                                  child: Text(s.retry),
                                 ),
                             ],
                           )

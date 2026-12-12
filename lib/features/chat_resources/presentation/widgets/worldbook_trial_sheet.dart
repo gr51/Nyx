@@ -1,5 +1,6 @@
 // 展示世界书草稿的独立离线试算，只接受上层注入的运行器，不访问会话或存储。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
@@ -46,26 +47,33 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
     super.dispose();
   }
 
-  String? get _unavailableReason {
+  String? _unavailableReason(NyxStrings s) {
     if (widget.book.entries.isEmpty) {
-      return '还没有词条，请返回编辑器添加。';
+      return s.text('还没有词条，请返回编辑器添加。', 'No entries yet. Return to the editor to add some.');
     }
     final enabled = widget.book.entries.where((entry) => entry.enabled);
     if (enabled.isEmpty) {
-      return '所有词条均已停用，请返回编辑器启用。';
+      return s.text('所有词条均已停用，请返回编辑器启用。', 'All entries are disabled. Return to the editor to enable them.');
     }
     final supported = enabled.where((entry) => entry.runtimeSupported);
     if (supported.isEmpty) {
-      return '已启用的词条都含暂不支持的设置，请返回编辑器调整。';
+      return s.text('已启用的词条都含暂不支持的设置，请返回编辑器调整。', 'All enabled entries use unsupported settings. Return to the editor to adjust them.');
     }
     if (!supported.any((entry) => entry.content.trim().isNotEmpty)) {
-      return '词条正文为空，请返回编辑器填写。';
+      return s.text('词条正文为空，请返回编辑器填写。', 'Entry content is empty. Return to the editor to fill it in.');
     }
     return null;
   }
 
-  bool get _canRun =>
-      _unavailableReason == null && _sample.text.trim().isNotEmpty;
+  bool get _canRun {
+    final enabled = widget.book.entries.where((entry) => entry.enabled);
+    final supported = enabled.where((entry) => entry.runtimeSupported);
+    return widget.book.entries.isNotEmpty &&
+        enabled.isNotEmpty &&
+        supported.isNotEmpty &&
+        supported.any((entry) => entry.content.trim().isNotEmpty) &&
+        _sample.text.trim().isNotEmpty;
+  }
 
   Future<void> _run() async {
     if (!_canRun) return;
@@ -87,6 +95,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
   Widget _inputs(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     final mutedStyle = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -101,16 +110,16 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           maxLines: 6,
           maxLength: ResourceCatalogLimits.sample,
           keyboardType: TextInputType.multiline,
-          decoration: const InputDecoration(
-            labelText: '最近对话',
-            helperText: '每行一条消息，从旧到新',
+          decoration: InputDecoration(
+            labelText: s.text('最近对话', 'Recent Messages'),
+            helperText: s.text('每行一条消息，从旧到新', 'One message per line, oldest to newest'),
             helperMaxLines: 2,
             alignLabelWithHint: true,
           ),
         ),
         if (_showCharacter) ...[
           const SizedBox(height: 12),
-          _characterFields(),
+          _characterFields(s),
         ],
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
@@ -119,19 +128,25 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           expandedAlignment: Alignment.centerLeft,
           shape: const Border(),
           collapsedShape: const Border(),
-          title: const Text('试算范围'),
+          title: Text(s.text('试算范围', 'Trial Scope')),
           children: [
             if (_showCharacter)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text('不填角色时，跳过限定了角色的词条。', style: mutedStyle),
+                child: Text(
+                  s.text('不填角色时，跳过限定了角色的词条。', 'Entries filtered by character are skipped when empty.'),
+                  style: mutedStyle,
+                ),
               ),
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
                 switch (widget.book.source?.bookSettings.scanDepth) {
-                  final depth? => '在最近 $depth 条消息里找关键词。',
-                  null => '扫描范围使用默认值。',
+                  final depth? => s.text(
+                    '在最近 $depth 条消息里找关键词。',
+                    'Scanning keywords in the last $depth messages.',
+                  ),
+                  null => s.text('扫描范围使用默认值。', 'Using default scan depth.'),
                 },
                 style: mutedStyle,
               ),
@@ -140,9 +155,9 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
                 switch (widget.book.source?.bookSettings.recursiveScanning) {
-                  true => '词条可以触发其他词条。',
-                  false => '词条不会触发其他词条。',
-                  null => '词条连锁触发使用默认设置。',
+                  true => s.text('词条可以触发其他词条。', 'Entries can trigger other entries.'),
+                  false => s.text('词条不会触发其他词条。', 'Entries will not trigger other entries.'),
+                  null => s.text('词条连锁触发使用默认设置。', 'Recursive scanning uses default settings.'),
                 },
                 style: mutedStyle,
               ),
@@ -151,16 +166,19 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
                 switch (widget.book.source?.bookSettings.tokenBudget) {
-                  final budget? => '长度上限 $budget Token。',
-                  null => '未设长度上限。',
+                  final budget? => s.text('长度上限 $budget Token。', 'Token budget: $budget tokens.'),
+                  null => s.text('未设长度上限。', 'No token budget set.'),
                 },
                 style: mutedStyle,
               ),
             ),
-            Text('试算不保存、不联网，只扫描上面填写的对话。', style: mutedStyle),
+            Text(
+              s.text('试算不保存、不联网，只扫描上面填写的对话。', 'Trial runs locally without saving or network access.'),
+              style: mutedStyle,
+            ),
           ],
         ),
-        if (_unavailableReason case final reason?) ...[
+        if (_unavailableReason(s) case final reason?) ...[
           const SizedBox(height: 8),
           Text(
             reason,
@@ -179,17 +197,24 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
               key: const Key('worldbook-trial-run'),
               onPressed: _canRun ? _run : null,
               icon: const Icon(Icons.play_arrow),
-              label: Text(_model.busy ? '重新试算' : '开始试算'),
+              label: Text(
+                _model.busy
+                    ? s.text('重新试算', 'Run Again')
+                    : s.text('开始试算', 'Run Trial'),
+              ),
             ),
             if (_model.busy)
-              TextButton(onPressed: _model.cancel, child: const Text('取消试算')),
+              TextButton(
+                onPressed: _model.cancel,
+                child: Text(s.text('取消试算', 'Cancel Trial')),
+              ),
           ],
         ),
       ],
     );
   }
 
-  Widget _characterFields() => Form(
+  Widget _characterFields(NyxStrings s) => Form(
     key: _characterForm,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -198,8 +223,8 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           key: const Key('worldbook-trial-character-name'),
           controller: _characterName,
           onChanged: (_) => _model.cancel(),
-          decoration: const InputDecoration(
-            labelText: '角色名',
+          decoration: InputDecoration(
+            labelText: s.text('角色名', 'Character Name'),
             errorMaxLines: 2,
           ),
           validator: _characterLabelProblem,
@@ -209,9 +234,9 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           key: const Key('worldbook-trial-character-alias'),
           controller: _characterAlias,
           onChanged: (_) => _model.cancel(),
-          decoration: const InputDecoration(
-            labelText: '头像文件名',
-            helperText: '不含后缀',
+          decoration: InputDecoration(
+            labelText: s.text('头像文件名', 'Avatar Filename'),
+            helperText: s.text('不含后缀', 'Without extension'),
             helperMaxLines: 2,
             errorMaxLines: 2,
           ),
@@ -225,9 +250,9 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           maxLines: 4,
           minLines: 1,
           keyboardType: TextInputType.multiline,
-          decoration: const InputDecoration(
-            labelText: '角色标签',
-            helperText: '每行一个',
+          decoration: InputDecoration(
+            labelText: s.text('角色标签', 'Character Tags'),
+            helperText: s.text('每行一个', 'One per line'),
             helperMaxLines: 2,
             errorMaxLines: 2,
             alignLabelWithHint: true,
@@ -244,59 +269,62 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
       ? null : worldbookFilterSelectorsProblem([value]);
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '试算世界书',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '关闭试算',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: _model,
-              builder: (context, _) => ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+              child: Row(
                 children: [
-                  _inputs(context),
-                  if (_model.busy)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: LinearProgressIndicator(),
+                  Expanded(
+                    child: Text(
+                      s.text('试算世界书', 'Worldbook Trial'),
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  if (_model.error case final error?)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: NyxStatusBanner(compact: true, message: error),
-                    ),
-                  if (_model.result case final result?) _TrialResult(result),
+                  ),
+                  IconButton(
+                    tooltip: s.text('关闭试算', 'Close Trial'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
                 ],
               ),
             ),
-          ),
-        ],
+            const Divider(height: 1),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: _model,
+                builder: (context, _) => ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    _inputs(context),
+                    if (_model.busy)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: LinearProgressIndicator(),
+                      ),
+                    if (_model.error case final error?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: NyxStatusBanner(compact: true, message: error),
+                      ),
+                    if (_model.result case final result?) _TrialResult(result),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TrialResult extends StatelessWidget {
@@ -308,34 +336,45 @@ class _TrialResult extends StatelessWidget {
         0, WorldbookEntry.maxScanDepth,
       ).toInt();
 
-  String get _scanDepthSource => result.scanSettings.scanDepthOverride != null
-      ? '会话设置'
-      : result.bookSettings.scanDepth != null ? '世界书设置' : '默认值';
+  String _scanDepthSource(NyxStrings s) => result.scanSettings.scanDepthOverride != null
+      ? s.text('会话设置', 'Session Setting')
+      : result.bookSettings.scanDepth != null
+      ? s.text('世界书设置', 'Worldbook Setting')
+      : s.text('默认值', 'Default');
 
-  String get _recursion =>
+  String _recursion(NyxStrings s) =>
       (result.bookSettings.recursiveScanning ?? result.scanSettings.recursive)
-          ? '开启' : '关闭';
+          ? s.text('开启', 'On')
+          : s.text('关闭', 'Off');
 
   bool get _missingTokenizer => !result.tokenizerAvailable ||
       result.unappliedTokenBudgetBookIds.isNotEmpty;
 
-  String get _tokenBudgetStatus {
+  String _tokenBudgetStatus(NyxStrings s) {
     final budget = result.bookSettings.tokenBudget;
     if (budget == null) {
       return result.unappliedBookSettings.contains(WorldbookBookSetting.tokenBudget)
-          ? '原文件的长度上限无效，未采用。'
-          : '未设长度上限。';
+          ? s.text('原文件的长度上限无效，未采用。', 'Original file token budget was invalid and ignored.')
+          : s.text('未设长度上限。', 'No token budget set.');
     }
     if (_missingTokenizer) {
-      return '长度上限 $budget Token 未生效：当前模型无法计算 Token。';
+      return s.text(
+        '长度上限 $budget Token 未生效：当前模型无法计算 Token。',
+        'Token budget ($budget) inactive: current model cannot count tokens.',
+      );
     }
-    return '长度上限 $budget Token 已生效。';
+    return s.text(
+      '长度上限 $budget Token 已生效。',
+      'Token budget ($budget) active.',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
+    final sep = s.isEnglish ? ', ' : '、';
     final metaStyle = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -347,33 +386,52 @@ class _TrialResult extends StatelessWidget {
           Semantics(
             liveRegion: true,
             child: Text(
-              '已激活 ${result.entries.length} 个词条',
+              s.text('已激活 ${result.entries.length} 个词条', '${result.entries.length} entries activated'),
               style: theme.textTheme.titleSmall,
             ),
           ),
           const SizedBox(height: 6),
-          Text('共 ${result.usedCharacters} 字', style: metaStyle),
+          Text(s.text('共 ${result.usedCharacters} 字', '${result.usedCharacters} chars total'), style: metaStyle),
           const SizedBox(height: 2),
-          Text('扫描最近 $_scanDepth 条消息（$_scanDepthSource）', style: metaStyle),
+          Text(
+            s.text(
+              '扫描最近 $_scanDepth 条消息（${_scanDepthSource(s)}）',
+              'Scanned last $_scanDepth messages (${_scanDepthSource(s)})',
+            ),
+            style: metaStyle,
+          ),
           const SizedBox(height: 2),
-          Text('连锁触发：$_recursion', style: metaStyle),
+          Text(
+            s.text('连锁触发：${_recursion(s)}', 'Recursive scanning: ${_recursion(s)}'),
+            style: metaStyle,
+          ),
           if (!result.tokenizerAvailable) ...[
             const SizedBox(height: 2),
-            Text('当前模型无法计算 Token 数。', style: metaStyle),
+            Text(
+              s.text('当前模型无法计算 Token 数。', 'Current model cannot count tokens.'),
+              style: metaStyle,
+            ),
           ],
           const SizedBox(height: 2),
-          Text(_tokenBudgetStatus, style: metaStyle),
+          Text(_tokenBudgetStatus(s), style: metaStyle),
           if (result.unappliedBookSettings.any(
             (setting) => setting != WorldbookBookSetting.tokenBudget,
           ))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                '原书的${result.unappliedBookSettings.where((setting) => setting != WorldbookBookSetting.tokenBudget).map((setting) => switch (setting) {
-                  WorldbookBookSetting.scanDepth => '扫描范围',
-                  WorldbookBookSetting.recursiveScanning => '连锁触发',
-                  WorldbookBookSetting.tokenBudget => '长度上限',
-                }).join('、')}设置无效，已按上方设置试算。',
+                s.text(
+                  '原书的${result.unappliedBookSettings.where((setting) => setting != WorldbookBookSetting.tokenBudget).map((setting) => switch (setting) {
+                    WorldbookBookSetting.scanDepth => '扫描范围',
+                    WorldbookBookSetting.recursiveScanning => '连锁触发',
+                    WorldbookBookSetting.tokenBudget => '长度上限',
+                  }).join(sep)}设置无效，已按上方设置试算。',
+                  'Invalid original settings (${result.unappliedBookSettings.where((setting) => setting != WorldbookBookSetting.tokenBudget).map((setting) => switch (setting) {
+                    WorldbookBookSetting.scanDepth => 'scan depth',
+                    WorldbookBookSetting.recursiveScanning => 'recursive scanning',
+                    WorldbookBookSetting.tokenBudget => 'token budget',
+                  }).join(sep)}) ignored; using settings above.',
+                ),
                 style: metaStyle,
               ),
             ),
@@ -382,9 +440,9 @@ class _TrialResult extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                '${entry.name.isEmpty ? '未命名词条' : entry.name} · '
-                '扫描最近 ${entry.scanDepth ?? _scanDepth} 条'
-                '${entry.ignoreBudget ? ' · 不受长度上限' : ''}',
+                '${entry.name.isEmpty ? s.text('未命名词条', 'Untitled Entry') : entry.name} · '
+                '${s.text('扫描最近 ${entry.scanDepth ?? _scanDepth} 条', 'Scan last ${entry.scanDepth ?? _scanDepth}')}'
+                '${entry.ignoreBudget ? s.text(' · 不受长度上限', ' · Ignores budget') : ''}',
                 style: theme.textTheme.bodyMedium,
               ),
             ),
@@ -392,26 +450,33 @@ class _TrialResult extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '没有词条被触发，可修改对话或调整关键词。',
+                s.text('没有词条被触发，可修改对话或调整关键词。', 'No entries triggered. Try editing messages or keywords.'),
                 style: metaStyle,
               ),
             ),
           for (final (title, text) in [
-            ('角色设定之前', result.lore.before.join('\n')),
-            ('角色设定之后', result.lore.after.join('\n')),
-            ('示例对话之前', result.lore.examplesTop.join('\n')),
-            ('示例对话之后', result.lore.examplesBottom.join('\n')),
-            ('作者注释之前', result.lore.beforeAuthorNote.join('\n')),
-            ('作者注释之后', result.lore.afterAuthorNote.join('\n')),
+            (s.text('角色设定之前', 'Before Character'), result.lore.before.join('\n')),
+            (s.text('角色设定之后', 'After Character'), result.lore.after.join('\n')),
+            (s.text('示例对话之前', 'Before Examples'), result.lore.examplesTop.join('\n')),
+            (s.text('示例对话之后', 'After Examples'), result.lore.examplesBottom.join('\n')),
+            (s.text('作者注释之前', "Before Author's Note"), result.lore.beforeAuthorNote.join('\n')),
+            (s.text('作者注释之后', "After Author's Note"), result.lore.afterAuthorNote.join('\n')),
             for (final outlet in result.lore.outlets.entries)
-              ('插槽 · ${outlet.key}', outlet.value.join('\n')),
+              (s.text('插槽 · ${outlet.key}', 'Outlet · ${outlet.key}'), outlet.value.join('\n')),
             for (final block in result.lore.atDepth)
               (
-                '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {
-                  'user' => '用户',
-                  'assistant' => '角色',
-                  _ => '系统',
-                }}',
+                s.text(
+                  '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {
+                    'user' => '用户',
+                    'assistant' => '角色',
+                    _ => '系统',
+                  }}',
+                  'In-Chat · Depth ${block.depth} · ${switch (block.role.name) {
+                    'user' => 'User',
+                    'assistant' => 'Assistant',
+                    _ => 'System',
+                  }}',
+                ),
                 block.text,
               ),
           ])

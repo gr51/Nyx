@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/script_sandbox/android_sandbox_view.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_action.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_assets.dart';
@@ -642,12 +643,15 @@ $source
   @override
   Widget build(BuildContext context) {
     if (_failed) {
+      final s = NyxStrings.of(context);
       return Row(
         children: [
-          const Expanded(child: Text('脚本视图加载失败')),
+          Expanded(
+            child: Text(s.text('脚本视图加载失败', 'Failed to load script view')),
+          ),
           TextButton(
             onPressed: () => setState(_prepare),
-            child: const Text('重试'),
+            child: Text(s.retry),
           ),
         ],
       );

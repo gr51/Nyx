@@ -1,6 +1,7 @@
 // 为当前会话选择插件调用模型生成的授权档位。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
@@ -56,9 +57,15 @@ class _ChatPluginGenerationSettingsState
     setState(() => _saving = false);
     if (!saved) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('插件生成权限未保存，请重试'),
-          duration: Duration(seconds: 4),
+        SnackBar(
+          content: Text(
+            NyxStrings.tr(
+              context,
+              '插件生成权限未保存，请重试',
+              'Could not save plugin generation permission. Please try again.',
+            ),
+          ),
+          duration: const Duration(seconds: 4),
           behavior: SnackBarBehavior.floating,
           showCloseIcon: true,
         ),
@@ -68,15 +75,25 @@ class _ChatPluginGenerationSettingsState
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final policy = widget.policy;
     final selected = policy?.generationMode ?? PluginGenerationMode.confirmEachCall;
     final enabled = widget.enabled && !_saving && policy != null;
     final description = switch (selected) {
-      PluginGenerationMode.trusted => '已启用的插件可直接调用当前模型，无需逐次弹窗确认。',
-      PluginGenerationMode.confirmEachCall => '插件请求调用模型前会弹出确认提示。',
-      PluginGenerationMode.disabled => '禁止本会话中的插件主动调用模型生成。',
+      PluginGenerationMode.trusted => s.text(
+        '已启用的插件可直接调用当前模型，无需逐次弹窗确认。',
+        'Enabled plugins can call the current model directly without prompting.',
+      ),
+      PluginGenerationMode.confirmEachCall => s.text(
+        '插件请求调用模型前会弹出确认提示。',
+        'Prompts for confirmation before a plugin calls the model.',
+      ),
+      PluginGenerationMode.disabled => s.text(
+        '禁止本会话中的插件主动调用模型生成。',
+        'Prevents plugins in this session from calling the model.',
+      ),
     };
 
     return Container(
@@ -104,7 +121,7 @@ class _ChatPluginGenerationSettingsState
                 child: Semantics(
                   header: true,
                   child: Text(
-                    '模型调用权限',
+                    s.text('模型调用权限', 'Model call permission'),
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: nyx.text,
@@ -129,18 +146,18 @@ class _ChatPluginGenerationSettingsState
                 compact: true,
                 selected: selected,
                 onChanged: _select,
-                segments: const [
+                segments: [
                   NyxSegment(
                     value: PluginGenerationMode.trusted,
-                    label: '自动允许',
+                    label: s.text('自动允许', 'Allow'),
                   ),
                   NyxSegment(
                     value: PluginGenerationMode.confirmEachCall,
-                    label: '每次确认',
+                    label: s.text('每次确认', 'Ask'),
                   ),
                   NyxSegment(
                     value: PluginGenerationMode.disabled,
-                    label: '禁止调用',
+                    label: s.text('禁止调用', 'Deny'),
                   ),
                 ],
               ),

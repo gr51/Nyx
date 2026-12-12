@@ -1,5 +1,6 @@
 // 展示本地背景列表的真实空态或读取失败，并在可恢复时提供重试。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class LocalAssetEmptyContent extends StatelessWidget {
   const LocalAssetEmptyContent({
@@ -14,6 +15,7 @@ class LocalAssetEmptyContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -29,7 +31,7 @@ class LocalAssetEmptyContent extends StatelessWidget {
               ),
             ),
             if (onRetry != null)
-              TextButton(onPressed: onRetry, child: const Text('重试')),
+              TextButton(onPressed: onRetry, child: Text(s.retry)),
           ],
         ),
       ),

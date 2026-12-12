@@ -220,7 +220,7 @@ final class _ApplicationImporter {
   ) async {
     final manifest = _installation.manifest;
     final digest = _installation.digest;
-    debugPrint('NyxImportTrace start ${manifest.id} digest=$digest');
+    if (kDebugMode) debugPrint('NyxImportTrace start ${manifest.id} digest=$digest');
     const scope = 'application-plugin-import';
     bool current() {
       if (_revoked) return false;
@@ -276,9 +276,11 @@ final class _ApplicationImporter {
                   operation == 'tasks.start' &&
                       started is String &&
                       _allowedOperations.contains(started);
-              debugPrint(
+              if (kDebugMode) {
+                debugPrint(
                 'NyxImportTrace sdk $operation target=$started allowed=$allowed',
               );
+              }
               if (!allowed) {
                 throw PlatformException(code: 'denied');
               }
@@ -303,22 +305,28 @@ final class _ApplicationImporter {
         },
       );
       await registry.reconcile([release]);
-      debugPrint(
+      if (kDebugMode) {
+        debugPrint(
         'NyxImportTrace ready ${manifest.id} importers=${NyxImporterRegistry.instance.importers.map((item) => item.id).join(',')}',
       );
+      }
     } on Object catch (error) {
-      debugPrint(
+      if (kDebugMode) {
+        debugPrint(
         'NyxImportTrace start failed ${manifest.id} type=${error.runtimeType} code=${error is PlatformException ? error.code : '-'}',
       );
+      }
       dispose();
     }
   }
 
   void _runtimeChanged() {
     final state = _runtime?.state.value;
-    debugPrint(
+    if (kDebugMode) {
+      debugPrint(
       'NyxImportTrace state ${_installation.manifest.id} $state failure=${_runtime?.failure}',
     );
+    }
     if (state == PluginRuntimeState.ready) {
       if (!_activation.isCompleted) _activation.complete();
     } else if (state == PluginRuntimeState.failed) {

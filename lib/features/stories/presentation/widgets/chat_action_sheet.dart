@@ -1,6 +1,7 @@
 // 以图标宫格与快捷短语列表展示写作插入和续写/代写等动作，未满足条件时清晰禁用。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 
@@ -44,7 +45,15 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
     if (inserted) {
       Navigator.of(context).pop();
     } else {
-      showNyxNotice(context, '短语不可用，请重新读取或检查会话选择', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '短语不可用，请重新读取或检查会话选择',
+          'Phrase unavailable. Reload or check session selection.',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -55,6 +64,7 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -76,7 +86,7 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
-                    '快捷动作',
+                    s.text('快捷动作', 'Quick actions'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium,
@@ -100,8 +110,8 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       key: const Key('chat-action-attach-image'),
                       width: tileWidth,
                       icon: Icons.image_outlined,
-                      label: '添加图片',
-                      tooltip: '从文件中选择图片',
+                      label: s.text('添加图片', 'Add image'),
+                      tooltip: s.text('从文件中选择图片', 'Choose an image from files'),
                       onTap: widget.onAttachImage == null ? null
                           : () => _runAndClose(widget.onAttachImage!),
                     ),
@@ -109,8 +119,11 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       key: const Key('chat-action-insert-action'),
                       width: tileWidth,
                       icon: Icons.format_italic_rounded,
-                      label: '插入动作',
-                      tooltip: '在草稿中插入 *动作* 标记',
+                      label: s.text('插入动作', 'Insert action'),
+                      tooltip: s.text(
+                        '在草稿中插入 *动作* 标记',
+                        'Insert *action* markers into draft',
+                      ),
                       onTap: widget.onInsertAction == null
                           ? null
                           : () => _runAndClose(widget.onInsertAction!),
@@ -119,8 +132,11 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       key: const Key('chat-action-insert-dialogue'),
                       width: tileWidth,
                       icon: Icons.format_quote_rounded,
-                      label: '插入对话',
-                      tooltip: '在草稿中插入「对话」引号',
+                      label: s.text('插入对话', 'Insert dialogue'),
+                      tooltip: s.text(
+                        '在草稿中插入「对话」引号',
+                        'Insert dialogue quotes into draft',
+                      ),
                       onTap: widget.onInsertDialogue == null
                           ? null
                           : () => _runAndClose(widget.onInsertDialogue!),
@@ -129,8 +145,11 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       key: const Key('chat-action-continue'),
                       width: tileWidth,
                       icon: Icons.auto_awesome_outlined,
-                      label: '继续生成',
-                      tooltip: '接续最后一条角色回复末尾继续写作',
+                      label: s.text('继续生成', 'Continue'),
+                      tooltip: s.text(
+                        '接续最后一条角色回复末尾继续写作',
+                        'Continue writing from the last character reply',
+                      ),
                       onTap: widget.onContinue == null
                           ? null
                           : () => _runAndClose(widget.onContinue!),
@@ -139,8 +158,11 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       key: const Key('chat-action-impersonate'),
                       width: tileWidth,
                       icon: Icons.edit_note_rounded,
-                      label: '帮我回复',
-                      tooltip: '以当前人设视角起草回复并填入输入框',
+                      label: s.text('帮我回复', 'Impersonate'),
+                      tooltip: s.text(
+                        '以当前人设视角起草回复并填入输入框',
+                        'Draft a reply as your current persona',
+                      ),
                       onTap: widget.onImpersonate == null
                           ? null
                           : () => _runAndClose(widget.onImpersonate!),
@@ -166,7 +188,10 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       vertical: 6,
                     ),
                     child: Text(
-                      '未启用快捷短语，可在会话快捷短语中选择',
+                      s.text(
+                        '未启用快捷短语，可在会话快捷短语中选择',
+                        'No quick phrases enabled. Select them in session quick phrases.',
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: nyx.muted,
                       ),
@@ -197,7 +222,7 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: const Text('插入当前草稿'),
+                          subtitle: Text(s.text('插入当前草稿', 'Insert into draft')),
                           enabled:
                               !_inserting && widget.onInsertQuickPhrase != null,
                           onTap:

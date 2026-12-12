@@ -1,5 +1,6 @@
 // 提供可换行或横向组合的标签、来源与排序现代底部抽屉选择器。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 
@@ -20,6 +21,7 @@ class LibraryOrganizationControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final tag = viewModel.tag;
     final tags = {...viewModel.availableTags, ?tag};
     final sources = [
@@ -32,40 +34,43 @@ class LibraryOrganizationControls extends StatelessWidget {
     final items = <Widget>[
       ?leading,
       NyxSelectPill<String>(
-        title: '筛选标签',
-        label: tag ?? '标签',
+        title: s.text('筛选标签', 'Filter by Tag'),
+        label: tag ?? s.text('标签', 'Tags'),
         selected: tag ?? '',
         active: tag != null,
         leadingIcon: NyxIcons.tag,
         options: [
-          const NyxSelectOption(value: '', label: '全部标签'),
+          NyxSelectOption(value: '', label: s.text('全部标签', 'All Tags')),
           for (final value in tags) NyxSelectOption(value: value, label: value),
         ],
         onChanged: (value) => viewModel.updateTag(value.isEmpty ? null : value),
       ),
       NyxSelectPill<String>(
-        title: '筛选来源',
-        label: _sourceLabel(viewModel.source),
+        title: s.text('筛选来源', 'Filter by Source'),
+        label: _sourceLabel(s, viewModel.source),
         selected: viewModel.source?.name ?? '',
         active: viewModel.source != null,
         options: [
-          const NyxSelectOption(value: '', label: '全部来源'),
+          NyxSelectOption(value: '', label: s.text('全部来源', 'All Sources')),
           for (final source in sources)
-            NyxSelectOption(value: source.name, label: _sourceLabel(source)),
+            NyxSelectOption(
+              value: source.name,
+              label: _sourceLabel(s, source),
+            ),
         ],
         onChanged: (value) => viewModel.updateSource(
           value.isEmpty ? null : TestCharacterSource.values.byName(value),
         ),
       ),
       NyxSelectPill<LibrarySort>(
-        title: '角色排序',
-        label: _sortLabel(viewModel.sort),
+        title: s.text('角色排序', 'Sort Characters'),
+        label: _sortLabel(s, viewModel.sort),
         selected: viewModel.sort,
         active: viewModel.sort != LibrarySort.libraryOrder,
         leadingIcon: NyxIcons.sort,
         options: [
           for (final sort in LibrarySort.values)
-            NyxSelectOption(value: sort, label: _sortLabel(sort)),
+            NyxSelectOption(value: sort, label: _sortLabel(s, sort)),
         ],
         onChanged: viewModel.updateSort,
       ),
@@ -88,16 +93,17 @@ class LibraryOrganizationControls extends StatelessWidget {
           );
   }
 
-  String _sourceLabel(TestCharacterSource? source) => switch (source) {
-    null => '来源',
-    TestCharacterSource.builtIn => '内置',
-    TestCharacterSource.imported => '已导入',
-    TestCharacterSource.test => '测试',
-  };
+  String _sourceLabel(NyxStrings s, TestCharacterSource? source) =>
+      switch (source) {
+        null => s.text('来源', 'Source'),
+        TestCharacterSource.builtIn => s.text('内置', 'Built-in'),
+        TestCharacterSource.imported => s.text('已导入', 'Imported'),
+        TestCharacterSource.test => s.text('测试', 'Test'),
+      };
 
-  String _sortLabel(LibrarySort sort) => switch (sort) {
-    LibrarySort.libraryOrder => '默认顺序',
-    LibrarySort.name => '名称排序',
-    LibrarySort.favoritesFirst => '收藏优先',
+  String _sortLabel(NyxStrings s, LibrarySort sort) => switch (sort) {
+    LibrarySort.libraryOrder => s.text('默认顺序', 'Default Order'),
+    LibrarySort.name => s.text('名称排序', 'By Name'),
+    LibrarySort.favoritesFirst => s.text('收藏优先', 'Favorites First'),
   };
 }

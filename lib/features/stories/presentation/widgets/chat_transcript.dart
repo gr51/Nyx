@@ -1,6 +1,7 @@
 // 渲染可滚动对话记录，保留上翻位置并提供返回最新消息的入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class ChatTranscript extends StatefulWidget {
@@ -320,7 +321,9 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                   child: FilledButton.tonalIcon(
                     onPressed: _returnToLatest,
                     icon: const Icon(Icons.arrow_downward_rounded, size: 16),
-                    label: const Text('回到最新'),
+                    label: Text(
+                      NyxStrings.tr(context, '回到最新', 'Jump to latest'),
+                    ),
                   ),
                 ),
               ),

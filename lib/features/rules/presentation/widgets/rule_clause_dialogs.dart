@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/rule_definition.dart';
 import '../../domain/models/rule_prompt_contribution.dart';
@@ -28,15 +29,18 @@ class _RuleConditionDialogState extends State<RuleConditionDialog> {
   }
 
   void _submit() {
+    final s = NyxStrings.of(context);
     try {
       final path = _fields.text('path');
-      if (path.isEmpty) throw const FormatException('请输入条件字段');
+      if (path.isEmpty) {
+        throw FormatException(s.text('请输入条件字段', 'Please enter a condition field'));
+      }
       final condition = RuleCondition(
         path: path,
         operator: _operator,
         value: _operator == RuleConditionOperator.exists
             ? null
-            : RuleFormFields.parseValue(_fields.text('value')),
+            : RuleFormFields.parseValue(_fields.text('value'), strings: s),
       );
       Navigator.pop(context, condition);
     } on FormatException catch (error) {
@@ -45,51 +49,54 @@ class _RuleConditionDialogState extends State<RuleConditionDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('规则条件'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _fields.field(
-          'path',
-          '字段（如 variables.hp、messageText）',
-          initial: widget.condition?.path ?? '',
-        ),
-        RuleFormFields.choice(
-          '运算符',
-          _operator,
-          RuleConditionOperator.values,
-          (value) => setState(() => _operator = value),
-        ),
-        if (_operator != RuleConditionOperator.exists)
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return AlertDialog(
+      scrollable: true,
+      title: Text(s.text('规则条件', 'Rule Condition')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           _fields.field(
-            'value',
-            '比较值（支持 JSON）',
-            initial: RuleFormFields.valueText(widget.condition?.value),
+            'path',
+            s.text('字段（如 variables.hp、messageText）', 'Field (e.g. variables.hp, messageText)'),
+            initial: widget.condition?.path ?? '',
           ),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+          RuleFormFields.choice(
+            s.text('运算符', 'Operator'),
+            _operator,
+            RuleConditionOperator.values,
+            (value) => setState(() => _operator = value),
+          ),
+          if (_operator != RuleConditionOperator.exists)
+            _fields.field(
+              'value',
+              s.text('比较值（支持 JSON）', 'Value (JSON supported)'),
+              initial: RuleFormFields.valueText(widget.condition?.value),
+            ),
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             ),
-          ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
+        ],
       ),
-      FilledButton(onPressed: _submit, child: const Text('确定')),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(s.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(s.confirm)),
+      ],
+    );
+  }
 }
 
 class RuleActionDialog extends StatefulWidget {
@@ -119,24 +126,25 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
   }
 
   void _submit() {
+    final s = NyxStrings.of(context);
     try {
       final target = _fields.text('target');
       final content = _fields.rawText('value');
       final action = switch (_type) {
         RuleActionType.setVariable => RuleAction.setVariable(
           key: target,
-          value: RuleFormFields.parseValue(content.trim()),
+          value: RuleFormFields.parseValue(content.trim(), strings: s),
         ),
         RuleActionType.incrementVariable => RuleAction.incrementVariable(
           key: target,
           delta:
               parseRuleNumber(content) ??
-              (throw const FormatException('增量必须是数字')),
+              (throw FormatException(s.text('增量必须是数字', 'Delta must be a number'))),
         ),
         RuleActionType.clampVariable => RuleAction.clampVariable(
           key: target,
-          minValue: _fields.optionalNum('min', '最小值'),
-          maxValue: _fields.optionalNum('max', '最大值'),
+          minValue: _fields.optionalNum('min', s.text('最小值', 'Minimum'), strings: s),
+          maxValue: _fields.optionalNum('max', s.text('最大值', 'Maximum'), strings: s),
         ),
         RuleActionType.emitPromptContribution =>
           RuleAction.emitPromptContribution(
@@ -145,9 +153,23 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
                 : target,
             content: content,
             position: _position,
-            depth: _fields.optionalInt('depth', '深度', nonNegative: true) ?? 0,
-            order: _fields.optionalInt('order', '顺序') ?? 100,
-            tokenBudget: _fields.optionalInt('budget', '预算', nonNegative: true),
+            depth:
+                _fields.optionalInt(
+                  'depth',
+                  s.text('深度', 'Depth'),
+                  nonNegative: true,
+                  strings: s,
+                ) ??
+                0,
+            order:
+                _fields.optionalInt('order', s.text('顺序', 'Order'), strings: s) ??
+                100,
+            tokenBudget: _fields.optionalInt(
+              'budget',
+              s.text('预算', 'Budget'),
+              nonNegative: true,
+              strings: s,
+            ),
             once: _once,
           ),
         RuleActionType.emitNotice => RuleAction.emitNotice(message: content),
@@ -157,11 +179,13 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
           stream: _stream,
           output: _output,
           jsonSchema: _output == RuleGenerationOutput.jsonSchema
-              ? _schema()
+              ? _schema(s)
               : null,
         ),
         RuleActionType.blockSend => RuleAction.blockSend(
-          reason: content.trim().isEmpty ? '已被规则阻止发送' : content.trim(),
+          reason: content.trim().isEmpty
+              ? s.text('已被规则阻止发送', 'Blocked from sending by rule')
+              : content.trim(),
         ),
         RuleActionType.rewriteOutput => RuleAction.rewriteOutput(
           find: target.isEmpty ? null : target,
@@ -191,10 +215,12 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
     }
   }
 
-  Map<String, Object?> _schema() {
+  Map<String, Object?> _schema(NyxStrings s) {
     final decoded = jsonDecode(_fields.text('schema'));
     if (decoded is! Map<String, Object?> || decoded.isEmpty) {
-      throw const FormatException('输出 Schema 必须是非空 JSON 对象');
+      throw FormatException(
+        s.text('输出 Schema 必须是非空 JSON 对象', 'Output Schema must be a non-empty JSON object'),
+      );
     }
     return decoded;
   }
@@ -202,19 +228,20 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
   @override
   Widget build(BuildContext context) {
     final action = widget.action;
+    final s = NyxStrings.of(context);
     final variableAction =
         _type == RuleActionType.setVariable ||
         _type == RuleActionType.incrementVariable ||
         _type == RuleActionType.clampVariable;
     return AlertDialog(
       scrollable: true,
-      title: const Text('规则动作'),
+      title: Text(s.text('规则动作', 'Rule Action')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           RuleFormFields.choice(
-            '动作',
+            s.text('动作', 'Action'),
             _type,
             RuleActionType.values,
             (value) => setState(() => _type = value),
@@ -226,10 +253,13 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
             _fields.field(
               'target',
               switch (_type) {
-                RuleActionType.emitPromptContribution => '片段标识',
-                RuleActionType.rewriteOutput => '待替换文本（留空则整段替换）',
-                RuleActionType.insertMessage => '角色（system/assistant/user）',
-                _ => '变量键',
+                RuleActionType.emitPromptContribution =>
+                  s.text('片段标识', 'Fragment ID'),
+                RuleActionType.rewriteOutput =>
+                  s.text('待替换文本（留空则整段替换）', 'Text to replace (leave empty to replace all)'),
+                RuleActionType.insertMessage =>
+                  s.text('角色（system/assistant/user）', 'Role (system/assistant/user)'),
+                _ => s.text('变量键', 'Variable Key'),
               },
               initial: action?.target ?? '',
             ),
@@ -237,11 +267,12 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
             _fields.field(
               'value',
               switch (_type) {
-                RuleActionType.setVariable => '值（支持 JSON）',
-                RuleActionType.incrementVariable => '增量',
-                RuleActionType.blockSend => '拦截提示',
-                RuleActionType.rewriteOutput => '替换内容',
-                _ => '内容',
+                RuleActionType.setVariable =>
+                  s.text('值（支持 JSON）', 'Value (JSON supported)'),
+                RuleActionType.incrementVariable => s.text('增量', 'Delta'),
+                RuleActionType.blockSend => s.text('拦截提示', 'Block Notice'),
+                RuleActionType.rewriteOutput => s.text('替换内容', 'Replacement'),
+                _ => s.text('内容', 'Content'),
               },
               initial: action?.type == RuleActionType.setVariable
                   ? RuleFormFields.valueText(action?.value)
@@ -251,46 +282,54 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
           if (_type == RuleActionType.clampVariable) ...[
             _fields.field(
               'min',
-              '最小值',
+              s.text('最小值', 'Minimum'),
               initial: action?.minValue?.toString() ?? '',
             ),
             _fields.field(
               'max',
-              '最大值',
+              s.text('最大值', 'Maximum'),
               initial: action?.maxValue?.toString() ?? '',
             ),
           ],
           if (_type == RuleActionType.emitPromptContribution) ...[
             RuleFormFields.choice(
-              '位置',
+              s.text('位置', 'Position'),
               _position,
               RulePromptPosition.values,
               (value) => setState(() => _position = value),
             ),
             if (_position == RulePromptPosition.atDepth)
-              _fields.field('depth', '深度', initial: '${action?.depth ?? 0}'),
-            _fields.field('order', '顺序', initial: '${action?.order ?? 100}'),
+              _fields.field(
+                'depth',
+                s.text('深度', 'Depth'),
+                initial: '${action?.depth ?? 0}',
+              ),
+            _fields.field(
+              'order',
+              s.text('顺序', 'Order'),
+              initial: '${action?.order ?? 100}',
+            ),
             _fields.field(
               'budget',
-              '估算 token 预算',
+              s.text('估算 token 预算', 'Estimated Token Budget'),
               initial: action?.tokenBudget?.toString() ?? '',
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('仅一次'),
+              title: Text(s.text('仅一次', 'Once only')),
               value: _once,
               onChanged: (value) => setState(() => _once = value),
             ),
           ],
           if (_type == RuleActionType.requestGeneration) ...[
             RuleFormFields.choice(
-              '请求模式',
+              s.text('请求模式', 'Request Mode'),
               _mode,
               RuleGenerationMode.values,
               (value) => setState(() => _mode = value),
             ),
             RuleFormFields.choice(
-              '输出格式',
+              s.text('输出格式', 'Output Format'),
               _output,
               RuleGenerationOutput.values,
               (value) => setState(() => _output = value),
@@ -306,7 +345,7 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('流式'),
+              title: Text(s.text('流式', 'Stream')),
               value: _stream,
               onChanged: (value) => setState(() => _stream = value),
             ),
@@ -327,9 +366,9 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
-        FilledButton(onPressed: _submit, child: const Text('确定')),
+        FilledButton(onPressed: _submit, child: Text(s.confirm)),
       ],
     );
   }

@@ -1,6 +1,7 @@
 // 以带有立体表面质感、圆角立绘框与标签胶囊的角色卡展示角色信息，常用操作收进更多菜单。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
@@ -159,7 +160,17 @@ class LibraryCharacterTile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
+                      tooltip: isFavorite
+                          ? NyxStrings.tr(
+                              context,
+                              '取消收藏${card.name}',
+                              'Unfavorite ${card.name}',
+                            )
+                          : NyxStrings.tr(
+                              context,
+                              '收藏${card.name}',
+                              'Favorite ${card.name}',
+                            ),
                       isSelected: isFavorite,
                       visualDensity: VisualDensity.compact,
                       onPressed: onFavorite,
@@ -182,7 +193,9 @@ class LibraryCharacterTile extends StatelessWidget {
                           ? null
                           : () => onExport!(card),
                       onRemove: onRemove,
-                      exportLabel: chooseExportFormat ? '导出' : '导出为 JSON',
+                      exportLabel: chooseExportFormat
+                          ? NyxStrings.tr(context, '导出', 'Export')
+                          : NyxStrings.tr(context, '导出为 JSON', 'Export as JSON'),
                       exporting: exporting,
                     ),
                   ],
@@ -248,33 +261,43 @@ class _TileMenu extends StatelessWidget {
   final bool exporting;
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<_TileAction>(
-    tooltip: exporting ? '正在导出${card.name}' : '${card.name}的更多操作',
-    icon: Icon(Icons.more_vert_rounded, color: context.nyx.muted),
-    enabled: !exporting,
-    onSelected: (action) => switch (action) {
-      _TileAction.tags => onEditTags?.call(),
-      _TileAction.edit => onEdit?.call(),
-      _TileAction.export => onExport?.call(),
-      _TileAction.remove => onRemove?.call(),
-    },
-    itemBuilder: (context) => [
-      PopupMenuItem(
-        value: _TileAction.tags,
-        enabled: onEditTags != null,
-        child: const Text('标签'),
-      ),
-      if (onEdit != null)
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return PopupMenuButton<_TileAction>(
+      tooltip: exporting
+          ? s.text('正在导出${card.name}', 'Exporting ${card.name}')
+          : s.text('${card.name}的更多操作', 'More actions for ${card.name}'),
+      icon: Icon(Icons.more_vert_rounded, color: context.nyx.muted),
+      enabled: !exporting,
+      onSelected: (action) => switch (action) {
+        _TileAction.tags => onEditTags?.call(),
+        _TileAction.edit => onEdit?.call(),
+        _TileAction.export => onExport?.call(),
+        _TileAction.remove => onRemove?.call(),
+      },
+      itemBuilder: (context) => [
         PopupMenuItem(
-          value: _TileAction.edit,
-          child: Text(
-            card.source == TestCharacterSource.builtIn ? '创建副本' : '编辑',
-          ),
+          value: _TileAction.tags,
+          enabled: onEditTags != null,
+          child: Text(s.text('标签', 'Tags')),
         ),
-      if (onExport != null)
-        PopupMenuItem(value: _TileAction.export, child: Text(exportLabel)),
-      if (onRemove != null)
-        const PopupMenuItem(value: _TileAction.remove, child: Text('移除')),
-    ],
-  );
+        if (onEdit != null)
+          PopupMenuItem(
+            value: _TileAction.edit,
+            child: Text(
+              card.source == TestCharacterSource.builtIn
+                  ? s.text('创建副本', 'Duplicate')
+                  : s.text('编辑', 'Edit'),
+            ),
+          ),
+        if (onExport != null)
+          PopupMenuItem(value: _TileAction.export, child: Text(exportLabel)),
+        if (onRemove != null)
+          PopupMenuItem(
+            value: _TileAction.remove,
+            child: Text(s.text('移除', 'Remove')),
+          ),
+      ],
+    );
+  }
 }

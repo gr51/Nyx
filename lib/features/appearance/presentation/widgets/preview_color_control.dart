@@ -1,5 +1,6 @@
 // 定义预览文字配色选项，并提供色板选择与语义反馈控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 enum PreviewInk {
   body('正文色'),
@@ -9,6 +10,17 @@ enum PreviewInk {
 
   const PreviewInk(this.label);
   final String label;
+
+  String labelFor(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return switch (this) {
+      body => s.text('正文色', 'Body'),
+      muted => s.text('柔和灰', 'Muted Gray'),
+      accent => s.text('主题色', 'Accent'),
+      warm => s.text('暖红', 'Warm Red'),
+    };
+  }
+
   Color resolve(ColorScheme colors) => switch (this) {
     body => colors.onSurface,
     muted => colors.onSurfaceVariant,
@@ -30,7 +42,7 @@ class PreviewColorControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    value: selected.label,
+    value: selected.labelFor(context),
     child: OutlinedButton.icon(
       icon: _Swatch(ink: selected),
       label: Text(label),
@@ -45,7 +57,7 @@ class PreviewColorControl extends StatelessWidget {
             children: [
               for (final ink in PreviewInk.values)
                 ListTile(
-                  title: Text(ink.label),
+                  title: Text(ink.labelFor(dialogContext)),
                   leading: _Swatch(ink: ink),
                   selected: selected == ink,
                   trailing: selected == ink ? const Icon(Icons.check) : null,

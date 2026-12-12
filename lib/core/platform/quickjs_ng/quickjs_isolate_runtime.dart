@@ -36,8 +36,8 @@ final class QuickJsEvalException implements Exception {
 final class QuickJsRuntimeOptions {
   const QuickJsRuntimeOptions({
     this.libraryPath = 'libnyx_qjs.so',
-    this.memoryLimitBytes = 64 * 1024 * 1024,
-    this.timeoutMs = 5000,
+    this.memoryLimitBytes = 192 * 1024 * 1024,
+    this.timeoutMs = 30000,
     this.modules = const <String, String>{},
   });
 

@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/plugin_abi_v2.dart';
@@ -70,20 +71,23 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
   Future<void> _reset() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('恢复默认值？'),
-        content: const Text('当前插件的所有选项将恢复默认值。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('恢复默认值'),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('恢复默认值？', 'Restore Defaults?')),
+          content: Text(s.text('当前插件的所有选项将恢复默认值。', 'All options for this plugin will be restored to default values.')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.text('恢复默认值', 'Restore Defaults')),
+            ),
+          ],
+        );
+      },
     );
     if (!mounted || confirmed != true) return;
     setState(() => _resetRevision++);
@@ -97,23 +101,29 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final field in widget.fields)
-        Padding(
-          key: ValueKey((field.key, field.type)),
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _buildField(context, field),
-        ),
-      if (widget.fields.isNotEmpty)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(onPressed: _reset, child: const Text('恢复默认值')),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final field in widget.fields)
+          Padding(
+            key: ValueKey((field.key, field.type)),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _buildField(context, field),
+          ),
+        if (widget.fields.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _reset,
+              child: Text(s.text('恢复默认值', 'Restore Defaults')),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _buildField(BuildContext context, PluginSettingField field) {
     final edit = _edits[field.key];
@@ -166,6 +176,7 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
         );
     }
     if (edit?.failed != true) return control;
+    final s = NyxStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,13 +189,15 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                '保存失败',
+                s.text('保存失败', 'Save failed'),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
               TextButton.icon(
                 onPressed: () => _save(field, edit!.value, retry: true),
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text('重试保存${field.label}'),
+                label: Text(
+                  s.text('重试保存${field.label}', 'Retry saving ${field.label}'),
+                ),
               ),
             ],
           ),
@@ -336,7 +349,9 @@ class _SettingTextFieldState extends State<_SettingTextField> {
     final value = input.isEmpty ? null : num.tryParse(input);
     final valid =
         (input.isEmpty || value != null) && widget.field.isValidValue(value);
-    final error = valid ? null : '请输入范围内的数字';
+    final error = valid
+        ? null
+        : NyxStrings.tr(context, '请输入范围内的数字', 'Enter a number within range');
     if (_error != error) setState(() => _error = error);
     if (valid) widget.onChanged(value);
   }

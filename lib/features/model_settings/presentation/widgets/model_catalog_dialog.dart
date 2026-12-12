@@ -1,5 +1,6 @@
 // 提供共享多选器，目录仅显式获取，手填与勾选暂存在弹窗内直到确认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/model_connection_failure.dart';
@@ -23,7 +24,7 @@ Future<List<String>?> showModelCatalog(
   context: context,
   animationStyle: modelDialogAnimation(context),
   builder: (_) => _ModelPicker<String>(
-    title: '添加模型',
+    title: NyxStrings.tr(context, '添加模型', 'Add Models'),
     choices: () => [
       for (final id in viewModel.catalog)
         ModelChoice(value: id, label: id, keyValue: 'catalog-model:$id'),
@@ -44,7 +45,7 @@ Future<List<ModelReference>?> showMemberPicker(
   context: context,
   animationStyle: modelDialogAnimation(context),
   builder: (_) => _ModelPicker<ModelReference>(
-    title: '添加成员',
+    title: NyxStrings.tr(context, '添加成员', 'Add Members'),
     choices: () => choices,
     excluded: selected.toSet(),
     limit: ModelConfigurationValidation.maxMembers,
@@ -102,11 +103,15 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
 
   void _toggle(ModelChoice<T> choice) {
     if (!_current) return;
+    final s = NyxStrings.of(context);
     setState(() {
       if (_selected.containsKey(choice.value)) {
         _selected.remove(choice.value);
       } else if (_full) {
-        _error = '最多添加 ${widget.limit} 个模型。';
+        _error = s.text(
+          '最多添加 ${widget.limit} 个模型。',
+          'Up to ${widget.limit} models allowed.',
+        );
         return;
       } else {
         _selected[choice.value] = choice;
@@ -117,16 +122,20 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
 
   void _addManual() {
     if (!_current || widget.manual == null) return;
+    final s = NyxStrings.of(context);
     try {
       final raw = _search.text.trim();
       final value = widget.manual!(raw);
       setState(() {
         if (widget.excluded.contains(value)) {
-          _error = '此模型已添加。';
+          _error = s.text('此模型已添加。', 'This model is already added.');
           return;
         }
         if (!_selected.containsKey(value) && _full) {
-          _error = '最多添加 ${widget.limit} 个模型。';
+          _error = s.text(
+            '最多添加 ${widget.limit} 个模型。',
+            'Up to ${widget.limit} models allowed.',
+          );
           return;
         }
         final choice = ModelChoice(
@@ -159,6 +168,7 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final provider = widget.provider;
     final current = _current;
     final choices = _visibleChoices();
@@ -175,13 +185,20 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
         key: const Key('model-picker-search'),
         controller: _search,
         decoration: InputDecoration(
-          labelText: hasManual ? '模型 ID / 搜索模型' : '搜索模型',
-          hintText: hasManual ? '输入关键词过滤，或手输 ID 点 + 添加' : null,
+          labelText: hasManual
+              ? s.text('模型 ID / 搜索模型', 'Model ID / Search')
+              : s.text('搜索模型', 'Search models'),
+          hintText: hasManual
+              ? s.text(
+                  '输入关键词过滤，或手输 ID 点 + 添加',
+                  'Filter by keyword, or type an ID and tap + to add',
+                )
+              : null,
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: hasManual && typed.isNotEmpty
               ? IconButton(
                   key: const Key('model-picker-add-manual'),
-                  tooltip: '添加 ID',
+                  tooltip: s.text('添加 ID', 'Add ID'),
                   onPressed: current ? _addManual : null,
                   icon: const Icon(Icons.add_rounded),
                 )
@@ -217,12 +234,18 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                               }
                             : null,
                         icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: Text(provider.hasCatalog ? '刷新目录' : '获取目录'),
+                        label: Text(
+                          provider.hasCatalog
+                              ? s.text('刷新目录', 'Refresh catalog')
+                              : s.text('获取目录', 'Fetch catalog'),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
                     if (provider.fetching) ...[
-                      const LinearProgressIndicator(semanticsLabel: '正在获取目录'),
+                      LinearProgressIndicator(
+                        semanticsLabel: s.text('正在获取目录', 'Fetching catalog'),
+                      ),
                       const SizedBox(height: 8),
                     ],
                     ModelConnectionFailureNotice(
@@ -230,7 +253,12 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                     ),
                   ],
                   ModelConnectionFailureNotice(
-                    message: current ? _error : '连接已更改，请关闭后重新选择。',
+                    message: current
+                        ? _error
+                        : s.text(
+                            '连接已更改，请关闭后重新选择。',
+                            'Connection changed. Close and reopen to select.',
+                          ),
                   ),
                   if (current &&
                       choices.isEmpty &&
@@ -240,8 +268,11 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Text(
                         _search.text.trim().isEmpty
-                            ? '没有可添加的模型'
-                            : '没有匹配模型，可直接点上方 + 添加',
+                            ? s.text('没有可添加的模型', 'No models available to add')
+                            : s.text(
+                                '没有匹配模型，可直接点上方 + 添加',
+                                'No matching models; tap + above to add directly',
+                              ),
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/character_expression.dart';
@@ -40,8 +41,17 @@ const characterExpressionNames = {
   'surprise': '惊讶',
 };
 
-String characterExpressionName(String expression) =>
-    characterExpressionNames[expression] ?? expression;
+String characterExpressionName(
+  String expression, {
+  BuildContext? context,
+}) {
+  if (context != null && NyxStrings.of(context).isEnglish) {
+    return expression.isEmpty
+        ? expression
+        : '${expression[0].toUpperCase()}${expression.substring(1)}';
+  }
+  return characterExpressionNames[expression] ?? expression;
+}
 
 class CharacterExpressionField extends StatelessWidget {
   const CharacterExpressionField({
@@ -65,41 +75,47 @@ class CharacterExpressionField extends StatelessWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    '选择表情',
-                    style: Theme.of(context).textTheme.titleMedium,
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      s.text('选择表情', 'Select Expression'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
                 ),
-              ),
-              for (final label in unused)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                  title: Text(characterExpressionName(label)),
-                  subtitle: Text(label),
-                  onTap: () => Navigator.of(context).pop(label),
-                ),
-            ],
+                for (final label in unused)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                    title: Text(
+                      characterExpressionName(label, context: context),
+                    ),
+                    subtitle: s.isEnglish ? null : Text(label),
+                    onTap: () => Navigator.of(context).pop(label),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
     if (picked != null) await draft.chooseExpression(picked);
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final busy = draft.saving || draft.pickingExpression;
@@ -111,7 +127,7 @@ class CharacterExpressionField extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '表情立绘',
+                s.text('表情立绘', 'Expression Sprites'),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: nyx.muted,
                   fontWeight: FontWeight.w600,
@@ -121,7 +137,7 @@ class CharacterExpressionField extends StatelessWidget {
             TextButton.icon(
               onPressed: busy ? null : () => _add(context),
               icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-              label: const Text('添加表情'),
+              label: Text(s.text('添加表情', 'Add Expression')),
             ),
           ],
         ),
@@ -142,10 +158,27 @@ class CharacterExpressionField extends StatelessWidget {
             ],
           ),
         if (draft.expressionError case final error?)
-          NyxStatusBanner(compact: true, message: error),
+          NyxStatusBanner(
+            compact: true,
+            message: _localizeExpressionError(s, error),
+          ),
       ],
     );
   }
+
+  String _localizeExpressionError(NyxStrings s, String error) => switch (error) {
+    '图片无法读取。' => s.text(error, 'Could not read image.'),
+    '无法读取图片，请重新选择。' => s.text(error, 'Could not read image. Please choose another.'),
+    '图片损坏或格式不受支持，请换一张图片。' => s.text(
+      error,
+      'Image is corrupted or unsupported. Please choose another.',
+    ),
+    '表情立绘未能保存，请重试。' => s.text(
+      error,
+      'Could not save expression sprite. Please retry.',
+    ),
+    _ => error,
+  };
 }
 
 class _ExpressionTile extends StatelessWidget {
@@ -188,21 +221,29 @@ class _ExpressionTile extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: bytes == null
                   ? Icon(Icons.image_outlined, color: nyx.muted)
-                  : Image.memory(bytes, fit: BoxFit.cover),
+                  : Image.memory(
+                      bytes,
+                      fit: BoxFit.cover,
+                      cacheWidth: 256,
+                    ),
             ),
           ),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  characterExpressionName(label),
+                  characterExpressionName(label, context: context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
                 ),
               ),
               IconButton(
-                tooltip: '删除 ${characterExpressionName(label)}',
+                tooltip: NyxStrings.tr(
+                  context,
+                  '删除 ${characterExpressionName(label, context: context)}',
+                  'Delete ${characterExpressionName(label, context: context)}',
+                ),
                 onPressed: busy ? null : onDelete,
                 icon: Icon(
                   Icons.close_rounded,

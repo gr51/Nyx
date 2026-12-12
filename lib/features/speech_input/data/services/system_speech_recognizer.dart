@@ -70,6 +70,9 @@ final class SystemSpeechRecognizer implements SpeechRecognizer {
     await _speech.cancel();
   }
 
+  @override
+  Future<void> dispose() => cancel();
+
   void _onResult(SpeechRecognitionResult result) {
     _session?.onResult(result.recognizedWords, result.finalResult);
   }

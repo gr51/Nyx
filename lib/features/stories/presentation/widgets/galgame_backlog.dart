@@ -1,6 +1,7 @@
 // 以可滚动底部面板展示视觉小说模式的历史台词。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 typedef GalgameBacklogEntry = ({String speaker, String text});
 
@@ -41,6 +42,7 @@ class _GalgameBacklog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     return SafeArea(
@@ -54,11 +56,14 @@ class _GalgameBacklog extends StatelessWidget {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text('对话履历', style: theme.textTheme.titleMedium),
+                    child: Text(
+                      s.text('对话履历', 'Dialogue log'),
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
                 ),
                 IconButton(
-                  tooltip: '关闭履历',
+                  tooltip: s.text('关闭履历', 'Close log'),
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -72,7 +77,7 @@ class _GalgameBacklog extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        '暂无对话记录',
+                        s.text('暂无对话记录', 'No dialogue yet'),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: nyx.muted,
                         ),
@@ -129,7 +134,7 @@ class _GalgameBacklog extends StatelessWidget {
                                       Icons.more_horiz_rounded,
                                       size: 18,
                                     ),
-                                    label: const Text('消息操作'),
+                                    label: Text(s.text('消息操作', 'Actions')),
                                   ),
                                 if (editAction != null)
                                   TextButton.icon(
@@ -141,7 +146,9 @@ class _GalgameBacklog extends StatelessWidget {
                                       Icons.edit_outlined,
                                       size: 18,
                                     ),
-                                    label: const Text('编辑消息'),
+                                    label: Text(
+                                      s.text('编辑消息', 'Edit message'),
+                                    ),
                                   ),
                               ],
                             ),

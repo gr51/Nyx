@@ -1,5 +1,6 @@
 // 展示待导入资源名称、容量和选择，取消不写入，只有确认才调用原子追加。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -61,6 +62,7 @@ class _ResourceImportPreviewDialogState
     builder: (context, _) {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
+      final s = NyxStrings.of(context);
       final maxListHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
         160.0,
         360.0,
@@ -72,7 +74,12 @@ class _ResourceImportPreviewDialogState
             horizontal: 20,
             vertical: 24,
           ),
-          title: Text('导入${resourceKindTitle(widget.kind)}'),
+          title: Text(
+            s.text(
+              '导入${resourceKindTitle(widget.kind, s)}',
+              'Import ${resourceKindTitle(widget.kind, s)}',
+            ),
+          ),
           content: SizedBox(
             width: double.maxFinite,
             child: Column(
@@ -80,12 +87,15 @@ class _ResourceImportPreviewDialogState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '已选 ${_model.selectedCount} 项',
+                  s.text('已选 ${_model.selectedCount} 项', '${_model.selectedCount} selected'),
                   style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '作为新资源追加，不改变默认或会话选择。',
+                  s.text(
+                    '作为新资源追加，不改变默认或会话选择。',
+                    'Appended as new resources without changing default or session selections.',
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -142,7 +152,7 @@ class _ResourceImportPreviewDialogState
                                 expandedAlignment: Alignment.centerLeft,
                                 shape: const Border(),
                                 collapsedShape: const Border(),
-                                title: const Text('查看正文'),
+                                title: Text(s.text('查看正文', 'View Content')),
                                 children: [SelectableText(value.text)],
                               ),
                             ],
@@ -189,7 +199,7 @@ class _ResourceImportPreviewDialogState
                           ),
                           subtitle: switch (_regexProblems[value.id]) {
                             final problem? => Text(
-                              regexImportPatternNotice(problem),
+                              regexImportPatternNotice(problem, s),
                             ),
                             null => null,
                           },
@@ -219,7 +229,7 @@ class _ResourceImportPreviewDialogState
               onPressed: _model.busy
                   ? null
                   : () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: _model.busy || _model.selectedCount == 0
@@ -229,7 +239,7 @@ class _ResourceImportPreviewDialogState
                         Navigator.pop(context, true);
                       }
                     },
-              child: const Text('确认导入'),
+              child: Text(s.text('确认导入', 'Confirm Import')),
             ),
           ],
         ),

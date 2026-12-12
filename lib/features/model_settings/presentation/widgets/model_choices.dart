@@ -1,6 +1,7 @@
 // 复用已添加模型和本地路由的列表数据与选择行，始终保留供应商身份。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_reference.dart';
@@ -141,12 +142,18 @@ class ModelChoiceTile<T> extends StatelessWidget {
                 overflowSpacing: 4,
                 children: [
                   titleText,
-                  const ModelStatusBadge(label: '路由'),
+                  ModelStatusBadge(label: NyxStrings.tr(context, '路由', 'Route')),
                 ],
               )
             : titleText,
         subtitle: showSource && choice.source.isNotEmpty
-            ? Text(choice.source, maxLines: 1, overflow: TextOverflow.ellipsis)
+            ? Text(
+                choice.isGroup
+                    ? NyxStrings.tr(context, '路由组', 'Routing Group')
+                    : choice.source,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
             : null,
         leading: multiple
             ? Icon(
@@ -160,7 +167,7 @@ class ModelChoiceTile<T> extends StatelessWidget {
             ? Icon(
                 Icons.check_rounded,
                 color: colors.primary,
-                semanticLabel: '当前选择',
+                semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
               )
             : (!multiple && useActionLabel != null && onTap != null)
             ? TextButton(

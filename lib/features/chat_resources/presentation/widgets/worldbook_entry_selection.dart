@@ -1,5 +1,6 @@
 // 呈现词条按身份多选范围及批量操作，删除前明确包括隐藏的已选词条。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/worldbook_entry.dart';
 import 'worldbook_labels.dart';
@@ -28,6 +29,7 @@ class WorldbookEntrySelection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: Card(
@@ -41,7 +43,12 @@ class WorldbookEntrySelection extends StatelessWidget {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  '已选 $count 个词条${hiddenCount == 0 ? '' : '（其中 $hiddenCount 个不在当前结果中）'}',
+                  hiddenCount == 0
+                      ? s.text('已选 $count 个词条', '$count selected')
+                      : s.text(
+                          '已选 $count 个词条（其中 $hiddenCount 个不在当前结果中）',
+                          '$count selected ($hiddenCount outside current results)',
+                        ),
                   style: theme.textTheme.titleSmall,
                 ),
               ),
@@ -52,13 +59,16 @@ class WorldbookEntrySelection extends StatelessWidget {
                 children: [
                   TextButton(
                     onPressed: onSelectShown,
-                    child: const Text('选择当前结果'),
+                    child: Text(s.text('选择当前结果', 'Select Shown')),
                   ),
                   TextButton(
                     onPressed: count == 0 ? null : onClear,
-                    child: const Text('清除选择'),
+                    child: Text(s.text('清除选择', 'Clear Selection')),
                   ),
-                  TextButton(onPressed: onDone, child: const Text('结束多选')),
+                  TextButton(
+                    onPressed: onDone,
+                    child: Text(s.text('结束多选', 'Done')),
+                  ),
                 ],
               ),
               Wrap(
@@ -67,18 +77,18 @@ class WorldbookEntrySelection extends StatelessWidget {
                 children: [
                   TextButton(
                     onPressed: count == 0 ? null : onEnable,
-                    child: const Text('启用所选'),
+                    child: Text(s.text('启用所选', 'Enable Selected')),
                   ),
                   TextButton(
                     onPressed: count == 0 ? null : onDisable,
-                    child: const Text('停用所选'),
+                    child: Text(s.text('停用所选', 'Disable Selected')),
                   ),
                   TextButton(
                     onPressed: count == 0 ? null : onDelete,
                     style: TextButton.styleFrom(
                       foregroundColor: colors.error,
                     ),
-                    child: const Text('删除所选'),
+                    child: Text(s.text('删除所选', 'Delete Selected')),
                   ),
                 ],
               ),
@@ -99,6 +109,7 @@ Future<bool> confirmWorldbookEntryDeletion(
   return await showDialog<bool>(
         context: context,
         builder: (context) {
+          final s = NyxStrings.of(context);
           final maxListHeight = (MediaQuery.sizeOf(context).height * 0.36)
               .clamp(120.0, 280.0);
           return AlertDialog(
@@ -106,7 +117,9 @@ Future<bool> confirmWorldbookEntryDeletion(
               horizontal: 20,
               vertical: 24,
             ),
-            title: Text('删除所选的 ${entries.length} 个词条？'),
+            title: Text(
+              s.text('删除所选的 ${entries.length} 个词条？', 'Delete ${entries.length} selected entries?'),
+            ),
             content: SizedBox(
               width: double.maxFinite,
               child: Column(
@@ -114,7 +127,12 @@ Future<bool> confirmWorldbookEntryDeletion(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (hidden > 0) ...[
-                    Text('包含 $hidden 个当前搜索结果外的词条。'),
+                    Text(
+                      s.text(
+                        '包含 $hidden 个当前搜索结果外的词条。',
+                        'Includes $hidden entries outside current search results.',
+                      ),
+                    ),
                     const SizedBox(height: 12),
                   ],
                   Flexible(
@@ -127,7 +145,7 @@ Future<bool> confirmWorldbookEntryDeletion(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            worldbookEntryTitle(entries[index]),
+                            worldbookEntryTitle(entries[index], s),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -141,11 +159,11 @@ Future<bool> confirmWorldbookEntryDeletion(
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
+                child: Text(s.cancel),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('删除'),
+                child: Text(s.delete),
               ),
             ],
           );

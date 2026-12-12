@@ -66,6 +66,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalExtraBodyText = bodyText;
       requestTimeout.text = provider.requestTimeoutSeconds?.toString() ?? '';
       _originalRequestTimeoutText = requestTimeout.text;
+      _maxRetries = provider.maxRetries;
       _last = _input;
       _assigning = false;
     }
@@ -114,6 +115,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
   bool _originalStreaming = true;
   Map<String, bool> _modelStreaming = {};
   Map<String, bool> _originalModelStreaming = const {};
+  int _maxRetries = 0;
+  int _originalMaxRetries = 0;
   ModelRequestParametersFailureKind? _headerErrorKind;
   ModelRequestParametersFailureKind? _extraBodyErrorKind;
   int _endpointRevision = 0;
@@ -140,6 +143,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
   ThinkingMode get thinkingMode => _thinkingMode;
   DefaultUserAgent get defaultUserAgent => _defaultUserAgent;
   bool get streaming => _streaming;
+  int get maxRetries => _maxRetries;
   Map<String, bool> get modelStreaming => Map.unmodifiable(_modelStreaming);
   bool isModelStreaming(String modelId) =>
       _modelStreaming[modelId] ?? _streaming;
@@ -173,6 +177,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _thinkingMode != _originalThinkingMode ||
       _defaultUserAgent != _originalDefaultUserAgent ||
       _streaming != _originalStreaming ||
+      _maxRetries != _originalMaxRetries ||
       !mapEquals(_modelStreaming, _originalModelStreaming) ||
       requestTimeout.text != _originalRequestTimeoutText ||
       _headerErrorKind != null ||
@@ -206,6 +211,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
     _originalExtraBodyText = bodyText;
     requestTimeout.text = provider?.requestTimeoutSeconds?.toString() ?? '';
     _originalRequestTimeoutText = requestTimeout.text;
+    _maxRetries = provider?.maxRetries ?? 0;
+    _originalMaxRetries = _maxRetries;
     timeoutError = null;
     _headerErrorKind = _extraBodyErrorKind = null;
     _target = _base.currentTarget;
@@ -320,6 +327,18 @@ final class ModelProviderViewModel extends ChangeNotifier {
     } else {
       _modelStreaming[modelId] = next;
     }
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setMaxRetries(int count) {
+    if (_disposed || saving) return;
+    final clamped = count.clamp(
+      ModelConnection.minMaxRetries,
+      ModelConnection.maxMaxRetries,
+    );
+    if (_maxRetries == clamped) return;
+    _maxRetries = clamped;
     saveError = null;
     notifyListeners();
   }
@@ -694,6 +713,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       streaming: _streaming,
       modelStreaming: _modelStreaming,
       requestTimeoutSeconds: timeoutSeconds,
+      maxRetries: _maxRetries,
     );
     final updated = _base.putProvider(provider);
     final selectedTarget = _resolveSaveTarget(updated, provider);
@@ -707,6 +727,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     final savedDefaultUserAgent = _defaultUserAgent;
     final savedStreaming = _streaming;
     final savedModelStreaming = Map<String, bool>.of(_modelStreaming);
+    final savedMaxRetries = _maxRetries;
     final timeoutText = requestTimeout.text;
     _saving = true;
     notifyListeners();
@@ -731,6 +752,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalModelStreaming = Map.unmodifiable(provider.modelStreaming);
       _originalRequestTimeoutText =
           provider.requestTimeoutSeconds?.toString() ?? '';
+      _originalMaxRetries = provider.maxRetries;
       if (_input == input &&
           requestTimeout.text == timeoutText &&
           listEquals(models, _modelIds) &&
@@ -740,6 +762,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
           _thinkingMode == savedThinking &&
           _defaultUserAgent == savedDefaultUserAgent &&
           _streaming == savedStreaming &&
+          _maxRetries == savedMaxRetries &&
           mapEquals(_modelStreaming, savedModelStreaming)) {
         _assign(provider);
       }

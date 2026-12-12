@@ -1,6 +1,7 @@
 // 复用编辑页的保存、退出确认和只返回一层的导航，阻止保存期间重复操作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_configuration.dart';
 import 'model_catalog_dialog.dart';
@@ -15,19 +16,22 @@ Future<bool> confirmModelDiscard(BuildContext context) async =>
     await showDialog<bool>(
       context: context,
       animationStyle: modelDialogAnimation(context),
-      builder: (context) => AlertDialog(
-        title: const Text('放弃更改？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('继续编辑'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('放弃更改'),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final s = NyxStrings.of(context);
+        return AlertDialog(
+          title: Text(s.text('放弃更改？', 'Discard changes?')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(s.text('继续编辑', 'Continue editing')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(s.text('放弃更改', 'Discard')),
+            ),
+          ],
+        );
+      },
     ) ==
     true;
 
@@ -112,14 +116,14 @@ class ModelEditorScaffoldState extends State<ModelEditorScaffold> {
       actions: [
         IconButton(
           key: const Key('model-editor-save'),
-          tooltip: '保存',
+          tooltip: NyxStrings.of(context).save,
           onPressed: !widget.saving && !_submitting ? _save : null,
           icon: widget.saving || _submitting
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    semanticsLabel: '保存',
+                    semanticsLabel: NyxStrings.of(context).save,
                   ),
                 )
               : const Icon(Icons.check_rounded),

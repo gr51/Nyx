@@ -1,6 +1,7 @@
 // 工坊与会话共用的受控气泡设置，只回传用户明确选择。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/appearance_defaults.dart';
@@ -26,21 +27,26 @@ class BubbleStyleControls extends StatelessWidget {
   final ValueChanged<bool> onShowNameChanged;
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final value = context.nyx;
+    String pixels(double v) => s.text('${v.round()} 像素', '${v.round()} px');
+    String maxWidthLabel(double v) => v >= maxBubbleMaxWidth
+        ? s.text('自适应屏宽', 'Auto fit')
+        : pixels(v);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        const AppearanceSectionHeading('气泡对齐'),
+        AppearanceSectionHeading(s.text('气泡对齐', 'Bubble Alignment')),
         NyxSegmentedControl<BubbleAlignment>(
           segments: [
             for (final alignment in BubbleAlignment.values)
               NyxSegment(
                 value: alignment,
                 label: switch (alignment) {
-                  BubbleAlignment.bySpeaker => '按发言方',
-                  BubbleAlignment.start => '靠起始侧',
-                  BubbleAlignment.end => '靠结束侧',
+                  BubbleAlignment.bySpeaker => s.text('按发言方', 'By Speaker'),
+                  BubbleAlignment.start => s.text('靠起始侧', 'Start'),
+                  BubbleAlignment.end => s.text('靠结束侧', 'End'),
                 },
               ),
           ],
@@ -48,25 +54,25 @@ class BubbleStyleControls extends StatelessWidget {
           onChanged: onAlignmentChanged,
         ),
         AppearanceSlider(
-          label: '气泡圆角',
+          label: s.text('气泡圆角', 'Bubble Radius'),
           value: value.bubbleRadius,
           min: 4,
           max: 26,
           divisions: 22,
-          formatValue: _pixels,
+          formatValue: pixels,
           onChanged: onRadiusChanged,
         ),
         AppearanceSlider(
-          label: '毛玻璃模糊度',
+          label: s.text('毛玻璃模糊度', 'Glass Blur'),
           value: value.bubbleBlur,
           min: 0,
           max: 24,
           divisions: 24,
-          formatValue: _pixels,
+          formatValue: pixels,
           onChanged: onBlurChanged,
         ),
         AppearanceSlider(
-          label: '气泡最大宽度',
+          label: s.text('气泡最大宽度', 'Max Bubble Width'),
           value: value.bubbleMaxWidth.clamp(
             minBubbleMaxWidth,
             maxBubbleMaxWidth,
@@ -74,35 +80,31 @@ class BubbleStyleControls extends StatelessWidget {
           min: minBubbleMaxWidth,
           max: maxBubbleMaxWidth,
           divisions: 52,
-          formatValue: _maxWidthLabel,
+          formatValue: maxWidthLabel,
           onChanged: onMaxWidthChanged,
         ),
         AppearanceSlider(
-          label: '消息间距',
+          label: s.text('消息间距', 'Message Spacing'),
           value: value.messageSpacing,
           min: 0,
           max: 32,
           divisions: 32,
-          formatValue: _pixels,
+          formatValue: pixels,
           onChanged: onSpacingChanged,
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('显示头像'),
+          title: Text(s.text('显示头像', 'Show Avatar')),
           value: value.showAvatar,
           onChanged: onShowAvatarChanged,
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('显示名字'),
+          title: Text(s.text('显示名字', 'Show Name')),
           value: value.showName,
           onChanged: onShowNameChanged,
         ),
       ],
     );
   }
-
-  static String _pixels(double value) => '${value.round()} 像素';
-  static String _maxWidthLabel(double value) =>
-      value >= maxBubbleMaxWidth ? '自适应屏宽' : '${value.round()} 像素';
 }

@@ -1,6 +1,7 @@
 // 展示持久化画布设置并只回传显式编辑，不在页面保留预览副本。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/appearance_defaults.dart';
@@ -51,35 +52,42 @@ class CanvasControlPanel extends StatelessWidget {
   final ValueChanged<double> onDimChanged;
   final ValueChanged<double> onBlurChanged;
   @override
-  Widget build(BuildContext context) => AppearanceControlPanel(
-    children: [
-      const AppearanceSectionHeading('背景预设'),
-      NyxSegmentedControl<AppearanceBackground>(
-        segments: [
-          for (final background in AppearanceBackground.values)
-            NyxSegment(value: background, label: background.label),
-        ],
-        selected: context.nyx.background,
-        onChanged: onBackgroundChanged,
-      ),
-      AppearanceSlider(
-        label: '背景暗化遮罩',
-        value: context.nyx.backgroundDim,
-        min: 0,
-        max: 75,
-        divisions: 75,
-        formatValue: (value) => '${value.round()}%',
-        onChanged: onDimChanged,
-      ),
-      AppearanceSlider(
-        label: '背景高斯模糊',
-        value: context.nyx.backgroundBlur,
-        min: 0,
-        max: 20,
-        divisions: 20,
-        formatValue: (value) => '${value.round()} 像素',
-        onChanged: onBlurChanged,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return AppearanceControlPanel(
+      children: [
+        AppearanceSectionHeading(s.text('背景预设', 'Background Presets')),
+        NyxSegmentedControl<AppearanceBackground>(
+          segments: [
+            for (final background in AppearanceBackground.values)
+              NyxSegment(
+                value: background,
+                label: background.labelFor(context),
+              ),
+          ],
+          selected: context.nyx.background,
+          onChanged: onBackgroundChanged,
+        ),
+        AppearanceSlider(
+          label: s.text('背景暗化遮罩', 'Background Dim'),
+          value: context.nyx.backgroundDim,
+          min: 0,
+          max: 75,
+          divisions: 75,
+          formatValue: (value) => '${value.round()}%',
+          onChanged: onDimChanged,
+        ),
+        AppearanceSlider(
+          label: s.text('背景高斯模糊', 'Background Blur'),
+          value: context.nyx.backgroundBlur,
+          min: 0,
+          max: 20,
+          divisions: 20,
+          formatValue: (value) =>
+              s.text('${value.round()} 像素', '${value.round()} px'),
+          onChanged: onBlurChanged,
+        ),
+      ],
+    );
+  }
 }

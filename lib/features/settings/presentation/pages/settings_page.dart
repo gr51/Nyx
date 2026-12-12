@@ -20,6 +20,7 @@ class SettingsPage extends StatelessWidget {
     this.onOpenTrash,
     this.onOpenStorage,
     this.onOpenUsageStats,
+    this.onOpenOfflineSpeech,
     this.onOpenOnboarding,
     this.sendKey = defaultChatSendKey,
     this.onSendKeyChanged,
@@ -50,6 +51,7 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onOpenTrash;
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenUsageStats;
+  final VoidCallback? onOpenOfflineSpeech;
   final VoidCallback? onOpenOnboarding;
   final ChatSendKey sendKey;
 
@@ -419,13 +421,36 @@ class SettingsPage extends StatelessWidget {
                 if (onOpenBackup != null ||
                     openTrash != null ||
                     onOpenStorage != null ||
-                    onOpenUsageStats != null) ...[
+                    onOpenUsageStats != null ||
+                    onOpenOfflineSpeech != null) ...[
                   const SizedBox(height: 20),
                   _SettingsSectionHeader(title: s.settingsDataAndTools),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       children: [
+                        if (onOpenOfflineSpeech != null) ...[
+                          ListTile(
+                            key: const Key('settings-offline-speech'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
+                            leading: Icon(
+                              Icons.mic_none_rounded,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            title: Text(s.settingsOfflineSpeech),
+                            subtitle: Text(s.settingsOfflineSpeechSubtitle),
+                            trailing: const Icon(NyxIcons.chevronRight),
+                            onTap: onOpenOfflineSpeech,
+                          ),
+                          if (onOpenBackup != null ||
+                              openTrash != null ||
+                              onOpenStorage != null ||
+                              onOpenUsageStats != null)
+                            const Divider(height: 1, indent: 52),
+                        ],
                         if (onOpenBackup != null)
                           ListTile(
                             key: const Key('settings-backup'),

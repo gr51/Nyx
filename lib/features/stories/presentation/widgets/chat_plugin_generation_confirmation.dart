@@ -1,5 +1,6 @@
 // 在可见的插件面板上方确认本次模型请求，不把确认权交给插件自己的界面。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/plugin_generation_request.dart';
 
 class ChatPluginGenerationConfirmation extends StatelessWidget {
@@ -18,6 +19,7 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final raw = spec.rawPrompts;
     final input = spec.userInput;
@@ -30,14 +32,19 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '$name 请求生成',
+              s.text('$name 请求生成', '$name requested generation'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 4),
             Text(
-              raw == null ? '使用当前会话上下文与已启用的记忆' : '只发送以下提示词',
+              raw == null
+                  ? s.text(
+                      '使用当前会话上下文与已启用的记忆',
+                      'Uses current session context and active memory',
+                    )
+                  : s.text('只发送以下提示词', 'Sends only the following prompts'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -49,7 +56,7 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
                 child: SingleChildScrollView(
                   primary: false,
                   child: Text(
-                    raw == null ? input : raw.map(_display).join('\n\n'),
+                    raw == null ? input : raw.map((p) => _display(s, p)).join('\n\n'),
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),
@@ -60,10 +67,13 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
               spacing: 8,
               overflowSpacing: 8,
               children: [
-                TextButton(onPressed: onDecline, child: const Text('拒绝')),
+                TextButton(
+                  onPressed: onDecline,
+                  child: Text(s.text('拒绝', 'Deny')),
+                ),
                 FilledButton.tonal(
                   onPressed: onApprove,
-                  child: const Text('允许本次生成'),
+                  child: Text(s.text('允许本次生成', 'Allow once')),
                 ),
               ],
             ),
@@ -73,12 +83,12 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
     );
   }
 
-  static String _display(PluginPrompt prompt) {
+  static String _display(NyxStrings s, PluginPrompt prompt) {
     final role = switch (prompt.role) {
-      'system' => '系统',
-      'assistant' => '助手',
-      _ => '用户',
+      'system' => s.text('系统', 'System'),
+      'assistant' => s.text('助手', 'Assistant'),
+      _ => s.text('用户', 'User'),
     };
-    return '$role：\n${prompt.content}';
+    return s.text('$role：\n${prompt.content}', '$role:\n${prompt.content}');
   }
 }

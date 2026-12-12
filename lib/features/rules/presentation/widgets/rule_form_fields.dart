@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 class RuleFormFields {
   RuleFormFields();
 
@@ -53,12 +54,16 @@ class RuleFormFields {
     ),
   );
 
-  static Object? parseValue(String text) {
+  static Object? parseValue(String text, {NyxStrings? strings}) {
     if (text.isEmpty) return null;
     try {
       return jsonDecode(text);
     } on FormatException {
-      if ('[{"'.contains(text[0])) throw const FormatException('值格式无效');
+      if ('[{"'.contains(text[0])) {
+        throw FormatException(
+          strings?.text('值格式无效', 'Invalid value format') ?? '值格式无效',
+        );
+      }
       return text;
     }
   }
@@ -66,23 +71,37 @@ class RuleFormFields {
   static String valueText(Object? value) =>
       value == null ? '' : jsonEncode(value);
 
-  int? optionalInt(String key, String label, {bool nonNegative = false}) {
+  int? optionalInt(
+    String key,
+    String label, {
+    bool nonNegative = false,
+    NyxStrings? strings,
+  }) {
     final input = text(key);
     if (input.isEmpty) return null;
     if (input == '0' && key == 'depth') return 0;
     final parsed = int.tryParse(input);
     if (parsed == null || (nonNegative && parsed < 0)) {
-      throw FormatException('$label必须是${nonNegative ? '非负' : ''}整数');
+      throw FormatException(
+        strings?.text(
+              '$label必须是${nonNegative ? '非负' : ''}整数',
+              '$label must be a ${nonNegative ? 'non-negative ' : ''}integer',
+            ) ??
+            '$label必须是${nonNegative ? '非负' : ''}整数',
+      );
     }
     return parsed;
   }
 
-  num? optionalNum(String key, String label) {
+  num? optionalNum(String key, String label, {NyxStrings? strings}) {
     final input = text(key);
     if (input.isEmpty) return null;
     final parsed = num.tryParse(input);
     if (parsed == null || !parsed.isFinite) {
-      throw FormatException('$label必须是有限数字');
+      throw FormatException(
+        strings?.text('$label必须是有限数字', '$label must be a finite number') ??
+            '$label必须是有限数字',
+      );
     }
     return parsed;
   }

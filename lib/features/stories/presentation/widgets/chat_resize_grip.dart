@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class ChatResizeGrip extends StatefulWidget {
   const ChatResizeGrip({
@@ -76,7 +77,7 @@ class _ChatResizeGripState extends State<ChatResizeGrip> {
     return TextFieldTapRegion(
       child: Semantics(
         label: widget.label,
-        hint: '长按或上下拖动调整高度',
+        hint: NyxStrings.tr(context, '长按或上下拖动调整高度', 'Drag vertically to resize'),
         onIncrease: () => _resize(_height + 24),
         onDecrease: () => _resize(_height - 24),
         child: MouseRegion(

@@ -1,6 +1,7 @@
 // 提供统一的现代底部弹窗选择器与紧凑胶囊触发器，替代默认下拉框并支持空值、副标题与校验提示。
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
@@ -204,7 +205,7 @@ class NyxSelectField<T> extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.sheetTitle,
-    this.hintText = '请选择',
+    this.hintText,
     this.helperText,
     this.errorText,
     this.enabled = true,
@@ -216,7 +217,7 @@ class NyxSelectField<T> extends StatelessWidget {
   final ValueChanged<T>? onChanged;
   final String? label;
   final String? sheetTitle;
-  final String hintText;
+  final String? hintText;
   final String? helperText;
   final String? errorText;
   final bool enabled;
@@ -253,6 +254,8 @@ class NyxSelectField<T> extends StatelessWidget {
     final selected = _selected;
     final interactive = enabled && onChanged != null && options.isNotEmpty;
     final hasError = errorText != null && errorText!.isNotEmpty;
+    final resolvedHint =
+        hintText ?? NyxStrings.tr(context, '请选择', 'Please select');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -274,8 +277,8 @@ class NyxSelectField<T> extends StatelessWidget {
           button: true,
           enabled: interactive,
           label: label == null
-              ? selected?.label ?? hintText
-              : '$label，${selected?.label ?? hintText}',
+              ? selected?.label ?? resolvedHint
+              : '$label，${selected?.label ?? resolvedHint}',
           child: Material(
             color: interactive
                 ? tokens.surface
@@ -315,7 +318,7 @@ class NyxSelectField<T> extends StatelessWidget {
                     ],
                     Expanded(
                       child: Text(
-                        selected?.label ?? hintText,
+                        selected?.label ?? resolvedHint,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(

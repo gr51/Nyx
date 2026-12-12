@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import 'chat_markdown_document.dart';
@@ -865,7 +866,7 @@ class _CodeBlockCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    language.isEmpty ? '代码' : language,
+                    language.isEmpty ? NyxStrings.tr(context, '代码', 'Code') : language,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -876,7 +877,7 @@ class _CodeBlockCard extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: '复制代码',
+                  tooltip: NyxStrings.tr(context, '复制代码', 'Copy code'),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints.tightFor(
                     width: 32,
@@ -884,19 +885,22 @@ class _CodeBlockCard extends StatelessWidget {
                   ),
                   padding: EdgeInsets.zero,
                   onPressed: () async {
-                    var label = '代码已复制';
+                    final s = NyxStrings.of(context);
+                    var copied = true;
                     try {
                       await Clipboard.setData(ClipboardData(text: code));
                     } on PlatformException {
-                      label = '无法复制代码，请重试';
+                      copied = false;
                     } on MissingPluginException {
-                      label = '无法复制代码，请重试';
+                      copied = false;
                     }
                     if (!context.mounted) return;
                     showNyxNotice(
                       context,
-                      label,
-                      isError: label.startsWith('无法'),
+                      copied
+                          ? s.text('代码已复制', 'Code copied')
+                          : s.text('无法复制代码，请重试', 'Could not copy code'),
+                      isError: !copied,
                     );
                   },
                   icon: Icon(

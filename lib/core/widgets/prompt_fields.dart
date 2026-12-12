@@ -1,6 +1,7 @@
 // 提示词的发送身份选择、整数输入、字段的展开收起与可折叠的分节，供人设与各类资源的编辑界面共用。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -20,22 +21,34 @@ class PromptRoleSelector extends StatelessWidget {
   final ValueChanged<PromptRole> onChanged;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text('发送身份', style: Theme.of(context).textTheme.labelLarge),
-      const SizedBox(height: 8),
-      NyxSegmentedControl<PromptRole>(
-        segments: const [
-          NyxSegment(value: PromptRole.system, label: '系统'),
-          NyxSegment(value: PromptRole.user, label: '用户'),
-          NyxSegment(value: PromptRole.assistant, label: '角色'),
-        ],
-        selected: role,
-        onChanged: onChanged,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          s.text('发送身份', 'Sender role'),
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: 8),
+        NyxSegmentedControl<PromptRole>(
+          segments: [
+            NyxSegment(
+              value: PromptRole.system,
+              label: s.text('系统', 'System'),
+            ),
+            NyxSegment(value: PromptRole.user, label: s.text('用户', 'User')),
+            NyxSegment(
+              value: PromptRole.assistant,
+              label: s.text('角色', 'Character'),
+            ),
+          ],
+          selected: role,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
 }
 
 /// A whole number from [min] to [max], such as a depth in the conversation.
@@ -46,8 +59,8 @@ class PromptNumberField extends StatelessWidget {
     required this.max,
     this.min = 0,
     this.optional = false,
-    this.label = '深度',
-    this.helper = '从最新消息向上数的条数，0 为最末',
+    this.label,
+    this.helper,
   });
 
   final TextEditingController controller;
@@ -56,33 +69,48 @@ class PromptNumberField extends StatelessWidget {
 
   /// Lets the field be left empty.
   final bool optional;
-  final String label;
+  final String? label;
   final String? helper;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      NyxFieldLabel(label),
-      TextFormField(
-        controller: controller,
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter('$max'.length),
-        ],
-        decoration: InputDecoration(hintText: label, helperText: helper),
-        validator: (value) {
-          final text = value ?? '';
-          if (optional && text.isEmpty) return null;
-          final number = int.tryParse(text);
-          return number == null || number < min || number > max
-              ? '填写 $min 到 $max 的整数'
-              : null;
-        },
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
+    final resolvedLabel = label ?? s.text('深度', 'Depth');
+    final resolvedHelper = helper ??
+        s.text(
+          '从最新消息向上数的条数，0 为最末',
+          'Messages up from the latest; 0 is the end',
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NyxFieldLabel(resolvedLabel),
+        TextFormField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter('$max'.length),
+          ],
+          decoration: InputDecoration(
+            hintText: resolvedLabel,
+            helperText: resolvedHelper,
+          ),
+          validator: (value) {
+            final text = value ?? '';
+            if (optional && text.isEmpty) return null;
+            final number = int.tryParse(text);
+            return number == null || number < min || number > max
+                ? s.text(
+                    '填写 $min 到 $max 的整数',
+                    'Enter an integer from $min to $max',
+                  )
+                : null;
+          },
+        ),
+      ],
+    );
+  }
 }
 
 /// A heading that opens and closes the fields under it, for settings most

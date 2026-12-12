@@ -29,6 +29,7 @@ final class ModelProvider {
     this.streaming = true,
     Map<String, bool> modelStreaming = const {},
     this.requestTimeoutSeconds,
+    this.maxRetries = 0,
   }) : modelIds = List.unmodifiable(modelIds),
        headers = ModelRequestParametersValidation.normalizeHeaders(headers),
        extraBody = ModelRequestParametersValidation.normalizeExtraBody(
@@ -53,6 +54,9 @@ final class ModelProvider {
   /// 为空时沿用传输层默认超时。
   final int? requestTimeoutSeconds;
 
+  /// 单次请求的自动重试次数（0–5）。
+  final int maxRetries;
+
   bool isStreaming(String modelId) => modelStreaming[modelId] ?? streaming;
 
   ModelConnection connectionFor(String modelId) => ModelConnection(
@@ -67,6 +71,7 @@ final class ModelProvider {
     defaultUserAgent: defaultUserAgent,
     streaming: isStreaming(modelId),
     requestTimeoutSeconds: requestTimeoutSeconds,
+    maxRetries: maxRetries,
   );
 
   @override

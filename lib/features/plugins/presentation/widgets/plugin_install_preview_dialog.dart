@@ -1,6 +1,7 @@
 // 以简洁原生确认对话框展示插件名称、版本变更、体积与声明权限，确认前不发布任何文件。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/plugin_package.dart';
 
@@ -20,6 +21,7 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
+    final s = NyxStrings.of(context);
     final manifest = preview.manifest;
     final replacing =
         preview.previousDigest != null &&
@@ -30,7 +32,11 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
     final sizeKb = (preview.uncompressedBytes / 1024).toStringAsFixed(1);
 
     return AlertDialog(
-      title: Text(replacing ? '升级插件' : '安装插件'),
+      title: Text(
+        replacing
+            ? s.text('升级插件', 'Upgrade Plugin')
+            : s.text('安装插件', 'Install Plugin'),
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -40,28 +46,37 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               comparable
-                  ? '版本 ${old!.manifest.version} → ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)'
-                  : '版本 ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)',
+                  ? s.text(
+                      '版本 ${old!.manifest.version} → ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)',
+                      'Version ${old.manifest.version} → ${manifest.version} · ${preview.fileCount} files ($sizeKb KiB)',
+                    )
+                  : s.text(
+                      '版本 ${manifest.version} · ${preview.fileCount} 个文件 ($sizeKb KiB)',
+                      'Version ${manifest.version} · ${preview.fileCount} files ($sizeKb KiB)',
+                    ),
               style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
             ),
             if (manifest.minAppVersion != null) ...[
               const SizedBox(height: 4),
               Text(
-                '最低应用版本 ${manifest.minAppVersion}',
+                s.text(
+                  '最低应用版本 ${manifest.minAppVersion}',
+                  'Minimum app version ${manifest.minAppVersion}',
+                ),
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               ),
             ],
             if (manifest.sessionAutoStart) ...[
               const SizedBox(height: 4),
               Text(
-                '启用后在聊天会话中自动运行',
+                s.text('启用后在聊天会话中自动运行', 'Starts automatically in chat sessions when enabled'),
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               ),
             ],
             if (manifest.capabilities.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(
-                '所需权限',
+                s.text('所需权限', 'Required Permissions'),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: nyx.muted,
                   fontWeight: FontWeight.w600,
@@ -101,7 +116,7 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
             if (replacing && !canUpgrade) ...[
               const SizedBox(height: 12),
               Text(
-                '当前无法直接升级，请重新预览后再试。',
+                s.text('当前无法直接升级，请重新预览后再试。', 'Cannot upgrade directly right now. Please preview again and retry.'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.error,
                 ),
@@ -113,12 +128,16 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
         if (!replacing || canUpgrade)
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(replacing ? '确认升级' : '确认安装'),
+            child: Text(
+              replacing
+                  ? s.text('确认升级', 'Confirm Upgrade')
+                  : s.text('确认安装', 'Confirm Install'),
+            ),
           ),
       ],
     );

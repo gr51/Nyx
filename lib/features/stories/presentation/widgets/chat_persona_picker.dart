@@ -1,5 +1,6 @@
 // 让当前会话选择沿用默认人设或改用另一个人设；只保存引用，不编辑人设。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
@@ -31,10 +32,14 @@ class ChatPersonaPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     // A choice that has since been deleted behaves as following the default.
     final chosen = library.find(selectedId)?.id;
-    const check = Icon(Icons.check_rounded, semanticLabel: '当前选择');
+    final check = Icon(
+      Icons.check_rounded,
+      semanticLabel: s.text('当前选择', 'Selected'),
+    );
     final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
     return SafeArea(
       top: false,
@@ -52,7 +57,7 @@ class ChatPersonaPicker extends StatelessWidget {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        '本会话的人设',
+                        s.text('本会话的人设', 'Session persona'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium,
@@ -60,7 +65,7 @@ class ChatPersonaPicker extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭人设选择',
+                    tooltip: s.text('关闭人设选择', 'Close persona picker'),
                     onPressed: () => Navigator.of(context).pop(),
                     constraints: const BoxConstraints.tightFor(
                       width: 48,
@@ -73,9 +78,14 @@ class ChatPersonaPicker extends StatelessWidget {
               ),
             ),
             if (unavailable)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
-                child: NyxStatusBanner(message: '人设无法读取。到工坊检查人设后重试。'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: NyxStatusBanner(
+                  message: s.text(
+                    '人设无法读取。到工坊检查人设后重试。',
+                    'Could not load personas. Check them in Workshop and try again.',
+                  ),
+                ),
               )
             else
               Flexible(
@@ -89,9 +99,10 @@ class ChatPersonaPicker extends StatelessWidget {
                         width: 40,
                         child: Icon(Icons.person_outline_rounded),
                       ),
-                      title: const Text('沿用默认'),
+                      title: Text(s.text('沿用默认', 'Use default')),
                       subtitle: Text(
-                        library.defaultPersona?.name ?? '未设默认人设',
+                        library.defaultPersona?.name ??
+                            s.text('未设默认人设', 'No default persona'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -117,7 +128,7 @@ class ChatPersonaPicker extends StatelessWidget {
                             if (persona.id == chosen) check,
                             if (onEditPersona != null)
                               IconButton(
-                                tooltip: '编辑人设',
+                                tooltip: s.text('编辑人设', 'Edit persona'),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => onEditPersona!(persona),
                                 icon: const Icon(Icons.edit_outlined, size: 18),
@@ -130,7 +141,10 @@ class ChatPersonaPicker extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                         child: Text(
-                          '到工坊的“人设”新建后，可在这里选用。',
+                          s.text(
+                            '到工坊的“人设”新建后，可在这里选用。',
+                            'Create personas in Workshop to select them here.',
+                          ),
                           style: theme.textTheme.bodySmall,
                         ),
                       ),

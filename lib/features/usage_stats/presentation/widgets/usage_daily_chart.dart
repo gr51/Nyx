@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_report.dart';
 
 import 'usage_format.dart';
@@ -30,6 +31,7 @@ class _UsageDailyChartState extends State<UsageDailyChart> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final daily = widget.daily;
@@ -64,8 +66,11 @@ class _UsageDailyChartState extends State<UsageDailyChart> {
                 Expanded(
                   child: Text(
                     selected.requestCount == 0
-                        ? '无请求'
-                        : '${selected.requestCount} 次 · 入 ${formatTokenAmount(selected.input)} · 出 ${formatTokenAmount(selected.output)}',
+                        ? s.text('无请求', 'No requests')
+                        : s.text(
+                            '${selected.requestCount} 次 · 入 ${formatTokenAmount(selected.input, formatUsageCount, s)} · 出 ${formatTokenAmount(selected.output, formatUsageCount, s)}',
+                            '${selected.requestCount} req · In ${formatTokenAmount(selected.input, formatUsageCount, s)} · Out ${formatTokenAmount(selected.output, formatUsageCount, s)}',
+                          ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -106,6 +111,7 @@ class _UsageDailyChartState extends State<UsageDailyChart> {
                   painter: _DailyUsageBarPainter(
                     daily: daily,
                     selectedIndex: _selectedIndex,
+                    strings: s,
                     textScaler: textScaler,
                     inputColor: nyx.accent.withValues(alpha: 0.36),
                     outputColor: nyx.accent,
@@ -139,6 +145,7 @@ class _DailyUsageBarPainter extends CustomPainter {
   const _DailyUsageBarPainter({
     required this.daily,
     required this.selectedIndex,
+    required this.strings,
     required this.inputColor,
     required this.outputColor,
     required this.highlightColor,
@@ -151,6 +158,7 @@ class _DailyUsageBarPainter extends CustomPainter {
 
   final List<DailyUsageCounters> daily;
   final int? selectedIndex;
+  final NyxStrings strings;
   final Color inputColor;
   final Color outputColor;
   final Color highlightColor;
@@ -345,7 +353,7 @@ class _DailyUsageBarPainter extends CustomPainter {
           key: ValueKey(usage.day),
           rect: Rect.fromLTWH(index * slotWidth, 0, slotWidth, size.height),
           properties: SemanticsProperties(
-            label: describeUsageDay(usage),
+            label: describeUsageDay(usage, strings: strings),
             textDirection: TextDirection.ltr,
           ),
         ),
@@ -354,7 +362,8 @@ class _DailyUsageBarPainter extends CustomPainter {
 
   @override
   bool shouldRebuildSemantics(_DailyUsageBarPainter oldDelegate) =>
-      oldDelegate.daily != daily;
+      oldDelegate.daily != daily ||
+      oldDelegate.strings.isEnglish != strings.isEnglish;
 
   @override
   bool shouldRepaint(_DailyUsageBarPainter oldDelegate) =>
@@ -370,11 +379,28 @@ class _DailyUsageBarPainter extends CustomPainter {
       oldDelegate.textScaler != textScaler;
 }
 
-String describeUsageDay(DailyUsageCounters usage) {
+String describeUsageDay(DailyUsageCounters usage, {NyxStrings? strings}) {
   final day = usage.day;
+  final isEn = strings?.isEnglish ?? false;
+  if (isEn) {
+    final head = '${day.year}-${day.month}-${day.day}. ';
+    if (usage.requestCount == 0) return '${head}No requests.';
+    String amount(TokenAmount value) =>
+        formatTokenAmount(value, (v) => '$v', strings);
+    final missing = math.max(
+      usage.input.unknownCount,
+      usage.output.unknownCount,
+    );
+    return '$head${usage.requestCount} requests, ${usage.successCount} succeeded. '
+        'Tokens: input ${amount(usage.input)}, '
+        'output ${amount(usage.output)}, '
+        'total ${amount(usage.total)}.'
+        '${missing > 0 ? ' $missing requests have unknown usage.' : ''}';
+  }
   final head = '${day.year} 年 ${day.month} 月 ${day.day} 日。';
   if (usage.requestCount == 0) return '$head无请求。';
-  String amount(TokenAmount value) => formatTokenAmount(value, (v) => '$v');
+  String amount(TokenAmount value) =>
+      formatTokenAmount(value, (v) => '$v', strings);
   final missing = math.max(usage.input.unknownCount, usage.output.unknownCount);
   return '$head请求 ${usage.requestCount} 次，成功 ${usage.successCount} 次。'
       'Token 输入 ${amount(usage.input)}，'

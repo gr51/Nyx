@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
@@ -164,23 +165,29 @@ class _TrashPageState extends State<TrashPage> {
     if (!mounted || _itemActionsDisabled || _findItem(item.id) == null) return;
     setState(() => _busy = true);
     try {
+      final s = NyxStrings.of(context);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: const Text('永久删除？'),
-          content: Text('将永久移除「${item.title}」，此操作无法恢复。'),
+          title: Text(s.text('永久删除？', 'Delete permanently?')),
+          content: Text(
+            s.text(
+              '将永久移除「${item.title}」，此操作无法恢复。',
+              '"${item.title}" will be permanently removed. This cannot be undone.',
+            ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
               style: TextButton.styleFrom(
                 foregroundColor: Theme.of(context).colorScheme.error,
               ),
-              child: const Text('永久删除'),
+              child: Text(s.text('永久删除', 'Delete Permanently')),
             ),
           ],
         ),
@@ -199,14 +206,15 @@ class _TrashPageState extends State<TrashPage> {
     }
   }
 
-  String _categoryLabel(TrashItemCategory? category) => switch (category) {
-    null => '全部',
-    TrashItemCategory.session => '对话',
-    TrashItemCategory.character => '角色卡',
-    TrashItemCategory.worldbook => '世界书',
-    TrashItemCategory.regex => '正则',
-    TrashItemCategory.preset => '预设',
-  };
+  String _categoryLabel(NyxStrings s, TrashItemCategory? category) =>
+      switch (category) {
+        null => s.text('全部', 'All'),
+        TrashItemCategory.session => s.text('对话', 'Chats'),
+        TrashItemCategory.character => s.text('角色卡', 'Characters'),
+        TrashItemCategory.worldbook => s.text('世界书', 'Worldbooks'),
+        TrashItemCategory.regex => s.text('正则', 'Regex'),
+        TrashItemCategory.preset => s.text('预设', 'Presets'),
+      };
 
   IconData _categoryIcon(TrashItemCategory category) => switch (category) {
     TrashItemCategory.session => Icons.chat_bubble_outline_rounded,
@@ -216,34 +224,45 @@ class _TrashPageState extends State<TrashPage> {
     TrashItemCategory.preset => Icons.tune_rounded,
   };
 
-  String _remainingLabel(TrashItem item) {
+  String _remainingLabel(NyxStrings s, TrashItem item) {
     final expires = item.deletedAt.add(TrashItem.retention);
     final diff = expires.difference(DateTime.now().toUtc());
-    if (diff.inDays >= 1) return '剩余 ${diff.inDays} 天自动清理';
-    if (diff.inHours >= 1) return '剩余 ${diff.inHours} 小时自动清理';
-    return '即将自动清理';
+    if (diff.inDays >= 1) {
+      return s.text(
+        '剩余 ${diff.inDays} 天自动清理',
+        'Auto-deletes in ${diff.inDays}d',
+      );
+    }
+    if (diff.inHours >= 1) {
+      return s.text(
+        '剩余 ${diff.inHours} 小时自动清理',
+        'Auto-deletes in ${diff.inHours}h',
+      );
+    }
+    return s.text('即将自动清理', 'Auto-deleting soon');
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final canRestore = widget.onRestoreItem != null;
     final error = _pendingReturn != null
-        ? '恢复失败，重试保留条目'
+        ? s.text('恢复失败，重试保留条目', 'Restore failed. Retry to keep the item')
         : _loadFailed
-        ? '读取失败，请重试'
+        ? s.text('读取失败，请重试', 'Failed to load. Please retry')
         : _failedRestoreId != null && canRestore
-        ? '恢复失败，请重试'
+        ? s.text('恢复失败，请重试', 'Restore failed. Please retry')
         : _deleteFailed
-        ? '删除失败，请从条目重新操作'
+        ? s.text('删除失败，请从条目重新操作', 'Delete failed. Please try again from the item')
         : null;
     final canRetry =
         _pendingReturn != null ||
         _loadFailed ||
         (_failedRestoreId != null && canRestore);
     final page = NyxPageScaffold(
-      title: '回收站',
+      title: s.settingsTrash,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -259,7 +278,7 @@ class _TrashPageState extends State<TrashPage> {
                 ])
                   NyxSegment<TrashItemCategory?>(
                     value: category,
-                    label: _categoryLabel(category),
+                    label: _categoryLabel(s, category),
                   ),
               ],
               selected: _filter,
@@ -278,10 +297,13 @@ class _TrashPageState extends State<TrashPage> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                     children: [
                       if (!canRestore) ...[
-                        const NyxNoticeBanner(
+                        NyxNoticeBanner(
                           informational: true,
                           icon: Icons.info_outline_rounded,
-                          message: '暂不支持恢复，可永久删除',
+                          message: s.text(
+                            '暂不支持恢复，可永久删除',
+                            'Restore is not available here; you can delete permanently',
+                          ),
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -292,7 +314,7 @@ class _TrashPageState extends State<TrashPage> {
                             if (canRetry)
                               TextButton(
                                 onPressed: _busy || _loading ? null : _retry,
-                                child: const Text('重试'),
+                                child: Text(s.retry),
                               ),
                           ],
                         ),
@@ -311,13 +333,16 @@ class _TrashPageState extends State<TrashPage> {
                                 ),
                                 const SizedBox(height: 10),
                                 Text(
-                                  '回收站为空',
+                                  s.text('回收站为空', 'Trash is Empty'),
                                   style: theme.textTheme.titleSmall,
                                 ),
                                 if (canRestore) ...[
                                   const SizedBox(height: 4),
                                   Text(
-                                    '删除的条目保留 30 天',
+                                    s.text(
+                                      '删除的条目保留 30 天',
+                                      'Deleted items are kept for 30 days',
+                                    ),
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: colors.onSurfaceVariant,
@@ -347,7 +372,7 @@ class _TrashPageState extends State<TrashPage> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle: Text(
-                                    '${_categoryLabel(item.category)} · ${_remainingLabel(item)}',
+                                    '${_categoryLabel(s, item.category)} · ${_remainingLabel(s, item)}',
                                   ),
                                   minLeadingWidth: 0,
                                   contentPadding: const EdgeInsets.symmetric(
@@ -366,7 +391,9 @@ class _TrashPageState extends State<TrashPage> {
                                     children: [
                                       IconButton(
                                         key: Key('trash-restore-${item.id}'),
-                                        tooltip: canRestore ? '恢复' : '暂不支持恢复',
+                                        tooltip: canRestore
+                                            ? s.text('恢复', 'Restore')
+                                            : s.text('暂不支持恢复', 'Restore unavailable'),
                                         onPressed:
                                             _itemActionsDisabled || !canRestore
                                             ? null
@@ -384,7 +411,7 @@ class _TrashPageState extends State<TrashPage> {
                                       ),
                                       IconButton(
                                         key: Key('trash-delete-${item.id}'),
-                                        tooltip: '永久删除',
+                                        tooltip: s.text('永久删除', 'Delete permanently'),
                                         onPressed: _itemActionsDisabled
                                             ? null
                                             : () => _permanentDelete(item),

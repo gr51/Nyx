@@ -1,5 +1,6 @@
 // 编辑会话内群聊快照；成员顺序、静音和触发开关彼此独立，保存前不修改会话。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
@@ -26,21 +27,22 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final turnModes = <ChatGroupTurnMode, String>{
-      ChatGroupTurnMode.roundRobin: '按顺序轮转',
-      ChatGroupTurnMode.modelPicks: '让模型选人',
-      ChatGroupTurnMode.manual: '手动指定',
+      ChatGroupTurnMode.roundRobin: s.text('按顺序轮转', 'Round-robin'),
+      ChatGroupTurnMode.modelPicks: s.text('让模型选人', 'Model picks'),
+      ChatGroupTurnMode.manual: s.text('手动指定', 'Manual'),
     };
     final choices = widget.availableCharacters
         .where((card) => _group.member(card.id) == null)
         .toList();
     return NyxPageScaffold(
-      title: '群聊成员',
+      title: s.text('群聊成员', 'Group members'),
       actions: [
         NyxAppBarPrimaryAction(
-          label: '保存',
+          label: s.save,
           onPressed: () => Navigator.of(context).pop(_group),
         ),
       ],
@@ -48,7 +50,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
         padding: const EdgeInsets.all(16),
         children: [
             NyxSelectField<ChatGroupTurnMode>(
-              label: '发言方式',
+              label: s.text('发言方式', 'Turn order'),
               value: _group.turnMode,
               options: [
                 for (final entry in turnModes.entries)
@@ -74,7 +76,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                   onTap: () async {
                     final id = await showNyxSelectSheet<String>(
                       context: context,
-                      title: '从角色库添加成员',
+                      title: s.text('从角色库添加成员', 'Add member from library'),
                       options: [
                         for (final card in choices)
                           NyxSelectOption<String>(
@@ -94,14 +96,17 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                       ),
                     );
                   },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.person_add_alt_1_rounded),
-                        SizedBox(width: 8),
-                        Flexible(child: Text('添加角色')),
+                        const Icon(Icons.person_add_alt_1_rounded),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text(s.text('添加角色', 'Add character'))),
                       ],
                     ),
                   ),
@@ -112,7 +117,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                    '暂无其他可添加的角色',
+                    s.text('暂无其他可添加的角色', 'No other characters available'),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -125,6 +130,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
   }
 
   Widget _member(int index) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final member = _group.members[index];
     return Card(
@@ -156,7 +162,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
               runSpacing: 4,
               children: [
                 IconButton(
-                  tooltip: '上移 ${member.name}',
+                  tooltip: s.text('上移 ${member.name}', 'Move ${member.name} up'),
                   onPressed: index == 0
                       ? null
                       : () => setState(
@@ -165,7 +171,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                   icon: const Icon(Icons.arrow_upward_rounded),
                 ),
                 IconButton(
-                  tooltip: '下移 ${member.name}',
+                  tooltip: s.text('下移 ${member.name}', 'Move ${member.name} down'),
                   onPressed: index == _group.members.length - 1
                       ? null
                       : () => setState(
@@ -174,7 +180,7 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                   icon: const Icon(Icons.arrow_downward_rounded),
                 ),
                 IconButton(
-                  tooltip: '移除 ${member.name}',
+                  tooltip: s.text('移除 ${member.name}', 'Remove ${member.name}'),
                   onPressed: _group.members.length == 1
                       ? null
                       : () => setState(
@@ -186,16 +192,18 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('静音'),
-              subtitle: const Text('暂停此成员发言'),
+              title: Text(s.text('静音', 'Mute')),
+              subtitle: Text(s.text('暂停此成员发言', 'Pause replies from this member')),
               value: member.muted,
               onChanged: (value) =>
                   setState(() => _group = _group.withMuted(member.id, value)),
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('允许模型选中'),
-              subtitle: const Text('不影响按顺序轮转'),
+              title: Text(s.text('允许模型选中', 'Allow model selection')),
+              subtitle: Text(
+                s.text('不影响按顺序轮转', 'Does not affect round-robin order'),
+              ),
               value: member.trigger,
               onChanged: (value) =>
                   setState(() => _group = _group.withTrigger(member.id, value)),
@@ -215,7 +223,9 @@ class _ChatGroupSettingsPageState extends State<ChatGroupSettingsPage> {
                         : Icons.radio_button_unchecked,
                   ),
                   label: Text(
-                    _group.manualSpeakerId == member.id ? '当前指定发言者' : '指定此成员发言',
+                    _group.manualSpeakerId == member.id
+                        ? s.text('当前指定发言者', 'Current speaker')
+                        : s.text('指定此成员发言', 'Set as speaker'),
                   ),
                 ),
               ),

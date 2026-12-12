@@ -1,30 +1,46 @@
 // 提供供应商快捷预设选项条、原生协议选择器与思考/推理参数控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 
 import '../../domain/models/model_protocol.dart';
 import '../../domain/models/provider_presets.dart';
 import '../view_models/model_provider_view_model.dart';
 
-String protocolDisplayName(ModelProtocol protocol) => switch (protocol) {
-  ModelProtocol.openAiChat => 'OpenAI 兼容',
-  ModelProtocol.anthropicMessages => 'Anthropic',
-  ModelProtocol.geminiGenerateContent => 'Gemini',
-};
+String protocolDisplayName(ModelProtocol protocol, [BuildContext? context]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return switch (protocol) {
+    ModelProtocol.openAiChat => tr('OpenAI 兼容', 'OpenAI Compatible'),
+    ModelProtocol.anthropicMessages => 'Anthropic',
+    ModelProtocol.geminiGenerateContent => 'Gemini',
+  };
+}
 
-String thinkingModeDisplayName(ThinkingMode mode) => switch (mode) {
-  ThinkingMode.auto => '自动',
-  ThinkingMode.enabled => '开启',
-  ThinkingMode.disabled => '关闭',
-};
+String thinkingModeDisplayName(ThinkingMode mode, [BuildContext? context]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return switch (mode) {
+    ThinkingMode.auto => tr('自动', 'Auto'),
+    ThinkingMode.enabled => tr('开启', 'On'),
+    ThinkingMode.disabled => tr('关闭', 'Off'),
+  };
+}
 
-String reasoningEffortDisplayName(ReasoningEffort effort) => switch (effort) {
-  ReasoningEffort.auto => '默认',
-  ReasoningEffort.low => '低',
-  ReasoningEffort.medium => '中',
-  ReasoningEffort.high => '高',
-  ReasoningEffort.max => '极高',
-};
+String reasoningEffortDisplayName(
+  ReasoningEffort effort, [
+  BuildContext? context,
+]) {
+  String tr(String zh, String en) =>
+      context == null ? zh : NyxStrings.tr(context, zh, en);
+  return switch (effort) {
+    ReasoningEffort.auto => tr('默认', 'Default'),
+    ReasoningEffort.low => tr('低', 'Low'),
+    ReasoningEffort.medium => tr('中', 'Medium'),
+    ReasoningEffort.high => tr('高', 'High'),
+    ReasoningEffort.max => tr('极高', 'Max'),
+  };
+}
 
 class ModelProviderPresetStrip extends StatelessWidget {
   const ModelProviderPresetStrip({super.key, required this.viewModel});
@@ -40,7 +56,7 @@ class ModelProviderPresetStrip extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '快捷预设',
+          NyxStrings.tr(context, '快捷预设', 'Quick presets'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -95,7 +111,7 @@ class ModelProtocolSelector extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '接口协议',
+          NyxStrings.tr(context, '接口协议', 'Protocol'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -107,7 +123,7 @@ class ModelProtocolSelector extends StatelessWidget {
             for (final protocol in ModelProtocol.values)
               NyxSegment<ModelProtocol>(
                 value: protocol,
-                label: protocolDisplayName(protocol),
+                label: protocolDisplayName(protocol, context),
               ),
           ],
           selected: viewModel.protocol,
@@ -118,8 +134,12 @@ class ModelProtocolSelector extends StatelessWidget {
   }
 }
 
-String defaultUserAgentDisplayName(DefaultUserAgent ua) => switch (ua) {
-  DefaultUserAgent.browser => '浏览器',
+String defaultUserAgentDisplayName(
+  DefaultUserAgent ua, [
+  BuildContext? context,
+]) => switch (ua) {
+  DefaultUserAgent.browser =>
+    context == null ? '浏览器' : NyxStrings.tr(context, '浏览器', 'Browser'),
   DefaultUserAgent.codex => 'Codex',
   DefaultUserAgent.claude => 'Claude',
   DefaultUserAgent.agy => 'Agy',
@@ -134,11 +154,12 @@ class ModelStreamingSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '默认传输方式',
+          s.text('默认传输方式', 'Default transport'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -146,9 +167,12 @@ class ModelStreamingSelector extends StatelessWidget {
         const SizedBox(height: 8),
         NyxSegmentedControl<bool>(
           key: const Key('provider-streaming-selector'),
-          segments: const [
-            NyxSegment<bool>(value: true, label: '流式'),
-            NyxSegment<bool>(value: false, label: '非流式'),
+          segments: [
+            NyxSegment<bool>(value: true, label: s.text('流式', 'Streaming')),
+            NyxSegment<bool>(
+              value: false,
+              label: s.text('非流式', 'Non-streaming'),
+            ),
           ],
           selected: viewModel.streaming,
           compact: true,
@@ -156,7 +180,10 @@ class ModelStreamingSelector extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '所有已添加模型默认沿用此设置，也可在下方模型行单独切换。',
+          s.text(
+            '所有已添加模型默认沿用此设置，也可在下方模型行单独切换。',
+            'Applied to all added models by default; can be overridden per model below.',
+          ),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -175,18 +202,22 @@ class ModelDefaultUserAgentSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     final ua = viewModel.defaultUserAgent;
     final companion = ua.companionHeaders.entries
         .map((entry) => '${entry.key}: ${entry.value}')
         .join(' · ');
     final preview = companion.isEmpty
         ? 'UA: ${ua.headerValue}'
-        : 'UA: ${ua.headerValue}\n伴随 Header: $companion';
+        : s.text(
+            'UA: ${ua.headerValue}\n伴随 Header: $companion',
+            'UA: ${ua.headerValue}\nCompanion headers: $companion',
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '默认 User-Agent',
+          s.text('默认 User-Agent', 'Default User-Agent'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -200,7 +231,7 @@ class ModelDefaultUserAgentSelector extends StatelessWidget {
             for (final item in DefaultUserAgent.values)
               NyxOptionChip(
                 key: Key('provider-default-ua-${item.name}'),
-                label: defaultUserAgentDisplayName(item),
+                label: defaultUserAgentDisplayName(item, context),
                 selected: ua == item,
                 compact: true,
                 onTap: viewModel.saving
@@ -232,11 +263,12 @@ class ModelThinkingControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '思考模式',
+          s.text('思考模式', 'Thinking mode'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -248,7 +280,7 @@ class ModelThinkingControls extends StatelessWidget {
             for (final mode in ThinkingMode.values)
               NyxSegment<ThinkingMode>(
                 value: mode,
-                label: thinkingModeDisplayName(mode),
+                label: thinkingModeDisplayName(mode, context),
               ),
           ],
           selected: viewModel.thinkingMode,
@@ -256,7 +288,7 @@ class ModelThinkingControls extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          '推理强度',
+          s.text('推理强度', 'Reasoning effort'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -267,7 +299,7 @@ class ModelThinkingControls extends StatelessWidget {
             for (final effort in ReasoningEffort.values)
               NyxSegment<ReasoningEffort>(
                 value: effort,
-                label: reasoningEffortDisplayName(effort),
+                label: reasoningEffortDisplayName(effort, context),
               ),
           ],
           selected: viewModel.reasoningEffort,

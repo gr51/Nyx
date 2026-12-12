@@ -1,6 +1,7 @@
 // 仅在会话保存失败时显示简短恢复入口，正常自动保存不显示提示。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/chat_session.dart';
@@ -61,7 +62,7 @@ class ChatSessionSaveStatus extends StatelessWidget {
             Semantics(
               liveRegion: !compact,
               child: Text(
-                '保存失败',
+                NyxStrings.tr(context, '保存失败', 'Save failed'),
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.text),
               ),
             ),
@@ -74,7 +75,7 @@ class ChatSessionSaveStatus extends StatelessWidget {
                   EdgeInsets.symmetric(horizontal: compact ? 9 : 11),
                 ),
               ),
-              child: const Text('重试保存'),
+              child: Text(NyxStrings.tr(context, '重试保存', 'Retry save')),
             ),
           ],
         ),

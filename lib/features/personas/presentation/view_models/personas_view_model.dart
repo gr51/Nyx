@@ -1,5 +1,6 @@
 // 持有人设库并协调读取、保存、删除与默认设置，页面不直接接触存储。
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/repositories/persona_exchange_repository.dart';
@@ -9,14 +10,14 @@ import '../../domain/models/persona_library.dart';
 import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_repository.dart';
 
-String personaIssueMessage(PersonaIssue issue) => switch (issue) {
-  PersonaIssue.load => '无法读取人设，请重试。',
-  PersonaIssue.save => '无法保存人设，请重试。',
-  PersonaIssue.corrupt => '人设文件损坏，原文件未改动。',
-  PersonaIssue.unsupported => '人设文件版本不受支持，原文件未改动。',
-  PersonaIssue.invalid => '人设内容不符合要求。',
-  PersonaIssue.tooLarge => '人设数量或内容超出限制。',
-  PersonaIssue.conflict => '人设已在别处变更，请重新读取。',
+String personaIssueMessage(PersonaIssue issue, [NyxStrings? s]) => switch (issue) {
+  PersonaIssue.load => s?.text('无法读取人设，请重试。', 'Unable to load personas. Please retry.') ?? '无法读取人设，请重试。',
+  PersonaIssue.save => s?.text('无法保存人设，请重试。', 'Unable to save persona. Please retry.') ?? '无法保存人设，请重试。',
+  PersonaIssue.corrupt => s?.text('人设文件损坏，原文件未改动。', 'Persona file is corrupted. Original file was left untouched.') ?? '人设文件损坏，原文件未改动。',
+  PersonaIssue.unsupported => s?.text('人设文件版本不受支持，原文件未改动。', 'Persona file version is unsupported. Original file was left untouched.') ?? '人设文件版本不受支持，原文件未改动。',
+  PersonaIssue.invalid => s?.text('人设内容不符合要求。', 'Persona content does not meet requirements.') ?? '人设内容不符合要求。',
+  PersonaIssue.tooLarge => s?.text('人设数量或内容超出限制。', 'Persona count or content exceeds the limit.') ?? '人设数量或内容超出限制。',
+  PersonaIssue.conflict => s?.text('人设已在别处变更，请重新读取。', 'Personas were modified elsewhere. Please reload.') ?? '人设已在别处变更，请重新读取。',
 };
 
 final class PersonasViewModel extends ChangeNotifier {

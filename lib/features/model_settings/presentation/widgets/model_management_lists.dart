@@ -1,5 +1,6 @@
 // 展示供应商和路由管理卡片，编辑与当前选择分离，手动成员切换不选择路由目标。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
@@ -28,6 +29,7 @@ class ModelProviderList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
+    final s = NyxStrings.of(context);
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       itemCount: providers.length,
@@ -41,13 +43,16 @@ class ModelProviderList extends StatelessWidget {
             contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 4),
             title: _ManagementTitle(name: provider.name, active: active),
             subtitle: Text(
-              '${provider.modelIds.length} 个模型',
+              s.text(
+                '${provider.modelIds.length} 个模型',
+                '${provider.modelIds.length} model(s)',
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
             onTap: busy ? null : () => onEdit(provider),
             trailing: PopupMenuButton<String>(
-              tooltip: '供应商操作',
+              tooltip: s.text('供应商操作', 'Provider actions'),
               enabled: !busy,
               popUpAnimationStyle: modelDialogAnimation(context),
               onSelected: (action) {
@@ -55,10 +60,13 @@ class ModelProviderList extends StatelessWidget {
                 if (action == 'delete') onDelete(provider);
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
+                PopupMenuItem(
+                  value: 'duplicate',
+                  child: Text(s.text('复制为新项', 'Duplicate')),
+                ),
                 PopupMenuItem(
                   value: 'delete',
-                  child: Text('删除', style: TextStyle(color: errorColor)),
+                  child: Text(s.delete, style: TextStyle(color: errorColor)),
                 ),
               ],
             ),
@@ -88,6 +96,7 @@ class ModelRoutingList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final errorColor = theme.colorScheme.error;
+    final s = NyxStrings.of(context);
     final groups = configuration.groups;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -99,7 +108,7 @@ class ModelRoutingList extends StatelessWidget {
             configuration.currentTarget == RoutingModelTarget(group.id);
         final picked = group.picked;
         final pickedLabel = picked == null
-            ? '未选择'
+            ? s.text('未选择', 'Not selected')
             : '${configuration.provider(picked.providerId)?.name ?? ''} / ${picked.modelId}';
         return Card(
           clipBehavior: Clip.antiAlias,
@@ -115,13 +124,16 @@ class ModelRoutingList extends StatelessWidget {
                 ),
                 title: _ManagementTitle(name: group.name, active: active),
                 subtitle: Text(
-                  '${routingStrategyLabel(group.strategy)} · ${group.members.length} 个模型',
+                  s.text(
+                    '${routingStrategyLabel(group.strategy, context)} · ${group.members.length} 个模型',
+                    '${routingStrategyLabel(group.strategy, context)} · ${group.members.length} model(s)',
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 onTap: busy ? null : () => onEdit(group),
                 trailing: PopupMenuButton<String>(
-                  tooltip: '路由操作',
+                  tooltip: s.text('路由操作', 'Route actions'),
                   enabled: !busy,
                   popUpAnimationStyle: modelDialogAnimation(context),
                   onSelected: (action) {
@@ -129,13 +141,13 @@ class ModelRoutingList extends StatelessWidget {
                     if (action == 'delete') onDelete(group);
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'duplicate',
-                      child: Text('复制为新项'),
+                      child: Text(s.text('复制为新项', 'Duplicate')),
                     ),
                     PopupMenuItem(
                       value: 'delete',
-                      child: Text('删除', style: TextStyle(color: errorColor)),
+                      child: Text(s.delete, style: TextStyle(color: errorColor)),
                     ),
                   ],
                 ),
@@ -151,7 +163,10 @@ class ModelRoutingList extends StatelessWidget {
                     12,
                     0,
                   ),
-                  title: Text('手动使用', style: theme.textTheme.bodyMedium),
+                  title: Text(
+                    s.text('手动使用', 'Manual selection'),
+                    style: theme.textTheme.bodyMedium,
+                  ),
                   subtitle: Text(
                     pickedLabel,
                     maxLines: 1,
@@ -209,7 +224,10 @@ class _ManagementTitle extends StatelessWidget {
       overflowSpacing: 4,
       children: [
         text,
-        const ModelStatusBadge(label: '使用中', highlighted: true),
+        ModelStatusBadge(
+          label: NyxStrings.tr(context, '使用中', 'Active'),
+          highlighted: true,
+        ),
       ],
     );
   }

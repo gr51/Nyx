@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/repositories/chat_image_repository.dart';
 import '../../data/repositories/local_chat_image_repository.dart';
@@ -54,7 +55,9 @@ class ChatImageStrip extends StatelessWidget {
           key: ValueKey('${images[index].url}:$index'),
           image: images[index], repository: repository,
           size: draft ? 88 : 124,
-          label: draft ? '待发送图片 ${index + 1}' : '图片 ${index + 1}',
+          label: draft
+              ? NyxStrings.tr(context, '待发送图片 ${index + 1}', 'Draft image ${index + 1}')
+              : NyxStrings.tr(context, '图片 ${index + 1}', 'Image ${index + 1}'),
           onRemove: draft && onRemove != null ? () => onRemove!(index) : null,
         ),
       ),
@@ -96,7 +99,7 @@ class _ChatImageThumbnailState extends State<_ChatImageThumbnail> {
                 builder: (context) => Dialog.fullscreen(
                   child: SafeArea(child: Column(children: [
                     Align(alignment: AlignmentDirectional.centerEnd,
-                      child: IconButton(tooltip: '关闭图片', icon: const Icon(Icons.close),
+                      child: IconButton(tooltip: NyxStrings.tr(context, '关闭图片', 'Close image'), icon: const Icon(Icons.close),
                         onPressed: () => Navigator.pop(context))),
                     Expanded(child: InteractiveViewer(minScale: 0.5, maxScale: 5,
                       child: Image.memory(bytes, fit: BoxFit.contain, semanticLabel: widget.label))),
@@ -106,13 +109,13 @@ class _ChatImageThumbnailState extends State<_ChatImageThumbnail> {
                   ? Image.memory(bytes, fit: BoxFit.cover, semanticLabel: widget.label,
                       cacheWidth: (widget.size * 3).round())
                   : Center(child: snapshot.hasError
-                      ? const Tooltip(message: '图片无法读取', child: Icon(Icons.broken_image_outlined))
+                      ? Tooltip(message: NyxStrings.tr(context, '图片无法读取', 'Image unavailable'), child: const Icon(Icons.broken_image_outlined))
                       : const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))),
             ),
           ),
           if (widget.onRemove != null)
             PositionedDirectional(top: 0, end: 0,
-              child: IconButton.filledTonal(tooltip: '移除${widget.label}',
+              child: IconButton.filledTonal(tooltip: NyxStrings.tr(context, '移除${widget.label}', 'Remove ${widget.label}'),
                 onPressed: widget.onRemove, icon: const Icon(Icons.close_rounded, size: 18))),
         ]),
       );

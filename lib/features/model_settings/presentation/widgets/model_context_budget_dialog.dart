@@ -1,5 +1,6 @@
 // 编辑默认上下文窗口草稿并通过现有模型配置控制器提交，失败时保留输入。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/memory/presentation/widgets/context_budget_section.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -40,50 +41,53 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
-    builder: (context, _) => PopScope(
-      canPop: !widget.model.saving,
-      child: AlertDialog(
-        title: const Text('默认上下文窗口'),
-        scrollable: true,
-        content: Form(
-          key: _form,
-          child: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ContextBudgetSection.input(
-                  controller: _controller,
-                  maxTokens: ModelConfiguration.maxContextTokens,
-                  enabled: !widget.model.busy,
-                ),
-                if (widget.model.error case final message?) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+    builder: (context, _) {
+      final s = NyxStrings.of(context);
+      return PopScope(
+        canPop: !widget.model.saving,
+        child: AlertDialog(
+          title: Text(s.text('默认上下文窗口', 'Default Context Window')),
+          scrollable: true,
+          content: Form(
+            key: _form,
+            child: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ContextBudgetSection.input(
+                    controller: _controller,
+                    maxTokens: ModelConfiguration.maxContextTokens,
+                    enabled: !widget.model.busy,
                   ),
+                  if (widget.model.error case final message?) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      message,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: widget.model.busy
+                  ? null
+                  : () => Navigator.of(context).pop(),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: widget.model.busy ? null : _save,
+              child: Text(s.save),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: widget.model.busy
-                ? null
-                : () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: widget.model.busy ? null : _save,
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    ),
+      );
+    },
   );
 }

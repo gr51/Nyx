@@ -14,6 +14,7 @@ import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -371,6 +372,7 @@ class ChatDialogueMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final novel = nyx.layoutMode == NyxLayoutMode.novel;
@@ -428,7 +430,9 @@ class ChatDialogueMessage extends StatelessWidget {
           ? null
           : (onToggleBatchSelect ?? () => showContextSheet(context)),
       child: Semantics(
-        hint: onToggleBatchSelect != null ? '轻点切换批量选中状态' : '长按打开消息操作',
+        hint: onToggleBatchSelect != null
+            ? s.text('轻点切换批量选中状态', 'Tap to toggle selection')
+            : s.text('长按打开消息操作', 'Long press for message actions'),
         child: DecoratedBox(
           decoration: batchSelected
               ? BoxDecoration(
@@ -461,7 +465,7 @@ class ChatDialogueMessage extends StatelessWidget {
                       ),
                       Flexible(
                         child: Text(
-                          '已选中',
+                          s.text('已选中', 'Selected'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: nyx.text,
                           ),
@@ -497,7 +501,11 @@ class ChatDialogueMessage extends StatelessWidget {
                           ? Icons.visibility_outlined
                           : Icons.unfold_more_rounded,
                     ),
-                    label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
+                    label: Text(
+                      isHidden
+                          ? s.text('消息已隐藏 · 恢复显示', 'Message hidden · Show')
+                          : s.text('消息已折叠 · 展开', 'Message folded · Expand'),
+                    ),
                   )
                 else if (visibleBody.isNotEmpty)
                   Builder(
@@ -539,7 +547,9 @@ class ChatDialogueMessage extends StatelessWidget {
                     !searching &&
                     !(reasoning != null && reasoning!.isNotEmpty))
                   NyxStreamingIndicator(
-                    label: nonStreaming ? '正在等待完整回复' : '正在思考',
+                    label: nonStreaming
+                        ? s.text('正在等待完整回复', 'Waiting for full reply')
+                        : s.text('正在思考', 'Thinking'),
                     showElapsed: true,
                   ),
                 if (statusLabel != null)
@@ -602,7 +612,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final speech = searching ? null : ChatSpeechScope.maybeOf(context);
     final stopSpeaking = key != null && speech?.controller.speakingKey == key
         ? _QuickIconAction(
-            tooltip: '停止朗读',
+            tooltip: s.text('停止朗读', 'Stop reading'),
             icon: Icons.stop_circle_outlined,
             color: nyx.accent,
             onPressed: speech!.controller.stop,
@@ -770,8 +780,9 @@ class ChatDialogueMessage extends StatelessWidget {
         child: interactiveContent,
       ),
     );
-    // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何。
-    final bubbleSurface = nyx.bubbleBlur > 0 && customFill == null
+    // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何；流畅优先时关闭逐条气泡毛玻璃以减轻 GPU 负担。
+    final bubbleSurface =
+        !nyx.smoothPriority && nyx.bubbleBlur > 0 && customFill == null
         ? ClipRRect(
             borderRadius: bubbleRadius,
             child: BackdropFilter(
@@ -885,6 +896,7 @@ class _MessageReplyPager extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     final pagerButtonStyle = IconButton.styleFrom(
       foregroundColor: nyx.muted,
@@ -901,7 +913,7 @@ class _MessageReplyPager extends StatelessWidget {
       runSpacing: 4,
       children: [
         IconButton(
-          tooltip: '上一个备选回复',
+          tooltip: s.text('上一个备选回复', 'Previous reply'),
           style: pagerButtonStyle,
           onPressed: controls.previous == null
               ? null
@@ -909,8 +921,11 @@ class _MessageReplyPager extends StatelessWidget {
           icon: const Icon(Icons.chevron_left_rounded, size: 18),
         ),
         Semantics(
-          label: '备选回复',
-          value: '第 ${controls.index + 1} 条，共 ${controls.total} 条',
+          label: s.text('备选回复', 'Alternative replies'),
+          value: s.text(
+            '第 ${controls.index + 1} 条，共 ${controls.total} 条',
+            '${controls.index + 1} of ${controls.total}',
+          ),
           excludeSemantics: true,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -925,7 +940,7 @@ class _MessageReplyPager extends StatelessWidget {
           ),
         ),
         IconButton(
-          tooltip: '下一个备选回复',
+          tooltip: s.text('下一个备选回复', 'Next reply'),
           style: pagerButtonStyle,
           onPressed: controls.next == null ? null : () => _step(controls.next),
           icon: const Icon(Icons.chevron_right_rounded, size: 18),
@@ -950,6 +965,7 @@ class _ReplyQuickBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     return Wrap(
       spacing: 2,
@@ -957,28 +973,28 @@ class _ReplyQuickBar extends StatelessWidget {
       children: [
         if (onRegenerate != null)
           _QuickIconAction(
-            tooltip: '重新生成',
+            tooltip: s.text('重新生成', 'Regenerate'),
             icon: Icons.refresh_rounded,
             color: nyx.muted,
             onPressed: onRegenerate!,
           ),
         if (onContinue != null)
           _QuickIconAction(
-            tooltip: '继续生成',
+            tooltip: s.text('继续生成', 'Continue'),
             icon: Icons.fast_forward_rounded,
             color: nyx.muted,
             onPressed: onContinue!,
           ),
         if (onCopy != null)
           _QuickIconAction(
-            tooltip: '复制内容',
+            tooltip: s.text('复制内容', 'Copy'),
             icon: Icons.content_copy_rounded,
             color: nyx.muted,
             onPressed: onCopy!,
           ),
         if (onMore != null)
           _QuickIconAction(
-            tooltip: '更多消息操作',
+            tooltip: s.text('更多消息操作', 'More actions'),
             icon: Icons.more_horiz_rounded,
             color: nyx.muted,
             onPressed: onMore!,
@@ -1367,7 +1383,7 @@ class _ChatStreamingReasoningPanelState
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          '思考过程',
+                          NyxStrings.tr(context, '思考过程', 'Thinking'),
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: widget.isStreaming ? nyx.text : nyx.muted,
                             fontWeight: widget.isStreaming

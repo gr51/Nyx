@@ -1,6 +1,7 @@
 // 以紧凑图标宫格与引文预览卡展示消息操作底部面板，未接入动作明确禁用。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 /// A message action menu. Unwired actions remain visibly disabled.
 class MessageContextSheet extends StatelessWidget {
@@ -55,77 +56,85 @@ class MessageContextSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
     final items =
         <({IconData icon, String label, VoidCallback? onTap, bool danger})>[
-          (icon: Icons.copy_rounded, label: '复制', onTap: onCopy, danger: false),
+          (
+            icon: Icons.copy_rounded,
+            label: s.text('复制', 'Copy'),
+            onTap: onCopy,
+            danger: false,
+          ),
           if (onStopSpeaking != null)
             (
               icon: Icons.stop_circle_outlined,
-              label: '停止朗读',
+              label: s.text('停止朗读', 'Stop'),
               onTap: onStopSpeaking,
               danger: false,
             ),
           if (onSpeak != null)
             (
               icon: Icons.volume_up_outlined,
-              label: '朗读',
+              label: s.text('朗读', 'Speak'),
               onTap: onSpeak,
               danger: false,
             ),
           if (onSpeakAll != null)
             (
               icon: Icons.record_voice_over_outlined,
-              label: '朗读全部',
+              label: s.text('朗读全部', 'Speak all'),
               onTap: onSpeakAll,
               danger: false,
             ),
           if (onTranslate != null)
             (
               icon: Icons.translate_rounded,
-              label: '翻译',
+              label: s.text('翻译', 'Translate'),
               onTap: onTranslate,
               danger: false,
             ),
           if (onGenerateImage != null)
             (
               icon: Icons.image_outlined,
-              label: '生成配图',
+              label: s.text('生成配图', 'Generate image'),
               onTap: onGenerateImage,
               danger: false,
             ),
           (
             icon: Icons.edit_outlined,
-            label: '编辑',
+            label: s.text('编辑', 'Edit'),
             onTap: onEdit,
             danger: false,
           ),
           (
             icon: Icons.visibility_off_outlined,
-            label: isHidden ? '恢复显示' : '隐藏',
+            label: isHidden
+                ? s.text('恢复显示', 'Show')
+                : s.text('隐藏', 'Hide'),
             onTap: onHide ?? onFold,
             danger: false,
           ),
           if (onContinue != null)
             (
               icon: Icons.auto_awesome_outlined,
-              label: '继续生成',
+              label: s.text('继续生成', 'Continue'),
               onTap: onContinue,
               danger: false,
             ),
           if (onRegenerate != null)
             (
               icon: Icons.refresh_rounded,
-              label: '重新生成',
+              label: s.text('重新生成', 'Regenerate'),
               onTap: onRegenerate,
               danger: false,
             ),
           if (onRegenerateWithGuidance != null)
             (
               icon: Icons.edit_note_rounded,
-              label: '带意见重写',
+              label: s.text('带意见重写', 'Rewrite with note'),
               onTap: onRegenerateWithGuidance,
               danger: false,
             ),
@@ -134,34 +143,36 @@ class MessageContextSheet extends StatelessWidget {
               icon: bookmarked
                   ? Icons.bookmark_remove_outlined
                   : Icons.bookmark_add_outlined,
-              label: bookmarked ? '移除书签' : '添加书签',
+              label: bookmarked
+                  ? s.text('移除书签', 'Remove bookmark')
+                  : s.text('添加书签', 'Bookmark'),
               onTap: onBookmark,
               danger: false,
             ),
           if (onFork != null)
             (
               icon: Icons.call_split,
-              label: '创建分支',
+              label: s.text('创建分支', 'Fork'),
               onTap: onFork,
               danger: false,
             ),
           if (onSelectToHere != null)
             (
               icon: Icons.checklist_rounded,
-              label: '全选',
+              label: s.text('全选', 'Select all'),
               onTap: onSelectToHere,
               danger: false,
             ),
           if (onDeleteReply != null)
             (
               icon: Icons.remove_circle_outline_rounded,
-              label: '删除当前版本',
+              label: s.text('删除当前版本', 'Delete variant'),
               onTap: onDeleteReply,
               danger: true,
             ),
           (
             icon: Icons.delete_outline_rounded,
-            label: '删除',
+            label: s.delete,
             onTap: onDelete,
             danger: true,
           ),

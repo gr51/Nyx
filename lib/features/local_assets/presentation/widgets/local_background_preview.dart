@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/appearance/domain/models/background_image.dart';
 import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
 
@@ -53,6 +54,7 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final theme = Theme.of(context);
+    final s = NyxStrings.of(context);
     return FutureBuilder<ResizeImage>(
       future: _preview,
       builder: (context, snapshot) => ListenableBuilder(
@@ -65,10 +67,14 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
               !controller.loadFailed &&
               widget.asset == controller.selection.asset;
           final message = !available
-              ? '预览已失效，请重新打开'
-              : '无法预览图片，请关闭后重试';
+              ? s.text('预览已失效，请重新打开', 'Preview expired, please reopen')
+              : s.text('无法预览图片，请关闭后重试', 'Unable to preview image, close and retry');
           return AlertDialog(
-            title: Text(isDefault ? '工坊默认背景' : '背景预览'),
+            title: Text(
+              isDefault
+                  ? s.text('工坊默认背景', 'Workshop Default Background')
+                  : s.text('背景预览', 'Background Preview'),
+            ),
             scrollable: true,
             backgroundColor: theme.colorScheme.surface,
             content: SizedBox(
@@ -84,11 +90,11 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
                       child: AspectRatio(
                         aspectRatio: 4 / 3,
                         child: image != null
-                            ? _renderImage(image, message)
+                            ? _renderImage(image, message, s)
                             : available && !snapshot.hasError
-                            ? const Center(
+                            ? Center(
                                 child: CircularProgressIndicator(
-                                  semanticsLabel: '正在读取背景图',
+                                  semanticsLabel: s.text('正在读取背景图', 'Loading background'),
                                 ),
                               )
                             : _message(message),
@@ -98,7 +104,7 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
                   if (!isDefault && image != null) ...[
                     const SizedBox(height: 12),
                     Text(
-                      '仅影响跟随工坊默认的会话。',
+                      s.text('仅影响跟随工坊默认的会话。', 'Only affects sessions following the Workshop default.'),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.hintColor,
                       ),
@@ -110,7 +116,7 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('关闭'),
+                child: Text(s.close),
               ),
               if (!isDefault)
                 FilledButton(
@@ -119,7 +125,7 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
                           controller.canSelectDefault
                       ? () => Navigator.of(context).pop(true)
                       : null,
-                  child: const Text('设为工坊默认'),
+                  child: Text(s.text('设为工坊默认', 'Set as Workshop Default')),
                 ),
             ],
           );
@@ -128,16 +134,16 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
     );
   }
 
-  Widget _renderImage(ResizeImage image, String message) => Image(
+  Widget _renderImage(ResizeImage image, String message, NyxStrings s) => Image(
     image: image,
     fit: BoxFit.contain,
-    semanticLabel: '背景图预览',
+    semanticLabel: s.text('背景图预览', 'Background preview'),
     frameBuilder: _frameBuilder,
     // 极窄图片的缩放短边可能小于一像素，退回已验证的受限源图。
     errorBuilder: (_, _, _) => Image(
       image: image.imageProvider,
       fit: BoxFit.contain,
-      semanticLabel: '背景图预览',
+      semanticLabel: s.text('背景图预览', 'Background preview'),
       frameBuilder: _frameBuilder,
       errorBuilder: (_, _, _) => _message(message),
     ),

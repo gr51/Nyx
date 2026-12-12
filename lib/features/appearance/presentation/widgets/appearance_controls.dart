@@ -1,5 +1,6 @@
 // 提供外观设置共用的分区标题、控制面板与滑块等基础控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class AppearanceSectionHeading extends StatelessWidget {
   const AppearanceSectionHeading(
@@ -53,17 +54,18 @@ class AppearanceResetButton extends StatelessWidget {
   const AppearanceResetButton({
     super.key,
     required this.onPressed,
-    this.tooltip = '重置为默认',
+    this.tooltip,
   });
 
   final VoidCallback? onPressed;
-  final String tooltip;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return IconButton(
-      tooltip: tooltip,
+      tooltip:
+          tooltip ?? NyxStrings.tr(context, '重置为默认', 'Reset to default'),
       onPressed: onPressed,
       constraints: const BoxConstraints.tightFor(width: 28, height: 28),
       padding: EdgeInsets.zero,
@@ -197,7 +199,7 @@ class AppearanceErrorBanner extends StatelessWidget {
             if (onRetry != null)
               TextButton(
                 onPressed: onRetry,
-                child: const Text('重试'),
+                child: Text(NyxStrings.of(context).retry),
               ),
           ],
         ),

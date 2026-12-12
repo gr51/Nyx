@@ -1,6 +1,7 @@
 // 呈现本机会话读取、失败、损坏记录提示与空列表状态。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
@@ -11,7 +12,7 @@ class ChatHistoryState extends StatelessWidget {
     this.loadFailed = false,
     this.hasUnreadableRecords = false,
     this.empty = false,
-    this.emptyMessage = '还没有对话',
+    this.emptyMessage,
     this.onRetryLoad,
   });
 
@@ -19,16 +20,17 @@ class ChatHistoryState extends StatelessWidget {
   final bool loadFailed;
   final bool hasUnreadableRecords;
   final bool empty;
-  final String emptyMessage;
+  final String? emptyMessage;
   final VoidCallback? onRetryLoad;
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     if (loading) {
       return Semantics(
-        label: '正在读取本机对话',
+        label: s.text('正在读取本机对话', 'Loading local conversations'),
         child: const NyxListSkeleton(
           itemCount: 4,
           showLeadingAvatar: true,
@@ -37,9 +39,15 @@ class ChatHistoryState extends StatelessWidget {
       );
     }
     final message = loadFailed
-        ? '无法读取本机对话。请重试，原有记录不会被覆盖。'
+        ? s.text(
+            '无法读取本机对话。请重试，原有记录不会被覆盖。',
+            'Could not load local conversations. Please retry; existing records are preserved.',
+          )
         : hasUnreadableRecords
-        ? '部分对话无法读取，原文件已保留。仍可打开其他对话。'
+        ? s.text(
+            '部分对话无法读取，原文件已保留。仍可打开其他对话。',
+            'Some conversations could not be read. Original files were preserved; other chats remain accessible.',
+          )
         : null;
     if (message == null) {
       if (!empty) return const SizedBox.shrink();
@@ -48,7 +56,7 @@ class ChatHistoryState extends StatelessWidget {
         child: Semantics(
           liveRegion: true,
           child: Text(
-            emptyMessage,
+            emptyMessage ?? s.text('还没有对话', 'No conversations yet'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
           ),
@@ -68,7 +76,7 @@ class ChatHistoryState extends StatelessWidget {
             TextButton(
               onPressed: onRetryLoad,
               style: nyxBannerActionStyle(context),
-              child: const Text('重新读取'),
+              child: Text(s.text('重新读取', 'Reload')),
             ),
         ],
       ),

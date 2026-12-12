@@ -1,6 +1,7 @@
 // 组装共享资源工坊列表，提供搜索、复制草稿、新建、编辑、删除、导入与预设全局默认。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
@@ -159,7 +160,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           identical(controller, _controller) &&
           found.isEmpty &&
           (quick?.skipped.isNotEmpty ?? false)) {
-        _say('没有可导入的纯文本短语。');
+        _say(NyxStrings.tr(context, '没有可导入的纯文本短语。', 'No importable plain-text phrases found.'));
       }
       if (!mounted || !identical(controller, _controller) || found.isEmpty) {
         return;
@@ -168,7 +169,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             (resource) => resource.kind != kind || resource.revision != 0,
           ) ||
           found.map((resource) => resource.id).toSet().length != found.length) {
-        _say('导入内容不符合要求。');
+        _say(NyxStrings.tr(context, '导入内容不符合要求。', 'Imported content does not meet requirements.'));
         return;
       }
       if (!await controller.load() ||
@@ -178,7 +179,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       }
       final importerIsCurrent = preview.isCurrent;
       if (importerIsCurrent?.call() == false) {
-        _say('导入插件已变化，请重新导入。');
+        _say(NyxStrings.tr(context, '导入插件已变化，请重新导入。', 'Import plugin changed; please retry.'));
         return;
       }
       final catalog = controller.catalog!;
@@ -209,16 +210,24 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       }
     } on QuickPhraseExchangeException catch (error) {
       if (mounted) {
+        final s = NyxStrings.of(context);
         _say(switch (error.issue) {
-          QuickPhraseExchangeIssue.unsafe => '短语含命令、宏或自动执行设置。',
-          QuickPhraseExchangeIssue.tooLarge => '短语文件超出限制。',
-          _ => '不是受支持的纯文本短语文件。',
+          QuickPhraseExchangeIssue.unsafe => s.text(
+            '短语含命令、宏或自动执行设置。',
+            'Phrase contains commands, macros, or auto-execute settings.',
+          ),
+          QuickPhraseExchangeIssue.tooLarge => s.text('短语文件超出限制。', 'Phrase file exceeds size limit.'),
+          _ => s.text('不是受支持的纯文本短语文件。', 'Unsupported plain-text phrase file.'),
         });
       }
     } on ResourceImportException catch (error) {
-      if (mounted) _say(resourceImportIssueMessage(kind, error.issue));
+      if (mounted) {
+        _say(resourceImportIssueMessage(kind, error.issue, NyxStrings.of(context)));
+      }
     } catch (_) {
-      if (mounted) _say('无法读取导入文件，请重试。');
+      if (mounted) {
+        _say(NyxStrings.tr(context, '无法读取导入文件，请重试。', 'Unable to read import file, please retry.'));
+      }
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -230,10 +239,14 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
 
   Future<void> _delete(CatalogResource resource) async {
     final controller = _controller;
+    final s = NyxStrings.of(context);
     if (!await confirmDelete(
       context,
       resource.name,
-      message: '会话中的引用将失效，重新创建同名资源不会恢复引用。',
+      message: s.text(
+        '会话中的引用将失效，重新创建同名资源不会恢复引用。',
+        'References in chats will break and cannot be restored by recreating a resource with the same name.',
+      ),
     )) {
       return;
     }
@@ -242,13 +255,16 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     }
   }
 
-  String _summary(CatalogResource resource, ResourceCatalogSnapshot catalog) =>
-      switch (resource) {
-        Preset() => presetSummary(resource),
-        Worldbook() => worldbookSummary(resource),
-        RegexRule() => regexRuleSummary(resource),
-        QuickPhrase() => '${resource.actionName} · ${resource.text}',
-      };
+  String _summary(
+    CatalogResource resource,
+    ResourceCatalogSnapshot catalog,
+    NyxStrings s,
+  ) => switch (resource) {
+    Preset() => presetSummary(resource, s),
+    Worldbook() => worldbookSummary(resource, s),
+    RegexRule() => regexRuleSummary(resource, s),
+    QuickPhrase() => '${resource.actionName} · ${resource.text}',
+  };
 
   IconData _kindIcon(ResourceKind kind) => switch (kind) {
     ResourceKind.preset => Icons.auto_fix_high_outlined,
@@ -282,6 +298,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _controller,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final catalog = _controller.catalog;
       final usable = _controller.usable && !_importing;
       final values = _controller.resources;
@@ -292,15 +309,16 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           widget.onImportWithLease != null ||
           (widget.kind == ResourceKind.quickPhrase &&
               widget.pickQuickPhraseImport != null);
-      final importLabel = '导入${resourceKindTitle(widget.kind)}文件';
+      final kindTitle = resourceKindTitle(widget.kind, s);
+      final importLabel = s.text('导入$kindTitle文件', 'Import $kindTitle File');
       final exporter = widget.exportRepository;
       return NyxPageScaffold(
-        title: resourceKindTitle(widget.kind),
+        title: kindTitle,
         actions: [
           if (widget.kind == ResourceKind.quickPhrase &&
               exporter is QuickPhraseBatchExport)
             IconButton(
-              tooltip: '批量导出快捷短语',
+              tooltip: s.text('批量导出快捷短语', 'Batch Export Quick Phrases'),
               icon: const Icon(Icons.file_upload_outlined),
               onPressed: usable && values.isNotEmpty
                   ? () => showDialog<void>(
@@ -324,7 +342,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           TextButton.icon(
             onPressed: canAdd ? () => _edit() : null,
             icon: const Icon(Icons.add),
-            label: const Text('新建'),
+            label: Text(s.text('新建', 'New')),
           ),
         ],
         body: Column(
@@ -337,7 +355,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                   actions: [
                     TextButton(
                       onPressed: _controller.busy ? null : _controller.load,
-                      child: const Text('重新读取'),
+                      child: Text(s.text('重新读取', 'Reload')),
                     ),
                   ],
                 ),
@@ -348,8 +366,8 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 child: NyxSearchCapsule(
                   fieldKey: const Key('workshop-resource-search'),
                   controller: _controller.search,
-                  hintText: '搜索名称或内容',
-                  clearTooltip: '清除搜索',
+                  hintText: s.text('搜索名称或内容', 'Search name or content'),
+                  clearTooltip: s.text('清除搜索', 'Clear Search'),
                 ),
               ),
             if (catalog == null && _controller.busy)
@@ -367,17 +385,17 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                     ResourceKind.regex => Icons.find_replace_rounded,
                     ResourceKind.quickPhrase => Icons.bolt_outlined,
                   },
-                  title: '还没有${resourceKindTitle(widget.kind)}',
+                  title: s.text('还没有$kindTitle', 'No $kindTitle Yet'),
                   description: switch (widget.kind) {
-                    ResourceKind.preset => '控制提示词与回复参数',
-                    ResourceKind.worldbook => '按关键词补充世界观设定',
-                    ResourceKind.regex => '替换或美化消息文字',
-                    ResourceKind.quickPhrase => '常用指令一键插入',
+                    ResourceKind.preset => s.text('控制提示词与回复参数', 'Control prompts and generation parameters'),
+                    ResourceKind.worldbook => s.text('按关键词补充世界观设定', 'Inject lore by keywords'),
+                    ResourceKind.regex => s.text('替换或美化消息文字', 'Replace or format message text'),
+                    ResourceKind.quickPhrase => s.text('常用指令一键插入', 'Insert common prompts with one tap'),
                   },
                   primaryAction: FilledButton.icon(
                     onPressed: canAdd ? () => _edit() : null,
                     icon: const Icon(Icons.add),
-                    label: const Text('新建'),
+                    label: Text(s.text('新建', 'New')),
                   ),
                   secondaryAction: canImport
                       ? TextButton(
@@ -391,10 +409,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
               Expanded(
                 child: NyxEmptyStateCard(
                   icon: Icons.search_off_rounded,
-                  title: '没有匹配的资源',
+                  title: s.text('没有匹配的资源', 'No Matching Resources'),
                   primaryAction: OutlinedButton(
                     onPressed: _controller.search.clear,
-                    child: const Text('清除搜索'),
+                    child: Text(s.text('清除搜索', 'Clear Search')),
                   ),
                 ),
               )
@@ -474,7 +492,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                                   BorderRadius.circular(8),
                                             ),
                                             child: Text(
-                                              '全局默认',
+                                              s.text('全局默认', 'Global Default'),
                                               style: theme.textTheme.labelSmall
                                                   ?.copyWith(
                                                     color: colors
@@ -487,7 +505,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      _summary(resource, catalog),
+                                      _summary(resource, catalog, s),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.bodySmall
@@ -513,22 +531,22 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                               ),
                               PopupMenuButton<String>(
                                 enabled: usable,
-                                tooltip: '${resource.name}操作',
+                                tooltip: s.text('${resource.name}操作', 'Actions for ${resource.name}'),
                                 onSelected: (value) => _action(resource, value),
                                 itemBuilder: (_) => [
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'edit',
-                                    child: Text('编辑'),
+                                    child: Text(s.text('编辑', 'Edit')),
                                   ),
                                   if (widget.exportRepository != null)
-                                    const PopupMenuItem(
+                                    PopupMenuItem(
                                       value: 'export',
-                                      child: Text('导出'),
+                                      child: Text(s.text('导出', 'Export')),
                                     ),
                                   PopupMenuItem(
                                     value: 'duplicate',
                                     enabled: canAdd,
-                                    child: const Text('复制为新资源'),
+                                    child: Text(s.text('复制为新资源', 'Duplicate')),
                                   ),
                                   if (resource is Preset)
                                     PopupMenuItem(
@@ -538,13 +556,13 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                           : 'default',
                                       child: Text(
                                         catalog.defaultPresetId == resource.id
-                                            ? '取消全局默认'
-                                            : '设为全局默认',
+                                            ? s.text('取消全局默认', 'Unset Global Default')
+                                            : s.text('设为全局默认', 'Set as Global Default'),
                                       ),
                                     ),
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'delete',
-                                    child: Text('删除'),
+                                    child: Text(s.delete),
                                   ),
                                 ],
                               ),
@@ -562,7 +580,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
-                    '已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，可编辑或删除现有资源。',
+                    s.text(
+                      '已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，可编辑或删除现有资源。',
+                      'Limit of ${ResourceCatalogLimits.resourcesPerKind} reached; edit or delete existing items.',
+                    ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),

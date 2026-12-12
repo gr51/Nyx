@@ -1,6 +1,7 @@
 // 安全呈现聊天 Markdown、按需展开的阅读卡片与内嵌卡片路由，保留搜索原文与主题语义色。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/nyx_streaming_fade_text.dart';
 
@@ -111,7 +112,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
                     ),
             _ReadingFoldCard(
               key: ValueKey(('card-source', widget.text)),
-              title: '查看卡片源码',
+              title: NyxStrings.tr(context, '查看卡片源码', 'View card source'),
               child: _section(widget.text),
             ),
           ],
@@ -144,7 +145,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     if (threshold != null && displayText.length > threshold) {
       return _ReadingFoldCard(
         key: ValueKey(widget.text),
-        title: '长消息',
+        title: NyxStrings.tr(context, '长消息', 'Long message'),
         child: _section(displayText),
       );
     }
@@ -161,7 +162,9 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         children.add(
           _ReadingFoldCard(
             key: ValueKey((widget.text, detail.start)),
-            title: detail.summary,
+            title: detail.summary.isEmpty
+                ? NyxStrings.tr(context, '展开内容', 'Show details')
+                : detail.summary,
             detailStyle: detail.style,
             child: _section(
               detail.body,
@@ -815,7 +818,7 @@ final class _ReadingLayout {
             _ReadingDetail(
               start: detailStart,
               end: token.end,
-              summary: title.isEmpty ? '展开内容' : title,
+              summary: title,
               body: _cleanDetailBody(rawBody),
               style: style,
             ),

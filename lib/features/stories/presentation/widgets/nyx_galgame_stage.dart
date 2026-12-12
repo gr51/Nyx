@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
@@ -300,6 +301,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final nyx = context.nyx;
     final inlineCard =
         !widget.isUser &&
@@ -374,13 +376,13 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
           style: compactActionStyle,
           onPressed: widget.onStop,
           icon: const Icon(Icons.stop_rounded, size: 15),
-          label: const Text('停止生成'),
+          label: Text(s.text('停止生成', 'Stop')),
         ),
       if (widget.onContinue != null)
         TextButton(
           style: compactActionStyle,
           onPressed: widget.onContinue,
-          child: const Text('继续'),
+          child: Text(s.text('继续', 'Continue')),
         ),
     ];
     return Stack(
@@ -392,12 +394,16 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               : kToolbarHeight,
           softenEdges: !_hidden,
           sprite: widget.sprite,
-          backdrop: AppearanceBackdrop(
-            fallback: GalgameSceneBackground(background: widget.background),
-          ),
+          backdrop: widget.background != null
+              ? GalgameSceneBackground(background: widget.background)
+              : AppearanceBackdrop(
+                  fallback: GalgameSceneBackground(background: widget.background),
+                ),
         ),
         Semantics(
-          label: _hidden ? '恢复对话界面' : '隐藏对话界面',
+          label: _hidden
+              ? s.text('恢复对话界面', 'Show dialogue UI')
+              : s.text('隐藏对话界面', 'Hide dialogue UI'),
           button: true,
           child: Material(
             type: MaterialType.transparency,
@@ -455,7 +461,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                         vertical: 6,
                       ),
                       child: Text(
-                        '轻点屏幕恢复对话',
+                        s.text('轻点屏幕恢复对话', 'Tap screen to restore UI'),
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: nyx.text),
                       ),
@@ -526,7 +532,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                     },
                     child: Semantics(
                       button: true,
-                      label: '展开顶栏与侧边栏入口',
+                      label: s.text('展开顶栏与侧边栏入口', 'Show header and sidebars'),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Center(
@@ -624,14 +630,19 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                 TextButton(
                                                   style: compactActionStyle,
                                                   onPressed: widget.onReveal,
-                                                  child: const Text('展开消息'),
+                                                  child: Text(
+                                                    s.text(
+                                                      '展开消息',
+                                                      'Show message',
+                                                    ),
+                                                  ),
                                                 ),
                                               if (widget.onMessageActions ==
                                                       null &&
                                                   widget.onCopy != null)
                                                 IconButton(
                                                   style: compactIconStyle,
-                                                  tooltip: '复制',
+                                                  tooltip: s.text('复制', 'Copy'),
                                                   onPressed: widget.onCopy,
                                                   icon: const Icon(
                                                     Icons.content_copy_rounded,
@@ -642,7 +653,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   widget.onEdit != null)
                                                 IconButton(
                                                   style: compactIconStyle,
-                                                  tooltip: '编辑消息',
+                                                  tooltip: s.text(
+                                                    '编辑消息',
+                                                    'Edit message',
+                                                  ),
                                                   onPressed: widget.onEdit,
                                                   icon: const Icon(
                                                     Icons.edit_outlined,
@@ -654,7 +668,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   _replyFocus.unfocus();
                                                   widget.onOpenBacklog();
                                                 },
-                                                child: const Text('履历'),
+                                                child: Text(
+                                                  s.text('履历', 'Log'),
+                                                ),
                                               ),
                                               if (widget.bottomOverlay == null)
                                                 TextButton(
@@ -669,14 +685,22 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                       ? _toggleReply
                                                       : null,
                                                   child: Text(
-                                                    _replyOpen ? '收起' : '回复',
+                                                    _replyOpen
+                                                        ? s.text('收起', 'Hide')
+                                                        : s.text(
+                                                            '回复',
+                                                            'Reply',
+                                                          ),
                                                   ),
                                                 ),
                                               if (widget.onMessageActions !=
                                                   null)
                                                 IconButton(
                                                   style: compactIconStyle,
-                                                  tooltip: '更多操作',
+                                                  tooltip: s.text(
+                                                    '更多操作',
+                                                    'More actions',
+                                                  ),
                                                   onPressed:
                                                       widget.onMessageActions,
                                                   icon: const Icon(
@@ -697,7 +721,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                           .currentContext
                                                           ?.size
                                                           ?.height,
-                                                  label: '调整剧情对话框高度',
+                                                  label: s.text(
+                                                    '调整剧情对话框高度',
+                                                    'Resize dialogue box',
+                                                  ),
                                                   maximumFraction: 0.62,
                                                   maximum: dialogueMaximum,
                                                   minimum: 52,
@@ -759,10 +786,19 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                               child: NyxStreamingIndicator(
                                                 compact: displayText.isNotEmpty,
                                                 label: displayText.isNotEmpty
-                                                    ? '正在生成回复'
+                                                    ? s.text(
+                                                        '正在生成回复',
+                                                        'Generating reply',
+                                                      )
                                                     : widget.nonStreaming
-                                                    ? '正在等待完整回复（非流式）'
-                                                    : '正在等待模型响应',
+                                                    ? s.text(
+                                                        '正在等待完整回复（非流式）',
+                                                        'Waiting for full reply (non-streaming)',
+                                                      )
+                                                    : s.text(
+                                                        '正在等待模型响应',
+                                                        'Waiting for response',
+                                                      ),
                                                 showElapsed:
                                                     displayText.isEmpty,
                                               ),
@@ -825,7 +861,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                 .currentContext
                                                 ?.size
                                                 ?.height,
-                                            label: '调整剧情回复框高度',
+                                            label: s.text(
+                                              '调整剧情回复框高度',
+                                              'Resize reply box',
+                                            ),
                                             minimum: 42,
                                             maximum: editorMaximum,
                                             maximumFraction: 0.58,

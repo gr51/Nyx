@@ -1,6 +1,7 @@
 // 以紧凑 2×2 指标网格与时间轴展示当前会话只读统计。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/services/chat_session_stats.dart';
 
@@ -34,6 +35,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final theme = Theme.of(context);
     final nyx = context.nyx;
     return AlertDialog(
@@ -58,7 +60,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     child: _StatGridTile(
                       key: const Key('session-stats-days'),
                       icon: Icons.calendar_today_outlined,
-                      label: '相伴天数',
+                      label: s.text('相伴天数', 'Days together'),
                       value: '${stats.days}',
                     ),
                   ),
@@ -66,7 +68,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     child: _StatGridTile(
                       key: const Key('session-stats-characters'),
                       icon: Icons.text_fields_rounded,
-                      label: '总字数',
+                      label: s.text('总字数', 'Characters'),
                       value: '${stats.characters}',
                     ),
                   ),
@@ -79,7 +81,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     child: _StatGridTile(
                       key: const Key('session-stats-user-messages'),
                       icon: Icons.person_outline_rounded,
-                      label: '用户消息',
+                      label: s.text('用户消息', 'User messages'),
                       value: '${stats.userMessages}',
                     ),
                   ),
@@ -87,7 +89,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     child: _StatGridTile(
                       key: const Key('session-stats-character-messages'),
                       icon: Icons.chat_bubble_outline_rounded,
-                      label: '角色消息',
+                      label: s.text('角色消息', 'Character replies'),
                       value: '${stats.characterMessages}',
                     ),
                   ),
@@ -111,7 +113,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                   children: [
                     _TimeRow(
                       key: const Key('session-stats-first'),
-                      label: '首条消息',
+                      label: s.text('首条消息', 'First message'),
                       value: formatTime(stats.firstMessageAt),
                     ),
                     Divider(
@@ -120,7 +122,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     ),
                     _TimeRow(
                       key: const Key('session-stats-last'),
-                      label: '最近消息',
+                      label: s.text('最近消息', 'Latest message'),
                       value: formatTime(stats.lastMessageAt),
                     ),
                   ],
@@ -133,7 +135,7 @@ class ChatSessionStatsDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
+          child: Text(s.close),
         ),
       ],
     );

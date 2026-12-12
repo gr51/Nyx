@@ -1,5 +1,6 @@
 // 展示插件表格草稿的逐项变更，提交审批并保留错误重试与取消行为。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/table_batch.dart';
 import '../../domain/models/table_row.dart';
@@ -37,13 +38,14 @@ class _TablePluginDraftReviewState extends State<TablePluginDraftReview> {
         _submitting = false;
         _error = error is TableRepositoryException
             ? error.message
-            : '无法提交草稿，请取消后重新提取';
+            : NyxStrings.tr(context, '无法提交草稿，请取消后重新提取', 'Unable to submit draft. Cancel and extract again.');
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final snapshot = widget.snapshot;
     final names = {
       for (final column in snapshot.schema.columns) column.id: column.name,
@@ -78,7 +80,12 @@ class _TablePluginDraftReviewState extends State<TablePluginDraftReview> {
     return PopScope(
       canPop: !_submitting,
       child: AlertDialog(
-        title: Text('审阅提取 · ${snapshot.schema.name}'),
+        title: Text(
+          s.text(
+            '审阅提取 · ${snapshot.schema.name}',
+            'Review Extraction · ${snapshot.schema.name}',
+          ),
+        ),
         scrollable: true,
         content: SizedBox(
           width: 440,
@@ -87,29 +94,39 @@ class _TablePluginDraftReviewState extends State<TablePluginDraftReview> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${widget.draft.operations.length} 项变更 · 修订 ${widget.draft.expectedRevision}',
+                s.text(
+                  '${widget.draft.operations.length} 项变更 · 修订 ${widget.draft.expectedRevision}',
+                  '${widget.draft.operations.length} changes · Rev ${widget.draft.expectedRevision}',
+                ),
               ),
               if (widget.draft.sourceMessageId case final source?)
-                Text('来源：$source · 候选 ${widget.draft.sourceSwipeIndex ?? 0}'),
+                Text(
+                  s.text(
+                    '来源：$source · 候选 ${widget.draft.sourceSwipeIndex ?? 0}',
+                    'Source: $source · Swipe ${widget.draft.sourceSwipeIndex ?? 0}',
+                  ),
+                ),
               for (final (index, step) in steps.indexed) ...[
                 const SizedBox(height: 12),
                 Text(
                   '${index + 1}. ${switch (step.operation.kind) {
-                    TableBatchOpKind.insertRow => '新增行',
-                    TableBatchOpKind.updateCell => '修改单元格',
-                    TableBatchOpKind.updateRow => '修改行',
-                    TableBatchOpKind.deleteRow => '删除行',
+                    TableBatchOpKind.insertRow => s.text('新增行', 'Insert Row'),
+                    TableBatchOpKind.updateCell => s.text('修改单元格', 'Update Cell'),
+                    TableBatchOpKind.updateRow => s.text('修改行', 'Update Row'),
+                    TableBatchOpKind.deleteRow => s.text('删除行', 'Delete Row'),
                   }} · ${step.operation.rowId}',
                 ),
                 if (step.operation.kind == TableBatchOpKind.deleteRow)
                   for (final cell
                       in (step.before ?? const <String, Object?>{}).entries)
-                    Text('${names[cell.key] ?? cell.key}：${cell.value ?? '空'}'),
+                    Text(
+                      '${names[cell.key] ?? cell.key}${s.text('：', ': ')}${cell.value ?? s.text('空', 'Empty')}',
+                    ),
                 for (final cell in step.after.entries)
                   Text(
-                    '${names[cell.key] ?? cell.key}：'
-                    '${step.before != null ? '${step.before?[cell.key] ?? '空'} → ' : ''}'
-                    '${cell.value ?? '空'}',
+                    '${names[cell.key] ?? cell.key}${s.text('：', ': ')}'
+                    '${step.before != null ? '${step.before?[cell.key] ?? s.text('空', 'Empty')} → ' : ''}'
+                    '${cell.value ?? s.text('空', 'Empty')}',
                   ),
               ],
               if (_error case final error?) ...[
@@ -122,11 +139,15 @@ class _TablePluginDraftReviewState extends State<TablePluginDraftReview> {
         actions: [
           TextButton(
             onPressed: _submitting ? null : () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: _submitting ? null : _approve,
-            child: Text(_submitting ? '提交中…' : '批准并提交'),
+            child: Text(
+              _submitting
+                  ? s.text('提交中…', 'Submitting...')
+                  : s.text('批准并提交', 'Approve & Commit'),
+            ),
           ),
         ],
       ),

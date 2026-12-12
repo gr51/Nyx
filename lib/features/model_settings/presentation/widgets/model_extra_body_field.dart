@@ -1,5 +1,6 @@
 // 编辑随每次请求合并的 JSON 请求体参数，输入中途不提示，离开字段或保存被拒后才显示错误。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../view_models/model_provider_view_model.dart';
 
@@ -78,7 +79,7 @@ class _ModelExtraBodyFieldState extends State<ModelExtraBodyField> {
       context,
     ).textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
     decoration: InputDecoration(
-      labelText: '请求体参数',
+      labelText: NyxStrings.tr(context, '请求体参数', 'Extra body (JSON)'),
       hintText: '{"top_k": 40}',
       alignLabelWithHint: true,
       errorText: _shown ? widget.viewModel.extraBodyError : null,

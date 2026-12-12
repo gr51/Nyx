@@ -5,7 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show compute, debugPrint;
+import 'package:flutter/foundation.dart' show compute, debugPrint, kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/bounded_raster_image.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
@@ -795,7 +795,7 @@ final class ChatNativePluginHost
   /// 同步撤销能力，不等待注册表队列或 WebView 的异步销毁回执。
   void detachScript(String id, {Object? owner}) {
     if (owner != null && !identical(_scriptBindings[id]?.owner, owner)) return;
-    debugPrint('NyxImportTrace detachScript id=$id');
+    if (kDebugMode) debugPrint('NyxImportTrace detachScript id=$id');
     if (_scriptRegistrations.remove(id) == null) return;
     _scriptBindings.remove(id);
     final context = _scriptContexts.remove(id);

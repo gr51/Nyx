@@ -1,5 +1,6 @@
 // 在导入、预设编辑和会话选择中展示原生顺序组与兼容提示。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -102,6 +103,7 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
     final hasOrder = editable || (widget.showOrder && model.orderLabel != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -110,7 +112,7 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
         if (editable)
           NyxSelectField<int>(
             key: ValueKey(('preset-order', model.selectedOrder, _orderAttempt)),
-            label: '提示词顺序',
+            label: s.text('提示词顺序', 'Prompt Order'),
             value: model.selectedOrder,
             options: [
               for (final (index, owner) in model.owners.indexed)
@@ -163,7 +165,9 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 onPressed: () => _showMessages(context, messages),
-                child: Text('查看 ${messages.length} 项兼容提示'),
+                child: Text(
+                  s.text('查看 ${messages.length} 项兼容提示', 'View ${messages.length} compatibility notes'),
+                ),
               ),
             ),
         ],
@@ -174,27 +178,30 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
   Future<void> _showMessages(BuildContext context, List<String> messages) =>
       showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('预设兼容提示'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, message) in messages.indexed)
-                  Padding(
-                    padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
-                    child: Text(message),
-                  ),
-              ],
+        builder: (context) {
+          final s = NyxStrings.of(context);
+          return AlertDialog(
+            title: Text(s.text('预设兼容提示', 'Preset Compatibility Notes')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, message) in messages.indexed)
+                    Padding(
+                      padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
+                      child: Text(message),
+                    ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(s.close),
+              ),
+            ],
+          );
+        },
       );
 }

@@ -1,6 +1,7 @@
 // 管理角色搜索框的柔和凹槽质感、焦点光晕与清空交互，并向页面报告查询变更。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// Owns the search field's controller, focus, and lifecycle.
@@ -95,7 +96,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
           },
           onTapOutside: (_) => _focus.unfocus(),
           decoration: InputDecoration(
-            hintText: '搜索角色',
+            hintText: NyxStrings.tr(context, '搜索角色', 'Search characters'),
             filled: false,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
@@ -123,7 +124,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
             suffixIcon: value.text.isEmpty
                 ? null
                 : IconButton(
-                    tooltip: '清空搜索',
+                    tooltip: NyxStrings.tr(context, '清空搜索', 'Clear search'),
                     padding: EdgeInsets.zero,
                     visualDensity: VisualDensity.compact,
                     onPressed: _clear,

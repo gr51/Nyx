@@ -1,5 +1,6 @@
 // 选择私有背景资产，只向当前工坊或会话作用域提交选择。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/background_image.dart';
 import 'appearance_controls.dart';
@@ -31,6 +32,7 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
     bool pick = false,
     BackgroundImageSelection? value,
   }) async {
+    final s = NyxStrings.of(context);
     final controller = BackgroundImageScope.maybeOf(context);
     if (!_current ||
         _busy ||
@@ -68,19 +70,42 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
               next ?? const BackgroundImageSelection.none(),
             );
       if (!isCurrent()) return;
-      if (!accepted) _error('未能应用背景，请重试');
+      if (!accepted) {
+        _error(
+          s.text('未能应用背景，请重试', 'Failed to apply background. Please retry'),
+        );
+      }
       if (accepted && pick) controller.refreshAssets();
     } on BackgroundImageException catch (error) {
       if (isCurrent()) {
         _error(switch (error.issue) {
-          BackgroundImageIssue.tooLarge => '图片不得超过 16 MiB、4096 像素边长或 1258 万像素',
-          BackgroundImageIssue.invalidImage => '请选择静态 PNG 或 JPEG 图片',
-          BackgroundImageIssue.unavailable => '无法读取图片，请重新选择',
-          BackgroundImageIssue.storage => '无法保存图片，请检查存储空间',
+          BackgroundImageIssue.tooLarge => s.text(
+            '图片不得超过 16 MiB、4096 像素边长或 1258 万像素',
+            'Image must be under 16 MiB, 4096 px per side, and 12.58 MP',
+          ),
+          BackgroundImageIssue.invalidImage => s.text(
+            '请选择静态 PNG 或 JPEG 图片',
+            'Please choose a static PNG or JPEG image',
+          ),
+          BackgroundImageIssue.unavailable => s.text(
+            '无法读取图片，请重新选择',
+            'Unable to read the image. Please choose another',
+          ),
+          BackgroundImageIssue.storage => s.text(
+            '无法保存图片，请检查存储空间',
+            'Unable to save the image. Check available storage',
+          ),
         });
       }
     } catch (_) {
-      if (isCurrent()) _error('无法保存背景，请检查存储空间');
+      if (isCurrent()) {
+        _error(
+          s.text(
+            '无法保存背景，请检查存储空间',
+            'Unable to save background. Check available storage',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -91,6 +116,7 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
           ?.showSnackBar(SnackBar(content: Text(text)));
   @override
   Widget build(BuildContext context) {
+    final s = NyxStrings.of(context);
     final controller = BackgroundImageScope.maybeOf(context);
     if (controller == null) return const SizedBox.shrink();
     final selection = widget.session ? widget.selection : controller.selection;
@@ -108,8 +134,10 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
       spacing: 8,
       children: [
         AppearanceSectionHeading(
-          '自定义背景图',
-          detail: widget.session && selection == null ? '跟随全局' : null,
+          s.text('自定义背景图', 'Custom Background Image'),
+          detail: widget.session && selection == null
+              ? s.text('跟随全局', 'Follow global')
+              : null,
         ),
         if (effective.asset != null)
           BackgroundImageBuilder(
@@ -123,7 +151,12 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
                         controller.canPickImage
                         ? controller.refreshAssets
                         : null,
-                    child: const Text('图片不可用，重试或重新选择'),
+                    child: Text(
+                      s.text(
+                        '图片不可用，重试或重新选择',
+                        'Image unavailable. Retry or choose another',
+                      ),
+                    ),
                   )
                 : image == null
                 ? const SizedBox.shrink()
@@ -135,8 +168,9 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
                       width: double.infinity,
                       fit: BoxFit.cover,
                       excludeFromSemantics: true,
-                      errorBuilder: (context, error, stack) =>
-                          const Text('图片不可用，请重新选择'),
+                      errorBuilder: (context, error, stack) => Text(
+                        s.text('图片不可用，请重新选择', 'Image unavailable. Please choose another'),
+                      ),
                     ),
                   ),
           ),
@@ -149,20 +183,20 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
                   ? () => _change(pick: true)
                   : null,
               icon: const Icon(Icons.image_outlined),
-              label: const Text('选择图片'),
+              label: Text(s.text('选择图片', 'Choose Image')),
             ),
             TextButton(
               onPressed: enabled && (widget.session || effective.asset != null)
                   ? () => _change(value: const BackgroundImageSelection.none())
                   : null,
-              child: const Text('移除图片'),
+              child: Text(s.text('移除图片', 'Remove Image')),
             ),
             if (widget.session)
               TextButton(
                 onPressed: enabled && selection != null
                     ? () => _change()
                     : null,
-                child: const Text('恢复全局图片'),
+                child: Text(s.text('恢复全局图片', 'Use Global Image')),
               ),
             if (!widget.session && controller.loadFailed)
               TextButton(
@@ -172,7 +206,9 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
                       controller.canPickImage
                     ? controller.reload
                     : null,
-                child: const Text('默认背景读取失败，重试'),
+                child: Text(
+                  s.text('默认背景读取失败，重试', 'Failed to load default background. Retry'),
+                ),
               ),
           ],
         ),

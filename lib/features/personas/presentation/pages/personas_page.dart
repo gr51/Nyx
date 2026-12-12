@@ -1,6 +1,7 @@
 // 组装工坊的人设列表，提供新建、编辑、设为默认与确认删除。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -68,6 +69,7 @@ class _PersonasPageState extends State<PersonasPage> {
 
   Future<void> _edit([Persona? persona]) async {
     final model = _model;
+    final s = NyxStrings.of(context);
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PersonaEditorPage(
@@ -75,7 +77,7 @@ class _PersonasPageState extends State<PersonasPage> {
           avatars: widget.avatars,
           onSave: (value) async => await model.save(value)
               ? null
-              : personaIssueMessage(model.failure ?? PersonaIssue.save),
+              : personaIssueMessage(model.failure ?? PersonaIssue.save, s),
         ),
       ),
     );
@@ -85,10 +87,16 @@ class _PersonasPageState extends State<PersonasPage> {
 
   Future<void> _delete(Persona persona, {required bool isDefault}) async {
     final model = _model;
+    final s = NyxStrings.of(context);
     final confirmed = await confirmDelete(
       context,
       persona.name,
-      message: isDefault ? '它是默认人设。删除后，未单独选择人设的会话将不带人设。' : '选用它的会话将改用默认人设。',
+      message: isDefault
+          ? s.text(
+              '它是默认人设。删除后，未单独选择人设的会话将不带人设。',
+              'This is the default persona. Deleting it leaves sessions without a custom persona using none.',
+            )
+          : s.text('选用它的会话将改用默认人设。', 'Sessions using it will fall back to the default persona.'),
     );
     if (confirmed && mounted && identical(model, _model)) {
       await model.delete(persona.id);
@@ -132,26 +140,32 @@ class _PersonasPageState extends State<PersonasPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
+      final s = NyxStrings.of(context);
       final library = _model.library;
       final personas = library?.personas ?? const <Persona>[];
       final usable = library != null && !_model.busy;
       return NyxPageScaffold(
-        title: '人设',
+        title: s.chatPersona,
         actions: [
           if (widget.exchange != null)
             PopupMenuButton<bool>(
-              tooltip: '交换人设', enabled: usable,
+              tooltip: s.text('交换人设', 'Import / Export Personas'),
+              enabled: usable,
               icon: const Icon(Icons.import_export),
               onSelected: (value) => _exchange(importing: value),
               itemBuilder: (_) => [
-                const PopupMenuItem(value: true, child: Text('导入')),
-                PopupMenuItem(value: false, enabled: personas.isNotEmpty, child: const Text('导出全部')),
+                PopupMenuItem(value: true, child: Text(s.importLabel)),
+                PopupMenuItem(
+                  value: false,
+                  enabled: personas.isNotEmpty,
+                  child: Text(s.text('导出全部', 'Export All')),
+                ),
               ],
             ),
           TextButton.icon(
             onPressed: _model.canAdd ? _edit : null,
             icon: const Icon(Icons.add),
-            label: const Text('新建'),
+            label: Text(s.text('新建', 'New')),
           ),
         ],
         body: _withAvatars(Column(
@@ -160,11 +174,11 @@ class _PersonasPageState extends State<PersonasPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: NyxNoticeBanner(
-                  message: personaIssueMessage(issue),
+                  message: personaIssueMessage(issue, s),
                   actions: [
                     TextButton(
                       onPressed: _model.busy ? null : _model.load,
-                      child: const Text('重新读取'),
+                      child: Text(s.text('重新读取', 'Reload')),
                     ),
                   ],
                 ),
@@ -184,12 +198,12 @@ class _PersonasPageState extends State<PersonasPage> {
                     ? NyxEmptyStateCard(
                         key: const ValueKey('empty'),
                         icon: Icons.face_outlined,
-                        title: '还没有人设',
-                        description: '为不同剧情创建你的身份设定',
+                        title: s.text('还没有人设', 'No personas yet'),
+                        description: s.text('为不同剧情创建你的身份设定', 'Create identities for different stories'),
                         primaryAction: FilledButton.icon(
                           onPressed: _model.canAdd ? _edit : null,
                           icon: const Icon(Icons.add),
-                          label: const Text('新建'),
+                          label: Text(s.text('新建', 'New')),
                         ),
                       )
                     : ListView.separated(
@@ -222,11 +236,14 @@ class _PersonasPageState extends State<PersonasPage> {
               ),
             ),
             if (personas.length >= PersonaLimits.personas)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 child: NyxNoticeBanner(
                   informational: true,
-                  message: '已达 ${PersonaLimits.personas} 个上限，可编辑或删除现有人设。',
+                  message: s.text(
+                    '已达 ${PersonaLimits.personas} 个上限，可编辑或删除现有人设。',
+                    'Reached limit of ${PersonaLimits.personas} personas. Edit or delete existing ones.',
+                  ),
                 ),
               ),
           ],

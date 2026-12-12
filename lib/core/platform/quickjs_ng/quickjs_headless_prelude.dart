@@ -23,30 +23,35 @@ const String quickJsWebApiPrelude = r'''
   function btoaShim(input) {
     const str = String(input);
     const len = str.length;
-    const out = [];
-    for (let i = 0; i < len; i += 3) {
-      const c0 = str.charCodeAt(i);
-      if (c0 > 255) throw new RangeError('InvalidCharacterError: btoa');
-      const has1 = i + 1 < len;
-      const c1 = has1 ? str.charCodeAt(i + 1) : 0;
-      if (c1 > 255) throw new RangeError('InvalidCharacterError: btoa');
-      const has2 = i + 2 < len;
-      const c2 = has2 ? str.charCodeAt(i + 2) : 0;
-      if (c2 > 255) throw new RangeError('InvalidCharacterError: btoa');
-      const n = (c0 << 16) | (c1 << 8) | c2;
-      out.push(
-        B64_CHARS[(n >> 18) & 63],
-        B64_CHARS[(n >> 12) & 63],
-        has1 ? B64_CHARS[(n >> 6) & 63] : '=',
-        has2 ? B64_CHARS[n & 63] : '='
-      );
+    const chunks = [];
+    const block = 24576;
+    for (let start = 0; start < len; start += block) {
+      const stop = Math.min(start + block, len);
+      const out = new Array(Math.ceil((stop - start) / 3) * 4);
+      let k = 0;
+      for (let i = start; i < stop; i += 3) {
+        const c0 = str.charCodeAt(i);
+        if (c0 > 255) throw new RangeError('InvalidCharacterError: btoa');
+        const has1 = i + 1 < stop;
+        const c1 = has1 ? str.charCodeAt(i + 1) : 0;
+        if (c1 > 255) throw new RangeError('InvalidCharacterError: btoa');
+        const has2 = i + 2 < stop;
+        const c2 = has2 ? str.charCodeAt(i + 2) : 0;
+        if (c2 > 255) throw new RangeError('InvalidCharacterError: btoa');
+        const n = (c0 << 16) | (c1 << 8) | c2;
+        out[k++] = B64_CHARS[(n >> 18) & 63];
+        out[k++] = B64_CHARS[(n >> 12) & 63];
+        out[k++] = has1 ? B64_CHARS[(n >> 6) & 63] : '=';
+        out[k++] = has2 ? B64_CHARS[n & 63] : '=';
+      }
+      chunks.push(out.join(''));
     }
-    return out.join('');
+    return chunks.join('');
   }
 
-  function atobShim(input) {
+  function base64ToUint8Array(input) {
     const raw = String(input).replace(/[\t\n\f\r ]+/g, '');
-    if (raw.length === 0) return '';
+    if (raw.length === 0) return new Uint8Array(0);
     let str = raw;
     if (str.length % 4 === 0) {
       str = str.replace(/==?$/, '');
@@ -54,7 +59,9 @@ const String quickJsWebApiPrelude = r'''
     if (str.length % 4 === 1) {
       throw new RangeError('InvalidCharacterError: atob');
     }
-    const out = [];
+    const byteLen = (str.length * 3) >> 2;
+    const out = new Uint8Array(byteLen);
+    let pos = 0;
     let buffer = 0;
     let bits = 0;
     for (let i = 0; i < str.length; i++) {
@@ -65,14 +72,24 @@ const String quickJsWebApiPrelude = r'''
       bits += 6;
       if (bits >= 8) {
         bits -= 8;
-        out.push(String.fromCharCode((buffer >> bits) & 0xff));
+        out[pos++] = (buffer >> bits) & 0xff;
       }
     }
-    return out.join('');
+    return out;
+  }
+
+  function atobShim(input) {
+    const bytes = base64ToUint8Array(input);
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += 8192) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 8192, bytes.length))));
+    }
+    return parts.join('');
   }
 
   if (typeof globalThis.btoa !== 'function') globalThis.btoa = btoaShim;
   if (typeof globalThis.atob !== 'function') globalThis.atob = atobShim;
+  globalThis.__nyxBase64ToBytes = base64ToUint8Array;
 
   function bytesToBase64(bytes) {
     const parts = [];

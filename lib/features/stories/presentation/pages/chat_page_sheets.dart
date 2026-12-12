@@ -72,7 +72,15 @@ extension _ChatPageSheets on _ChatPageState {
         available = await repository.loadImported();
       } catch (_) {
         if (mounted) {
-          showNyxNotice(context, '角色库暂时无法读取', isError: true);
+          showNyxNotice(
+            context,
+            NyxStrings.tr(
+              context,
+              '角色库暂时无法读取',
+              'Could not load character library',
+            ),
+            isError: true,
+          );
         }
         return;
       }
@@ -91,7 +99,15 @@ extension _ChatPageSheets on _ChatPageState {
     final value = edited.members.length == 1 ? null : edited;
     final saved = await model.setGroup(token, value, expected: session.group);
     if (!saved && mounted && model.isSettingsCurrent(token)) {
-      showNyxNotice(context, '群聊设置未保存，请重试', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '群聊设置未保存，请重试',
+          'Could not save group settings. Please try again.',
+        ),
+        isError: true,
+      );
     }
   }
 
@@ -365,7 +381,7 @@ extension _ChatPageSheets on _ChatPageState {
     showNyxNotice(
       context,
       bookmarks.error!,
-      actionLabel: '书签',
+      actionLabel: NyxStrings.tr(context, '书签', 'Bookmarks'),
       onAction: _openBookmarks,
       isError: true,
     );
