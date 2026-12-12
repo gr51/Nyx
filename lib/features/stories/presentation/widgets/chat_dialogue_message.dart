@@ -729,15 +729,15 @@ class ChatDialogueMessage extends StatelessWidget {
     final avatar = isUser
         ? PersonaAvatar(
             name: speakerLabel,
-            size: 34,
+            size: 26,
             avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
           )
         : CharacterPortrait(
             name: speakerLabel,
             image: portrait,
-            width: 34,
-            height: 34,
-            radius: 17,
+            width: 26,
+            height: 26,
+            radius: 13,
             canOpen: false,
             showZoomIcon: false,
           );
@@ -798,7 +798,9 @@ class ChatDialogueMessage extends StatelessWidget {
     // 默认自适应手机/平板全宽，用户手动调窄气泡最大宽度时全会话同步生效。
     final bubbleMaxWidth = nyx.bubbleMaxWidth >= maxBubbleMaxWidth
         ? double.infinity
-        : nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0);
+        : nyx.bubbleMaxWidth;
+    final hasSpeakerName = nyx.showName && (speaker?.trim().isNotEmpty ?? false);
+    final hasHeaderRow = nyx.showAvatar || hasSpeakerName;
     return RepaintBoundary(
       child: Align(
         alignment: atEnd
@@ -806,65 +808,52 @@ class ChatDialogueMessage extends StatelessWidget {
             : AlignmentDirectional.centerStart,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
-          child: Row(
-            // 全部消息占用同一稳定行宽，避免普通回复、用户气泡与内联卡片忽宽忽窄。
-            mainAxisSize: MainAxisSize.max,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: nyx.showAvatar ? 10 : 0,
+          child: Column(
+            crossAxisAlignment: atEnd
+                ? CrossAxisAlignment.end
+                : hasInlineCard
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
-              if (nyx.showAvatar && !atEnd)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: avatar,
-                ),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: atEnd
-                      ? CrossAxisAlignment.end
-                      : hasInlineCard
-                      ? CrossAxisAlignment.stretch
-                      : CrossAxisAlignment.start,
+              if (hasHeaderRow)
+                Row(
                   mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  spacing: 8,
                   children: [
-                    if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
-                      _speaker(theme, nyx),
-                    SizedBox(width: double.infinity, child: bubbleSurface),
-                    if (greetingBar != null ||
-                        pager != null ||
-                        quickActions != null ||
-                        stopSpeaking != null)
-                      Wrap(
-                        alignment: atEnd
-                            ? WrapAlignment.end
-                            : WrapAlignment.start,
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ?greetingBar,
-                          ?pager,
-                          ?quickActions,
-                          ?stopSpeaking,
-                          if (pluginScope != null)
-                            PluginSlotHost(
-                              slot: PluginSlotId.messageActionMenu,
-                              contextData: pluginData,
-                            ),
-                        ],
-                      ),
+                    if (nyx.showAvatar && !atEnd) avatar,
+                    if (hasSpeakerName) _speaker(theme, nyx),
+                    if (nyx.showAvatar && atEnd) avatar,
+                  ],
+                ),
+              SizedBox(width: double.infinity, child: bubbleSurface),
+              if (greetingBar != null ||
+                  pager != null ||
+                  quickActions != null ||
+                  stopSpeaking != null)
+                Wrap(
+                  alignment: atEnd ? WrapAlignment.end : WrapAlignment.start,
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ?greetingBar,
+                    ?pager,
+                    ?quickActions,
+                    ?stopSpeaking,
                     if (pluginScope != null)
                       PluginSlotHost(
-                        slot: PluginSlotId.messageAfterContent,
+                        slot: PluginSlotId.messageActionMenu,
                         contextData: pluginData,
                       ),
                   ],
                 ),
-              ),
-              if (nyx.showAvatar && atEnd)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: avatar,
+              if (pluginScope != null)
+                PluginSlotHost(
+                  slot: PluginSlotId.messageAfterContent,
+                  contextData: pluginData,
                 ),
             ],
           ),

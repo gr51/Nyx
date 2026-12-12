@@ -198,7 +198,9 @@ extension _LocalCharacterDocuments on LocalCharacterRepository {
         try {
           if (await sidecar.exists()) {
             final raw = await sidecar.readAsString();
-            final parsed = jsonDecode(raw);
+            final parsed = raw.length >= 64 * 1024
+                ? await Isolate.run(() => jsonDecode(raw))
+                : jsonDecode(raw);
             if (parsed is Map &&
                 parsed['size'] == size &&
                 parsed['modifiedMicros'] == modifiedMicros &&

@@ -784,7 +784,7 @@ private class SandboxPlatformView(
             override fun run() {
                 if (!hostCurrent(current, view) || !ready) return
                 sampleStatus(current)
-                if (hostCurrent(current, view) && ready) main.postDelayed(this, 200)
+                if (hostCurrent(current, view) && ready) main.postDelayed(this, 600)
             }
         }
         statusMonitor = monitor

@@ -559,249 +559,406 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
     final nyx = context.nyx;
     final s = NyxStrings.of(context);
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, bottom + 20),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.existing == null
-                  ? s.text('新增生图接口', 'Add Image Endpoint')
-                  : s.text('编辑生图接口', 'Edit Image Endpoint'),
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              s.text('协议', 'Protocol'),
-              style: theme.textTheme.labelMedium?.copyWith(color: nyx.muted),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.88;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxSheetHeight),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 12),
+            child: Row(
               children: [
-                for (final p in ImageGenerationProtocol.values)
-                  _PillOption(
-                    label: p.label,
-                    selected: _protocol == p,
-                    onTap: () => _changeProtocol(p),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: nyx.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-              ],
-            ),
-            if (widget.textProviders.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Text(
-                    s.text('复用连接', 'Reuse connection'),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: nyx.muted,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (widget.textProviders.length > 3)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      onPressed: _pickTextProvider,
-                      child: Text(
-                        s.text(
-                          '全部 (${widget.textProviders.length})',
-                          'All (${widget.textProviders.length})',
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: 36,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: widget.textProviders.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final p = widget.textProviders[index];
-                    return ActionChip(
-                      label: Text(p.name),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _importFromTextProvider(p),
-                    );
-                  },
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            TextField(
-              controller: _name,
-              decoration: InputDecoration(labelText: s.text('名称', 'Name')),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _baseUrl,
-              decoration: const InputDecoration(
-                labelText: 'Base URL',
-                hintText: 'https://api.openai.com/v1',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _apiKey,
-              obscureText: _obscureKey,
-              decoration: InputDecoration(
-                labelText: 'API Key',
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscureKey = !_obscureKey),
-                  icon: Icon(
-                    _obscureKey
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                ),
-              ),
-            ),
-            if (!_protocol.supportsCustomWorkflow) ...[
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _modelId,
-                      decoration: InputDecoration(
-                        labelText: s.text('模型 ID', 'Model ID'),
-                        hintText: 'gpt-image-1 / gemini-2.5-flash-image-preview',
-                      ),
-                    ),
-                  ),
-                  if (_supportsModelDiscovery) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: _fetchingModels ? null : _fetchModels,
-                      icon: _fetchingModels
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.auto_awesome_outlined, size: 16),
-                      label: Text(
-                        _discoveredModels.isEmpty
-                            ? s.text('获取模型', 'Fetch models')
-                            : s.text('选择模型', 'Select model'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              if (_fetchError != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _fetchError!,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ],
-            ],
-            const SizedBox(height: 14),
-            Text(
-              s.text('默认比例', 'Default aspect ratio'),
-              style: theme.textTheme.labelMedium?.copyWith(color: nyx.muted),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final r in ImageAspectRatio.values)
-                  _PillOption(
-                    label: r.label,
-                    selected: _aspectRatio == r,
-                    onTap: () => setState(() => _aspectRatio = r),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _stylePrompt,
-              decoration: InputDecoration(
-                labelText: s.text('默认画风', 'Default style'),
-                hintText: s.text(
-                  '日系厚涂插画，电影级光影',
-                  'Anime impasto illustration, cinematic lighting',
-                ),
-              ),
-              maxLines: 2,
-            ),
-            if (_protocol.supportsNegativePrompt) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _negativePrompt,
-                decoration: InputDecoration(
-                  labelText: s.text('默认负面提示词', 'Default negative prompt'),
-                ),
-                maxLines: 2,
-              ),
-            ],
-            if (_protocol.supportsCustomWorkflow) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _workflowJson,
-                decoration: InputDecoration(
-                  labelText: s.text('ComfyUI 工作流 JSON', 'ComfyUI Workflow JSON'),
-                  hintText: '{{prompt}} / {{negative}} / {{ref_image_1}}',
-                ),
-                minLines: 4,
-                maxLines: 8,
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _timeoutSeconds,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: s.text('超时时间（秒）', 'Timeout (s)'),
-                      hintText: '120',
-                    ),
+                  child: Icon(
+                    Icons.auto_awesome_outlined,
+                    size: 18,
+                    color: nyx.accent,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _maxRetries,
-                    decoration: InputDecoration(
-                      labelText: s.text('失败重试次数', 'Auto retries'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.existing == null
+                            ? s.text('新增生图接口', 'Add Image Endpoint')
+                            : s.text('编辑生图接口', 'Edit Image Endpoint'),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        _protocol.label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: nyx.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: s.cancel,
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: nyx.border.withValues(alpha: 0.6)),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _EditorSectionCard(
+                    title: s.text('接口协议', 'Protocol'),
+                    trailing: widget.textProviders.isEmpty
+                        ? null
+                        : TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                            ),
+                            onPressed: _pickTextProvider,
+                            icon: const Icon(Icons.link_rounded, size: 15),
+                            label: Text(
+                              s.text('复用模型连接', 'Reuse model'),
+                              style: theme.textTheme.labelMedium,
+                            ),
+                          ),
+                    child: DropdownButtonFormField<ImageGenerationProtocol>(
+                      initialValue: _protocol,
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                      ),
+                      items: [
+                        for (final p in ImageGenerationProtocol.values)
+                          DropdownMenuItem<ImageGenerationProtocol>(
+                            value: p,
+                            child: Text(p.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) _changeProtocol(value);
+                      },
                     ),
-                    items: [
-                      for (var i = 0; i <= 5; i++)
-                        DropdownMenuItem<int>(
-                          value: i,
-                          child: Text(
-                            i == 0
-                                ? s.text('不重试（0 次）', 'No retry (0)')
-                                : s.text('$i 次', '$i'),
+                  ),
+                  const SizedBox(height: 14),
+                  _EditorSectionCard(
+                    title: s.text('连接配置', 'Connection'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _name,
+                          decoration: InputDecoration(
+                            labelText: s.text('配置名称', 'Name'),
+                            filled: true,
+                            fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
                           ),
                         ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => _maxRetries = value);
-                    },
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _baseUrl,
+                          decoration: InputDecoration(
+                            labelText: 'Base URL',
+                            hintText: 'https://api.openai.com/v1',
+                            filled: true,
+                            fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _apiKey,
+                          obscureText: _obscureKey,
+                          decoration: InputDecoration(
+                            labelText: 'API Key',
+                            filled: true,
+                            fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                            suffixIcon: IconButton(
+                              onPressed: () =>
+                                  setState(() => _obscureKey = !_obscureKey),
+                              icon: Icon(
+                                _obscureKey
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 19,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (!_protocol.supportsCustomWorkflow) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _modelId,
+                            decoration: InputDecoration(
+                              labelText: s.text('模型 ID', 'Model ID'),
+                              hintText:
+                                  'gpt-image-1 / gemini-2.5-flash-image-preview',
+                              filled: true,
+                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                              suffixIcon: _supportsModelDiscovery
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                        ),
+                                        onPressed: _fetchingModels
+                                            ? null
+                                            : _fetchModels,
+                                        icon: _fetchingModels
+                                            ? const SizedBox(
+                                                width: 13,
+                                                height: 13,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.refresh_rounded,
+                                                size: 16,
+                                              ),
+                                        label: Text(
+                                          _discoveredModels.isEmpty
+                                              ? s.text('拉取', 'Fetch')
+                                              : s.text('选择', 'Pick'),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          if (_fetchError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _fetchError!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _EditorSectionCard(
+                    title: s.text('画面与风格', 'Output & Style'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          s.text('默认画幅比例', 'Default aspect ratio'),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: nyx.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final r in ImageAspectRatio.values)
+                              _PillOption(
+                                label: r.label,
+                                selected: _aspectRatio == r,
+                                onTap: () => setState(() => _aspectRatio = r),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _stylePrompt,
+                          decoration: InputDecoration(
+                            labelText: s.text('默认画风提示词', 'Default style'),
+                            hintText: s.text(
+                              '日系厚涂插画，电影级光影',
+                              'Anime impasto illustration, cinematic lighting',
+                            ),
+                            filled: true,
+                            fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                          ),
+                          minLines: 1,
+                          maxLines: 1,
+                        ),
+                        if (_protocol.supportsNegativePrompt) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _negativePrompt,
+                            decoration: InputDecoration(
+                              labelText: s.text(
+                                '默认负面提示词',
+                                'Default negative prompt',
+                              ),
+                              filled: true,
+                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                            ),
+                            maxLines: 2,
+                          ),
+                        ],
+                        if (_protocol.supportsCustomWorkflow) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _workflowJson,
+                            decoration: InputDecoration(
+                              labelText: s.text(
+                                'ComfyUI 工作流 JSON',
+                                'ComfyUI Workflow JSON',
+                              ),
+                              hintText:
+                                  '{{prompt}} / {{negative}} / {{ref_image_1}}',
+                              filled: true,
+                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                            ),
+                            minLines: 4,
+                            maxLines: 8,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _EditorSectionCard(
+                    title: s.text('请求与稳定性', 'Reliability'),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _timeoutSeconds,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.text('超时（秒）', 'Timeout (s)'),
+                              hintText: '120',
+                              filled: true,
+                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: _maxRetries,
+                            decoration: InputDecoration(
+                              labelText: s.text('失败重试', 'Retries'),
+                              filled: true,
+                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
+                            ),
+                            items: [
+                              for (var i = 0; i <= 5; i++)
+                                DropdownMenuItem<int>(
+                                  value: i,
+                                  child: Text(
+                                    i == 0
+                                        ? s.text('不重试', 'None (0)')
+                                        : s.text('$i 次', '$i'),
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              if (value != null) {
+                                setState(() => _maxRetries = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Divider(height: 1, color: nyx.border.withValues(alpha: 0.6)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, bottom + 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(s.cancel),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: _submit,
+                    child: Text(s.save),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            FilledButton(onPressed: _submit, child: Text(s.save)),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditorSectionCard extends StatelessWidget {
+  const _EditorSectionCard({
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: nyx.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 10),
+          child,
+        ],
       ),
     );
   }

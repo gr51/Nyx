@@ -52,6 +52,10 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
   String? _source;
   String? _displayText;
   _ReadingLayout? _layout;
+  String? _inlineTextSource;
+  String? _inlineTextCached;
+  String? _previewSource;
+  ({String text, bool hasCard})? _previewCached;
 
   @override
   void didUpdateWidget(ChatMarkdownBody oldWidget) {
@@ -77,7 +81,15 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           ? null
           : ChatInlineCompatibilityScope.maybeOf(context)?.cardFor(messageKey);
       if (inlineCard != null) {
-        final readable = readableInlineCardText(widget.text);
+        final String readable;
+        if (identical(_inlineTextSource, widget.text) &&
+            _inlineTextCached != null) {
+          readable = _inlineTextCached!;
+        } else {
+          readable = readableInlineCardText(widget.text);
+          _inlineTextSource = widget.text;
+          _inlineTextCached = readable;
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -95,7 +107,14 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           ],
         );
       }
-      final preview = readableCharacterCardPreview(widget.text);
+      final ({String text, bool hasCard}) preview;
+      if (identical(_previewSource, widget.text) && _previewCached != null) {
+        preview = _previewCached!;
+      } else {
+        preview = readableCharacterCardPreview(widget.text);
+        _previewSource = widget.text;
+        _previewCached = preview;
+      }
       if (preview.hasCard) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

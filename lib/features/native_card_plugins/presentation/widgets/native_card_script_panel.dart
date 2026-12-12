@@ -55,6 +55,9 @@ final class _PreparedCardScript {
 }
 
 class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
+  /// 按 `sessionId::characterId` 记住用户手动关闭的原生卡脚本状态，切走会话再切回不自动重启。
+  static final Set<String> _pausedSessions = <String>{};
+
   LocalPluginRuntime? _runtime;
   _PreparedCardScript? _prepared;
   int _generation = 0;
@@ -62,6 +65,9 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   bool _paused = false;
   bool _expanded = true;
   bool _fullscreen = false;
+
+  String get _pauseKey =>
+      '${widget.model.currentSession?.id ?? ''}::${widget.characterId}';
 
   bool _current(int generation) =>
       mounted &&
@@ -72,6 +78,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   @override
   void initState() {
     super.initState();
+    _paused = _pausedSessions.contains(_pauseKey);
     _restart();
   }
 
@@ -85,7 +92,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
         !identical(oldWidget.repository, widget.repository)) {
       if (!identical(oldWidget.host, widget.host) ||
           oldWidget.characterId != widget.characterId) {
-        _paused = false;
+        _paused = _pausedSessions.contains(_pauseKey);
       }
       _restart();
     }
@@ -274,6 +281,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
     _generation++;
     _runtime?.dispose();
     _runtime = null;
+    _pausedSessions.add(_pauseKey);
     setState(() {
       _paused = true;
       _fullscreen = false;
@@ -281,6 +289,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
   }
 
   void _resumeScript() {
+    _pausedSessions.remove(_pauseKey);
     final prepared = _prepared;
     if (prepared == null) {
       setState(() => _paused = false);

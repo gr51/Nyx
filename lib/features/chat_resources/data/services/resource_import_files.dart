@@ -9,7 +9,11 @@ import '../../domain/models/resource_import.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'quick_phrase_codec.dart';
 import 'resource_bundle_mapper.dart';
+import 'st_preset_importer.dart';
+import 'st_regex_importer.dart';
+import 'st_worldbook_importer.dart';
 
+import 'package:nyx/features/smart_import/data/services/smart_import_detector.dart';
 import 'package:nyx/features/smart_import/data/services/smart_import_json_probe.dart';
 
 final class ResourceImportFiles {
@@ -56,6 +60,10 @@ final class ResourceImportFiles {
       accepts: (result) => result.resources.any((item) => item.kind == kind),
     );
     if (resolved == null) {
+      final fallback = await compute(_readBuiltinCompatResources, (file, kind));
+      if (fallback != null && fallback.isNotEmpty) {
+        return ResourceImportPreview(fallback);
+      }
       throw const ResourceImportException(ResourceImportIssue.unrecognized);
     }
     final drafts = await compute(
@@ -80,6 +88,31 @@ List<CatalogResource>? _readNativeResources((LocalFile, ResourceKind) input) {
     _ => null,
   };
   return resources == null ? null : _prepareResourceDrafts(resources);
+}
+
+List<CatalogResource>? _readBuiltinCompatResources(
+  (LocalFile, ResourceKind) input,
+) {
+  final (file, kind) = input;
+  final clean = withoutSmartImportBom(file.bytes);
+  final dot = file.name.lastIndexOf('.');
+  final baseName = (dot > 0 ? file.name.substring(0, dot) : file.name).trim();
+  final name = baseName.isEmpty ? 'Imported' : baseName;
+  final List<CatalogResource> parsed;
+  switch (kind) {
+    case ResourceKind.preset:
+      parsed = [importStPreset(file.bytes, name: name)];
+    case ResourceKind.worldbook:
+      parsed = [importStWorldbook(clean, name: name)];
+    case ResourceKind.regex:
+      parsed = [
+        for (final rule in importStRegexScripts(clean, name: name))
+          rule.copyWith(enabled: false),
+      ];
+    case ResourceKind.quickPhrase:
+      return null;
+  }
+  return _prepareResourceDrafts(parsed);
 }
 
 List<CatalogResource> _prepareResourceDrafts(List<CatalogResource> resources) {

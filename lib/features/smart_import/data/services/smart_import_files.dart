@@ -91,7 +91,7 @@ final class SmartImportFiles {
 }
 
 SmartImportPreview _parse(LocalFile file) =>
-    parseSmartImport(file.bytes, fileName: file.name, nativeOnly: true);
+    parseSmartImport(file.bytes, fileName: file.name, nativeOnly: false);
 
 List<CatalogResource> _prepare(
   (List<CatalogResource>, ResourceCatalogSnapshot?, ResourceCatalogSnapshot)

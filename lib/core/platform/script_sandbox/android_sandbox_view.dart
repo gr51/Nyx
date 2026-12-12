@@ -67,7 +67,7 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
 
   void _startBoundsSampling() {
     // Flutter 的列表裁剪不一定进入 Android getLocalVisibleRect；只在矩形或宿主身份变化后提交。
-    _boundsTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
+    _boundsTimer ??= Timer.periodic(const Duration(milliseconds: 250), (_) {
       unawaited(_syncVisibleBounds());
     });
   }

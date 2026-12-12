@@ -84,7 +84,7 @@ class OnboardingPage extends StatelessWidget {
                         onPressed: enabled ? onImport : null,
                         child: Text(s.text('导入角色卡', 'Import Card')),
                       ),
-                      TextButton(
+                      OutlinedButton(
                         key: browseKey,
                         onPressed: enabled ? onBrowse : null,
                         child: Text(s.text('浏览角色', 'Browse Characters')),

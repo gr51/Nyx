@@ -366,11 +366,16 @@ internal class NyxWebHostView private constructor(
                 }
                 if (!released) {
                     Log.e("NyxWebHostView", "WebView destroyed but profile deletion failed; retaining lease state")
+                    // WebView 底层已销毁，立即断开对 WebView 的强引用，避免泄漏整个视图树和原生纹理。
+                    target = null
+                    retainedDestructions.remove(this)
                     finish(DestructionState.PROFILE_RELEASE_FAILED_RETAINED)
                     return
                 }
             } catch (_: Throwable) {
                 Log.e("NyxWebHostView", "WebView destroyed but profile lease release failed; retaining lease")
+                target = null
+                retainedDestructions.remove(this)
                 finish(DestructionState.PROFILE_RELEASE_FAILED_RETAINED)
                 return
             }

@@ -81,7 +81,7 @@ final class ChatCardSurfacePoolRequest {
     this.readVariables,
     this.storageRepository,
     this.modelConnectionRepository,
-    this.maxRetainedSessions = 3,
+    this.maxRetainedSessions = 1,
   });
 
   final ChatCardSessionHost chat;

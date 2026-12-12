@@ -166,7 +166,7 @@ SmartImportDetection detectSmartImport(
         root['description'] is String &&
         root['first_mes'] is String) {
       kind = SmartImportKind.character;
-    } else if (root['prompts'] is List) {
+    } else if (_looksLikePreset(root)) {
       kind = SmartImportKind.preset;
     } else if (_entries(root['entries']) ||
         (data is Map && _entries(data['entries']))) {
@@ -195,6 +195,39 @@ Uint8List withoutSmartImportBom(Uint8List bytes) =>
     : bytes;
 
 bool _entries(Object? value) => value is List || value is Map;
+
+bool _looksLikePreset(Map<dynamic, dynamic> root) {
+  if (root['prompts'] is List) return true;
+  if (root['prompt_order'] is List) return true;
+  const samplingKeys = <String>{
+    'temperature',
+    'top_p',
+    'top_k',
+    'min_p',
+    'frequency_penalty',
+    'presence_penalty',
+    'repetition_penalty',
+    'openai_max_tokens',
+    'openai_max_context',
+    'max_length',
+    'max_context',
+    'impersonation_prompt',
+    'wi_format',
+    'scenario_format',
+    'personality_format',
+    'new_chat_prompt',
+    'continue_nudge_prompt',
+    'chat_completion_source',
+  };
+  var hits = 0;
+  for (final key in samplingKeys) {
+    if (root.containsKey(key)) {
+      hits++;
+      if (hits >= 2) return true;
+    }
+  }
+  return false;
+}
 
 bool _zip(Uint8List bytes) =>
     bytes.length >= 4 &&

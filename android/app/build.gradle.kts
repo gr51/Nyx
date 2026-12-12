@@ -50,6 +50,22 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // 压缩原生 .so 以显著减小 APK 体积。
+            useLegacyPackaging = true
+            // 离线语音引擎仅保留主流 64 位真机架构（arm64-v8a），避免其他 ABI 冗余体积。
+            excludes += listOf(
+                "lib/armeabi-v7a/libsherpa-onnx*.so",
+                "lib/armeabi-v7a/libonnxruntime*.so",
+                "lib/x86/libsherpa-onnx*.so",
+                "lib/x86/libonnxruntime*.so",
+                "lib/x86_64/libsherpa-onnx*.so",
+                "lib/x86_64/libonnxruntime*.so",
+            )
+        }
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {

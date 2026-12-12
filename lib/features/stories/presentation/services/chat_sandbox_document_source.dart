@@ -60,7 +60,8 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   String? latestDockMessageId;
   for (final turn in session.turns.reversed) {
     if (turn.assistantVisibility != ChatMessageVisibility.visible ||
-        turn.status == ChatTurnStatus.generating) {
+        turn.status == ChatTurnStatus.generating ||
+        turn.status == ChatTurnStatus.failed) {
       continue;
     }
     final key = ChatDisplayText.replyKey(session.id, turn.id);
@@ -138,7 +139,10 @@ bool _latestConversationSurfaceTrigger(
   Iterable<String>? triggerMarkers,
 }) {
   for (final turn in session.turns.reversed) {
-    if (turn.assistantVisibility != ChatMessageVisibility.visible) continue;
+    if (turn.assistantVisibility != ChatMessageVisibility.visible ||
+        turn.status == ChatTurnStatus.failed) {
+      continue;
+    }
     return chatMessageHasConversationSurfaceTriggers(
       turn.assistantText,
       triggerPattern: triggerPattern,

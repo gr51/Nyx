@@ -157,12 +157,63 @@ final class ChatDisplayText extends ChangeNotifier {
   int _generation = 0;
 
   /// Rules that could not be applied, left out until the rules change.
+  static const _maxCachedSessions = 3;
+
   final _broken = <String>{};
   final _shown = <String, _Shown>{};
+  final _sessionShownCache =
+      <String, ({List<RegexRule> rules, MacroContext? macros, Map<String, _Shown> shown})>{};
+  final _strippedCache =
+      <String, ({String raw, String? sessionId, int gen, String stripped})>{};
   final _refreshed = <String>{};
+  String? _activeSessionId;
   _Shown? _shownReasoning;
   Future<void>? _workInFlight;
   bool _again = false;
+
+  static String? _sessionIdOf(List<ChatDisplayLine> lines) {
+    final firstKey = lines.firstOrNull?.key;
+    if (firstKey == null) return null;
+    final slash = firstKey.indexOf('/');
+    return slash > 0 ? firstKey.substring(0, slash) : null;
+  }
+
+  void _switchSessionCache(String? nextSessionId) {
+    if (nextSessionId == _activeSessionId) return;
+    final previousId = _activeSessionId;
+    if (previousId != null && _shown.isNotEmpty) {
+      _sessionShownCache.remove(previousId);
+      _sessionShownCache[previousId] = (
+        rules: List.of(_rules),
+        macros: _macros,
+        shown: Map.of(_shown),
+      );
+      while (_sessionShownCache.length > _maxCachedSessions) {
+        _sessionShownCache.remove(_sessionShownCache.keys.first);
+      }
+    }
+    _activeSessionId = nextSessionId;
+    _shown.clear();
+  }
+
+  void _restoreSessionCacheIfValid() {
+    final sessionId = _activeSessionId;
+    if (sessionId == null || _shown.isNotEmpty) return;
+    final cached = _sessionShownCache.remove(sessionId);
+    if (cached == null) return;
+    if (listEquals(cached.rules, _rules) &&
+        _sameMacroContext(cached.macros, _macros)) {
+      for (final entry in cached.shown.entries) {
+        _shown[entry.key] = _Shown(
+          raw: entry.value.raw,
+          settled: entry.value.settled,
+          depth: entry.value.depth,
+          generation: _generation,
+          text: entry.value.text,
+        );
+      }
+    }
+  }
 
   /// Takes in the conversation as it is now, with the rules it has chosen.
   /// [macros] is asked for only where rules are chosen.
@@ -175,6 +226,7 @@ final class ChatDisplayText extends ChangeNotifier {
     String? reasoning,
   }) {
     if (_disposed || _resources == null || _matcher == null) return;
+    _switchSessionCache(_sessionIdOf(lines));
     final reasoningKey = lines.lastOrNull?.key;
     final previousReasoning = _reasoning;
     if (reasoningKey != _reasoningKey ||
@@ -200,6 +252,7 @@ final class ChatDisplayText extends ChangeNotifier {
       _resolve();
       if (_catalog == null) unawaited(_reload());
     }
+    _restoreSessionCacheIfValid();
     unawaited(_work());
   }
 
@@ -232,10 +285,25 @@ final class ChatDisplayText extends ChangeNotifier {
                     raw.startsWith(shown.raw)))
         ? shown.text
         : raw;
-    return ReplyVariableProjection.stripDirectives(
+    final gen = ReplyVariableProjection.generation;
+    final cached = _strippedCache[key];
+    if (cached != null &&
+        cached.gen == gen &&
+        cached.sessionId == sessionId &&
+        identical(cached.raw, candidate)) {
+      return cached.stripped;
+    }
+    final stripped = ReplyVariableProjection.stripDirectives(
       candidate,
       sessionId: sessionId,
     );
+    _strippedCache[key] = (
+      raw: candidate,
+      sessionId: sessionId,
+      gen: gen,
+      stripped: stripped,
+    );
+    return stripped;
   }
 
   /// 使指定正文失效并等待重投影；没有规则时仍通知显示消费者重新渲染该楼层。
@@ -310,6 +378,7 @@ final class ChatDisplayText extends ChangeNotifier {
     _rules = rules;
     _generation++;
     _broken.clear();
+    _sessionShownCache.clear();
   }
 
   Future<void> _work() {
@@ -368,6 +437,9 @@ final class ChatDisplayText extends ChangeNotifier {
     );
     final present = {for (final line in lines) line.key};
     _shown.removeWhere((key, _) => !present.contains(key));
+    if (_strippedCache.length > 64) {
+      _strippedCache.removeWhere((key, _) => !present.contains(key));
+    }
     _refreshed.removeWhere((key) => !present.contains(key));
     final stale = <({ChatDisplayLine line, int? depth})>[];
     for (final (index, line) in lines.indexed) {

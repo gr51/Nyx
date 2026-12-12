@@ -1,4 +1,6 @@
 // 渲染可滚动对话记录，保留上翻位置并提供返回最新消息的入口。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
@@ -57,6 +59,8 @@ class _ChatTranscriptState extends State<ChatTranscript> {
   bool _scheduled = false;
   bool _userDragging = false;
   bool _immersive = false;
+  bool _showReturnToLatest = false;
+  Timer? _hideReturnTimer;
   double _lastScrollPixels = 0;
   double _upwardTravel = 0;
 
@@ -139,12 +143,24 @@ class _ChatTranscriptState extends State<ChatTranscript> {
     // an existing follow intent unless the user actively dragged away.
     final position = _scroll.position;
     final nearBottom = position.extentAfter < 48;
-    final follow = nearBottom ? true : (_userDragging ? false : _follow);
-    if (_follow != follow) setState(() => _follow = follow);
+    // 用户主动拖动或惯性滑离底部时立即解除跟随，避免惯性结束或内容微调把页面顶回底部。
+    final follow = nearBottom
+        ? (!_userDragging ? true : _follow)
+        : (_userDragging ? false : _follow);
+    if (_follow != follow) {
+      setState(() {
+        _follow = follow;
+        if (follow) {
+          _hideReturnTimer?.cancel();
+          _showReturnToLatest = false;
+        }
+      });
+    }
     if (follow) {
       _upwardTravel = 0;
       _setImmersive(false);
     } else if (_userDragging) {
+      _revealReturnToLatest();
       final delta = position.pixels - _lastScrollPixels;
       if (delta < -1.5) {
         _upwardTravel += -delta;
@@ -159,26 +175,58 @@ class _ChatTranscriptState extends State<ChatTranscript> {
     _lastScrollPixels = position.pixels;
   }
 
+  void _revealReturnToLatest() {
+    if (_follow) return;
+    _hideReturnTimer?.cancel();
+    if (!_showReturnToLatest) {
+      setState(() => _showReturnToLatest = true);
+    }
+    _hideReturnTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (!mounted || _userDragging) return;
+      if (_showReturnToLatest) {
+        setState(() => _showReturnToLatest = false);
+      }
+    });
+  }
+
   bool _onScrollActivity(ScrollNotification notification) {
     if (notification.depth != 0) return false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _userDragging = true;
+      if (!_follow) _revealReturnToLatest();
     } else if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null) {
+      if (!_follow) _revealReturnToLatest();
       final dy = notification.dragDetails!.primaryDelta ?? 0;
       if (dy < -6) {
         widget.onRevealHeader?.call();
       }
     } else if (notification is OverscrollNotification &&
         notification.dragDetails != null) {
+      if (!_follow) _revealReturnToLatest();
       final dy = notification.dragDetails!.primaryDelta ?? 0;
       if (dy < -6) {
         widget.onRevealHeader?.call();
       }
     } else if (notification is ScrollEndNotification) {
       _userDragging = false;
-      _scheduleFollow();
+      final nearBottom = notification.metrics.extentAfter < 48;
+      if (!nearBottom && _follow) {
+        setState(() => _follow = false);
+      } else if (nearBottom && !_follow) {
+        setState(() {
+          _follow = true;
+          _hideReturnTimer?.cancel();
+          _showReturnToLatest = false;
+        });
+      }
+      if (!_follow && _showReturnToLatest) {
+        _revealReturnToLatest();
+      }
+      if (_follow) {
+        _scheduleFollow();
+      }
     }
     return false;
   }
@@ -186,8 +234,12 @@ class _ChatTranscriptState extends State<ChatTranscript> {
   void _returnToLatest() {
     _userDragging = false;
     _upwardTravel = 0;
+    _hideReturnTimer?.cancel();
     _setImmersive(false);
-    setState(() => _follow = true);
+    setState(() {
+      _follow = true;
+      _showReturnToLatest = false;
+    });
     _scheduleFollow();
   }
 
@@ -210,6 +262,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
 
   @override
   void dispose() {
+    _hideReturnTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -307,15 +360,17 @@ class _ChatTranscriptState extends State<ChatTranscript> {
           end: 16,
           bottom: 8,
           child: IgnorePointer(
-            ignoring: _follow,
+            ignoring: _follow || !_showReturnToLatest,
             child: AnimatedSlide(
               duration: NyxMotion.duration(context, NyxMotion.short),
               curve: Curves.easeOutCubic,
-              offset: _follow ? const Offset(0, 0.35) : Offset.zero,
+              offset: (_follow || !_showReturnToLatest)
+                  ? const Offset(0, 0.35)
+                  : Offset.zero,
               child: AnimatedOpacity(
                 duration: NyxMotion.duration(context, NyxMotion.short),
                 curve: Curves.easeOutCubic,
-                opacity: _follow ? 0.0 : 1.0,
+                opacity: (_follow || !_showReturnToLatest) ? 0.0 : 1.0,
                 child: Align(
                   alignment: Alignment.bottomCenter,
                   child: FilledButton.tonalIcon(

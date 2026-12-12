@@ -11,11 +11,11 @@ import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 
 abstract final class NyxDefaultModelConfiguration {
-  static const defaultProviderId = 'nyx-default-kilo-gateway';
-  static const defaultProviderName = 'Kilo AI Gateway';
-  static const defaultBaseUrl = 'https://ai-gateway.kilo.ai/api/v1';
+  static const defaultProviderId = 'nyx-default-free-ai';
+  static const defaultProviderName = 'Free AI';
+  static const defaultBaseUrl = 'https://api.free.ai/v1';
   static const defaultApiKey = '';
-  static const defaultModelId = 'kilo-auto/free';
+  static const defaultModelId = 'qwen-coder';
 
   static const _markerDirName = 'app-state-v1';
   static const _markerFileName = 'nyx-default-model-seed-v1.json';
