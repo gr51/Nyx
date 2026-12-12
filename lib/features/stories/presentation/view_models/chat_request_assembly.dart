@@ -56,11 +56,13 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
 
   var activeExtraNotes = extraNotes;
 
+  final effectiveHistory = session.applyCompaction(compiled.messages);
+
   ChatAssembledRequest build(
     DepthNote? note, {
     List<DepthNote> notes = const [],
   }) => session.budgetedRequestFor(
-    compiled.messages,
+    effectiveHistory,
     budget: budget,
     preset: compiled.preset,
     lore: compiled.lore,

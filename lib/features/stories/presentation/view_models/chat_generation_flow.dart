@@ -233,6 +233,18 @@ final class _ChatGenerationFlow {
                 ]
               : const [],
         );
+        final replyTokens = attempt.sampling.omitMaxTokens
+            ? 0
+            : attempt.sampling.maxTokens ?? model._defaultMaxTokens;
+        final promptTokens = assembled.contextTokens == null
+            ? null
+            : assembled.contextTokens! - replyTokens;
+        model.compaction.recordUsage(
+          sessionId: session.id,
+          estimatedTokens: assembled.estimatedTokens,
+          promptTokens: promptTokens,
+          droppedHistoryMessages: assembled.droppedHistoryMessages,
+        );
         if (!hasImages) return assembled.messages;
         final reserved = attempt.sampling.omitMaxTokens
             ? 0

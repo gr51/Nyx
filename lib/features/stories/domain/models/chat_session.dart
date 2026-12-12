@@ -20,6 +20,7 @@ import '../services/chat_prompt_parts.dart';
 import '../services/reply_variable_projection.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_auto_summary.dart';
+import 'chat_compaction.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_group.dart';
@@ -69,6 +70,7 @@ final class ChatSession {
       characterOverrides = snapshot.characterOverrides,
       samplingOverrides = snapshot.samplingOverrides,
       autoSummary = snapshot.autoSummary,
+      compaction = snapshot.compaction,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -730,6 +732,9 @@ final class ChatSession {
 
   /// 本会话的自动摘要间隔与上次自动摘要位置。
   ChatAutoSummary autoSummary = const ChatAutoSummary();
+
+  /// 本会话的上下文自动压缩快照（仅影响发给模型的历史折叠，不修改长期记忆）。
+  ChatCompaction compaction = const ChatCompaction.empty();
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides();
   ChatSamplingOverrides samplingOverrides = const ChatSamplingOverrides.empty();
 
@@ -828,6 +833,7 @@ final class ChatSession {
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
     autoSummary: autoSummary,
+    compaction: compaction,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
@@ -966,6 +972,43 @@ final class ChatSession {
     templateVariables: templateVariables,
     variables: variables,
   );
+
+  /// 将已被上下文压缩覆盖的早期回合折叠为单条摘要消息，不修改原始历史记录。
+  List<ChatMessage> applyCompaction(List<ChatMessage> history) {
+    final compact = compaction;
+    if (compact.isEmpty || compact.isStaleFor(turns.map((t) => t.id))) {
+      return history;
+    }
+    final covered = compact.coveredTurnIds.toSet();
+    var dropCount = 0;
+    for (final turn in turns) {
+      if (turn.status != ChatTurnStatus.complete) continue;
+      if (!covered.contains(turn.id)) break;
+      if (turn.userVisibility.includedInHistory && turn.userText.isNotEmpty) {
+        dropCount++;
+      }
+      if (turn.assistantVisibility.includedInHistory &&
+          turn.assistantText.isNotEmpty) {
+        dropCount++;
+      }
+    }
+    final hasOpening =
+        openingVisibility.includedInHistory && openingText.isNotEmpty;
+    final prefixKeep = hasOpening ? 1 : 0;
+    if (dropCount <= 0 || prefixKeep + dropCount >= history.length) {
+      return history;
+    }
+    final summaryMessage = ChatMessage(
+      role: ChatMessageRole.system,
+      content:
+          '[早期剧情摘要（已自动压缩，以下为较早对话的滚动总结）]\n${compact.summary.trim()}',
+    );
+    return [
+      if (hasOpening) history.first,
+      summaryMessage,
+      ...history.skip(prefixKeep + dropCount),
+    ];
+  }
 
   /// Assembles [history] under [budget], returning pruning and token metrics.
   ChatAssembledRequest budgetedRequestFor(

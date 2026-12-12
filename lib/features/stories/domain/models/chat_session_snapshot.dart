@@ -6,6 +6,7 @@ import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
 import 'chat_appearance_overrides.dart';
 import 'chat_auto_summary.dart';
+import 'chat_compaction.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_group.dart';
@@ -37,6 +38,7 @@ final class ChatSessionSnapshot {
     this.characterOverrides = const ChatCharacterOverrides(),
     this.samplingOverrides = const ChatSamplingOverrides.empty(),
     this.autoSummary = const ChatAutoSummary(),
+    this.compaction = const ChatCompaction.empty(),
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -72,6 +74,7 @@ final class ChatSessionSnapshot {
   final ChatCharacterOverrides characterOverrides;
   final ChatSamplingOverrides samplingOverrides;
   final ChatAutoSummary autoSummary;
+  final ChatCompaction compaction;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -126,6 +129,7 @@ final class ChatSessionSnapshot {
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
     autoSummary: autoSummary,
+    compaction: compaction,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

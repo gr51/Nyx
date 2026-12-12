@@ -26,7 +26,9 @@ import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import 'chat_appearance_mapper.dart';
 import 'chat_auto_summary_mapper.dart';
+import 'chat_compaction_mapper.dart';
 import '../../domain/models/chat_auto_summary.dart';
+import '../../domain/models/chat_compaction.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
 import 'chat_session_note_mapper.dart';
@@ -152,6 +154,10 @@ abstract final class ChatSessionMapper {
       ChatAutoSummaryMapper.key: ?ChatAutoSummaryMapper.encode(
         value.autoSummary,
       ),
+      // 未压缩时省略字段，旧文档按未压缩读取。
+      ChatCompactionMapper.key: ?ChatCompactionMapper.encode(
+        value.compaction,
+      ),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       // 群聊标记：存在 group 键即群聊；单角色会话不写入，旧存档按单角色读取。
@@ -234,6 +240,9 @@ abstract final class ChatSessionMapper {
       // 剧情剧本按需写入；缺少该键的旧文档按空剧本读取。
       if (version >= 22 && value.containsKey(ChatStoryScriptMapper.key))
         ChatStoryScriptMapper.key,
+      // 上下文压缩快照按需写入；缺少该键的旧文档按未压缩读取。
+      if (version >= 22 && value.containsKey(ChatCompactionMapper.key))
+        ChatCompactionMapper.key,
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -336,6 +345,9 @@ abstract final class ChatSessionMapper {
       autoSummary: root.containsKey(ChatAutoSummaryMapper.key)
           ? ChatAutoSummaryMapper.read(root[ChatAutoSummaryMapper.key])
           : const ChatAutoSummary(),
+      compaction: root.containsKey(ChatCompactionMapper.key)
+          ? ChatCompactionMapper.read(root[ChatCompactionMapper.key])
+          : const ChatCompaction.empty(),
       character: character,
       group: group,
       opening: opening,

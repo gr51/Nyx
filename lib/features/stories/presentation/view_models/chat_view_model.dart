@@ -147,6 +147,7 @@ import 'chat_session_settings_token.dart';
 import '../../data/services/chat_opening_preparation.dart';
 import '../../data/services/chat_table_extraction_source.dart';
 import '../services/chat_auto_summary_scheduler.dart';
+import '../services/chat_compaction_scheduler.dart';
 
 part 'chat_card_generation_authorization.dart';
 part 'chat_prompt_input_loader.dart';
@@ -499,6 +500,22 @@ final class ChatViewModel extends ChangeNotifier
       return _trackWrite(_persistence.save(session));
     },
   );
+  late final compaction = ChatCompactionScheduler(
+    connections: _connections,
+    generation: _runner.repository,
+    resources: resources,
+    tokenizerProvider: _tokenizerProvider,
+    defaultReplyTokens: _defaultMaxTokens,
+    session: () => currentSession,
+    captureSettings: captureSettings,
+    isSettingsCurrent: isSettingsCurrent,
+    isIdle: () =>
+        _memorySummary == null && !autoSummary.running && canChangeModel,
+    persist: (session) {
+      _changed(session);
+      return _trackWrite(_persistence.save(session));
+    },
+  );
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
   final Set<Future<void>> _inFlightWrites = {};
@@ -801,6 +818,7 @@ final class ChatViewModel extends ChangeNotifier
     final session = _catalog.find(id)!;
     if (identical(currentSession, session)) _settingsEpoch++;
     await autoSummary.cancelAndWait();
+    await compaction.cancelAndWait();
     final operation = _trackWrite(_persistence.delete(session));
     _notify();
     final deleted = await operation;
@@ -2140,6 +2158,7 @@ final class ChatViewModel extends ChangeNotifier
     _draftChanges.publish(draft);
     if (!draftOnly) notifyListeners();
     autoSummary.schedule();
+    compaction.schedule();
   }
 
   void setDraft(String value) {
@@ -2535,6 +2554,7 @@ final class ChatViewModel extends ChangeNotifier
     );
     _draftChanges.dispose();
     autoSummary.dispose();
+    compaction.dispose();
     _nativeRuleNotices.dispose();
     super.dispose();
   }

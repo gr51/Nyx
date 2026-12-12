@@ -8,7 +8,7 @@ import 'memory_vector_settings.dart';
 final class MemorySettings {
   const MemorySettings({
     this.shortTermLimit = 20,
-    this.longTermEnabled = false,
+    this.longTermEnabled = true,
     this.capacity = 4096,
     this.injectionDepth = 4,
     this.injectionRole = PromptRole.system,
