@@ -335,111 +335,151 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
         unreadyLabel: '卡片界面尚未就绪',
       );
       final theme = Theme.of(context);
-      return Column(
+      final colors = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
+      final corners = BorderRadius.circular(_fullscreen ? 0 : 18);
+      final panelContent = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Material(
-            color: theme.colorScheme.surfaceContainerLow,
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: ui.collapsible
-                        ? () => setState(() {
-                            _expanded = !_expanded;
-                            if (!_expanded) _fullscreen = false;
-                          })
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.extension_outlined,
-                            size: 16,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${widget.name} · 卡片脚本',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+            color: colors.surfaceContainerLow.withValues(
+              alpha: isDark ? 0.92 : 0.94,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: ui.collapsible
+                          ? () => setState(() {
+                              _expanded = !_expanded;
+                              if (!_expanded) _fullscreen = false;
+                            })
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.extension_outlined,
+                              size: 15,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                '${widget.name} · 卡片脚本',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                            if (ui.collapsible) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                _expanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                size: 18,
+                                color: colors.onSurfaceVariant.withValues(
+                                  alpha: 0.72,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: _fullscreen ? '退出全屏' : '展开全屏',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 18,
-                  onPressed: () => setState(() {
-                    _fullscreen = !_fullscreen;
-                    if (_fullscreen) _expanded = true;
-                  }),
-                  icon: Icon(
-                    _fullscreen
-                        ? Icons.close_fullscreen_rounded
-                        : Icons.open_in_full_rounded,
-                    color: _fullscreen
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '关闭卡片脚本',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 18,
-                  onPressed: _pauseScript,
-                  icon: Icon(
-                    Icons.power_settings_new_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                if (ui.collapsible)
                   IconButton(
-                    tooltip: _expanded ? '收起面板' : '展开面板',
+                    tooltip: _fullscreen ? '退出全屏' : '展开全屏',
                     visualDensity: VisualDensity.compact,
-                    iconSize: 20,
+                    iconSize: 17,
                     onPressed: () => setState(() {
-                      _expanded = !_expanded;
-                      if (!_expanded) _fullscreen = false;
+                      _fullscreen = !_fullscreen;
+                      if (_fullscreen) _expanded = true;
                     }),
                     icon: Icon(
-                      _expanded
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      color: theme.colorScheme.onSurfaceVariant,
+                      _fullscreen
+                          ? Icons.close_fullscreen_rounded
+                          : Icons.open_in_full_rounded,
+                      color: _fullscreen
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
                     ),
                   ),
-              ],
+                  IconButton(
+                    tooltip: '关闭卡片脚本',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 17,
+                    onPressed: _pauseScript,
+                    icon: Icon(
+                      Icons.power_settings_new_rounded,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
             ),
           ),
           if (_expanded || !ui.collapsible) panel,
         ],
       );
+      if (_fullscreen) return panelContent;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: corners,
+          border: Border.all(
+            color: colors.outlineVariant.withValues(
+              alpha: isDark ? 0.36 : 0.55,
+            ),
+            width: 0.75,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ClipRRect(borderRadius: corners, child: panelContent),
+      );
     }
     if (prepared != null && runtime == null && _paused && !_failed) {
       final theme = Theme.of(context);
-      return ColoredBox(
-        color: theme.colorScheme.surfaceContainerLow,
+      final colors = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
+      final corners = BorderRadius.circular(16);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLow.withValues(
+            alpha: isDark ? 0.90 : 0.94,
+          ),
+          borderRadius: corners,
+          border: Border.all(
+            color: colors.outlineVariant.withValues(
+              alpha: isDark ? 0.36 : 0.55,
+            ),
+            width: 0.75,
+          ),
+        ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Row(
             children: [
               Icon(
                 Icons.extension_off_outlined,
-                size: 16,
-                color: theme.colorScheme.onSurfaceVariant,
+                size: 15,
+                color: colors.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -448,14 +488,18 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
                 onPressed: _resumeScript,
-                child: const Text('启用脚本'),
+                child: const Text('启用'),
               ),
             ],
           ),

@@ -378,9 +378,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
         ),
       if (widget.onContinue != null)
         TextButton(
-          style: primaryActionStyle,
+          style: compactActionStyle,
           onPressed: widget.onContinue,
-          child: const Text('继续剧情'),
+          child: const Text('继续'),
         ),
     ];
     return Stack(
@@ -626,7 +626,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   onPressed: widget.onReveal,
                                                   child: const Text('展开消息'),
                                                 ),
-                                              if (widget.onCopy != null)
+                                              if (widget.onMessageActions ==
+                                                      null &&
+                                                  widget.onCopy != null)
                                                 IconButton(
                                                   style: compactIconStyle,
                                                   tooltip: '复制',
@@ -635,7 +637,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                     Icons.content_copy_rounded,
                                                   ),
                                                 ),
-                                              if (widget.onEdit != null)
+                                              if (widget.onMessageActions ==
+                                                      null &&
+                                                  widget.onEdit != null)
                                                 IconButton(
                                                   style: compactIconStyle,
                                                   tooltip: '编辑消息',
@@ -650,7 +654,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   _replyFocus.unfocus();
                                                   widget.onOpenBacklog();
                                                 },
-                                                child: const Text('对话履历'),
+                                                child: const Text('履历'),
                                               ),
                                               if (widget.bottomOverlay == null)
                                                 TextButton(
@@ -672,7 +676,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   null)
                                                 IconButton(
                                                   style: compactIconStyle,
-                                                  tooltip: '消息操作',
+                                                  tooltip: '更多操作',
                                                   onPressed:
                                                       widget.onMessageActions,
                                                   icon: const Icon(

@@ -31,18 +31,25 @@ class GalgameScene extends StatelessWidget {
           children: [
             backdrop ?? GalgameSceneBackground(background: background),
             Positioned.fill(
-              // 对话态将立绘基线落在对话箱中下区域内，避免方形角色卡脸部沉入对话箱后方；底边由渐隐遮罩平滑融合。
+              // 立绘默认顶对齐展示，避免被下方对话框与卡片面板遮挡；底边由渐隐遮罩平滑融合。
               bottom: softenEdges
                   ? math.min(96.0, constraints.maxHeight * 0.14)
                   : 0,
               child: Padding(
                 padding: softenEdges
-                    ? const EdgeInsets.fromLTRB(12, 8, 12, 0)
+                    ? const EdgeInsets.fromLTRB(12, 4, 12, 0)
                     : const EdgeInsets.symmetric(horizontal: 8),
                 child: AnimatedSwitcher(
                   duration: NyxMotion.duration(
                     context,
                     const Duration(milliseconds: 280),
+                  ),
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: [
+                      ...previousChildren,
+                      ?currentChild,
+                    ],
                   ),
                   child: switch (sprite) {
                     final image? => _StageSprite(
@@ -77,7 +84,7 @@ class _StageSprite extends StatelessWidget {
     final picture = Image(
       image: image,
       fit: BoxFit.contain,
-      alignment: softenEdges ? const Alignment(0, 0.35) : Alignment.center,
+      alignment: Alignment.topCenter,
       errorBuilder: _unavailable,
     );
     if (!softenEdges) return picture;
@@ -87,12 +94,11 @@ class _StageSprite extends StatelessWidget {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Color(0xE0FFFFFF),
           Colors.white,
           Colors.white,
           Colors.transparent,
         ],
-        stops: [0.0, 0.04, 0.78, 1.0],
+        stops: [0.0, 0.80, 1.0],
       ).createShader(bounds),
       child: picture,
     );
@@ -140,6 +146,7 @@ class GalgameSceneBackground extends StatelessWidget {
           Image(
             image: custom,
             fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
             errorBuilder: (context, error, stack) => const SizedBox.shrink(),
           ),
         ],

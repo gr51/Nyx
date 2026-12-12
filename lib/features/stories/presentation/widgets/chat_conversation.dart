@@ -20,6 +20,7 @@ import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
@@ -609,85 +610,111 @@ class _ChatConversationState extends State<ChatConversation> {
     Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
-      content = _expressionStage(turn, index, (context, sprite) => ChatInputStateBuilder(
-        inputState: widget.inputState,
-        builder: (context, _) => NyxGalgameStage(
-          header: widget.header,
-          immersive: immersive,
-          headerVisible: !immersive || _immersiveHeaderVisible,
-          onToggleHeader: immersive
-              ? () => setState(
-                  () => _immersiveHeaderVisible = !_immersiveHeaderVisible,
-                )
-              : null,
-          speaker: turn.speakerLabel,
-          speakerAvatar: turn.isUser
-              ? PersonaAvatar(
-                  name: turn.speakerLabel,
-                  size: 40,
-                  avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
-                )
-              : CharacterPortrait(
-                  name: turn.speakerLabel,
-                  image: turn.portrait,
-                  width: 40,
-                  height: 40,
-                  radius: 20,
-                  canOpen: false,
-                  showZoomIcon: false,
-                ),
-          text: turn.textAt(index),
-          compatibilityMessageKey: turn.compatibilityMessageKey,
-          pluginContext: turn.buildPluginContext(context),
-          isUser: turn.isUser,
-          isHidden: turn.isHidden,
-          isFolded: turn.isFolded,
-          isStreaming: turn.isStreaming,
-          nonStreaming: turn.nonStreaming,
-          reasoning:
-              turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
-              ? null
-              : turn.reasoning,
-          replyIndex: index,
-          replyCount: turn.replyCount,
-          onPreviousReply: _replyStep(turn, -1),
-          onNextReply: _replyStep(turn, 1),
-          greetingControls: turn.greetingControls,
-          onOpenBacklog: _openBacklog,
-          onEdit: turn.onEdit,
-          onContinue: turn.onContinue,
-          onCopy: turn.onCopy,
-          onMessageActions: () => turn.showContextSheet(_menuContext),
-          onReveal: turn.onReveal,
-          background: widget.stageBackground,
-          sprite: sprite,
-          draft: _draft,
-          draftEditor: editor,
-          draftFocus: _draftFocus,
-          keepReplyOpen: _expanded || _draftFocus.hasFocus,
-          onExpandDraft: widget.allowExpand ? _openEditor : null,
-          onOpenActions: widget.onOpenActions,
-          onSend: _canSend && !confirmSend ? widget.onSend : null,
-          onSubmit:
-              _canSend &&
-                  (widget.onSubmit != null ||
-                      (confirmSend && widget.onSend != null))
-              ? _submit
-              : null,
-          onStop: _canStop && widget.onStop != null ? _stop : null,
-          inputEnabled: _inputEnabled,
-          messageId: _turnId(turn),
-          status: widget.status,
-          statusLabel: turn.statusLabel,
-          pluginPanel: hud == null
-              ? widget.pluginPanel
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [hud, ?widget.pluginPanel],
-                ),
-          bottomOverlay: widget.bottomOverlay,
-        ),
-      ));
+      final pluginRegistry = PluginSlotScope.maybeOf(context)?.registry;
+      Widget buildGalgame(
+        BuildContext context,
+        ImageProvider? expressionSprite,
+        NyxPluginStageScene? stageOverride,
+      ) {
+        final effectiveSprite = stageOverride?.spriteBytes != null
+            ? MemoryImage(stageOverride!.spriteBytes!)
+            : expressionSprite;
+        final effectiveBackground = stageOverride?.backgroundBytes != null
+            ? MemoryImage(stageOverride!.backgroundBytes!)
+            : widget.stageBackground;
+        return ChatInputStateBuilder(
+          inputState: widget.inputState,
+          builder: (context, _) => NyxGalgameStage(
+            header: widget.header,
+            immersive: immersive,
+            headerVisible: !immersive || _immersiveHeaderVisible,
+            onToggleHeader: immersive
+                ? () => setState(
+                    () => _immersiveHeaderVisible = !_immersiveHeaderVisible,
+                  )
+                : null,
+            speaker: turn.speakerLabel,
+            speakerAvatar: turn.isUser
+                ? PersonaAvatar(
+                    name: turn.speakerLabel,
+                    size: 40,
+                    avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
+                  )
+                : CharacterPortrait(
+                    name: turn.speakerLabel,
+                    image: turn.portrait,
+                    width: 40,
+                    height: 40,
+                    radius: 20,
+                    canOpen: false,
+                    showZoomIcon: false,
+                  ),
+            text: turn.textAt(index),
+            compatibilityMessageKey: turn.compatibilityMessageKey,
+            pluginContext: turn.buildPluginContext(context),
+            isUser: turn.isUser,
+            isHidden: turn.isHidden,
+            isFolded: turn.isFolded,
+            isStreaming: turn.isStreaming,
+            nonStreaming: turn.nonStreaming,
+            reasoning:
+                turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
+                ? null
+                : turn.reasoning,
+            replyIndex: index,
+            replyCount: turn.replyCount,
+            onPreviousReply: _replyStep(turn, -1),
+            onNextReply: _replyStep(turn, 1),
+            greetingControls: turn.greetingControls,
+            onOpenBacklog: _openBacklog,
+            onEdit: turn.onEdit,
+            onContinue: turn.onContinue,
+            onCopy: turn.onCopy,
+            onMessageActions: () => turn.showContextSheet(_menuContext),
+            onReveal: turn.onReveal,
+            background: effectiveBackground,
+            sprite: effectiveSprite,
+            draft: _draft,
+            draftEditor: editor,
+            draftFocus: _draftFocus,
+            keepReplyOpen: _expanded || _draftFocus.hasFocus,
+            onExpandDraft: widget.allowExpand ? _openEditor : null,
+            onOpenActions: widget.onOpenActions,
+            onSend: _canSend && !confirmSend ? widget.onSend : null,
+            onSubmit:
+                _canSend &&
+                    (widget.onSubmit != null ||
+                        (confirmSend && widget.onSend != null))
+                ? _submit
+                : null,
+            onStop: _canStop && widget.onStop != null ? _stop : null,
+            inputEnabled: _inputEnabled,
+            messageId: _turnId(turn),
+            status: widget.status,
+            statusLabel: turn.statusLabel,
+            pluginPanel: hud == null
+                ? widget.pluginPanel
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [hud, ?widget.pluginPanel],
+                  ),
+            bottomOverlay: widget.bottomOverlay,
+          ),
+        );
+      }
+
+      content = _expressionStage(
+        turn,
+        index,
+        (context, sprite) => pluginRegistry == null
+            ? buildGalgame(context, sprite, null)
+            : StreamBuilder<int>(
+                stream: pluginRegistry.changes,
+                initialData: pluginRegistry.revision,
+                builder: (context, _) =>
+                    buildGalgame(context, sprite, pluginRegistry.stage),
+              ),
+      );
     } else {
       final messages = [
         for (final message in widget.messages)

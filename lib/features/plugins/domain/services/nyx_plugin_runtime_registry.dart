@@ -320,6 +320,8 @@ final class NyxPluginRuntimeRegistry {
   bool _disposed = false;
   int _revision = 0;
   NyxPluginOverlay? _overlay;
+  NyxPluginStageScene? _stage;
+  int _stageRevision = 0;
   final _runningActions = <PluginSlotContribution>{};
   final _peerCalls = <String, NyxPluginCallContext>{};
   int _peerServiceSequence = 0;
@@ -347,6 +349,7 @@ final class NyxPluginRuntimeRegistry {
   int get revision => _revision;
   Set<String> get activePluginIds => Set.unmodifiable(_active.keys);
   NyxPluginOverlay? get overlay => _overlay;
+  NyxPluginStageScene? get stage => _stage;
 
   NyxPluginHostContext? contextFor(String pluginId) => _active[pluginId]?.host;
 
@@ -735,6 +738,54 @@ final class NyxPluginRuntimeRegistry {
     _notify();
   }
 
+  void _setStage(
+    _RuntimePlugin entry, {
+    Uint8List? spriteBytes,
+    bool hasSprite = false,
+    Uint8List? backgroundBytes,
+    bool hasBackground = false,
+  }) {
+    if (!_isActive(entry)) return;
+    final pluginId = entry.release.manifest.id;
+    final prev = _stage?.pluginId == pluginId ? _stage : null;
+    final nextSprite = hasSprite
+        ? (spriteBytes != null && spriteBytes.isNotEmpty
+              ? Uint8List.fromList(spriteBytes)
+              : null)
+        : prev?.spriteBytes;
+    final nextBackground = hasBackground
+        ? (backgroundBytes != null && backgroundBytes.isNotEmpty
+              ? Uint8List.fromList(backgroundBytes)
+              : null)
+        : prev?.backgroundBytes;
+    if (nextSprite == null && nextBackground == null) {
+      if (_stage != null) {
+        _stage = null;
+        _notify();
+      }
+      return;
+    }
+    _stage = NyxPluginStageScene._(
+      pluginId: pluginId,
+      revision: ++_stageRevision,
+      spriteBytes: nextSprite,
+      backgroundBytes: nextBackground,
+    );
+    _notify();
+  }
+
+  bool _clearStage(_RuntimePlugin entry) {
+    final current = _stage;
+    if (current == null ||
+        !_isActive(entry) ||
+        current.pluginId != entry.release.manifest.id) {
+      return false;
+    }
+    _stage = null;
+    _notify();
+    return true;
+  }
+
   bool _isActive(_RuntimePlugin entry) =>
       identical(_active[entry.release.manifest.id], entry);
 
@@ -748,6 +799,8 @@ final class NyxPluginRuntimeRegistry {
   void _clearStaleOverlay() {
     final open = _overlay;
     if (open != null && !isCurrent(open.contribution)) _overlay = null;
+    final stage = _stage;
+    if (stage != null && !_active.containsKey(stage.pluginId)) _stage = null;
     final request = _presentRequest;
     if (request != null &&
         (!_isActive(request._entry) ||
@@ -767,6 +820,7 @@ final class NyxPluginRuntimeRegistry {
     }
     _active.clear();
     _overlay = null;
+    _stage = null;
     if (_presentRequest case final request?) completePresent(request, false);
     _notify();
     _disposed = true;

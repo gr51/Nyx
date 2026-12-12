@@ -68,6 +68,74 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
     return {'id': id, 'registrationId': registrationId};
   }
 
+  Object? _setStage(Map<String, Object?> args) {
+    final hasSprite = args.containsKey('sprite') || args.containsKey('spriteBase64');
+    final hasBackground =
+        args.containsKey('background') || args.containsKey('backgroundBase64');
+    if (!hasSprite && !hasBackground) {
+      throw _failure('invalid_arguments');
+    }
+    final spriteBytes = hasSprite
+        ? _decodeStageImage(args['sprite'] ?? args['spriteBase64'])
+        : null;
+    final backgroundBytes = hasBackground
+        ? _decodeStageImage(args['background'] ?? args['backgroundBase64'])
+        : null;
+    _host.ui.setStage(
+      spriteBytes: spriteBytes,
+      hasSprite: hasSprite,
+      backgroundBytes: backgroundBytes,
+      hasBackground: hasBackground,
+    );
+    return true;
+  }
+
+  Uint8List? _decodeStageImage(Object? raw) {
+    if (raw == null) return null;
+    if (raw is Uint8List) {
+      if (raw.length > NyxPluginStageScene.maxImageBytes) {
+        throw _failure('invalid_arguments');
+      }
+      return raw.isEmpty ? null : raw;
+    }
+    if (raw is List) {
+      if (raw.length > NyxPluginStageScene.maxImageBytes) {
+        throw _failure('invalid_arguments');
+      }
+      final bytes = Uint8List(raw.length);
+      for (var i = 0; i < raw.length; i++) {
+        final v = raw[i];
+        if (v is! int || v < 0 || v > 255) throw _failure('invalid_arguments');
+        bytes[i] = v;
+      }
+      return bytes.isEmpty ? null : bytes;
+    }
+    if (raw is String) {
+      var trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      if (trimmed.startsWith('data:')) {
+        final comma = trimmed.indexOf(',');
+        if (comma < 0 || !trimmed.substring(0, comma).contains(';base64')) {
+          throw _failure('invalid_arguments');
+        }
+        trimmed = trimmed.substring(comma + 1).trim();
+      }
+      // Base64 上界粗校验，避免超大字符串在 decode 前占满内存。
+      const maxChars = ((NyxPluginStageScene.maxImageBytes + 2) ~/ 3) * 4 + 64;
+      if (trimmed.length > maxChars) throw _failure('invalid_arguments');
+      try {
+        final decoded = base64Decode(trimmed);
+        if (decoded.length > NyxPluginStageScene.maxImageBytes) {
+          throw _failure('invalid_arguments');
+        }
+        return decoded.isEmpty ? null : decoded;
+      } on FormatException {
+        throw _failure('invalid_arguments');
+      }
+    }
+    throw _failure('invalid_arguments');
+  }
+
   Object? _extension(String operation, Map<String, Object?> args) {
     if (operation == 'extensions.unregister') {
       final kind = _string(args, 'kind');

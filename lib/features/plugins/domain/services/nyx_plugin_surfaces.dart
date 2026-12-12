@@ -466,6 +466,23 @@ final class NyxPluginOverlay {
   final NyxPluginOverlayKind kind;
 }
 
+/// 插件通过 `stage.set` 提供的舞台立绘/背景覆盖，随插件租约撤销或会话切换自动清除。
+final class NyxPluginStageScene {
+  const NyxPluginStageScene._({
+    required this.pluginId,
+    required this.revision,
+    this.spriteBytes,
+    this.backgroundBytes,
+  });
+
+  static const int maxImageBytes = 4 * 1024 * 1024;
+
+  final String pluginId;
+  final int revision;
+  final Uint8List? spriteBytes;
+  final Uint8List? backgroundBytes;
+}
+
 final class NyxPluginUi {
   const NyxPluginUi._(this._host, this._runtime, this._entry);
 
@@ -512,6 +529,45 @@ final class NyxPluginUi {
     }
     _runtime.dismissOverlay(open);
     return true;
+  }
+
+  /// 更新视觉小说舞台的立绘或背景；未传入的槽位保持现状，传入空字节清除对应槽位。
+  void setStage({
+    Uint8List? spriteBytes,
+    bool hasSprite = false,
+    Uint8List? backgroundBytes,
+    bool hasBackground = false,
+  }) {
+    _host._require('ui.render');
+    if (spriteBytes != null &&
+        spriteBytes.length > NyxPluginStageScene.maxImageBytes) {
+      throw ArgumentError.value(
+        spriteBytes.length,
+        'spriteBytes',
+        '舞台立绘超出 4MB 上限',
+      );
+    }
+    if (backgroundBytes != null &&
+        backgroundBytes.length > NyxPluginStageScene.maxImageBytes) {
+      throw ArgumentError.value(
+        backgroundBytes.length,
+        'backgroundBytes',
+        '舞台背景超出 4MB 上限',
+      );
+    }
+    _runtime._setStage(
+      _entry,
+      spriteBytes: spriteBytes,
+      hasSprite: hasSprite,
+      backgroundBytes: backgroundBytes,
+      hasBackground: hasBackground,
+    );
+  }
+
+  /// 清除当前插件设置的视觉小说舞台立绘与背景覆盖。
+  bool clearStage() {
+    _host._require('ui.render');
+    return _runtime._clearStage(_entry);
   }
 }
 

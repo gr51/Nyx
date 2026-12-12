@@ -270,6 +270,10 @@ final class NyxPluginScriptBridge {
         return _host.ui.showOverlay(_string(args, 'id'));
       case 'ui.dismissOverlay':
         return _host.ui.dismissOverlay(_nullableString(args, 'id'));
+      case 'stage.set':
+        return _setStage(args);
+      case 'stage.clear':
+        return _host.ui.clearStage();
       default:
         if (operation.startsWith('imports.')) {
           return _importsOperation(operation, args);
