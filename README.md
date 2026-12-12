@@ -6,7 +6,7 @@
 
 **A local-first native Android roleplay client**
 
-<sub>Named after Nyx (Νύξ), the primordial Greek goddess of the night. Built around quiet nocturnal palettes and paper-and-ink typography for long-form roleplay.</sub>
+<sub>Named after Nyx (Νύξ), the primordial Greek goddess of the night.</sub>
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -18,7 +18,7 @@
 
 ---
 
-Nyx is a local-first Android roleplay client built with Flutter. Character cards, conversations, presets, worldbooks, memories, and vector indexes are stored locally on your device, with no account or cloud backend required. Connect OpenAI-compatible, Anthropic, or Gemini endpoints as needed.
+Nyx is a local-first Android roleplay client built with Flutter. Character cards, conversations, presets, worldbooks, memories, and vector indexes are stored locally on your device. Connect OpenAI-compatible, Anthropic, or Gemini endpoints as needed.
 
 <div align="center">
   <table>
@@ -30,95 +30,29 @@ Nyx is a local-first Android roleplay client built with Flutter. Character cards
   </table>
 </div>
 
-## Design Language: Night & Ink
-
-**Nyx** takes its name from **Νύξ**, the primordial goddess of night in Greek mythology. The interface stays quiet and low-glare so focus remains on prose, portraits, and interactive scenes:
-
-| Theme Preset | Mood | Surface / Accent | Character |
-| --- | --- | --- | --- |
-| **Dark Star** (`darkStar`) | Nocturnal | `#0C1212` / `#63C2B8` | Deep obsidian canvas with celadon highlights for late-night reading |
-| **Indigo Mist** (`indigoMist`) | Night Stage | `#0E151D` / `#A9C8E8` | Deep indigo night sky with pale starlight accent |
-| **Paper Ink** (`paperInk`) | Daylight | `#F5F8F7` / `#1F6B66` | Pale mist paper surface paired with deep celadon ink |
-| **Parchment** (`parchment`) | Bookish | `#F4EFE6` / `#3E3022` | Warm parchment tone and sepia ink for novel-style reading |
-
-Reading layouts switch between **Bubble**, **Novel**, and **Visual Novel Stage**, with controls for font size, line height, typeface, bubble radius/blur, and custom backgrounds.
-
 ## Architecture
 
-```mermaid
-flowchart TB
-  subgraph UI["Presentation (Flutter / Riverpod)"]
-    Chat["Chat · Search · Bookmarks · Stage"]
-    Workshop["Workshop · Library · Assets · Visual Studio"]
-  end
+<div align="center">
+  <img src="assets/readme/architecture.svg" alt="Nyx Architecture" width="760" />
+</div>
 
-  subgraph Core["Native Domain & Services"]
-    Session["Session & Message Stream
-Branches · Swipes · Story Script"]
-    Prompt["Prompt Assembly
-Presets · Worldbooks · Regex"]
-    Memory["Memory & Compaction
-Session/Character Memory · Vector Recall"]
-    Engine["Rules · Tables · Variables · Model Routing"]
-    ImgGen["Session Image Generation & Cast Profiles"]
-  end
+## Themes & Layouts
 
-  subgraph Plugin["Plugin & Card Runtime"]
-    SDK["Public Plugin SDK (ABI v2)
-Per-Session Explicit Grants & Leases"]
-    Sandbox["Sandboxed Execution
-Android WebView / QuickJS"]
-    Bundled["Bundled ESM Plugins
-Tavern Format · Helper · MVU · HUD"]
-    NyxCard[".nyxcard Native Runtime
-statusHud · rulePack · Card Scripts"]
-  end
+Includes four light/dark presets and three reading layouts (**Bubble**, **Novel**, and **Visual Novel Stage**):
 
-  subgraph Storage["Local Persistence"]
-    Files["Atomic Files & Managed Assets
-Sessions · Cards · Avatars · Backgrounds"]
-    SQLite["SQLite / Drift
-Catalog · Vectors · Rules · Tables"]
-    Keystore["Android Keystore
-API Key Storage"]
-  end
-
-  UI --> Core
-  UI --> Plugin
-  Plugin <--> SDK
-  SDK <--> Core
-  Bundled --> Sandbox
-  NyxCard --> Sandbox
-  Core --> Storage
-```
-
-## Reply Interaction Flow
-
-```mermaid
-sequenceDiagram
-  actor User
-  participant Chat as Chat / Session Controller
-  participant Hook as Rules & Plugin Hooks
-  participant Prompt as Prompt Assembler
-  participant LLM as Model Provider
-  participant Store as Local Storage
-
-  User->>Chat: Send message / Regenerate with guidance
-  Chat->>Hook: Run beforeSend (rules / plugins)
-  Chat->>Prompt: Assemble preset + worldbook + memory + story script + regex
-  Prompt->>LLM: Stream completion (with token budget & auto-compaction)
-  LLM-->>Chat: Stream tokens
-  Chat->>Hook: Run afterReply (variables / summary / rewrite)
-  Chat->>Store: Atomic CAS save of session & swipe branch
-  Chat-->>User: Update transcript, card panel & optional illustration
-```
+| Theme Preset | Mode | Background / Accent |
+| --- | --- | --- |
+| **Dark Star** (`darkStar`) | Dark | `#0C1212` / `#63C2B8` |
+| **Indigo Mist** (`indigoMist`) | Dark | `#0E151D` / `#A9C8E8` |
+| **Paper Ink** (`paperInk`) | Light | `#F5F8F7` / `#1F6B66` |
+| **Parchment** (`parchment`) | Light | `#F4EFE6` / `#3E3022` |
 
 ## Features
 
 ### Characters & Personas
 - **Multi-format import & export**: Supports `chara_card_v1 / v2 / v3` JSON, embedded `PNG`, `CHARX`, and `.nyxcard`, with managed portraits and offline assets.
 - **Personas**: Multiple user personas with custom avatars, configurable globally or per session.
-- **Group chats & layouts**: Sequential, triggered, or manual group turns; Bubble, Novel, and Visual Novel stage layouts with expression sprites.
+- **Group chats & stage**: Sequential, triggered, or manual group turns with expression sprites.
 
 ### Conversations, Story & Memory
 - **Message stream**: Multi-candidate swipes, inline editing, deletion, visibility toggles, Regenerate with Guidance, branching, in-place search, and bookmark jumping.
@@ -177,21 +111,6 @@ After modifying bundled plugins under `plugins/bundled/`, repack the artifacts:
 ```bash
 python tool/pack_bundled_plugins.py
 ```
-
-## Project Layout
-
-| Directory | Description |
-| --- | --- |
-| `lib/app/` | DI, routing, theming, backup & restore |
-| `lib/core/` | Platform channels, atomic file storage, Drift/SQLite stores & networking |
-| `lib/features/stories/` | Sessions, message stream, generation, branching, search, bookmarks & chat UI |
-| `lib/features/library/` | Character library, card codecs, managed assets & export |
-| `lib/features/chat_resources/` | Presets, worldbooks, regex rules, quick phrases & prompt assembly |
-| `lib/features/memory/` | Session memory, cross-session character memory & vector recall |
-| `lib/features/image_generation/` | Session image generation, character appearance & scheduler |
-| `lib/features/rules/`, `tables/` | Rule engine and structured tables |
-| `lib/features/plugins/` | Plugin contracts, host wiring, JS bridge & package store |
-| `plugins/bundled/` | Source code and manifests for bundled ESM plugins |
 
 ## Privacy & Local Data
 
