@@ -48,6 +48,9 @@ import 'package:nyx/features/backup/presentation/pages/restore_diagnosis_page.da
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
+import 'package:nyx/features/image_generation/data/repositories/local_image_generation_config_repository.dart';
+import 'package:nyx/features/image_generation/domain/repositories/image_generation_repository.dart';
+import 'package:nyx/features/image_generation/presentation/pages/image_generation_settings_page.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/storage_stats/presentation/pages/storage_management_page.dart';
@@ -72,6 +75,7 @@ abstract final class NyxRoutes {
   static const characters = '/characters';
   static const studio = '/studio';
   static const memory = '/memory';
+  static const imageGeneration = '/image-generation';
   static const modelSettings = '/model-settings';
   static const appearance = '/appearance';
   static const canvas = '/appearance/canvas';
@@ -116,6 +120,7 @@ abstract final class NyxRoutes {
     BackupViewModel? backupViewModel,
     VoidCallback? onCloseBackup,
     MemoryRepository? memoryRepository,
+    ImageGenerationConfigRepository? imageGenerationConfigRepository,
     VoidCallback Function(BackupWriterLifecycleOwner owner)?
     registerBackupWriter,
     TrashRepository? trashRepository,
@@ -214,6 +219,12 @@ abstract final class NyxRoutes {
           repository: memoryRepository,
           registerBackupWriter: registerBackupWriter,
         ),
+      imageGeneration: (context) => ImageGenerationSettingsPage(
+        configRepository:
+            imageGenerationConfigRepository ??
+            LocalImageGenerationConfigRepository(),
+        modelRepository: modelConnectionRepository,
+      ),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,
@@ -243,6 +254,8 @@ abstract final class NyxRoutes {
         onOpenMemory: memoryRepository == null
             ? null
             : () => Navigator.of(context).pushNamed(memory),
+        onOpenImageGeneration: () =>
+            Navigator.of(context).pushNamed(imageGeneration),
         onOpenResourceBackup: resourceBackupService == null
             ? null
             : () => Navigator.of(context).pushNamed(resourceBackup),

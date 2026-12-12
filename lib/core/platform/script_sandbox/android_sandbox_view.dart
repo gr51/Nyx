@@ -809,12 +809,19 @@ final class AndroidSandboxWebHost
     );
   }
 
+  static bool? _cachedSupportsBackgroundScripts;
+
   @override
-  Future<bool> supportsBackgroundScripts() async =>
-      SandboxBackgroundScriptSet.supports({
-        'backgroundScriptProtocol':
-            (await _control.getCapabilities()).backgroundScriptProtocol,
-      });
+  Future<bool> supportsBackgroundScripts() async {
+    final cached = _cachedSupportsBackgroundScripts;
+    if (cached != null) return cached;
+    final supported = SandboxBackgroundScriptSet.supports({
+      'backgroundScriptProtocol':
+          (await _control.getCapabilities()).backgroundScriptProtocol,
+    });
+    _cachedSupportsBackgroundScripts = supported;
+    return supported;
+  }
 
   @override
   Future<bool> start(

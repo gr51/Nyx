@@ -18,6 +18,7 @@ class InChatSearchBar extends StatelessWidget {
     this.limited = false,
     this.onPrevious,
     this.onNext,
+    this.onJumpToMatch,
   });
 
   final ValueChanged<String> onQueryChanged;
@@ -31,6 +32,7 @@ class InChatSearchBar extends StatelessWidget {
   final bool limited;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
+  final VoidCallback? onJumpToMatch;
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +98,17 @@ class InChatSearchBar extends StatelessWidget {
                             )
                           : const SizedBox.shrink(),
                     ),
+                    if (onJumpToMatch != null &&
+                        currentMatch != null &&
+                        (matchCount ?? 0) > 0)
+                      TextButton(
+                        onPressed: onJumpToMatch,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text('定位'),
+                      ),
                     IconButton(
                       tooltip: '上一个匹配',
                       onPressed: currentMatch == null || currentMatch! <= 1

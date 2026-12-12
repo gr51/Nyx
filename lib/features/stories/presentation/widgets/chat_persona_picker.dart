@@ -1,6 +1,7 @@
 // 让当前会话选择沿用默认人设或改用另一个人设；只保存引用，不编辑人设。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
@@ -10,6 +11,7 @@ class ChatPersonaPicker extends StatelessWidget {
     required this.library,
     required this.selectedId,
     required this.onSelect,
+    this.onEditPersona,
     this.unavailable = false,
   });
 
@@ -20,6 +22,9 @@ class ChatPersonaPicker extends StatelessWidget {
 
   /// Called with a persona's id, or null to follow the default.
   final ValueChanged<String?> onSelect;
+
+  /// 可选：直接编辑某个人设（名称与描述）。
+  final ValueChanged<Persona>? onEditPersona;
 
   /// Whether the personas could not be read.
   final bool unavailable;
@@ -96,14 +101,29 @@ class ChatPersonaPicker extends StatelessWidget {
                     ),
                     for (final persona in library.personas)
                       ListTile(
-                        leading: PersonaAvatar(name: persona.name),
+                        leading: PersonaAvatar(
+                          name: persona.name,
+                          avatarId: persona.avatarId,
+                        ),
                         title: Text(
                           persona.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         selected: persona.id == chosen,
-                        trailing: persona.id == chosen ? check : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (persona.id == chosen) check,
+                            if (onEditPersona != null)
+                              IconButton(
+                                tooltip: '编辑人设',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => onEditPersona!(persona),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                              ),
+                          ],
+                        ),
                         onTap: () => onSelect(persona.id),
                       ),
                     if (library.personas.isEmpty)

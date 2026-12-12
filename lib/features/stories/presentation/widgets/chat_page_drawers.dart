@@ -133,6 +133,9 @@ class ChatPageSessionDrawer extends StatelessWidget {
     required this.onOpenSessionNote,
     required this.onOpenStoryScript,
     required this.onOpenSessionMemory,
+    this.onOpenVisualStudio,
+    this.autoGenerateImages = false,
+    this.onToggleAutoGenerateImages,
     required this.onOpenAppearance,
     required this.onOpenModelSettings,
     required this.onUseGlobalModel,
@@ -171,6 +174,9 @@ class ChatPageSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenSessionNote;
   final VoidCallback? onOpenStoryScript;
   final VoidCallback? onOpenSessionMemory;
+  final VoidCallback? onOpenVisualStudio;
+  final bool autoGenerateImages;
+  final ValueChanged<bool>? onToggleAutoGenerateImages;
   final VoidCallback onOpenAppearance;
   final VoidCallback onOpenModelSettings;
   final VoidCallback onUseGlobalModel;
@@ -205,6 +211,9 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenStoryScript: onOpenStoryScript,
       storyScriptSummary: model?.storyScript.summaryLabel ?? '未启用',
       onOpenSessionMemory: onOpenSessionMemory,
+      onOpenVisualStudio: onOpenVisualStudio,
+      autoGenerateImages: autoGenerateImages,
+      onToggleAutoGenerateImages: onToggleAutoGenerateImages,
       sessionNoteEnabled:
           model?.sessionNote.enabled == true &&
           (model?.sessionNote.text.trim().isNotEmpty ?? false),

@@ -27,6 +27,7 @@ class StudioPage extends StatefulWidget {
     required this.onOpenPersonas,
     this.onOpenAppearance,
     this.onOpenMemory,
+    this.onOpenImageGeneration,
     this.onOpenResourceBackup,
     this.onOpenSettings,
     this.modelRepository,
@@ -45,6 +46,7 @@ class StudioPage extends StatefulWidget {
   final VoidCallback onOpenPersonas;
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenMemory;
+  final VoidCallback? onOpenImageGeneration;
   final VoidCallback? onOpenResourceBackup;
   final VoidCallback? onOpenSettings;
 
@@ -167,6 +169,13 @@ class _StudioPageState extends State<StudioPage> {
         StudioModuleTile(
           title: '长期记忆',
           icon: NyxIcons.memory,
+          group: '扩展',
+          onTap: open,
+        ),
+      if (widget.onOpenImageGeneration case final open?)
+        StudioModuleTile(
+          title: '图像生成',
+          icon: Icons.image_outlined,
           group: '扩展',
           onTap: open,
         ),

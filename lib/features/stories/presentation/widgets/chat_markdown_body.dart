@@ -69,7 +69,6 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     final nyx = context.nyx;
     var effectiveText = widget.text;
     if (!searching &&
-        match == null &&
         !widget.isStreaming &&
         widget.collapseHtmlCard) {
       final messageKey = widget.compatibilityMessageKey;
@@ -83,12 +82,14 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (readable.isNotEmpty)
-              ChatMarkdownBody._section(
-                readable,
-                style: widget.style,
-                useSemanticTones: widget.useSemanticTones,
-                detailsDepth: 0,
-              ),
+              match != null
+                  ? ChatSearchText(readable, style: widget.style)
+                  : ChatMarkdownBody._section(
+                      readable,
+                      style: widget.style,
+                      useSemanticTones: widget.useSemanticTones,
+                      detailsDepth: 0,
+                    ),
             inlineCard,
           ],
         );
@@ -99,12 +100,15 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            ChatMarkdownBody._section(
-              preview.text,
-              style: widget.style,
-              useSemanticTones: widget.useSemanticTones,
-              detailsDepth: 0,
-            ),
+            if (preview.text.isNotEmpty)
+              match != null
+                  ? ChatSearchText(preview.text, style: widget.style)
+                  : ChatMarkdownBody._section(
+                      preview.text,
+                      style: widget.style,
+                      useSemanticTones: widget.useSemanticTones,
+                      detailsDepth: 0,
+                    ),
             _ReadingFoldCard(
               key: ValueKey(('card-source', widget.text)),
               title: '查看卡片源码',

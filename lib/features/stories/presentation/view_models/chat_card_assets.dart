@@ -10,6 +10,47 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 
 const _maxCachedCharacters = 6;
 final _offlineAssetCache = <String, Map<String, Uint8List>>{};
+final _resolvedAssetsCache = <String, SandboxAssets>{};
+final _inFlightAssets = <String, Future<SandboxAssets>>{};
+
+String _assetsCacheKey(
+  CharacterRepository? repository,
+  CharacterCard character,
+  bool includeBundledScripts,
+) =>
+    '${identityHashCode(repository)}:${character.id}:${includeBundledScripts ? 1 : 0}';
+
+/// 同步读取已装配好的卡片资源；命中时可跳过 FutureBuilder 的异步帧等待。
+SandboxAssets? cachedChatCardAssets(
+  CharacterRepository? repository,
+  CharacterCard character, {
+  bool includeBundledScripts = false,
+}) {
+  final key = _assetsCacheKey(repository, character, includeBundledScripts);
+  final hit = _resolvedAssetsCache.remove(key);
+  if (hit != null) {
+    _resolvedAssetsCache[key] = hit;
+  }
+  return hit;
+}
+
+/// 在进入会话时提前并行预热角色静态资源与内置离线脚本，不阻塞 UI。
+void warmChatCardAssets(
+  CharacterRepository? repository,
+  CharacterCard character, {
+  bool includeBundledScripts = true,
+}) {
+  final key = _assetsCacheKey(repository, character, includeBundledScripts);
+  if (_resolvedAssetsCache.containsKey(key) ||
+      _inFlightAssets.containsKey(key)) {
+    return;
+  }
+  loadChatCardAssets(
+    repository,
+    character,
+    includeBundledScripts: includeBundledScripts,
+  ).ignore();
+}
 
 Map<String, Uint8List> _compatibilityResources(
   Map<String, Uint8List> resources,
@@ -23,6 +64,44 @@ Map<String, Uint8List> _compatibilityResources(
 };
 
 Future<SandboxAssets> loadChatCardAssets(
+  CharacterRepository? repository,
+  CharacterCard character, {
+  bool includeBundledScripts = false,
+}) {
+  final resolvedKey = _assetsCacheKey(
+    repository,
+    character,
+    includeBundledScripts,
+  );
+  final resolved = _resolvedAssetsCache.remove(resolvedKey);
+  if (resolved != null) {
+    _resolvedAssetsCache[resolvedKey] = resolved;
+    return Future.value(resolved);
+  }
+  final inFlight = _inFlightAssets[resolvedKey];
+  if (inFlight != null) return inFlight;
+
+  final future = _loadChatCardAssetsUncached(
+    repository,
+    character,
+    includeBundledScripts: includeBundledScripts,
+  ).then((value) {
+    if (_resolvedAssetsCache.length >= _maxCachedCharacters * 2) {
+      _resolvedAssetsCache.remove(_resolvedAssetsCache.keys.first);
+    }
+    _resolvedAssetsCache[resolvedKey] = value;
+    return value;
+  });
+  _inFlightAssets[resolvedKey] = future;
+  future.whenComplete(() {
+    if (identical(_inFlightAssets[resolvedKey], future)) {
+      _inFlightAssets.remove(resolvedKey);
+    }
+  });
+  return future;
+}
+
+Future<SandboxAssets> _loadChatCardAssetsUncached(
   CharacterRepository? repository,
   CharacterCard character, {
   bool includeBundledScripts = false,

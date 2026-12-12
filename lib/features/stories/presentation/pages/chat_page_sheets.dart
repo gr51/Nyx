@@ -28,6 +28,7 @@ extension _ChatPageSheets on _ChatPageState {
         context: context,
         model: _model!,
         defaults: _appearanceDefaults,
+        personaRepository: widget.personaRepository,
       ),
     );
   }

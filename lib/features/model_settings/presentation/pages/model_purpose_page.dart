@@ -16,6 +16,7 @@ String modelPurposeLabel(ModelUsagePurpose purpose) => switch (purpose) {
   ModelUsagePurpose.translate => '翻译',
   ModelUsagePurpose.decision => '后台决策',
   ModelUsagePurpose.embedding => '记忆向量',
+  ModelUsagePurpose.imagePrompt => '生图提炼',
 };
 
 String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
@@ -24,6 +25,7 @@ String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
   ModelUsagePurpose.translate => '翻译消息和输入',
   ModelUsagePurpose.decision => '插件辅助与条件判断',
   ModelUsagePurpose.embedding => '仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
+  ModelUsagePurpose.imagePrompt => '提炼剧情画面、固定画风与出场角色',
 };
 
 String unassignedPurposeLabel(ModelUsagePurpose purpose, String? main) =>

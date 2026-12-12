@@ -7,6 +7,12 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_worldbook.dart';
 
+import 'package:nyx/features/personas/data/repositories/local_persona_avatar_repository.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_avatar_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar_image.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
@@ -243,10 +249,12 @@ abstract final class ChatSessionSettingsRoutes {
     required BuildContext context,
     required ChatViewModel model,
     required NyxAppearance defaults,
+    PersonaRepository? personaRepository,
   }) async {
     final token = model.captureSettings();
     if (token == null || !model.canChangeModel) return;
     final initialAppearance = model.currentSession!.appearanceOverrides;
+    const avatarRepository = LocalPersonaAvatarRepository();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -255,34 +263,165 @@ abstract final class ChatSessionSettingsRoutes {
       sheetAnimationStyle: NyxMotion.reduced(context)
           ? AnimationStyle.noAnimation
           : null,
-      builder: (_) => ListenableBuilder(
-        listenable: model,
-        builder: (context, _) {
-          final current = model.isSettingsCurrent(token);
-          return ChatAppearanceScope(
-            overrides: current
-                ? model.currentSession!.appearanceOverrides
-                : initialAppearance,
-            defaults: defaults,
-            child: current
-                ? ChatPersonaPicker(
-                    library: model.personaLibrary,
-                    selectedId: model.currentSession!.personaId,
-                    unavailable: model.personasUnavailable,
-                    onSelect: (id) {
-                      if (model.setPersona(token, id)) {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                  )
-                : const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('会话已切换'),
-                  ),
-          );
-        },
+      builder: (_) => PersonaAvatarScope(
+        repository: avatarRepository,
+        child: ListenableBuilder(
+          listenable: model,
+          builder: (context, _) {
+            final current = model.isSettingsCurrent(token);
+            return ChatAppearanceScope(
+              overrides: current
+                  ? model.currentSession!.appearanceOverrides
+                  : initialAppearance,
+              defaults: defaults,
+              child: current
+                  ? ChatPersonaPicker(
+                      library: model.personaLibrary,
+                      selectedId: model.currentSession!.personaId,
+                      unavailable: model.personasUnavailable,
+                      onEditPersona: personaRepository == null
+                          ? null
+                          : (persona) => _editSessionPersona(
+                              context,
+                              model,
+                              personaRepository,
+                              avatarRepository,
+                              persona,
+                            ),
+                      onSelect: (id) {
+                        if (model.setPersona(token, id)) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    )
+                  : const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('会话已切换'),
+                    ),
+            );
+          },
+        ),
       ),
     );
+  }
+
+  static Future<void> _editSessionPersona(
+    BuildContext context,
+    ChatViewModel model,
+    PersonaRepository repository,
+    PersonaAvatarRepository avatarRepository,
+    Persona persona,
+  ) async {
+    final nameController = TextEditingController(text: persona.name);
+    final descController = TextEditingController(text: persona.description);
+    var nextAvatarId = persona.avatarId;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => PersonaAvatarScope(
+        repository: avatarRepository,
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('编辑人设'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      PersonaAvatar(
+                        name: nameController.text.trim().isEmpty
+                            ? persona.name
+                            : nameController.text.trim(),
+                        avatarId: nextAvatarId,
+                        size: 52,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                try {
+                                  final picked = await avatarRepository.pick();
+                                  if (picked != null) {
+                                    setDialogState(() => nextAvatarId = picked);
+                                  }
+                                } catch (_) {}
+                              },
+                              icon: const Icon(
+                                Icons.photo_library_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                nextAvatarId == null ? '选择头像' : '更换头像',
+                              ),
+                            ),
+                            if (nextAvatarId != null)
+                              TextButton(
+                                onPressed: () =>
+                                    setDialogState(() => nextAvatarId = null),
+                                child: const Text('清除'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameController,
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: const InputDecoration(labelText: '名称'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descController,
+                    minLines: 3,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      labelText: '描述',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final nextName = nameController.text.trim();
+    final nextDesc = descController.text.trim();
+    nameController.dispose();
+    descController.dispose();
+    if (saved != true || nextName.isEmpty) return;
+    final library = await repository.load();
+    final updated = Persona(
+      id: persona.id,
+      name: nextName,
+      description: nextDesc,
+      placement: persona.placement,
+      depth: persona.depth,
+      role: persona.role,
+      avatarId: nextAvatarId,
+      title: persona.title,
+      lorebook: persona.lorebook,
+      connections: persona.connections,
+    );
+    await repository.save(library.withPersona(updated));
+    await model.refreshPersonas();
   }
 
   static Future<void> openAppearance({

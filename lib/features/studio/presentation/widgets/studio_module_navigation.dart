@@ -43,7 +43,7 @@ class StudioModuleNavigation extends StatelessWidget {
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         // 统一所有工坊模块卡片高度，避免有无副标题时块大小参差不齐。
         final tileHeight = (104.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
-        final wideRowHeight = (64.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
+        final wideRowHeight = (70.0 * textScale.clamp(1.0, 1.35)).ceilToDouble();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -143,6 +143,7 @@ class _StudioBentoCard extends StatelessWidget {
                       iconWell,
                       Expanded(
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.center,
                           spacing: 2,

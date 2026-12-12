@@ -23,17 +23,19 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
+import 'package:nyx/features/image_generation/presentation/widgets/image_generation_scope.dart';
 
+import '../../data/services/chat_readable_preview.dart';
+import '../../domain/models/chat_bookmark.dart';
+import '../view_models/chat_search_view_model.dart';
 import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
 import 'chat_markdown_body.dart';
 import 'chat_expanded_draft_editor.dart';
-import 'chat_search_transcript.dart';
 import 'chat_speech_scope.dart';
-import 'chat_bookmark_transcript.dart';
-import '../../domain/models/chat_bookmark.dart';
 import 'chat_transcript.dart';
 import 'galgame_backlog.dart';
+import 'in_chat_search_bar.dart';
 import 'nyx_galgame_stage.dart';
 
 /// Keeps the draft and selected replies when the conversation changes layout.
@@ -49,6 +51,7 @@ class ChatConversation extends StatefulWidget {
     this.bookmarkRequest = 0,
     this.onCloseBookmark,
     this.onCloseSearch,
+    this.onSearchJumpToMessage,
     this.onSearchQueryChanged,
     this.draftController,
     this.draftFocusNode,
@@ -74,6 +77,7 @@ class ChatConversation extends StatefulWidget {
   final int bookmarkRequest;
   final VoidCallback? onCloseBookmark;
   final VoidCallback? onCloseSearch;
+  final ValueChanged<ChatBookmark>? onSearchJumpToMessage;
   final ValueChanged<String>? onSearchQueryChanged;
   final List<Widget> messages;
   final Widget emptyState;
@@ -107,6 +111,12 @@ class _ChatConversationState extends State<ChatConversation> {
   final _selectedReplies = <Object, int>{};
   final _editorKey = GlobalKey();
   final _ownedDraftFocus = FocusNode();
+  final _search = ChatSearchViewModel();
+  final _searchQuery = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: '会话搜索');
+  final Map<Object?, ({String raw, String searchable})> _searchTextCache = {};
+  List<String> _searchableTexts = const [];
+  ChatSearchMatch? _lastAutoScrolledMatch;
   LocalHistoryEntry? _editorHistory;
   bool _expanded = false;
   bool _immersiveReading = false;
@@ -114,6 +124,9 @@ class _ChatConversationState extends State<ChatConversation> {
   bool _immersiveHeaderVisible = false;
   bool _confirmingSend = false;
   int _latestRequest = 0;
+  int? _scrollToIndex;
+  int? _highlightedIndex;
+  int _scrollToRequest = 0;
 
   TextEditingController get _draft => widget.draftController ?? _ownedDraft;
   FocusNode get _draftFocus => widget.draftFocusNode ?? _ownedDraftFocus;
@@ -122,6 +135,96 @@ class _ChatConversationState extends State<ChatConversation> {
   void initState() {
     super.initState();
     _draftFocus.addListener(_onDraftFocus);
+    _search.addListener(_onSearchChanged);
+    if (widget.searchOpen) {
+      _syncSearchRows();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  String _searchableText(ChatDialogueMessage message) {
+    final key = message.key;
+    final cached = key == null ? null : _searchTextCache[key];
+    if (cached != null && cached.raw == message.body) {
+      return cached.searchable;
+    }
+    final preview = readableCharacterCardPreview(message.body);
+    final result = preview.hasCard ? preview.text : message.body;
+    if (key != null) {
+      _searchTextCache[key] = (raw: message.body, searchable: result);
+    }
+    return result;
+  }
+
+  void _syncSearchRows() {
+    final texts = <String>[];
+    final rows = <ChatSearchRow>[];
+    for (final message in widget.messages) {
+      final text =
+          message is ChatDialogueMessage &&
+              !message.isHidden &&
+              !message.isFolded
+          ? _searchableText(message)
+          : '';
+      texts.add(text);
+      rows.add((id: message.key, text: text));
+    }
+    _searchableTexts = texts;
+    _search.replaceRows(rows);
+  }
+
+  void _onSearchChanged() {
+    if (!mounted || !widget.searchOpen) return;
+    final match = _search.current;
+    if (match != null && match != _lastAutoScrolledMatch) {
+      _lastAutoScrolledMatch = match;
+      setState(() {
+        _scrollToIndex = match.message;
+        _highlightedIndex = match.message;
+        _scrollToRequest++;
+      });
+    }
+  }
+
+  String _searchSnippetFor(ChatSearchMatch m) {
+    if (m.message < 0 || m.message >= _searchableTexts.length) return '';
+    final raw = _searchableTexts[m.message];
+    if (raw.isEmpty) return '';
+    final start = (m.start - 18).clamp(0, raw.length);
+    final end = (m.end + 36).clamp(0, raw.length);
+    final slice = raw.substring(start, end).replaceAll(RegExp(r'\s+'), ' ');
+    final prefix = start > 0 ? '…' : '';
+    final suffix = end < raw.length ? '…' : '';
+    return '$prefix$slice$suffix';
+  }
+
+  void _jumpToSearchMatch(int matchIndex, {bool closeAfter = false}) {
+    if (matchIndex < 0 || matchIndex >= _search.matches.length) return;
+    _searchFocus.unfocus();
+    final m = _search.matches[matchIndex];
+    final delta = matchIndex - _search.index;
+    if (delta != 0) _search.step(delta);
+    setState(() {
+      _scrollToIndex = m.message;
+      _highlightedIndex = m.message;
+      _scrollToRequest++;
+    });
+    if (closeAfter) {
+      widget.onCloseSearch?.call();
+    }
+  }
+
+  int? _bookmarkMessageIndex(ChatBookmark target) {
+    final idx = widget.messages.indexWhere(
+      (message) =>
+          message is ChatDialogueMessage &&
+          message.bookmark == target &&
+          !message.isHidden &&
+          !message.isStreaming,
+    );
+    return idx < 0 ? null : idx;
   }
 
   @override
@@ -143,6 +246,32 @@ class _ChatConversationState extends State<ChatConversation> {
   @override
   void didUpdateWidget(ChatConversation oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.searchOpen) {
+      _syncSearchRows();
+      if (!oldWidget.searchOpen) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _searchFocus.requestFocus();
+        });
+      }
+    } else if (oldWidget.searchOpen) {
+      _searchFocus.unfocus();
+      _searchQuery.clear();
+      _search.setQuery('');
+      _lastAutoScrolledMatch = null;
+    }
+    if (widget.bookmarkTarget != null &&
+        (widget.bookmarkTarget != oldWidget.bookmarkTarget ||
+            widget.bookmarkRequest != oldWidget.bookmarkRequest)) {
+      final idx = _bookmarkMessageIndex(widget.bookmarkTarget!);
+      if (idx != null) {
+        _scrollToIndex = idx;
+        _highlightedIndex = idx;
+        _scrollToRequest++;
+      }
+    } else if (widget.bookmarkTarget == null &&
+        oldWidget.bookmarkTarget != null) {
+      _highlightedIndex = null;
+    }
     if (_selectedReplies.isEmpty) return;
     final turns = <Object, ChatDialogueMessage>{
       for (final turn in widget.messages.whereType<ChatDialogueMessage>())
@@ -160,6 +289,10 @@ class _ChatConversationState extends State<ChatConversation> {
     if (history != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => history.remove());
     }
+    _search.removeListener(_onSearchChanged);
+    _search.dispose();
+    _searchQuery.dispose();
+    _searchFocus.dispose();
     _draftFocus.removeListener(_onDraftFocus);
     _ownedDraftFocus.dispose();
     _ownedDraft.dispose();
@@ -427,29 +560,11 @@ class _ChatConversationState extends State<ChatConversation> {
     List<Widget> messages,
     ChatDisplayState? state,
   ) {
-    if (widget.searchOpen) {
-      return ChatSearchTranscript(
-        header: widget.header,
-        emptyState: widget.emptyState,
-        status: widget.status,
-        onClose: widget.onCloseSearch ?? () {},
-        onQueryChanged: widget.onSearchQueryChanged,
-        messages: messages,
-      );
-    }
-    if (widget.bookmarkTarget case final target?) {
-      return ChatBookmarkTranscript(
-        header: widget.header,
-        messages: messages,
-        target: target,
-        request: widget.bookmarkRequest,
-        onClose: widget.onCloseBookmark ?? () {},
-        status: widget.status,
-      );
-    }
     final immersive = ChatPreferencesScope.immersiveModeOf(context);
     final Widget header;
-    if (immersive) {
+    if (widget.searchOpen || widget.bookmarkTarget != null) {
+      header = widget.header;
+    } else if (immersive) {
       header = AnimatedCrossFade(
         firstChild: widget.header,
         secondChild: SizedBox(height: MediaQuery.paddingOf(context).top),
@@ -472,6 +587,9 @@ class _ChatConversationState extends State<ChatConversation> {
       emptyState: widget.emptyState,
       status: widget.status,
       latestRequest: _latestRequest,
+      scrollToIndex: _scrollToIndex,
+      scrollToRequest: _scrollToRequest,
+      highlightedIndex: _highlightedIndex,
       messages: messages,
       onImmersiveChanged: (value) {
         if (!mounted || _draftFocus.hasFocus || _canStop) return;
@@ -499,6 +617,111 @@ class _ChatConversationState extends State<ChatConversation> {
     return Column(
       children: [
         header,
+        if (widget.searchOpen)
+          ListenableBuilder(
+            listenable: _search,
+            builder: (context, _) {
+              final match = _search.current;
+              final hasMatches = _search.matches.isNotEmpty;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InChatSearchBar(
+                    controller: _searchQuery,
+                    focusNode: _searchFocus,
+                    onQueryChanged: (value) {
+                      _search.setQuery(value);
+                      widget.onSearchQueryChanged?.call(value);
+                    },
+                    onClose: () {
+                      setState(() => _highlightedIndex = null);
+                      widget.onCloseSearch?.call();
+                    },
+                    matchCount: _search.query.trim().isEmpty
+                        ? null
+                        : _search.matches.length,
+                    currentMatch: match == null ? null : _search.index + 1,
+                    searching: _search.searching,
+                    limited: _search.limited,
+                    onPrevious: () => _jumpToSearchMatch(_search.index - 1),
+                    onNext: () => _jumpToSearchMatch(_search.index + 1),
+                    onJumpToMatch: hasMatches
+                        ? () => _jumpToSearchMatch(
+                            _search.index,
+                            closeAfter: true,
+                          )
+                        : null,
+                  ),
+                  if (hasMatches)
+                    SizedBox(
+                      height: (_search.matches.length * 56.0).clamp(
+                        56.0,
+                        168.0,
+                      ),
+                      child: Material(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerLowest,
+                        child: ListView.separated(
+                          itemCount: _search.matches.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, idx) {
+                            final m = _search.matches[idx];
+                            final active = idx == _search.index;
+                            final msg = messages[m.message];
+                            final speaker = msg is ChatDialogueMessage
+                                ? (msg.isUser ? '你' : (msg.speaker ?? ''))
+                                : '';
+                            return ListTile(
+                              dense: true,
+                              selected: active,
+                              visualDensity: VisualDensity.compact,
+                              leading: Text(
+                                '${idx + 1}',
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                              title: Text(
+                                _searchSnippetFor(m),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: speaker.isEmpty
+                                  ? null
+                                  : Text(
+                                      speaker,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelSmall,
+                                    ),
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                              ),
+                              onTap: () =>
+                                  _jumpToSearchMatch(idx, closeAfter: true),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          )
+        else if (widget.bookmarkTarget != null)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: () {
+                setState(() => _highlightedIndex = null);
+                widget.onCloseBookmark?.call();
+              },
+              icon: const Icon(Icons.close, size: 18),
+              label: const Text('清除定位'),
+            ),
+          ),
         Expanded(
           child: Stack(
             fit: StackFit.passthrough,
@@ -511,16 +734,20 @@ class _ChatConversationState extends State<ChatConversation> {
                     opacity: widget.transcriptLoading ? 1 : 0,
                     duration: const Duration(milliseconds: 160),
                     curve: Curves.easeOutCubic,
-                    child: ColoredBox(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      child: const Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    ),
+                    child: widget.transcriptLoading
+                        ? ColoredBox(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: const Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
               ),
@@ -611,17 +838,37 @@ class _ChatConversationState extends State<ChatConversation> {
     if (turn != null) {
       final index = _replyIndex(turn);
       final pluginRegistry = PluginSlotScope.maybeOf(context)?.registry;
+      final imageScope = ImageGenerationScope.maybeOf(context);
       Widget buildGalgame(
         BuildContext context,
         ImageProvider? expressionSprite,
         NyxPluginStageScene? stageOverride,
       ) {
-        final effectiveSprite = stageOverride?.spriteBytes != null
-            ? MemoryImage(stageOverride!.spriteBytes!)
-            : expressionSprite;
-        final effectiveBackground = stageOverride?.backgroundBytes != null
-            ? MemoryImage(stageOverride!.backgroundBytes!)
-            : widget.stageBackground;
+        final sessionId = imageScope?.sessionId;
+        final visualState = (imageScope != null && sessionId != null)
+            ? imageScope.scheduler.stateOf(sessionId)
+            : null;
+        final userSpriteBytes = visualState?.stageSpritePath == null
+            ? null
+            : imageScope!.scheduler.cachedImageBytes(
+                visualState!.stageSpritePath,
+              );
+        final userBgBytes = visualState?.stageBackgroundPath == null
+            ? null
+            : imageScope!.scheduler.cachedImageBytes(
+                visualState!.stageBackgroundPath,
+              );
+        // 优先级：用户手动设为当前舞台的图 > 插件/卡片脚本 stage.set > 表情立绘 > 默认立绘/头像
+        final effectiveSprite = userSpriteBytes != null
+            ? MemoryImage(userSpriteBytes)
+            : (stageOverride?.spriteBytes != null
+                  ? MemoryImage(stageOverride!.spriteBytes!)
+                  : expressionSprite);
+        final effectiveBackground = userBgBytes != null
+            ? MemoryImage(userBgBytes)
+            : (stageOverride?.backgroundBytes != null
+                  ? MemoryImage(stageOverride!.backgroundBytes!)
+                  : widget.stageBackground);
         return ChatInputStateBuilder(
           inputState: widget.inputState,
           builder: (context, _) => NyxGalgameStage(
@@ -706,14 +953,21 @@ class _ChatConversationState extends State<ChatConversation> {
       content = _expressionStage(
         turn,
         index,
-        (context, sprite) => pluginRegistry == null
-            ? buildGalgame(context, sprite, null)
-            : StreamBuilder<int>(
-                stream: pluginRegistry.changes,
-                initialData: pluginRegistry.revision,
-                builder: (context, _) =>
-                    buildGalgame(context, sprite, pluginRegistry.stage),
-              ),
+        (context, sprite) {
+          Widget withPlugin(BuildContext context) => pluginRegistry == null
+              ? buildGalgame(context, sprite, null)
+              : StreamBuilder<int>(
+                  stream: pluginRegistry.changes,
+                  initialData: pluginRegistry.revision,
+                  builder: (context, _) =>
+                      buildGalgame(context, sprite, pluginRegistry.stage),
+                );
+          if (imageScope == null) return withPlugin(context);
+          return ListenableBuilder(
+            listenable: imageScope.scheduler,
+            builder: (context, _) => withPlugin(context),
+          );
+        },
       );
     } else {
       final messages = [

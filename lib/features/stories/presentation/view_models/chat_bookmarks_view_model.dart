@@ -116,6 +116,15 @@ final class ChatBookmarksViewModel extends ChangeNotifier {
     notifyListeners();
     return true;
   }
+
+  /// 搜索结果跳转：不要求消息已加入书签，只要消息仍存在于当前会话即可定位。
+  bool navigateToMessage(ChatBookmark bookmark) {
+    if (_disposed || !exists(bookmark)) return false;
+    target = bookmark;
+    navigationRequest++;
+    notifyListeners();
+    return true;
+  }
   void closeNavigation() {
     if (_disposed || target == null) return;
     target = null;

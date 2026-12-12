@@ -504,6 +504,7 @@ final class ChatViewModel extends ChangeNotifier
     connections: _connections,
     generation: _runner.repository,
     resources: resources,
+    memory: _memory,
     tokenizerProvider: _tokenizerProvider,
     defaultReplyTokens: _defaultMaxTokens,
     session: () => currentSession,

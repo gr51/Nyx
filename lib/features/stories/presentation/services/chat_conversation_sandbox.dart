@@ -115,9 +115,35 @@ final class _ChatConversationSandboxState
     super.dispose();
   }
 
-  void _armGateTimeout() {
+  Duration _gateTimeoutDuration(ChatSandboxDocumentProjection? document) {
+    var totalChars = 0;
+    var frameCount = 0;
+    if (document != null) {
+      frameCount = document.projection.frames.length;
+      for (final frame in document.projection.frames) {
+        totalChars += frame.document.length;
+      }
+    }
+    for (final script in widget.document.backgroundScripts) {
+      totalChars += script.source.length;
+    }
+    // 按卡片文档与脚本总量估算兜底上限；渲染完成后会通过 onReadyChanged 立即放行，不会干等。
+    var ms = switch (totalChars) {
+      < 50 * 1024 => 2500,
+      < 200 * 1024 => 4000,
+      < 600 * 1024 => 6000,
+      _ => 8000,
+    };
+    final extraUnits =
+        (frameCount > 1 ? frameCount - 1 : 0) +
+        widget.document.backgroundScripts.length;
+    ms = (ms + extraUnits * 500).clamp(2500, 10000);
+    return Duration(milliseconds: ms);
+  }
+
+  void _armGateTimeout(ChatSandboxDocumentProjection? document) {
     if (_gateTimedOut || _gateTimer != null) return;
-    _gateTimer = Timer(const Duration(seconds: 3), () {
+    _gateTimer = Timer(_gateTimeoutDuration(document), () {
       _gateTimer = null;
       if (mounted && !_gateTimedOut) {
         setState(() {
@@ -315,12 +341,25 @@ final class _ChatConversationSandboxState
         messageKey != null ||
         _invalidDocument ||
         widget.document.backgroundScripts.isNotEmpty;
+    final cachedResources = relevant && widget.isCurrent() && session != null
+        ? cachedChatCardAssets(
+            widget.request.characters,
+            session.character,
+            includeBundledScripts: _authorized,
+          )
+        : null;
     return FutureBuilder<SandboxAssets?>(
-      future: relevant && widget.isCurrent() ? _resources ??= _load() : null,
+      initialData: cachedResources,
+      future: relevant && widget.isCurrent()
+          ? (cachedResources != null ? null : _resources ??= _load())
+          : null,
       builder: (context, snapshot) {
         Widget? action;
         Widget? sandbox;
-        final resources = snapshot.data;
+        final resources = cachedResources ?? snapshot.data;
+        final resourcesReady =
+            cachedResources != null ||
+            snapshot.connectionState == ConnectionState.done;
         final authorized = _authorized;
         final hasBackgroundScripts =
             authorized && widget.document.backgroundScripts.isNotEmpty;
@@ -332,7 +371,7 @@ final class _ChatConversationSandboxState
                   : () => setState(() => _resources = null),
               child: Text(_invalidDocument ? '卡片文档超出限制' : '重试加载卡片脚本'),
             );
-          } else if (snapshot.connectionState == ConnectionState.done) {
+          } else if (resourcesReady) {
             if (!authorized) {
               action = TextButton(
                 onPressed: _authorize,
@@ -405,7 +444,7 @@ final class _ChatConversationSandboxState
         final canMountInline =
             inline &&
             document != null &&
-            snapshot.connectionState == ConnectionState.done &&
+            resourcesReady &&
             !snapshot.hasError &&
             resources != null &&
             _current;
@@ -431,7 +470,7 @@ final class _ChatConversationSandboxState
             !_sandboxFailed &&
             (!canMountInline || !mountedInline || !_sandboxReady);
         if (needsInlineGate) {
-          _armGateTimeout();
+          _armGateTimeout(document);
         } else if (_gateTimer != null) {
           _gateTimer?.cancel();
           _gateTimer = null;

@@ -25,6 +25,9 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenSessionNote,
     this.onOpenStoryScript,
     this.onOpenSessionMemory,
+    this.onOpenVisualStudio,
+    this.autoGenerateImages = false,
+    this.onToggleAutoGenerateImages,
     this.onOpenBookmarks,
     this.onOpenCharacterOverrides,
     this.onOpenSampling,
@@ -74,6 +77,9 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenSessionNote;
   final VoidCallback? onOpenStoryScript;
   final VoidCallback? onOpenSessionMemory;
+  final VoidCallback? onOpenVisualStudio;
+  final bool autoGenerateImages;
+  final ValueChanged<bool>? onToggleAutoGenerateImages;
   final VoidCallback? onOpenBookmarks;
   final VoidCallback? onOpenCharacterOverrides;
   final VoidCallback? onOpenSampling;
@@ -362,6 +368,50 @@ class CurrentSessionDrawer extends StatelessWidget {
                           onTap: hasSession && canChangeModel
                               ? _afterClose(context, open)
                               : null,
+                        ),
+                      if (hasSession && onOpenVisualStudio != null)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-visual-studio'),
+                          icon: Icons.image_outlined,
+                          title: '角色形象',
+                          onTap: _afterClose(context, onOpenVisualStudio!),
+                        ),
+                      if (hasSession && onToggleAutoGenerateImages != null)
+                        ListTile(
+                          key: const Key('current-session-auto-image-toggle'),
+                          dense: true,
+                          contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                            14,
+                            2,
+                            10,
+                            2,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          leading: Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 19,
+                            color: context.nyx.muted,
+                          ),
+                          title: Text(
+                            '自动生成配图',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  color: context.nyx.text,
+                                ),
+                          ),
+                          trailing: Transform.scale(
+                            scale: 0.85,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Switch.adaptive(
+                              value: autoGenerateImages,
+                              onChanged: onToggleAutoGenerateImages,
+                            ),
+                          ),
+                          onTap: () =>
+                              onToggleAutoGenerateImages!(!autoGenerateImages),
                         ),
                       if (hasSession && onOpenSessionMemory != null)
                         _DrawerEntryTile(

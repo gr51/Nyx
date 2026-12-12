@@ -11,6 +11,9 @@ class ChatTranscript extends StatefulWidget {
     required this.emptyState,
     this.status,
     this.latestRequest = 0,
+    this.scrollToIndex,
+    this.scrollToRequest = 0,
+    this.highlightedIndex,
     this.onImmersiveChanged,
     this.onTapBackground,
     this.onRevealHeader,
@@ -23,6 +26,15 @@ class ChatTranscript extends StatefulWidget {
 
   /// Changes only for an accepted submission, not streaming or draft updates.
   final int latestRequest;
+
+  /// 当需要定位到某条消息时传入其下标，由本组件直接滚动过去而不卸载对话树。
+  final int? scrollToIndex;
+
+  /// 每次触发跳转递增，用于驱动重复定位。
+  final int scrollToRequest;
+
+  /// 当前高亮指示条所在消息下标。
+  final int? highlightedIndex;
 
   /// 上滑深读历史时通知外壳收敛顶栏，下滑或回到底部时立即恢复。
   final ValueChanged<bool>? onImmersiveChanged;
@@ -39,6 +51,7 @@ class ChatTranscript extends StatefulWidget {
 
 class _ChatTranscriptState extends State<ChatTranscript> {
   final _scroll = ScrollController();
+  final _targetItemKey = GlobalKey();
   bool _follow = true;
   bool _scheduled = false;
   bool _userDragging = false;
@@ -50,7 +63,12 @@ class _ChatTranscriptState extends State<ChatTranscript> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _scheduleFollow();
+    if (widget.scrollToIndex != null) {
+      _follow = false;
+      _scheduleScrollToTarget(widget.scrollToIndex!);
+    } else {
+      _scheduleFollow();
+    }
   }
 
   @override
@@ -61,7 +79,51 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       _follow = true;
       _setImmersive(false);
       _scheduleFollow();
+    } else if (widget.scrollToIndex != null &&
+        (widget.scrollToRequest != oldWidget.scrollToRequest ||
+            widget.scrollToIndex != oldWidget.scrollToIndex)) {
+      _userDragging = false;
+      _follow = false;
+      _setImmersive(false);
+      _scheduleScrollToTarget(widget.scrollToIndex!);
     }
+  }
+
+  void _scheduleScrollToTarget(int targetIndex) {
+    if (targetIndex < 0 || targetIndex >= widget.messages.length) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final ctx = _targetItemKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.2,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+        return;
+      }
+      final position = _scroll.position;
+      final ratio = widget.messages.length <= 1
+          ? 0.0
+          : (targetIndex / (widget.messages.length - 1)).clamp(0.0, 1.0);
+      final rough = position.maxScrollExtent * ratio;
+      _scroll.jumpTo(
+        rough.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final mountedCtx = _targetItemKey.currentContext;
+        if (mountedCtx != null) {
+          Scrollable.ensureVisible(
+            mountedCtx,
+            alignment: 0.2,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    });
   }
 
   void _setImmersive(bool value) {
@@ -174,7 +236,35 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                 padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 10),
                 sliver: SliverList.separated(
                   itemCount: widget.messages.length,
-                  itemBuilder: (context, index) => widget.messages[index],
+                  itemBuilder: (context, index) {
+                    final item = widget.messages[index];
+                    final isTarget = widget.scrollToIndex == index;
+                    final isHighlighted = widget.highlightedIndex == index;
+                    if (!isTarget && !isHighlighted) return item;
+                    return KeyedSubtree(
+                      key: isTarget ? _targetItemKey : null,
+                      child: isHighlighted
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: BorderDirectional(
+                                  start: BorderSide(
+                                    width: 3,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: 8,
+                                ),
+                                child: item,
+                              ),
+                            )
+                          : item,
+                    );
+                  },
                   separatorBuilder: (context, index) =>
                       SizedBox(height: context.nyx.messageSpacing),
                 ),

@@ -19,6 +19,8 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
+import 'package:nyx/features/image_generation/presentation/widgets/chat_message_generated_images.dart';
+import 'package:nyx/features/image_generation/presentation/widgets/image_generation_scope.dart';
 
 import '../../domain/models/chat_bookmark.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -225,8 +227,10 @@ class ChatDialogueMessage extends StatelessWidget {
   }
 
   Future<void> showContextSheet(BuildContext context) {
-    // 弹层位于独立路由，朗读入口须在打开前从消息所在位置取得。
+    // 弹层位于独立路由，朗读与生图入口须在打开前从消息所在位置取得。
     final speech = ChatSpeechScope.read(context);
+    final imageGen = ImageGenerationScope.maybeOf(context);
+    final msgKey = compatibilityMessageKey ?? sourceRecordId;
     final item = speech == null ? null : speechItem(speech.macros());
     final speaking = speech?.controller.speakingKey != null;
     return showModalBottomSheet<void>(
@@ -250,6 +254,15 @@ class ChatDialogueMessage extends StatelessWidget {
             ? _dismissThen(context, speech!.controller.stop)
             : null,
         onTranslate: _dismissThen(context, onTranslate),
+        onGenerateImage: imageGen == null || imageGen.sessionId == null
+            ? null
+            : _dismissThen(
+                context,
+                () => imageGen.onOpenStudio(
+                  messageKey: msgKey,
+                  sceneText: isHidden || isFolded ? null : visibleText,
+                ),
+              ),
         onEdit: onEdit == null
             ? null
             : () {
@@ -545,6 +558,10 @@ class ChatDialogueMessage extends StatelessWidget {
                         color: nyx.text,
                       ),
                     ),
+                  ),
+                if (!isHidden && !isFolded && !searching)
+                  ChatMessageGeneratedImages(
+                    messageKey: compatibilityMessageKey ?? sourceRecordId,
                   ),
                 if (showInlineCardSlot)
                   PluginSlotHost(

@@ -4,7 +4,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/memory/domain/models/memory_entry.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/models/model_usage_purpose.dart';
@@ -36,6 +39,7 @@ final class ChatCompactionScheduler extends ChangeNotifier {
     required this._connections,
     required this._generation,
     required this._resources,
+    this._memory,
     required this._tokenizerProvider,
     required this._defaultReplyTokens,
     required this._session,
@@ -48,6 +52,7 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   final ModelConnectionRepository _connections;
   final ChatGenerationRepository _generation;
   final ResourceCatalogRepository? _resources;
+  final MemoryRepository? _memory;
   final ChatWorldbookTokenizerProvider _tokenizerProvider;
   final int _defaultReplyTokens;
   final ChatSession? Function() _session;
@@ -59,10 +64,14 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   final _pendingSignals = <String, ChatCompactionSignal>{};
   final _attemptedAtTurnCount = <String, int>{};
   _CompactionRun? _run;
+  int _compactedSerial = 0;
   bool _polling = false;
   bool _disposed = false;
 
   bool get running => _run != null && _run!.sessionId == _session()?.id;
+
+  /// 每次压缩成功落盘后递增，供外部监听（如增量提炼会话角色形象）。
+  int get compactedSerial => _compactedSerial;
 
   /// 记录最近一次真实请求装配后的上下文占用，由主生成流程在装配完成后上报。
   void recordUsage({
@@ -250,7 +259,11 @@ final class ChatCompactionScheduler extends ChangeNotifier {
           lastTokenCount: lastTokenCount,
         );
         _pendingSignals.remove(session.id);
-        await _persist(session);
+        final saved = await _persist(session);
+        if (saved) {
+          await _archiveCompactionMemory(session.id, clipped);
+          _compactedSerial++;
+        }
       } finally {
         service.dispose();
       }
@@ -263,6 +276,27 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       if (identical(_run, run)) _run = null;
       _notify();
       schedule();
+    }
+  }
+
+  Future<void> _archiveCompactionMemory(
+    String sessionId,
+    String summaryText,
+  ) async {
+    final memory = _memory;
+    if (memory == null || summaryText.trim().isEmpty) return;
+    try {
+      final settings = await memory.loadSettings();
+      if (!settings.longTermEnabled) return;
+      final existing = await memory.loadEntries(sessionId);
+      final entry = MemoryEntry(
+        id: newOpaqueId(),
+        content: summaryText.trim(),
+        createdAt: DateTime.now(),
+      );
+      await memory.saveEntries(sessionId, [...existing, entry]);
+    } catch (_) {
+      // 长期记忆写入失败不影响压缩主流程。
     }
   }
 
