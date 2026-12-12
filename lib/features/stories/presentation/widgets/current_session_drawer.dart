@@ -438,13 +438,6 @@ class CurrentSessionDrawer extends StatelessWidget {
                                   trailingValue: storyScriptSummary,
                                   onTap: _afterClose(context, script),
                                 ),
-                              if (onOpenTables case final open?)
-                                _DrawerEntryTile(
-                                  tileKey: const Key('current-session-tables'),
-                                  icon: NyxIcons.tables,
-                                  title: '记忆表格',
-                                  onTap: _afterClose(context, open),
-                                ),
                               if (onOpenRules case final open?)
                                 _DrawerEntryTile(
                                   tileKey: const Key('current-session-rules'),

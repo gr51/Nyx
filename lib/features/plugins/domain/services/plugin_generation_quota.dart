@@ -5,9 +5,9 @@ import 'dart:collection';
 final class PluginGenerationQuotaPolicy {
   const PluginGenerationQuotaPolicy({
     this.window = const Duration(hours: 1),
-    this.maxRequests = 60,
+    this.maxRequests = 120,
     this.maxConcurrent = 1,
-    this.maxReportedTokens = 100000,
+    this.maxReportedTokens = 2000000,
   });
 
   final Duration window;
@@ -111,8 +111,6 @@ final class PluginGenerationQuota {
         ? PluginGenerationQuotaIssue.concurrent
         : state.requests.length >= policy.maxRequests
         ? PluginGenerationQuotaIssue.requestRate
-        : state.unknownTokenRequests > 0
-        ? PluginGenerationQuotaIssue.unknownTokens
         : state.reportedTokens >= policy.maxReportedTokens
         ? PluginGenerationQuotaIssue.reportedTokens
         : null;

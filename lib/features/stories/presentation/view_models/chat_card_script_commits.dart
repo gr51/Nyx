@@ -383,6 +383,7 @@ extension ChatCardScriptCommits on ChatViewModel {
     ChatResourceSelection? resources,
     ChatCharacterOverrides? characterOverrides,
     ChatSamplingOverrides? samplingOverrides,
+    bool allowAuxiliaryGeneration = false,
     void Function(int committedSessionRevision)? onCommitted,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
@@ -408,7 +409,7 @@ extension ChatCardScriptCommits on ChatViewModel {
         !_disposeStarted &&
         isSettingsCurrent(token) &&
         identical(currentSession, session) &&
-        !busy &&
+        (allowAuxiliaryGeneration ? _attempt == null : !busy) &&
         _memorySummary == null &&
         ownsRevision() &&
         isCurrent();

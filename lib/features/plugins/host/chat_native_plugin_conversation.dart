@@ -90,159 +90,177 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
   Future<Map<String, Object?>> _conversationSnapshot(
     NyxPluginAccess access,
   ) async {
-    _conversationRequire(access, 'chat.read');
-    _conversationRequire(access, 'variables.read');
-    final session = model.currentSession!;
-    final revision = session.revision;
-    final characterId = session.promptCharacter.id;
-    void check() {
+    for (var attempt = 0; attempt < 3; attempt++) {
       _conversationRequire(access, 'chat.read');
       _conversationRequire(access, 'variables.read');
-      if (!identical(model.currentSession, session) ||
-          session.revision != revision ||
-          session.promptCharacter.id != characterId) {
-        throw StateError('stale');
-      }
-    }
-
-    final isolatedOwner = conversationScopes;
-    Future<Map<String, NyxPluginConversationScopeSnapshot>> collect() async {
-      final shared = await model.capturePluginConversationScopes(
-        checkCurrent: check,
-      );
-      check();
-      final isolated = isolatedOwner == null
-          ? <String, NyxPluginConversationScopeSnapshot>{}
-          : await isolatedOwner.readConversationScopes(access);
-      check();
-      if (isolated.length > 64) throw StateError('limit');
-      for (final key in isolated.keys) {
-        if (!RegExp(
-          r'^(?:preset|(?:script|extension):[^\x00-\x1f\x7f]{1,128})$',
-        ).hasMatch(key)) {
-          throw StateError('invalid');
+      final session = model.currentSession!;
+      final revision = session.revision;
+      final characterId = session.promptCharacter.id;
+      void check() {
+        _conversationRequire(access, 'chat.read');
+        _conversationRequire(access, 'variables.read');
+        if (!identical(model.currentSession, session) ||
+            session.revision != revision ||
+            session.promptCharacter.id != characterId) {
+          throw StateError('stale');
         }
       }
-      return {...shared, ...isolated};
-    }
 
-    final first = await collect();
-    check();
-    final characterData = await _resourceService.readCurrentCharacter(access);
-    check();
-    final stream = session.messageStream;
-    final settings = session.worldbookSettings;
-    final effective = settings.effective;
-    final completedLink = stream.turnLinks
-        .where((link) => link.state.id == model.completedReplyTurnId)
-        .firstOrNull;
-    final generatingLink = stream.turnLinks
-        .where((link) => link.state.status == ChatTurnStatus.generating)
-        .lastOrNull;
-    return {
-      'revision': revision,
-      'messages': [
-        for (final record in stream.messages) _conversationMessage(record),
-      ],
-      'variables': {
-        'chat': stream.chatVariables,
-        for (final entry in first.entries) entry.key: entry.value.values,
-      },
-      'scopeRevisions': {
-        'chat': revision,
-        for (final entry in first.entries) entry.key: entry.value.revision,
-      },
-      'settings': {
-        'worldbook': {
-          'overrides': {
-            if (settings.scanDepth != null) 'scanDepth': settings.scanDepth,
-            if (settings.characterBudget != null)
-              'characterBudget': settings.characterBudget,
-            if (settings.includeNames != null)
-              'includeNames': settings.includeNames,
-            if (settings.contextPercentage != null)
-              'contextPercentage': settings.contextPercentage,
-            if (settings.budgetCap != null) 'budgetCap': settings.budgetCap,
-            if (settings.maxRecursionSteps != null)
-              'maxRecursionSteps': settings.maxRecursionSteps,
-            if (settings.insertionStrategy != null)
-              'insertionStrategy': settings.insertionStrategy,
-            if (settings.useGroupScoring != null)
-              'useGroupScoring': settings.useGroupScoring,
-            if (settings.overflowAlert != null)
-              'overflowAlert': settings.overflowAlert,
+      try {
+        final isolatedOwner = conversationScopes;
+        Future<Map<String, NyxPluginConversationScopeSnapshot>>
+        collect() async {
+          final shared = await model.capturePluginConversationScopes(
+            checkCurrent: check,
+          );
+          check();
+          final isolated = isolatedOwner == null
+              ? <String, NyxPluginConversationScopeSnapshot>{}
+              : await isolatedOwner.readConversationScopes(access);
+          check();
+          if (isolated.length > 64) throw StateError('limit');
+          for (final key in isolated.keys) {
+            if (!RegExp(
+              r'^(?:preset|(?:script|extension):[^\x00-\x1f\x7f]{1,128})$',
+            ).hasMatch(key)) {
+              throw StateError('invalid');
+            }
+          }
+          return {...shared, ...isolated};
+        }
+
+        final first = await collect();
+        check();
+        final characterData = await _resourceService.readCurrentCharacter(
+          access,
+        );
+        check();
+        final stream = session.messageStream;
+        final settings = session.worldbookSettings;
+        final effective = settings.effective;
+        final completedLink = stream.turnLinks
+            .where((link) => link.state.id == model.completedReplyTurnId)
+            .firstOrNull;
+        final generatingLink = stream.turnLinks
+            .where((link) => link.state.status == ChatTurnStatus.generating)
+            .lastOrNull;
+        return {
+          'revision': revision,
+          'messages': [
+            for (final record in stream.messages) _conversationMessage(record),
+          ],
+          'variables': {
+            'chat': stream.chatVariables,
+            for (final entry in first.entries) entry.key: entry.value.values,
           },
-          'effective': {
-            'scanDepth': effective.scanDepth,
-            'characterBudget': effective.budget,
-            'includeNames': effective.includeNames,
-            'minimumActivations': effective.minimumActivations,
-            'minimumDepthMax': effective.minimumDepthMax,
-            'recursive': effective.recursive,
-            'caseSensitive': effective.caseSensitive,
-            'matchWholeWords': effective.matchWholeWords,
-            'contextPercentage':
-                settings.contextPercentage ??
-                ChatWorldbookSettings.defaultContextPercentage,
-            'budgetCap':
-                settings.budgetCap ?? ChatWorldbookSettings.defaultBudgetCap,
-            'maxRecursionSteps':
-                settings.maxRecursionSteps ??
-                ChatWorldbookSettings.defaultMaxRecursionSteps,
-            'insertionStrategy':
-                settings.insertionStrategy ??
-                ChatWorldbookSettings.defaultInsertionStrategy,
-            'useGroupScoring': settings.useGroupScoring ?? false,
-            'overflowAlert': settings.overflowAlert ?? false,
+          'scopeRevisions': {
+            'chat': revision,
+            for (final entry in first.entries) entry.key: entry.value.revision,
           },
-        },
-      },
-      'context': {
-        'sessionId': session.id,
-        'chatId': session.id,
-        'characterId': characterId,
-        'sessionCharacterId': session.character.id,
-        'characterName': session.promptCharacter.name,
-        'userName': session.macros.userName,
-        'characterData': characterData,
-        'characterAvatar': session.promptCharacter.portraitPath == null
-            ? null
-            : 'character/portrait.png',
-        'personaId': session.persona?.id,
-        'personaName': session.persona?.name,
-        'personaAvatar': session.persona?.avatarId,
-        'composer': {
-          'text': model.draft,
-          'draftRevision': session.draftRevision,
-        },
-        'generation': {
-          'busy': model.busy,
-          'completedSerial': model.completedReplySerial,
-          'completedMessageId': completedLink?.assistantMessageId,
-          'generatingMessageId': generatingLink?.assistantMessageId,
-          'completedMessageIndex': completedLink == null
-              ? null
-              : stream.indexOfId(completedLink.assistantMessageId),
-          'generatingMessageIndex': generatingLink == null
-              ? null
-              : stream.indexOfId(generatingLink.assistantMessageId),
-        },
-        'chatHistory': [
-          for (final item in model.sessions.where(
-            (item) => item.character.id == session.character.id,
-          ))
-            {
-              'id': item.id,
-              'title': item.customTitle ?? item.id,
-              'characterId': item.character.id,
-              'characterName': item.character.name,
-              'createdAt': item.createdAt.toUtc().toIso8601String(),
-              'updatedAt': item.updatedAt.toUtc().toIso8601String(),
+          'settings': {
+            'worldbook': {
+              'overrides': {
+                if (settings.scanDepth != null) 'scanDepth': settings.scanDepth,
+                if (settings.characterBudget != null)
+                  'characterBudget': settings.characterBudget,
+                if (settings.includeNames != null)
+                  'includeNames': settings.includeNames,
+                if (settings.contextPercentage != null)
+                  'contextPercentage': settings.contextPercentage,
+                if (settings.budgetCap != null) 'budgetCap': settings.budgetCap,
+                if (settings.maxRecursionSteps != null)
+                  'maxRecursionSteps': settings.maxRecursionSteps,
+                if (settings.insertionStrategy != null)
+                  'insertionStrategy': settings.insertionStrategy,
+                if (settings.useGroupScoring != null)
+                  'useGroupScoring': settings.useGroupScoring,
+                if (settings.overflowAlert != null)
+                  'overflowAlert': settings.overflowAlert,
+              },
+              'effective': {
+                'scanDepth': effective.scanDepth,
+                'characterBudget': effective.budget,
+                'includeNames': effective.includeNames,
+                'minimumActivations': effective.minimumActivations,
+                'minimumDepthMax': effective.minimumDepthMax,
+                'recursive': effective.recursive,
+                'caseSensitive': effective.caseSensitive,
+                'matchWholeWords': effective.matchWholeWords,
+                'contextPercentage':
+                    settings.contextPercentage ??
+                    ChatWorldbookSettings.defaultContextPercentage,
+                'budgetCap':
+                    settings.budgetCap ??
+                    ChatWorldbookSettings.defaultBudgetCap,
+                'maxRecursionSteps':
+                    settings.maxRecursionSteps ??
+                    ChatWorldbookSettings.defaultMaxRecursionSteps,
+                'insertionStrategy':
+                    settings.insertionStrategy ??
+                    ChatWorldbookSettings.defaultInsertionStrategy,
+                'useGroupScoring': settings.useGroupScoring ?? false,
+                'overflowAlert': settings.overflowAlert ?? false,
+              },
             },
-        ],
-      },
-      'eventCursor': eventBus.latestCursor,
-    };
+          },
+          'context': {
+            'sessionId': session.id,
+            'chatId': session.id,
+            'characterId': characterId,
+            'sessionCharacterId': session.character.id,
+            'characterName': session.promptCharacter.name,
+            'userName': session.macros.userName,
+            'characterData': characterData,
+            'characterAvatar': session.promptCharacter.portraitPath == null
+                ? null
+                : 'character/portrait.png',
+            'personaId': session.persona?.id,
+            'personaName': session.persona?.name,
+            'personaAvatar': session.persona?.avatarId,
+            'composer': {
+              'text': model.draft,
+              'draftRevision': session.draftRevision,
+            },
+            'generation': {
+              'busy': model.busy,
+              'completedSerial': model.completedReplySerial,
+              'completedMessageId': completedLink?.assistantMessageId,
+              'generatingMessageId': generatingLink?.assistantMessageId,
+              'completedMessageIndex': completedLink == null
+                  ? null
+                  : stream.indexOfId(completedLink.assistantMessageId),
+              'generatingMessageIndex': generatingLink == null
+                  ? null
+                  : stream.indexOfId(generatingLink.assistantMessageId),
+            },
+            'chatHistory': [
+              for (final item in model.sessions.where(
+                (item) => item.character.id == session.character.id,
+              ))
+                {
+                  'id': item.id,
+                  'title': item.customTitle ?? item.id,
+                  'characterId': item.character.id,
+                  'characterName': item.character.name,
+                  'createdAt': item.createdAt.toUtc().toIso8601String(),
+                  'updatedAt': item.updatedAt.toUtc().toIso8601String(),
+                },
+            ],
+          },
+          'eventCursor': eventBus.latestCursor,
+        };
+      } on StateError catch (error) {
+        final sameSession =
+            identical(model.currentSession, session) &&
+            session.promptCharacter.id == characterId &&
+            session.revision != revision;
+        if (error.message == 'stale' && sameSession && attempt < 2) {
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw StateError('stale');
   }
 
   Future<Map<String, Object?>> commitPluginConversation(

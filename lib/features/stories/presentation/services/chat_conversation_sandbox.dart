@@ -117,7 +117,7 @@ final class _ChatConversationSandboxState
 
   void _armGateTimeout() {
     if (_gateTimedOut || _gateTimer != null) return;
-    _gateTimer = Timer(const Duration(seconds: 6), () {
+    _gateTimer = Timer(const Duration(seconds: 3), () {
       _gateTimer = null;
       if (mounted && !_gateTimedOut) {
         setState(() {
@@ -418,8 +418,11 @@ final class _ChatConversationSandboxState
               'bg=${widget.document.backgroundScripts.length}');
         }
         final inlineAction = canMountInline ? null : action;
+        final hasInlineFrames =
+            document != null && document.projection.frames.isNotEmpty;
         final needsInlineGate =
             !_initialGatePassed &&
+            hasInlineFrames &&
             inline &&
             authorized &&
             !_gateTimedOut &&

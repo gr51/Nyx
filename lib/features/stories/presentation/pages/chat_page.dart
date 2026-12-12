@@ -37,6 +37,7 @@ import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 import '../services/chat_card_session_adapter.dart';
+import '../services/chat_sandbox_document_source.dart';
 import '../services/chat_page_actions.dart';
 import '../services/chat_sdk_card_surface_runtime.dart';
 import '../services/chat_session_contribution.dart';
@@ -963,9 +964,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final hasGrants =
         session != null &&
         session.pluginGrants.any((grant) => !grant.isNativeCardGrant);
-    final expectsCardRuntime =
-        hasGrants ||
-        (session != null && session.character.runtimeProtocolId.isNotEmpty);
+    final hasProjectedCard =
+        session != null &&
+        projectChatSandboxDocuments(session, display: _display).messageKey !=
+            null;
+    final expectsCardRuntime = hasGrants && hasProjectedCard;
     final controller = _pluginExecutionController;
     Widget buildPool({required bool pluginLoading}) {
       return ChatCompatibilitySurfacePool(
@@ -1004,12 +1007,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     Widget buildGated(BuildContext context) {
       final awaiting =
           !_pluginGateTimedOut &&
-          (controller == null ||
-              controller.awaitingStartup ||
-              controller.entries.isEmpty ||
-              session.character.runtimeProtocolId.isNotEmpty);
+          (controller == null || controller.awaitingStartup);
       if (awaiting) {
-        _pluginGateTimer ??= Timer(const Duration(seconds: 6), () {
+        _pluginGateTimer ??= Timer(const Duration(seconds: 4), () {
           _pluginGateTimer = null;
           if (mounted && !_pluginGateTimedOut) {
             setState(() => _pluginGateTimedOut = true);

@@ -227,6 +227,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         assets: widget.conversationAssets ?? SandboxAssets(),
         externalResourcesEnabled: document.externalResourcesEnabled,
         isCurrent: current,
+        onOverscroll: _forwardOverscroll,
         buildBridgeScript: () => _bridge(document.bridgeScript),
         initialDataJson: document.initialDataJson,
         enabledScriptMethods: const {'sandbox.message'},
@@ -420,6 +421,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       projection: projection,
       assets: widget.conversationAssets ?? SandboxAssets(),
       isCurrent: current,
+      onOverscroll: _forwardOverscroll,
       onAction: (action) {
         final original = _originalStaticFrame(action.frame);
         if (!current() || original == null) return;
@@ -450,6 +452,30 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     surface.diagnosticRevision.addListener(_changed);
   }
 
+  /// 卡内滚动到达顶部/底部后继续滑动时，把越界增量交给外层可滚动列表。
+  void _forwardOverscroll(double deltaY) {
+    if (!mounted) return;
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null) return;
+    final position = scrollable.position;
+    if (!position.hasPixels || !position.hasContentDimensions) return;
+    final target = (position.pixels + deltaY).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if ((target - position.pixels).abs() < 0.5) return;
+    // 用 user drag 语义推动位置，确保外层 ChatTranscript 把它识别为用户主动向上拖离底部。
+    final drag = position.drag(DragStartDetails(), () {});
+    drag.update(
+      DragUpdateDetails(
+        globalPosition: Offset.zero,
+        delta: Offset(0, -deltaY),
+        primaryDelta: -deltaY,
+      ),
+    );
+    drag.end(DragEndDetails());
+  }
+
   void _setFailed(bool failed) {
     if (_failed == failed) return;
     _failed = failed;
@@ -473,7 +499,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     }
     if (_ready) return;
     if (settle) {
-      _readySettleTimer = Timer(const Duration(milliseconds: 520), () {
+      _readySettleTimer = Timer(const Duration(milliseconds: 250), () {
         _readySettleTimer = null;
         if (!mounted || _ready || _failed) return;
         _ready = true;

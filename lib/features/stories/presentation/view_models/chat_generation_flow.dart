@@ -691,7 +691,15 @@ final class _ChatGenerationFlow {
         ].join('\n'),
       ),
     ];
-    final opening = _stripImpersonationNoise(session.openingText);
+    final persona =
+        session.persona ?? model.personaLibrary.resolve(session.personaId);
+    final personaName = persona?.name.trim() ?? '';
+    final userName = personaName.isNotEmpty ? personaName : '旅人';
+    final charName = session.displayCharacterName;
+    String clean(String raw) => _stripImpersonationNoise(raw)
+        .replaceAll('{{user}}', userName)
+        .replaceAll('{{char}}', charName);
+    final opening = clean(session.openingText);
     if (session.openingVisibility == ChatMessageVisibility.visible &&
         opening.isNotEmpty) {
       messages.add(ChatMessage(role: ChatMessageRole.assistant, content: opening));
@@ -706,13 +714,13 @@ final class _ChatGenerationFlow {
         : 0;
     for (final turn in visibleTurns.sublist(start)) {
       if (turn.userVisibility == ChatMessageVisibility.visible) {
-        final userText = _stripImpersonationNoise(turn.userText);
+        final userText = clean(turn.userText);
         if (userText.isNotEmpty) {
           messages.add(ChatMessage(role: ChatMessageRole.user, content: userText));
         }
       }
       if (turn.assistantVisibility == ChatMessageVisibility.visible) {
-        final assistantText = _stripImpersonationNoise(turn.assistantText);
+        final assistantText = clean(turn.assistantText);
         if (assistantText.isNotEmpty) {
           messages.add(
             ChatMessage(role: ChatMessageRole.assistant, content: assistantText),
@@ -721,9 +729,10 @@ final class _ChatGenerationFlow {
       }
     }
     messages.add(
-      const ChatMessage(
+      ChatMessage(
         role: ChatMessageRole.user,
-        content: '请根据以上剧情，以用户第一人称写出下一句回复或动作（仅输出纯文本对白/动作）。',
+        content:
+            '请根据以上剧情，以「$userName」的身份写出下一句回复或动作（人称与当前剧情保持一致，仅输出纯文本对白/动作，不要自称 User）。',
       ),
     );
     return messages;

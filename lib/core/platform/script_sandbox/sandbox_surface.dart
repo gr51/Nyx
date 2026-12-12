@@ -136,6 +136,7 @@ class SandboxSurface {
     this.onBackgroundScriptRequest,
     this.onSystemUiChanged,
     this.onReloadRequested,
+    this.onOverscroll,
     this.externalResourcesEnabled = true,
     List<String> backgroundScripts = const [],
     this.backgroundScriptSet,
@@ -184,6 +185,9 @@ class SandboxSurface {
   /// 系统选择器或确认窗口暂时接管焦点，调用方保留原文档等待结果。
   final ValueChanged<bool>? onSystemUiChanged;
   final VoidCallback? onReloadRequested;
+
+  /// 卡内滚动容器到达顶部或底部继续拖动时，把越界增量交还给外层滚动列表。
+  final ValueChanged<double>? onOverscroll;
   final bool externalResourcesEnabled;
   final List<String> backgroundScripts;
 
@@ -678,7 +682,12 @@ class SandboxSurface {
       return null;
     }
     if (kind == WebHostEventKind.state) {
-      if (value['state'] == 'reload_requested' && _ready) {
+      if (value['state'] == 'overscroll') {
+        final raw = value['deltaY'];
+        if (raw is num && raw.isFinite && raw.abs() >= 0.5 && raw.abs() <= 4096) {
+          onOverscroll?.call(raw.toDouble());
+        }
+      } else if (value['state'] == 'reload_requested' && _ready) {
         onReloadRequested?.call();
       } else if (value['state'] == 'ready' &&
           _state.value == SandboxSurfaceState.loading) {

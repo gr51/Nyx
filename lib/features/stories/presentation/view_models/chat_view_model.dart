@@ -750,6 +750,16 @@ final class ChatViewModel extends ChangeNotifier
   /// 无群聊时以当前会话角色为首位建立成员快照，不重建已有消息流。
   bool get canChangeResources => canChangeModel;
 
+  /// 卡片/插件脚本写会话级资源时，主对话生成仍需互斥，但允许在辅助生成期间提交。
+  bool get canCommitCardResources =>
+      captureSettings() != null &&
+      _attempt == null &&
+      !_editingMessage &&
+      !_savingSessionSettings &&
+      !_persistence.isDeleting(sessionId!) &&
+      !_acceptanceSaves.containsKey(sessionId) &&
+      !_pluginGrantSaves.containsKey(sessionId);
+
   bool canManageSession(String id) =>
       !_disposed &&
       !_writesFrozen &&
@@ -1331,7 +1341,6 @@ final class ChatViewModel extends ChangeNotifier
     bool authorityCurrent() =>
         authorization.isCurrent &&
         identical(currentSession, session) &&
-        (grant == null || session.revision == expectedRevision) &&
         (grant == null
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
@@ -2332,11 +2341,18 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   String _impersonationPrompt(ChatSession session) {
-    final persona = session.persona;
-    final description = persona?.description.trim() ?? '';
-    final name = persona?.name.trim() ?? 'the user';
+    final persona =
+        session.persona ?? _personas.library.resolve(session.personaId);
+    final rawName = persona?.name.trim() ?? '';
+    final name = rawName.isNotEmpty ? rawName : 'the user';
+    final rawDescription = persona?.description.trim() ?? '';
+    final description = rawDescription.isEmpty
+        ? ''
+        : rawDescription
+              .replaceAll('{{user}}', name)
+              .replaceAll('{{char}}', session.displayCharacterName);
     return [
-      'Write the next in-character response as the user, in first person as $name.',
+      'Write the next in-character response as the user ($name), matching the narrative perspective of the conversation.',
       if (description.isNotEmpty) 'User persona: $description',
       'Return only the user\'s dialogue or action; do not speak as the character.',
     ].join('\n');

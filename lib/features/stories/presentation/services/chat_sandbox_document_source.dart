@@ -42,9 +42,8 @@ bool chatMessageHasConversationSurfaceTriggers(
 }
 
 /// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
-/// 仅当整个会话没有任何可见的内嵌 HTML 文档且 [includeBackgroundDock] 为真时，
-/// 才将后台脚本停靠区挂到最新可见消息楼层；已有内嵌 HTML 文档时保持挂载在该文档楼层，
-/// 避免新回复不含 HTML 时把旧楼层卡片视图挤掉并退回源码。
+/// 当 [includeBackgroundDock] 为真且最新可见消息本身不含内嵌 HTML 文档时，
+/// 仍将后台脚本停靠区挂到该最新消息楼层，避免悬浮控件留在已滚出视口的旧楼层或离屏隐藏。
 ChatSandboxDocumentProjection projectChatSandboxDocuments(
   ChatSession session, {
   ChatDisplayText? display,
@@ -87,6 +86,14 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
         projection: projection.projection,
       );
     }
+    if (includeBackgroundDock && latestDockMessageId != null) {
+      return (
+        messageKey: latestDockKey,
+        messageId: latestDockMessageId,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
+        projection: SandboxProjection(messages: const [], renderDepth: 1),
+      );
+    }
   }
 
   if (session.openingVisibility == ChatMessageVisibility.visible) {
@@ -105,21 +112,15 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
         projection: projection.projection,
       );
     }
-    if (latestDockKey == null) {
-      latestDockKey = key;
-      latestDockMessageId = session.messageStream.openingMessageId;
+    final openingId = session.messageStream.openingMessageId;
+    if (includeBackgroundDock && openingId != null) {
+      return (
+        messageKey: key,
+        messageId: openingId,
+        conversationSurfaceTriggered: conversationSurfaceTriggered,
+        projection: SandboxProjection(messages: const [], renderDepth: 1),
+      );
     }
-  }
-
-  if (includeBackgroundDock &&
-      latestDockKey != null &&
-      latestDockMessageId != null) {
-    return (
-      messageKey: latestDockKey,
-      messageId: latestDockMessageId,
-      conversationSurfaceTriggered: conversationSurfaceTriggered,
-      projection: SandboxProjection(messages: const [], renderDepth: 1),
-    );
   }
 
   return (

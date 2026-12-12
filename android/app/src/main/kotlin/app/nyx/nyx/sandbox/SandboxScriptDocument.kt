@@ -728,6 +728,51 @@ internal fun compatibilityScriptPrelude(
       layoutObserver.observe(document.body, {subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'width', 'height']});
     }
+    (() => {
+      let lastY = null, scroller = null, acc = 0, lastSent = 0;
+      const findScroller = target => {
+        let node = target instanceof Element ? target : target?.parentElement;
+        while (node && node !== document.documentElement) {
+          const style = getComputedStyle(node);
+          if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 2) return node;
+          node = node.parentElement;
+        }
+        const root = document.scrollingElement || document.documentElement;
+        return root && root.scrollHeight > root.clientHeight + 2 ? root : null;
+      };
+      const flush = (force) => {
+        if (!acc || closed) return;
+        const t = performance.now();
+        if (!force && t - lastSent < 16) return;
+        const delta = Math.round(acc * 10) / 10;
+        acc = 0; lastSent = t;
+        if (Math.abs(delta) >= 0.5) emit({kind: 'overscroll', deltaY: delta});
+      };
+      document.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) { lastY = null; scroller = null; acc = 0; return; }
+        lastY = e.touches[0].clientY;
+        scroller = findScroller(e.target);
+        acc = 0;
+      }, {passive: true, capture: true});
+      document.addEventListener('touchmove', e => {
+        if (e.touches.length !== 1 || lastY === null || closed) return;
+        const y = e.touches[0].clientY;
+        const dy = lastY - y;
+        lastY = y;
+        if (Math.abs(dy) < 0.5) return;
+        const s = scroller;
+        const canScroll = s && (dy > 0
+          ? s.scrollTop + s.clientHeight < s.scrollHeight - 2
+          : s.scrollTop > 2);
+        if (canScroll) { acc = 0; return; }
+        if ((acc > 0 && dy < 0) || (acc < 0 && dy > 0)) acc = 0;
+        acc += dy;
+        flush(false);
+      }, {passive: true, capture: true});
+      const reset = () => { flush(true); lastY = null; scroller = null; acc = 0; };
+      document.addEventListener('touchend', reset, {passive: true, capture: true});
+      document.addEventListener('touchcancel', reset, {passive: true, capture: true});
+    })();
     if (document.addEventListener) {
       document.addEventListener('toggle', schedule, true);
       document.addEventListener('load', schedule, true);

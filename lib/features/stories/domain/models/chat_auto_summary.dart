@@ -1,10 +1,13 @@
 // 描述会话作用域的自动摘要间隔、计数起点与上次自动摘要时的消息条数。
 final class ChatAutoSummary {
   const ChatAutoSummary({
-    this.interval = 0,
+    this.interval = defaultInterval,
     this.baseCount,
     this.lastSummaryCount,
   });
+
+  /// 默认每 20 条新消息自动生成一次摘要记忆。
+  static const defaultInterval = 20;
 
   /// 可选的间隔；0 表示关闭。
   static const intervals = <int>[0, 10, 20, 50];
@@ -21,7 +24,9 @@ final class ChatAutoSummary {
 
   bool get enabled => interval > 0;
   bool get isDefault =>
-      interval == 0 && baseCount == null && lastSummaryCount == null;
+      interval == defaultInterval &&
+      baseCount == null &&
+      lastSummaryCount == null;
 
   bool get isValid =>
       intervals.contains(interval) &&

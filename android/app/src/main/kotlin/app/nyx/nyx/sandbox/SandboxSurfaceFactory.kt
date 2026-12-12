@@ -603,7 +603,7 @@ private class SandboxPlatformView(
         ) { hostCurrent() && !projectionUpdating }
         val bridgeResult = NyxWebMessageBridge.install(
             view, "NyxSandboxMessages", current.sessionId, current.epoch, current.generation,
-            setOf(current.origin), setOf("host.ready", "script.request", "script.cancel"),
+            setOf(current.origin), setOf("host.ready", "host.overscroll", "script.request", "script.cancel"),
             maxPerSecond = 1024,
             isSessionCurrent = { id, epoch, generation -> hostCurrent() &&
                 current.sessionId == id && current.epoch == epoch && current.generation == generation },
@@ -616,6 +616,14 @@ private class SandboxPlatformView(
                     } else {
                         if (canRun(current)) completeReady(current, view) else pendingHostReady = true
                         reply.success("{}")
+                    }
+                } else if (request.method == "host.overscroll") {
+                    val deltaY = (request.params.opt("deltaY") as? Number)?.toDouble()
+                    if (deltaY != null && deltaY.isFinite() && kotlin.math.abs(deltaY) in 0.5..4096.0) {
+                        pigeonHost.publish("state", current.scope + mapOf("state" to "overscroll", "deltaY" to deltaY))
+                        reply.success("{}")
+                    } else {
+                        reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
                     }
                 } else if (request.method == "script.request" || request.method == "script.cancel") {
                     if (scriptRelay?.acceptBridge(request, reply) != true)

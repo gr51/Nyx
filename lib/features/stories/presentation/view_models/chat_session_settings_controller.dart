@@ -171,7 +171,7 @@ final class _ChatSessionSettingsController {
     final session = model.currentSession;
     if (session == null ||
         !model.isSettingsCurrent(token) ||
-        !model.canChangeResources ||
+        !model.canCommitCardResources ||
         !isCurrent() ||
         session.revision != expectedRevision) {
       throw StateError('stale');
@@ -187,6 +187,7 @@ final class _ChatSessionSettingsController {
       expectedRevision: expectedRevision,
       isCurrent: isCurrent,
       resources: value,
+      allowAuxiliaryGeneration: true,
       onCommitted: onCommitted,
     );
   }

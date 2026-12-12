@@ -701,7 +701,6 @@ final class ChatPluginResourceService
     void Function(int committedSessionRevision)? onCommitted,
   }) async {
     checkCurrent(access);
-    final expectedSessionRevision = model.currentSession!.revision;
     final opened = await _opened(
       access,
       kind,
@@ -710,6 +709,8 @@ final class ChatPluginResourceService
       expectedRevision,
       expectedCatalogRevision,
     );
+    checkCurrent(access);
+    final expectedSessionRevision = model.currentSession!.revision;
     final candidate = NyxPluginResourceMapper.patch(
       kind,
       opened.resource,
@@ -755,7 +756,6 @@ final class ChatPluginResourceService
     required int expectedCatalogRevision,
   }) async {
     checkCurrent(access);
-    final expectedSessionRevision = model.currentSession!.revision;
     final opened = await _opened(
       access,
       kind,
@@ -764,6 +764,8 @@ final class ChatPluginResourceService
       expectedRevision,
       expectedCatalogRevision,
     );
+    checkCurrent(access);
+    final expectedSessionRevision = model.currentSession!.revision;
     if (scope == NyxResourceScope.global) {
       await _repository.deleteGuarded(
         opened.resource,

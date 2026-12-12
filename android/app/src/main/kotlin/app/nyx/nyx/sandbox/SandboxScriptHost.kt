@@ -115,6 +115,15 @@ internal val compatibilityScriptHost = """
       if (scriptState) scriptPost(slot, {kind: 'state', state: scriptState});
       return;
     }
+    if (data.kind === 'overscroll') {
+      const deltaY = Number(data.deltaY);
+      if (Number.isFinite(deltaY) && Math.abs(deltaY) >= 0.5 && Math.abs(deltaY) <= 4096) {
+        if (typeof nativeSend === 'function') {
+          try { nativeSend('host.overscroll', {deltaY}, 'os-' + (++scriptSequence)); } catch (_) {}
+        }
+      }
+      return;
+    }
     if (data.kind === 'diagnostic') {
       if (data.code === 'layout_overflow') issue(slot, 'layout_overflow');
       else if (data.code === 'layout_fit') { if (slot.issues.delete('layout_overflow')) dirty = true; }

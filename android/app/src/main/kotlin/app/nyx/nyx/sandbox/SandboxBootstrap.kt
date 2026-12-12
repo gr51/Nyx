@@ -76,7 +76,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const nativeSend = (method, params, requestId, onReply) => {
     if ((stopped && method !== 'script.cancel') || !nativeBridge ||
         typeof nativeBridge.postMessage !== 'function' ||
-        !['host.ready', 'script.request', 'script.cancel'].includes(method) ||
+        !['host.ready', 'host.overscroll', 'script.request', 'script.cancel'].includes(method) ||
         typeof requestId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,95}$/.test(requestId) ||
         !params || typeof params !== 'object' || Array.isArray(params) ||
         nativeReplies.has(requestId)) return false;
@@ -415,6 +415,54 @@ ${compatibilityScriptHost}
       childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden']
     });
   }
+  (() => {
+    let lastY = null, scroller = null, acc = 0, lastSent = 0, seq = 0;
+    const findScroller = target => {
+      let node = target instanceof Element ? target : target?.parentElement;
+      while (node && node !== document.documentElement) {
+        if (node === shellRoot) return null;
+        const style = window.getComputedStyle(node);
+        if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 2) return node;
+        node = node.parentElement;
+      }
+      const root = document.scrollingElement || document.documentElement;
+      return root && root.scrollHeight > root.clientHeight + 2 ? root : null;
+    };
+    const flush = (force) => {
+      if (!acc || stopped) return;
+      const t = performance.now();
+      if (!force && t - lastSent < 16) return;
+      const delta = Math.round(acc * 10) / 10;
+      acc = 0; lastSent = t;
+      if (Math.abs(delta) >= 0.5) {
+        try { nativeSend('host.overscroll', {deltaY: delta}, 'hos-' + (++seq)); } catch (_) {}
+      }
+    };
+    document.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) { lastY = null; scroller = null; acc = 0; return; }
+      lastY = e.touches[0].clientY;
+      scroller = findScroller(e.target);
+      acc = 0;
+    }, {passive: true, capture: true});
+    document.addEventListener('touchmove', e => {
+      if (e.touches.length !== 1 || lastY === null || stopped) return;
+      const y = e.touches[0].clientY;
+      const dy = lastY - y;
+      lastY = y;
+      if (Math.abs(dy) < 0.5) return;
+      const s = scroller;
+      const canScroll = s && (dy > 0
+        ? s.scrollTop + s.clientHeight < s.scrollHeight - 2
+        : s.scrollTop > 2);
+      if (canScroll) { acc = 0; return; }
+      if ((acc > 0 && dy < 0) || (acc < 0 && dy > 0)) acc = 0;
+      acc += dy;
+      flush(false);
+    }, {passive: true, capture: true});
+    const reset = () => { flush(true); lastY = null; scroller = null; acc = 0; };
+    document.addEventListener('touchend', reset, {passive: true, capture: true});
+    document.addEventListener('touchcancel', reset, {passive: true, capture: true});
+  })();
   const measure = slot => {
     if (!slot.loaded || !slot.frame) return null;
     if (scriptsEnabled) {

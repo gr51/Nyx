@@ -1,6 +1,7 @@
 // 把人设库作为单个本地文档读写，以修订号拒绝过期界面覆盖较新的修改。
 import 'package:nyx/core/storage/atomic_document_file.dart';
 
+import '../../domain/models/persona.dart';
 import '../../domain/models/persona_library.dart';
 import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_repository.dart';
@@ -15,13 +16,31 @@ final class LocalPersonaRepository implements PersonaRepository {
   });
 
   static const fileName = 'nyx-personas.json';
+
+  /// 首次使用时的通用默认 RP 人设：第三人称客观描述、克制留白、不替用户预演台词与行动。
+  static const defaultPersonaId = 'persona-default-traveler';
+  static const defaultPersona = Persona(
+    id: defaultPersonaId,
+    name: '旅人',
+    description:
+        '{{user}} 是一名性格沉稳、观察细致、待人有分寸的普通人。'
+        '外表与装束随当下世界观自然融入，言行由 {{user}} 自行决定；'
+        '不要替 {{user}} 代写对白、心理活动或擅自决定其行动。',
+    placement: PersonaPlacement.inPrompt,
+  );
+
+  static PersonaLibrary _initialLibrary() => PersonaLibrary(
+    personas: const [defaultPersona],
+    defaultPersonaId: defaultPersonaId,
+  );
+
   final AtomicDocumentFile file;
 
   @override
   Future<PersonaLibrary> load() => _guard(PersonaIssue.load, () async {
     final bytes = await file.read();
     return bytes == null
-        ? PersonaLibrary()
+        ? _initialLibrary()
         : PersonaLibraryMapper.decode(bytes);
   });
 
@@ -38,7 +57,7 @@ final class LocalPersonaRepository implements PersonaRepository {
         PersonaLibraryMapper.validate(library);
         final before = await file.read();
         final current = before == null
-            ? PersonaLibrary()
+            ? _initialLibrary()
             : PersonaLibraryMapper.decode(before);
         if (current.revision != library.revision) {
           throw const PersonaException(PersonaIssue.conflict);
