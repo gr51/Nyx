@@ -117,8 +117,12 @@ python tool/pack_bundled_plugins.py
 
 ---
 
-## 开源协议与友链
+## 致谢
 
-- **许可协议**：[GNU Affero General Public License v3.0 (AGPLv3)](LICENSE)（内嵌的 QuickJS-NG、Vue、jQuery、Lodash、Zod、YAML、Tiktoken 等第三方组件保留各自原始 MIT / ISC 许可）。
-- **参考项目**：[SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
-- **友情链接**：[LINUX DO](https://linux.do/)
+- 感谢以下参考项目带来的设计启发：[SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
+- 友情链接：[LINUX DO](https://linux.do/) —— 学 AI，上 L 站
+
+## 开源协议
+
+- 本项目基于 [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE) 开源。
+- 项目内嵌的第三方组件（QuickJS-NG、Vue、jQuery、Lodash、Zod、YAML、Tiktoken 等）均保留其各自原始许可证（MIT / ISC）。

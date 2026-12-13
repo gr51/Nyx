@@ -117,8 +117,12 @@ python tool/pack_bundled_plugins.py
 
 ---
 
-## License & Links
+## Acknowledgements
 
-- **License**: [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE) (bundled third-party components such as QuickJS-NG, Vue, jQuery, Lodash, Zod, YAML, and Tiktoken retain their respective MIT / ISC licenses).
-- **References**: [SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
-- **Friend Link**: [LINUX DO](https://linux.do/)
+- Thanks to the following reference projects for design inspiration: [SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
+- Friend link: [LINUX DO](https://linux.do/) — Learn AI, hang out on L Station
+
+## License
+
+- Licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE).
+- Bundled third-party components (QuickJS-NG, Vue, jQuery, Lodash, Zod, YAML, Tiktoken, etc.) retain their respective original licenses (MIT / ISC).
