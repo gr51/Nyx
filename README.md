@@ -120,7 +120,6 @@ python tool/pack_bundled_plugins.py
 ## 致谢
 
 - 感谢以下参考项目带来的设计启发：[SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
-- 友情链接：[LINUX DO](https://linux.do/) —— 学 AI，上 L 站
 
 ## 开源协议
 

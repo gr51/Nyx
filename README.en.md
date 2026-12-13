@@ -120,7 +120,6 @@ python tool/pack_bundled_plugins.py
 ## Acknowledgements
 
 - Thanks to the following reference projects for design inspiration: [SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
-- Friend link: [LINUX DO](https://linux.do/) — Learn AI, hang out on L Station
 
 ## License
 
