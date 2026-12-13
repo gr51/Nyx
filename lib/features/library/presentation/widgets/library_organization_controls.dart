@@ -50,6 +50,7 @@ class LibraryOrganizationControls extends StatelessWidget {
         label: _sourceLabel(s, viewModel.source),
         selected: viewModel.source?.name ?? '',
         active: viewModel.source != null,
+        leadingIcon: Icons.layers_outlined,
         options: [
           NyxSelectOption(value: '', label: s.text('全部来源', 'All Sources')),
           for (final source in sources)
@@ -64,7 +65,7 @@ class LibraryOrganizationControls extends StatelessWidget {
       ),
       NyxSelectPill<LibrarySort>(
         title: s.text('角色排序', 'Sort Characters'),
-        label: _sortLabel(s, viewModel.sort),
+        label: _sortPillLabel(s, viewModel.sort),
         selected: viewModel.sort,
         active: viewModel.sort != LibrarySort.libraryOrder,
         leadingIcon: NyxIcons.sort,
@@ -81,7 +82,7 @@ class LibraryOrganizationControls extends StatelessWidget {
             primary: false,
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              spacing: 8,
+              spacing: 6,
               children: items,
             ),
           )
@@ -100,6 +101,12 @@ class LibraryOrganizationControls extends StatelessWidget {
         TestCharacterSource.imported => s.text('已导入', 'Imported'),
         TestCharacterSource.test => s.text('测试', 'Test'),
       };
+
+  String _sortPillLabel(NyxStrings s, LibrarySort sort) => switch (sort) {
+    LibrarySort.libraryOrder => s.text('排序', 'Sort'),
+    LibrarySort.name => s.text('名称', 'Name'),
+    LibrarySort.favoritesFirst => s.text('收藏', 'Favorites'),
+  };
 
   String _sortLabel(NyxStrings s, LibrarySort sort) => switch (sort) {
     LibrarySort.libraryOrder => s.text('默认顺序', 'Default Order'),

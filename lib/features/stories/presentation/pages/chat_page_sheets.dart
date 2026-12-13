@@ -217,8 +217,22 @@ extension _ChatPageSheets on _ChatPageState {
     }
   }
 
+  bool _hasProjectedCardSurface(ChatSession? session) {
+    if (session == null) return false;
+    if (!hasActiveCardSurfaceRuntime(session, _nativePluginHost)) return false;
+    final character = session.character;
+    // 显式声明自定义协议或依赖插件的原生卡片由卡片表面接管；
+    // 普通酒馆卡仅在当前会话实际投影出 HTML/脚本交互卡片时才禁用视觉小说模式。
+    if (character.declaredRuntimeProtocol != null ||
+        character.tags.any((tag) => tag.startsWith('requires:'))) {
+      return true;
+    }
+    return projectChatSandboxDocuments(session, display: _display).messageKey !=
+        null;
+  }
+
   String? _galgameDisabledReason(ChatSession? session) =>
-      hasActiveCardSurfaceRuntime(session, _nativePluginHost)
+      _hasProjectedCardSurface(session)
       ? chatCardSurfaceGalgameDisabledReason
       : null;
 
@@ -226,7 +240,7 @@ extension _ChatPageSheets on _ChatPageState {
     ChatSession? session,
     NyxAppearance defaults,
   ) {
-    if (!hasActiveCardSurfaceRuntime(session, _nativePluginHost)) return null;
+    if (!_hasProjectedCardSurface(session)) return null;
     final resolved = ChatAppearanceAdapter.resolve(
       session?.appearanceOverrides,
       defaults,

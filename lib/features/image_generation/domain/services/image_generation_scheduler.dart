@@ -726,9 +726,8 @@ final class ImageGenerationScheduler extends ChangeNotifier {
         task.sessionId,
         (s) => s.copyWith(
           gallery: [record, ...s.gallery].take(80).toList(),
-          // 视觉小说/剧情生图完成后自动更新舞台：定妆照作为立绘，场景图作为舞台背景。
-          stageBackgroundPath: task.isPortraitSheet ? null : imagePath,
-          stageSpritePath: task.isPortraitSheet ? imagePath : null,
+          // 剧情图生成完成后默认展示在视觉小说上方主画面；舞台背景保持系统默认色，仅在用户手动设置时变更。
+          stageSpritePath: imagePath,
         ),
       );
       if (task.bindToMemberId case final memberId?) {

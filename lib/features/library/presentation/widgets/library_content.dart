@@ -70,7 +70,7 @@ class _LibraryContentState extends State<LibraryContent> {
                 const SizedBox(height: 12),
                 LibraryOrganizationControls(
                   viewModel: viewModel,
-                  scrollable: false,
+                  scrollable: true,
                   leading: LibraryFilterTabs(
                     selected: viewModel.filter,
                     onChanged: viewModel.updateFilter,

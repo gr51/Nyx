@@ -85,7 +85,20 @@ class AppearancePreview extends StatelessWidget {
     final radius = bubbleRadius ?? nyx.bubbleRadius;
     final blur = bubbleBlur ?? nyx.bubbleBlur;
     final layout = nyx.layoutMode;
-    return Card.outlined(
+    final layoutBadge = switch (layout) {
+      NyxLayoutMode.bubble => s.text('气泡', 'BUBBLE'),
+      NyxLayoutMode.novel => s.text('小说', 'NOVEL'),
+      NyxLayoutMode.galgame => s.text('视觉小说', 'VN'),
+    };
+    return Material(
+      color: nyx.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: nyx.border.withValues(alpha: 0.78),
+          width: 0.9,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
@@ -97,6 +110,46 @@ class AppearancePreview extends StatelessWidget {
                     ),
                   )
                 : const AppearanceBackdrop(),
+          ),
+          Positioned(
+            top: 8,
+            right: 10,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: nyx.surface.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.7),
+                    width: 0.6,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 5,
+                  children: [
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: nyx.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    Text(
+                      layoutBadge,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: nyx.text,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(12),

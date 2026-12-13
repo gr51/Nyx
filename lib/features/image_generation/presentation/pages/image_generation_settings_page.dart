@@ -794,8 +794,8 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                           decoration: InputDecoration(
                             labelText: s.text('默认画风提示词', 'Default style'),
                             hintText: s.text(
-                              '日系厚涂插画，电影级光影',
-                              'Anime impasto illustration, cinematic lighting',
+                              '日系动漫插画，干净线条，柔和光影',
+                              'Anime illustration, clean lineart, soft lighting',
                             ),
                             filled: true,
                             fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),

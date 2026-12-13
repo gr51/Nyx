@@ -215,16 +215,21 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
 
   Widget _buildDialogueText(String text, double maximumHeight) {
     final nyx = context.nyx;
-    final height = math.min(_dialogueTextHeight ?? 168, maximumHeight);
-    final hasExplicitHeight = _dialogueTextHeight != null;
+    final size = MediaQuery.sizeOf(context);
+    // 适配 4:3 横幅剧情图：扣除顶部栏与 4:3 画面高度后，默认直接撑满至画面下沿，消除中间空白。
+    final defaultHeight = math.max(
+      260.0,
+      math.min(380.0, size.height - size.width * 0.75 - 190.0),
+    );
+    final height = math.min(_dialogueTextHeight ?? defaultHeight, maximumHeight);
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: hasExplicitHeight ? height : 0,
+        minHeight: height,
         maxHeight: height,
       ),
       child: SizedBox(
         key: _dialogueTextKey,
-        height: hasExplicitHeight ? height : null,
+        height: height,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onDialogueScroll,
           child: NotificationListener<ScrollMetricsNotification>(

@@ -81,7 +81,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
   Future<void> _prepareModels() async {
     final providers = _model.configuration.providers;
     if (providers.length > 1) {
-      _tabs.animateTo(2);
+      _tabs.animateTo(0);
     } else {
       await _open(provider: providers.isEmpty ? null : providers.single);
     }
@@ -565,17 +565,17 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                   : _editContextBudget,
               icon: const Icon(Icons.tune_rounded),
             ),
-            if (_tabs.index > 0)
+            if (_tabs.index != 1)
               IconButton(
                 key: const Key('model-settings-add'),
-                tooltip: _tabs.index == 1
+                tooltip: _tabs.index == 2
                     ? (_hasModels
                           ? s.text('添加路由', 'Add route')
                           : _modelSetupAction(s))
                     : s.text('添加供应商', 'Add provider'),
                 onPressed: _model.busy || !_model.loaded
                     ? null
-                    : () => _open(routing: _tabs.index == 1),
+                    : () => _open(routing: _tabs.index == 2),
                 icon: const Icon(Icons.add_rounded),
               ),
             if (widget.exchange != null)
@@ -597,7 +597,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                   ),
                 ],
               ),
-            if (_tabs.index == 0 && _model.configuration.currentTarget != null)
+            if (_tabs.index == 1 && _model.configuration.currentTarget != null)
               PopupMenuButton<String>(
                 key: const Key('model-settings-actions'),
                 tooltip: s.text('模型操作', 'Model actions'),
@@ -618,9 +618,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
               TabBar(
                 controller: _tabs,
                 tabs: [
+                  Tab(text: s.text('供应商', 'Providers')),
                   Tab(text: s.text('模型', 'Models')),
                   Tab(text: s.text('路由', 'Routes')),
-                  Tab(text: s.text('供应商', 'Providers')),
                 ],
               ),
               if (_model.busy)
@@ -650,6 +650,26 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                   child: TabBarView(
                     controller: _tabs,
                     children: [
+                      _model.configuration.providers.isEmpty
+                          ? _empty(
+                              s.text('还没有供应商', 'No providers yet'),
+                              s.text('添加供应商', 'Add provider'),
+                              () => _open(),
+                            )
+                          : ModelProviderList(
+                              providers: _model.configuration.providers,
+                              busy: _model.busy,
+                              activeProviderId:
+                                  switch (_model.configuration.currentTarget) {
+                                    DirectModelTarget(:final reference) =>
+                                      reference.providerId,
+                                    _ => null,
+                                  },
+                              onEdit: (provider) => _open(provider: provider),
+                              onDuplicate: (provider) =>
+                                  _open(provider: provider, duplicate: true),
+                              onDelete: _deleteProvider,
+                            ),
                       _targets(s),
                       _model.configuration.groups.isEmpty
                           ? _hasModels
@@ -679,26 +699,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                               onDelete: _deleteGroup,
                               onPick: (group, ref) =>
                                   _notify(_model.pickMember(group, ref)),
-                            ),
-                      _model.configuration.providers.isEmpty
-                          ? _empty(
-                              s.text('还没有供应商', 'No providers yet'),
-                              s.text('添加供应商', 'Add provider'),
-                              () => _open(),
-                            )
-                          : ModelProviderList(
-                              providers: _model.configuration.providers,
-                              busy: _model.busy,
-                              activeProviderId:
-                                  switch (_model.configuration.currentTarget) {
-                                    DirectModelTarget(:final reference) =>
-                                      reference.providerId,
-                                    _ => null,
-                                  },
-                              onEdit: (provider) => _open(provider: provider),
-                              onDuplicate: (provider) =>
-                                  _open(provider: provider, duplicate: true),
-                              onDelete: _deleteProvider,
                             ),
                     ],
                   ),

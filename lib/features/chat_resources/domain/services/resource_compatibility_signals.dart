@@ -24,5 +24,25 @@ bool hasCompatibilityExtensions(Object? value) {
   }
   final legacy = value['TavernHelper_scripts'];
   if (legacy is List && legacy.isNotEmpty) return true;
-  return value['tavern_helper'] is Map || value['tavern_helper'] is List;
+  final helperScripts = value['tavern_helper_scripts'];
+  if (helperScripts is List && helperScripts.isNotEmpty) return true;
+  return _hasNonEmptyTavernHelper(value['tavern_helper']);
+}
+
+bool _hasNonEmptyTavernHelper(Object? helper) {
+  if (helper is List) return helper.isNotEmpty;
+  if (helper is! Map) return false;
+  final scripts = helper['scripts'];
+  if (scripts is List && scripts.isNotEmpty) return true;
+  final variables = helper['variables'];
+  if (variables is Map && variables.isNotEmpty) return true;
+  for (final entry in helper.entries) {
+    if (entry.key == 'scripts' || entry.key == 'variables') continue;
+    final v = entry.value;
+    if (v is List && v.isNotEmpty) return true;
+    if (v is Map && v.isNotEmpty) return true;
+    if (v is String && v.trim().isNotEmpty) return true;
+    if (v is bool && v) return true;
+  }
+  return false;
 }

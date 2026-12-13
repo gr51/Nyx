@@ -45,6 +45,26 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
         (Icons.bookmark_outline_rounded, s.text('版本', 'Version'), card.characterVersion.trim()),
     ];
 
+    final openingCount = 1 + card.alternateGreetings.length;
+    final archiveMetrics = [
+      (
+        openingCount.toString().padLeft(2, '0'),
+        s.text('开场白', 'OPENINGS'),
+      ),
+      (
+        card.format == CharacterCardFormat.v3
+            ? 'V3'
+            : card.format == CharacterCardFormat.nyxCard
+            ? 'NYX'
+            : 'V2',
+        s.text('规范', 'SPEC'),
+      ),
+      (
+        card.hasLorebook ? s.text('已挂载', 'ON') : s.text('无', 'NONE'),
+        s.text('世界书', 'LOREBOOK'),
+      ),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -67,6 +87,63 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
                 : CrossAxisAlignment.center,
             spacing: 10,
             children: [
+              if (widget.heroMode)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: nyx.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: nyx.border.withValues(alpha: 0.72),
+                      width: 0.75,
+                    ),
+                  ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < archiveMetrics.length; i++) ...[
+                          if (i > 0)
+                            VerticalDivider(
+                              width: 20,
+                              thickness: 0.75,
+                              color: nyx.border.withValues(alpha: 0.6),
+                            ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  archiveMetrics[i].$1,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.3,
+                                    color: nyx.text,
+                                  ),
+                                ),
+                                Text(
+                                  archiveMetrics[i].$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: nyx.muted,
+                                    fontSize: 10.5,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               if (!widget.heroMode) ...[
                 Semantics(
                   header: true,

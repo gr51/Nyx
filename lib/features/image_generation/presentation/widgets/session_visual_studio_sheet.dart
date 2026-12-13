@@ -962,7 +962,7 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
             ],
           ];
         }()
-        else ...() {
+        else if (state.gallery.isNotEmpty) ...() {
           final totalPages =
               (state.gallery.length + _galleryPageSize - 1) ~/ _galleryPageSize;
           final page = _galleryPage.clamp(0, totalPages - 1);

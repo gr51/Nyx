@@ -317,9 +317,7 @@ bool _hasEmbeddedScripts(
 
 bool _requiresTavernCompatibility(Object? extensions) {
   if (extensions is! Map) return false;
-  if (extensions.containsKey('tavern_helper') ||
-      extensions.containsKey('TavernHelper_scripts') ||
-      extensions.containsKey('tavern_helper_scripts')) {
+  if (hasCompatibilityExtensions(extensions)) {
     return true;
   }
   final regexScripts = extensions['regex_scripts'];

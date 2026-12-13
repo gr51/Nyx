@@ -124,20 +124,31 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  final wave = _animating
-                      ? 0.5 + 0.5 * math.sin(_controller.value * 2 * math.pi)
-                      : 0.7;
-                  final dotAlpha = 0.32 + 0.62 * wave;
-                  final dotScale = 0.88 + 0.2 * wave;
-                  return Transform.scale(
-                    scale: dotScale,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: nyx.accent.withValues(alpha: dotAlpha),
-                      ),
-                      child: const SizedBox(width: 8, height: 8),
-                    ),
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    spacing: 2.5,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        Builder(
+                          builder: (_) {
+                            final phase = _animating
+                                ? (_controller.value * 2 * math.pi) - i * 0.85
+                                : i * 0.6;
+                            final wave = 0.5 + 0.5 * math.sin(phase);
+                            final barHeight = 4.0 + 9.0 * wave;
+                            final barAlpha = 0.35 + 0.6 * wave;
+                            return Container(
+                              width: 2.2,
+                              height: barHeight,
+                              decoration: BoxDecoration(
+                                color: nyx.accent.withValues(alpha: barAlpha),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
                   );
                 },
               ),

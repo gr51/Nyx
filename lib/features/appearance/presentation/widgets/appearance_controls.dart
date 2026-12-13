@@ -1,4 +1,5 @@
 // 提供外观设置共用的分区标题、控制面板与滑块等基础控件。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 
@@ -129,13 +130,42 @@ class AppearanceSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final clamped = value.clamp(min, max).toDouble();
     final formatted = _formatValue(clamped);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ExcludeSemantics(
-          child: AppearanceSectionHeading(label, detail: formatted),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  formatted,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         Semantics(
           label: label,
@@ -149,7 +179,12 @@ class AppearanceSlider extends StatelessWidget {
               value: clamped,
               label: formatted,
               semanticFormatterCallback: _formatValue,
-              onChanged: onChanged,
+              onChanged: (next) {
+                if (divisions != null && next != clamped) {
+                  HapticFeedback.selectionClick();
+                }
+                onChanged(next);
+              },
             ),
           ),
         ),
