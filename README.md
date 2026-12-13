@@ -4,7 +4,7 @@
 
 # Nyx
 
-**A local-first native Android roleplay client**
+**A native Android roleplay client**
 
 <sub>Named after Nyx (Νύξ), the primordial Greek goddess of the night.</sub>
 
@@ -12,13 +12,13 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://github.com/gr51/Nyx)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
-[![Release](https://img.shields.io/badge/Release-v0.1.0-111827)](https://github.com/gr51/Nyx/releases)
+[![Release](https://img.shields.io/badge/Release-v0.2.0-111827)](https://github.com/gr51/Nyx/releases)
 
 </div>
 
 ---
 
-Nyx is a local-first Android roleplay client built with Flutter. Character cards, conversations, presets, worldbooks, memories, and vector indexes are stored locally on your device. Connect OpenAI-compatible, Anthropic, or Gemini endpoints as needed.
+Nyx is a native Android roleplay client built with Flutter. Character cards, conversations, presets, worldbooks, memories, and vector indexes are stored locally on your device. Connect OpenAI-compatible, Anthropic, or Gemini endpoints as needed.
 
 <div align="center">
   <table>
@@ -75,10 +75,10 @@ Grab the APK for your device architecture from [Releases](https://github.com/gr5
 
 | File | Target ABI |
 | --- | --- |
-| `nyx-v0.1.0-android-arm64-v8a.apk` | 64-bit ARM Android phones & tablets (recommended) |
-| `nyx-v0.1.0-android-armeabi-v7a.apk` | 32-bit ARM Android devices |
-| `nyx-v0.1.0-android-x86_64.apk` | x86_64 emulators or tablets |
-| `nyx-v0.1.0-android-universal.apk` | Universal APK (all ABIs) |
+| `nyx-v0.2.0-android-arm64-v8a.apk` | 64-bit ARM Android phones & tablets (recommended) |
+| `nyx-v0.2.0-android-armeabi-v7a.apk` | 32-bit ARM Android devices |
+| `nyx-v0.2.0-android-x86_64.apk` | x86_64 emulators or tablets |
+| `nyx-v0.2.0-android-universal.apk` | Universal APK (all ABIs) |
 
 ## Build from Source
 

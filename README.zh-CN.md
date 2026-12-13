@@ -4,7 +4,7 @@
 
 # Nyx
 
-**本地优先的 Android 原生角色扮演应用**
+**Android 原生角色扮演应用**
 
 <sub>Nyx（Νύξ），古希腊神话中的黑夜女神。</sub>
 
@@ -12,13 +12,13 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://github.com/gr51/Nyx)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
-[![Release](https://img.shields.io/badge/Release-v0.1.0-111827)](https://github.com/gr51/Nyx/releases)
+[![Release](https://img.shields.io/badge/Release-v0.2.0-111827)](https://github.com/gr51/Nyx/releases)
 
 </div>
 
 ---
 
-Nyx 是一个使用 Flutter 编写的本地优先 Android 角色扮演客户端。所有角色卡、会话、预设、世界书、记忆与向量索引均存储在本地设备，可按需接入 OpenAI 兼容、Anthropic、Gemini 等模型接口。
+Nyx 是一个使用 Flutter 编写的 Android 原生角色扮演客户端。所有角色卡、会话、预设、世界书、记忆与向量索引均存储在设备本地，可按需接入 OpenAI 兼容、Anthropic、Gemini 等模型接口。
 
 <div align="center">
   <table>
@@ -75,10 +75,10 @@ Nyx 是一个使用 Flutter 编写的本地优先 Android 角色扮演客户端�
 
 | 文件名 | 适用设备 |
 | --- | --- |
-| `nyx-v0.1.0-android-arm64-v8a.apk` | 主流 64 位 Android 手机/平板（推荐） |
-| `nyx-v0.1.0-android-armeabi-v7a.apk` | 32 位 ARM Android 设备 |
-| `nyx-v0.1.0-android-x86_64.apk` | x86_64 模拟器或平板 |
-| `nyx-v0.1.0-android-universal.apk` | 全架构通用安装包 |
+| `nyx-v0.2.0-android-arm64-v8a.apk` | 主流 64 位 Android 手机/平板（推荐） |
+| `nyx-v0.2.0-android-armeabi-v7a.apk` | 32 位 ARM Android 设备 |
+| `nyx-v0.2.0-android-x86_64.apk` | x86_64 模拟器或平板 |
+| `nyx-v0.2.0-android-universal.apk` | 全架构通用安装包 |
 
 ## 从源码构建
 
