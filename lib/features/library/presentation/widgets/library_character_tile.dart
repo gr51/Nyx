@@ -1,4 +1,5 @@
 // 以带有立体表面质感、圆角立绘框与标签胶囊的角色卡展示角色信息，常用操作收进更多菜单。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
@@ -173,16 +174,33 @@ class LibraryCharacterTile extends StatelessWidget {
                             ),
                       isSelected: isFavorite,
                       visualDensity: VisualDensity.compact,
-                      onPressed: onFavorite,
-                      icon: Icon(
-                        Icons.star_outline_rounded,
-                        size: 19,
-                        color: nyx.muted.withValues(alpha: 0.85),
-                      ),
-                      selectedIcon: Icon(
-                        Icons.star_rounded,
-                        size: 19,
-                        color: theme.colorScheme.primary,
+                      onPressed: onFavorite == null
+                          ? null
+                          : () {
+                              HapticFeedback.lightImpact();
+                              onFavorite!();
+                            },
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutBack,
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(
+                              scale: Tween<double>(
+                                begin: 0.72,
+                                end: 1.0,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                        child: Icon(
+                          isFavorite
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          key: ValueKey(isFavorite),
+                          size: 19,
+                          color: isFavorite
+                              ? theme.colorScheme.primary
+                              : nyx.muted.withValues(alpha: 0.85),
+                        ),
                       ),
                     ),
                     _TileMenu(

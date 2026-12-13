@@ -140,17 +140,17 @@ class AppearanceHubPage extends StatelessWidget {
                           width: width,
                           child: Material(
                             color: nyx.surface,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(18),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
                               onTap: onTap,
                               child: Container(
-                                constraints: const BoxConstraints(minHeight: 92),
-                                padding: const EdgeInsets.all(14),
+                                constraints: const BoxConstraints(minHeight: 102),
+                                padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(18),
                                   border: Border.all(
-                                    color: nyx.border.withValues(alpha: 0.78),
+                                    color: nyx.border.withValues(alpha: 0.7),
                                     width: 0.75,
                                   ),
                                 ),
@@ -159,23 +159,23 @@ class AppearanceHubPage extends StatelessWidget {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   mainAxisSize: MainAxisSize.min,
-                                  spacing: 10,
+                                  spacing: 12,
                                   children: [
                                     Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
                                         Container(
-                                          width: 30,
-                                          height: 30,
+                                          width: 34,
+                                          height: 34,
                                           decoration: BoxDecoration(
                                             color: nyx.surfaceAlt,
                                             borderRadius:
-                                                BorderRadius.circular(8),
+                                                BorderRadius.circular(10),
                                           ),
                                           child: Icon(
                                             icon,
-                                            size: 17,
+                                            size: 18,
                                             color: nyx.text,
                                           ),
                                         ),

@@ -1,5 +1,6 @@
 // 组装工坊的人设列表，提供新建、编辑、设为默认与确认删除。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
@@ -208,15 +209,26 @@ class _PersonasPageState extends State<PersonasPage> {
                       )
                     : ListView.separated(
                         key: const ValueKey('list'),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                         itemCount: personas.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
                           final persona = personas[index];
                           final isDefault =
                               persona.id == library.defaultPersonaId;
-                          return Card(
+                          final nyx = context.nyx;
+                          return Material(
                             key: ValueKey(persona.id),
+                            color: nyx.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side: BorderSide(
+                                color: isDefault
+                                    ? nyx.accent.withValues(alpha: 0.55)
+                                    : nyx.border.withValues(alpha: 0.7),
+                                width: isDefault ? 1.1 : 0.75,
+                              ),
+                            ),
                             clipBehavior: Clip.antiAlias,
                             child: PersonaTile(
                               persona: persona,

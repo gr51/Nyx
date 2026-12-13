@@ -60,22 +60,22 @@ class ChatHistoryDrawer extends StatelessWidget {
         MediaQuery.textScalerOf(context).scale(1) <= 1.1 &&
         sessions.every((s) => !s.saveFailed);
     final buttonShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
     );
     final navButtonStyle = OutlinedButton.styleFrom(
       backgroundColor: nyx.surface,
       foregroundColor: nyx.text,
       side: BorderSide(
-        color: nyx.border.withValues(alpha: isDark ? 0.72 : 0.68),
+        color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.62),
         width: 0.75,
       ),
       shape: buttonShape,
-      minimumSize: const Size(0, 36),
+      minimumSize: const Size(0, 38),
       tapTargetSize: MaterialTapTargetSize.padded,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       textStyle: theme.textTheme.labelMedium?.copyWith(
         fontSize: 12.5,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
       ),
     );
 
@@ -129,8 +129,9 @@ class ChatHistoryDrawer extends StatelessWidget {
                       s.conversationsTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
                         color: nyx.text,
                       ),
                     ),

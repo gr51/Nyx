@@ -10,7 +10,7 @@ import 'chat_markdown_document.dart';
 
 /// 匹配角色扮演正文中的中英文引号对白，不跨越换行，避免失配污染整段。
 final _dialogueQuotePattern = RegExp(
-  r'「[^「」\n]+」|『[^『』\n]+』|“[^“”\n]+”|"[^"\n]+"',
+  r'「[^「」\n]+」|『[^『』\n]+』|“[^“”\n]+”|"[^"\n]+"|（[^（）\n]+）|\([^()\n]+\)',
 );
 
 const _htmlTagWhitelist = <String>{
@@ -677,13 +677,21 @@ class ChatMarkdownAstView extends StatelessWidget {
               TextSpan(text: raw.substring(cursor, match.start), style: style),
             );
           }
+          final matched = match.group(0)!;
+          final isParenthetical =
+              matched.startsWith('（') || matched.startsWith('(');
           children.add(
             TextSpan(
-              text: match.group(0),
-              style: style.copyWith(
-                color: nyx.quoteColor,
-                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-              ),
+              text: matched,
+              style: isParenthetical
+                  ? style.copyWith(
+                      color: nyx.emColor.withValues(alpha: 0.85),
+                      fontStyle: FontStyle.italic,
+                    )
+                  : style.copyWith(
+                      color: nyx.quoteColor,
+                      fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                    ),
             ),
           );
           cursor = match.end;

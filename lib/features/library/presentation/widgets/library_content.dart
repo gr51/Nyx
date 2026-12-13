@@ -5,13 +5,16 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 
 import 'library_character_tile.dart';
+import 'library_editorial_stage.dart';
 import 'library_empty_state.dart';
 import 'library_filter_tabs.dart';
 import 'library_organization_controls.dart';
 import 'library_search_field.dart';
 
+enum _LibraryDisplayMode { stage, list }
+
 /// Displays the current search results or the library empty state.
-class LibraryContent extends StatelessWidget {
+class LibraryContent extends StatefulWidget {
   const LibraryContent({
     super.key,
     required this.viewModel,
@@ -40,8 +43,16 @@ class LibraryContent extends StatelessWidget {
   final bool testLoadFailed;
 
   @override
+  State<LibraryContent> createState() => _LibraryContentState();
+}
+
+class _LibraryContentState extends State<LibraryContent> {
+  _LibraryDisplayMode _mode = _LibraryDisplayMode.stage;
+
+  @override
   Widget build(BuildContext context) {
     final s = NyxStrings.of(context);
+    final viewModel = widget.viewModel;
     final characters = viewModel.visibleCharacters.toList(growable: false);
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -70,8 +81,9 @@ class LibraryContent extends StatelessWidget {
             ),
           ),
         ),
-        if (loadStatus case final status?) SliverToBoxAdapter(child: status),
-        if (testLoadFailed)
+        if (widget.loadStatus case final status?)
+          SliverToBoxAdapter(child: status),
+        if (widget.testLoadFailed)
           SliverToBoxAdapter(
             child: ListTile(
               title: Text(s.text('无法加载临时测试角色', 'Could not load temporary test characters')),
@@ -86,34 +98,110 @@ class LibraryContent extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
           sliver: SliverToBoxAdapter(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Row(
               children: [
-                Text(
-                  s.text(
-                    '${characters.length} / ${viewModel.totalCount} 个角色',
-                    '${characters.length} / ${viewModel.totalCount} characters',
-                  ),
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_mode == _LibraryDisplayMode.list ||
+                          characters.isEmpty)
+                        Text(
+                          s.text(
+                            '${characters.length} / ${viewModel.totalCount} 个角色',
+                            '${characters.length} / ${viewModel.totalCount} characters',
+                          ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      if (viewModel.hasConstraints ||
+                          viewModel.sort != LibrarySort.libraryOrder)
+                        TextButton(
+                          onPressed: viewModel.resetFilters,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          child: Text(s.text('重置筛选', 'Reset Filters')),
+                        ),
+                    ],
                   ),
                 ),
-                if (viewModel.hasConstraints ||
-                    viewModel.sort != LibrarySort.libraryOrder)
-                  TextButton(
-                    onPressed: viewModel.resetFilters,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                if (characters.isNotEmpty)
+                  SegmentedButton<_LibraryDisplayMode>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: WidgetStateProperty.all(
+                        const EdgeInsets.symmetric(horizontal: 10),
+                      ),
                     ),
-                    child: Text(s.text('重置筛选', 'Reset Filters')),
+                    segments: [
+                      ButtonSegment(
+                        value: _LibraryDisplayMode.stage,
+                        icon: const Icon(Icons.view_carousel_outlined, size: 16),
+                        tooltip: s.text('画廊视图', 'Stage view'),
+                      ),
+                      ButtonSegment(
+                        value: _LibraryDisplayMode.list,
+                        icon: const Icon(Icons.view_agenda_outlined, size: 16),
+                        tooltip: s.text('列表视图', 'List view'),
+                      ),
+                    ],
+                    selected: {_mode},
+                    onSelectionChanged: (selection) {
+                      if (selection.isEmpty) return;
+                      setState(() => _mode = selection.first);
+                    },
                   ),
               ],
             ),
           ),
         ),
         if (characters.isNotEmpty) ...[
+          if (_mode == _LibraryDisplayMode.stage)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: LibraryEditorialStage(
+                  characters: characters,
+                  onSelect: widget.onSelect,
+                  isFavoriteFor: (card) =>
+                      viewModel.organizationFor(card).isFavorite,
+                  tagsFor: viewModel.tagsFor,
+                  onFavoriteFor: (card) => viewModel.canOrganize(card)
+                      ? () => widget.onFavorite(card)
+                      : null,
+                  onEditTagsFor: (card) => viewModel.canOrganize(card)
+                      ? () => widget.onEditTags(card)
+                      : null,
+                  onExportFor: (card) =>
+                      card.source == TestCharacterSource.test
+                      ? null
+                      : widget.onExport,
+                  onEditFor: (card) =>
+                      card.source == TestCharacterSource.test ||
+                          widget.onEditCharacter == null
+                      ? null
+                      : () => widget.onEditCharacter!(card),
+                  onRemoveFor: (card) =>
+                      widget.onRemove != null && viewModel.canRemove(card)
+                      ? () => widget.onRemove!(card)
+                      : null,
+                  chooseExportFormat: viewModel.canChooseExportFormat,
+                  exportEnabled:
+                      widget.exportingId == null && !viewModel.removalOpen,
+                  exportingId: widget.exportingId,
+                ),
+              ),
+            )
+          else
           SliverLayoutBuilder(
             builder: (context, constraints) {
               Widget buildTile(BuildContext context, int index) {
@@ -121,28 +209,29 @@ class LibraryContent extends StatelessWidget {
                 return LibraryCharacterTile(
                   key: ValueKey(card.id),
                   card: card,
-                  onSelect: onSelect,
+                  onSelect: widget.onSelect,
                   isFavorite: viewModel.organizationFor(card).isFavorite,
                   tags: viewModel.tagsFor(card),
                   onFavorite: viewModel.canOrganize(card)
-                      ? () => onFavorite(card)
+                      ? () => widget.onFavorite(card)
                       : null,
                   onEditTags: viewModel.canOrganize(card)
-                      ? () => onEditTags(card)
+                      ? () => widget.onEditTags(card)
                       : null,
                   onExport: card.source == TestCharacterSource.test
                       ? null
-                      : onExport,
+                      : widget.onExport,
                   onEdit: card.source == TestCharacterSource.test ||
-                          onEditCharacter == null
+                          widget.onEditCharacter == null
                       ? null
-                      : () => onEditCharacter!(card),
-                  onRemove: onRemove != null && viewModel.canRemove(card)
-                      ? () => onRemove!(card)
+                      : () => widget.onEditCharacter!(card),
+                  onRemove: widget.onRemove != null && viewModel.canRemove(card)
+                      ? () => widget.onRemove!(card)
                       : null,
                   chooseExportFormat: viewModel.canChooseExportFormat,
-                  exportEnabled: exportingId == null && !viewModel.removalOpen,
-                  exporting: exportingId == card.id,
+                  exportEnabled:
+                      widget.exportingId == null && !viewModel.removalOpen,
+                  exporting: widget.exportingId == card.id,
                 );
               }
 
@@ -191,7 +280,7 @@ class LibraryContent extends StatelessWidget {
                     alignment: const Alignment(0, -0.45),
                     child: LibraryEmptyState(
                       hasConstraints: viewModel.hasConstraints,
-                      onImport: onImport,
+                      onImport: widget.onImport,
                       onResetFilters: viewModel.resetFilters,
                     ),
                   ),

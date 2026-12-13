@@ -241,6 +241,7 @@ class ChatDialogueMessage extends StatelessWidget {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
       builder: (context) => MessageContextSheet(
         preview: isHidden || isFolded ? null : visibleText,
         onCopy: onCopy,

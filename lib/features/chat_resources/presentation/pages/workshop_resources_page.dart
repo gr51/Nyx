@@ -1,5 +1,6 @@
 // 组装共享资源工坊列表，提供搜索、复制草稿、新建、编辑、删除、导入与预设全局默认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
@@ -419,36 +420,46 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             else
               Expanded(
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   itemCount: shown.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final resource = shown[index];
                     final theme = Theme.of(context);
                     final colors = theme.colorScheme;
+                    final nyx = context.nyx;
                     final isDefaultPreset =
                         resource is Preset &&
                         catalog.defaultPresetId == resource.id;
-                    return Card(
+                    return Material(
                       key: ValueKey(resource.id),
-                      margin: EdgeInsets.zero,
+                      color: nyx.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(
+                          color: isDefaultPreset
+                              ? nyx.accent.withValues(alpha: 0.55)
+                              : nyx.border.withValues(alpha: 0.7),
+                          width: isDefaultPreset ? 1.1 : 0.75,
+                        ),
+                      ),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: usable ? () => _edit(resource: resource) : null,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Container(
-                                width: 40,
-                                height: 40,
+                                width: 42,
+                                height: 42,
                                 decoration: BoxDecoration(
                                   color: isDefaultPreset
-                                      ? colors.primaryContainer
-                                      : colors.surfaceContainerHigh,
+                                      ? nyx.accent.withValues(alpha: 0.14)
+                                      : nyx.surfaceAlt,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 alignment: Alignment.center,
@@ -456,8 +467,8 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                   _kindIcon(widget.kind),
                                   size: 20,
                                   color: isDefaultPreset
-                                      ? colors.onPrimaryContainer
-                                      : colors.onSurfaceVariant,
+                                      ? nyx.accent
+                                      : nyx.muted,
                                 ),
                               ),
                               const SizedBox(width: 14),

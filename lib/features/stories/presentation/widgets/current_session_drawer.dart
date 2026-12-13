@@ -219,8 +219,9 @@ class CurrentSessionDrawer extends StatelessWidget {
                         s.text('当前会话', 'Current session'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
                           color: nyx.text,
                         ),
                       ),
@@ -625,34 +626,34 @@ class _QuickGridTile extends StatelessWidget {
       key: tileKey,
       color: nyx.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: highlight
-              ? nyx.accent.withValues(alpha: 0.5)
-              : nyx.border.withValues(alpha: isDark ? 0.75 : 0.85),
-          width: 0.75,
+              ? nyx.accent.withValues(alpha: 0.55)
+              : nyx.border.withValues(alpha: isDark ? 0.65 : 0.72),
+          width: highlight ? 1 : 0.75,
         ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
-              spacing: 6,
+              spacing: 8,
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 28,
-                      height: 28,
+                      width: 30,
+                      height: 30,
                       decoration: BoxDecoration(
                         color: highlight
-                            ? nyx.accent.withValues(alpha: 0.12)
+                            ? nyx.accent.withValues(alpha: 0.14)
                             : nyx.surfaceAlt,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
                         icon,

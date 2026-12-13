@@ -58,11 +58,11 @@ class ChatHistoryTile extends StatelessWidget {
     return Material(
       color: selected ? nyx.surface : Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         side: selected
             ? BorderSide(
-                color: nyx.accent.withValues(alpha: isDark ? 0.45 : 0.35),
-                width: 0.75,
+                color: nyx.accent.withValues(alpha: isDark ? 0.52 : 0.42),
+                width: 1,
               )
             : BorderSide.none,
       ),

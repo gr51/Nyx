@@ -31,8 +31,8 @@ class PersonaTile extends StatelessWidget {
     final s = NyxStrings.of(context);
     final summary = persona.description.trim();
     return ListTile(
-      contentPadding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
-      horizontalTitleGap: 12,
+      contentPadding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      horizontalTitleGap: 14,
       leading: PersonaAvatar(name: persona.name, avatarId: persona.avatarId),
       title: Row(
         children: [
@@ -41,6 +41,10 @@ class PersonaTile extends StatelessWidget {
               persona.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
+              ),
             ),
           ),
           AnimatedSwitcher(

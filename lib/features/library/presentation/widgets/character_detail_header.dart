@@ -13,11 +13,13 @@ class CharacterDetailHeader extends StatefulWidget {
     required this.card,
     required this.tags,
     this.image,
+    this.heroMode = false,
   });
 
   final CharacterCard card;
   final List<String> tags;
   final ImageProvider<Object>? image;
+  final bool heroMode;
 
   @override
   State<CharacterDetailHeader> createState() => _CharacterDetailHeaderState();
@@ -46,60 +48,67 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-          child: CharacterPortrait(
-            name: card.name,
-            width: width - 40,
-            height: portraitHeight,
-            radius: 16,
-            image: widget.image,
+        if (!widget.heroMode)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: CharacterPortrait(
+              name: card.name,
+              width: width - 40,
+              height: portraitHeight,
+              radius: 16,
+              image: widget.image,
+            ),
           ),
-        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          padding: EdgeInsets.fromLTRB(20, widget.heroMode ? 4 : 12, 20, 0),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            spacing: 8,
+            crossAxisAlignment: widget.heroMode
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            spacing: 10,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  card.name,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+              if (!widget.heroMode) ...[
+                Semantics(
+                  header: true,
+                  child: Text(
+                    card.name,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              if (widget.tags.isNotEmpty)
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tag in widget.tags)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          tag,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: nyx.muted,
+                if (widget.tags.isNotEmpty)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tag in widget.tags)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            tag,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: nyx.muted,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
+              ],
               if (meta.isNotEmpty)
                 Wrap(
-                  alignment: WrapAlignment.center,
+                  alignment: widget.heroMode
+                      ? WrapAlignment.start
+                      : WrapAlignment.center,
                   spacing: 16,
                   runSpacing: 4,
                   children: [

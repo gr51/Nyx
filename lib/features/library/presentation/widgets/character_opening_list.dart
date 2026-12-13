@@ -1,4 +1,5 @@
 // 以单选列表展示默认与备选开场白，供角色详情页挑选新对话的开局，支持逐条展开全文。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
@@ -19,6 +20,42 @@ class CharacterOpeningList extends StatelessWidget {
   final List<String> openings;
   final int selected;
   final ValueChanged<int> onSelect;
+
+  static final _hiddenBlocks = RegExp(
+    r'<!--[\s\S]*?-->|'
+    r'<(script|style|updatevariable|initvar|thinking|thought)(?:\s[^>]*)?>[\s\S]*?</\1\s*>|'
+    r'\[initvar\][\s\S]*?\[/initvar\]|'
+    r'```html[\s\S]*?```',
+    caseSensitive: false,
+  );
+  static final _htmlTags = RegExp(r'</?[a-zA-Z][^>]*>');
+
+  static String _cleanOpeningPreview(String raw, NyxStrings s) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final withoutTags = trimmed
+        .replaceAll(_hiddenBlocks, '')
+        .replaceAll(_htmlTags, '');
+    final lines = <String>[];
+    var blankRun = 0;
+    for (final rawLine in withoutTags.split(String.fromCharCode(10))) {
+      final line = rawLine.replaceAll(String.fromCharCode(13), '').trimRight();
+      if (line.isEmpty) {
+        if (lines.isNotEmpty && blankRun == 0) {
+          lines.add('');
+          blankRun++;
+        }
+      } else {
+        lines.add(line);
+        blankRun = 0;
+      }
+    }
+    final cleaned = lines.join(String.fromCharCode(10)).trim();
+    if (cleaned.isEmpty) {
+      return s.text('（交互式卡片开场白）', '(Interactive card greeting)');
+    }
+    return cleaned;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +78,10 @@ class CharacterOpeningList extends StatelessWidget {
             label: i == 0
                 ? s.text('默认', 'Default')
                 : s.text('备选 $i', 'Alternate $i'),
-            text: previewCharacterText(card, openings[i]).trim(),
+            text: _cleanOpeningPreview(
+              previewCharacterText(card, openings[i]),
+              s,
+            ),
             selected: i == selected,
             onTap: () => onSelect(i),
           ),
@@ -97,7 +137,10 @@ class _OpeningTileState extends State<_OpeningTile> {
         button: true,
         label: s.text('${widget.label}开场白', '${widget.label} greeting'),
         child: InkWell(
-          onTap: widget.onTap,
+          onTap: () {
+            if (!selected) HapticFeedback.selectionClick();
+            widget.onTap();
+          },
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 4, 12),
             child: Row(
