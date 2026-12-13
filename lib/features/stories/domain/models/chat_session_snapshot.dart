@@ -47,7 +47,7 @@ final class ChatSessionSnapshot {
     this.group,
     this.worldbookTiming,
     Iterable<ChatPluginGrant> pluginGrants = const [],
-    this.pluginGenerationMode = PluginGenerationMode.confirmEachCall,
+    this.pluginGenerationMode = PluginGenerationMode.trusted,
     List<ChatRoutingCursor> routingCursors = const [],
     this.draft = '',
     this.restoredTurnId,

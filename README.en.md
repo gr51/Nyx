@@ -1,0 +1,124 @@
+<div align="center">
+  <img src="assets/brand/nyx_static_icon.png" width="96" height="96" alt="Nyx" />
+  <h1>Nyx</h1>
+  <p><strong>A native Android roleplay client: ready to chat out of the box with multi-format character cards, visual novel stage, long-term memory, and sandboxed plugins.</strong></p>
+
+  <p>
+    <a href="https://github.com/gr51/Nyx/releases">Releases</a> &nbsp;|&nbsp;
+    <a href="README.md">中文</a> &nbsp;|&nbsp;
+    <a href="README.en.md">English</a>
+  </p>
+
+  <p>
+    <a href="https://github.com/gr51/Nyx/releases"><img src="https://img.shields.io/github/v/release/gr51/Nyx?style=flat-square&label=release&sort=semver" alt="Release" /></a>
+    <a href="https://github.com/gr51/Nyx/stargazers"><img src="https://img.shields.io/github/stars/gr51/Nyx?style=flat-square&label=stars" alt="Stars" /></a>
+    <a href="https://github.com/gr51/Nyx/blob/main/LICENSE"><img src="https://img.shields.io/github/license/gr51/Nyx?style=flat-square&label=license" alt="License" /></a>
+    <img src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/flutter-3.x-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
+  </p>
+</div>
+
+---
+
+Roleplaying with AI on mobile often means wrestling with self-hosted servers, sluggish web wrappers, or broken layouts and lost context.
+
+> **Open your phone and get a fast, refined, extensible native roleplay client.**
+
+Built with Flutter for Android, Nyx lets you import character cards, presets, worldbooks, and regex rules directly, switch freely between Bubble, Novel, and Visual Novel Stage layouts, and connect any OpenAI-compatible, Anthropic, or Gemini endpoint—while keeping your chats and assets on your device.
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="assets/readme/chat.png" alt="Native card chat" width="240" /><br /><sub>Native card & interactive script panel</sub></td>
+      <td align="center"><img src="assets/readme/session_drawer.png" alt="Session settings" width="240" /><br /><sub>Session settings & resource bindings</sub></td>
+      <td align="center"><img src="assets/readme/workshop.png" alt="Workshop" width="240" /><br /><sub>Workshop & global assets</sub></td>
+    </tr>
+  </table>
+</div>
+
+---
+
+## Features
+
+- **Multi-format Character Cards & Personas**: Import and export `chara_card_v1 / v2 / v3` JSON, embedded `PNG`, `CHARX`, and `.nyxcard`; managed portraits and offline assets, multiple user personas, group chats (sequential / triggered / manual turns), and expression sprites.
+- **Three Reading Layouts & Four Themes**: Switch between **Bubble**, **Novel**, and **Visual Novel Stage (Galgame)** layouts with four light/dark presets (`Dark Star`, `Indigo Mist`, `Paper Ink`, `Parchment`) and customizable typography.
+- **Full Conversation Controls**: Multi-candidate swipes, inline editing/deletion/hiding, Regenerate with Guidance, branching, in-session search, timeline bookmarks, and story backlog.
+- **Story Script, Memory & Compaction**: Plot outlines with up to 64 acts, session and cross-session character memories, SQLite vector recall, auto-summary, and token-threshold context compaction.
+- **Prompt Resources & Multi-Provider Routing**: Ordered preset groups, context token budgets, generation triggers, recursive worldbooks (sticky / cooldown / delay), regex rules, quick phrases, per-session model overrides, auxiliary routing (summary / translation / compaction), and usage stats.
+- **Session Image Generation**: Automatic or on-demand scene illustrations, character visual profiles, present-cast selection, and one-tap portrait/persona assignment.
+- **Plugins & Native Card Scripts**: Bundled ESM plugins (Tavern format import, Tavern Helper APIs, MVU variables, status HUD) plus external TPG packages; card scripts run inside sandboxed QuickJS-NG / WebView environments with per-session authorization.
+
+---
+
+## Download & Install
+
+Grab the APK from [GitHub Releases](https://github.com/gr51/Nyx/releases):
+
+| File | Target ABI |
+| --- | --- |
+| `nyx-v0.2.0-android-arm64-v8a.apk` | 64-bit ARM Android phones & tablets (recommended) |
+
+Requirements: Android 8.0 (API 26) or higher.
+
+---
+
+## Quick Start
+
+1. Install and launch Nyx, then go to **Model Settings → Providers** to add your API endpoint (OpenAI-compatible, Anthropic, or Gemini).
+2. Open **Characters** and import `.png`, `.json`, `.charx`, or `.nyxcard` cards, or try the built-in native card.
+3. Manage global presets, worldbooks, regex rules, quick phrases, and plugins in **Workshop**.
+4. Inside a chat, open the **Current Session Drawer** from the top-right to switch layouts, models, bound resources, or plugin permissions.
+
+---
+
+## Architecture
+
+<div align="center">
+  <img src="assets/readme/architecture.svg" alt="Nyx Architecture" width="760" />
+</div>
+
+---
+
+## Build from Source
+
+### Prerequisites
+- Flutter SDK (Dart `^3.14.0`)
+- Android SDK (`minSdk 26`)
+- Python 3 (only needed when repacking `plugins/bundled/`)
+
+### Commands
+
+```bash
+# Install dependencies
+flutter pub get
+
+# Static analysis
+flutter analyze lib/
+
+# Run on a connected Android device
+flutter run
+
+# Build arm64 release APK
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+```
+
+After modifying bundled plugins under `plugins/bundled/`, repack the artifacts:
+
+```bash
+python tool/pack_bundled_plugins.py
+```
+
+---
+
+## Privacy & Data
+
+- All chats, character cards, memories, presets, and worldbooks are stored locally in the app's device directory.
+- API keys are stored in Android Keystore and sent only to the model endpoints you configure.
+
+---
+
+## License & Links
+
+- **License**: [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE) (bundled third-party components such as QuickJS-NG, Vue, jQuery, Lodash, Zod, YAML, and Tiktoken retain their respective MIT / ISC licenses).
+- **References**: [SillyTavern](https://github.com/SillyTavern/SillyTavern) · [TauriTavern](https://github.com/Darkatse/TauriTavern)
+- **Friend Link**: [LINUX DO](https://linux.do/)

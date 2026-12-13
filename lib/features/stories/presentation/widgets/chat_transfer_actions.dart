@@ -109,27 +109,13 @@ class ChatTransferActions extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            s.text('聊天文件', 'Chat files'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: enabled ? nyx.text : theme.disabledColor,
-                            ),
-                          ),
-                          Text(
-                            s.text('导入或导出对话记录', 'Import or export chat logs'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        s.text('聊天文件', 'Chat files'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: enabled ? nyx.text : theme.disabledColor,
+                        ),
                       ),
                     ),
                     Icon(

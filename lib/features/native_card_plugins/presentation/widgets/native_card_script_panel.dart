@@ -195,30 +195,50 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       final token = widget.model.captureSettings();
       if (token == null || !_current(generation)) return;
       _expanded = script.ui.initiallyExpanded;
-      if (_paused) {
-        setState(() => _prepared = prepared);
+      final persistedPaused = await widget.host.readCardScriptPaused(
+        pluginId: pluginId,
+        digest: digest,
+      );
+      if (!_current(generation)) return;
+      if (_paused || persistedPaused) {
+        _pausedSessions.add(_pauseKey);
+        setState(() {
+          _paused = true;
+          _prepared = prepared;
+        });
         return;
       }
-      var activeEpoch = token.epoch;
-      if (!widget.model.isPluginGrantActive(token, grant)) {
-        final session = widget.model.currentSession;
-        if (session != null) {
-          try {
-            await widget.model.setPluginGrants(token, [
-              ...session.pluginGrants.where((item) => item.id != grant.id),
-              grant,
-            ]);
-          } on Object {
-            // 持久化授权失败时不阻塞当前会话的原生卡脚本运行。
-          }
-          if (!_current(generation)) return;
-          activeEpoch = widget.model.captureSettings()?.epoch ?? activeEpoch;
-        }
-      }
-      _startRuntime(generation, prepared, epoch: activeEpoch);
+      await _ensureGrantAndStart(generation, prepared);
     } catch (_) {
       if (_current(generation)) setState(() => _failed = true);
     }
+  }
+
+  Future<void> _ensureGrantAndStart(
+    int generation,
+    _PreparedCardScript prepared,
+  ) async {
+    final token = widget.model.captureSettings();
+    if (token == null || !_current(generation)) return;
+    var activeEpoch = token.epoch;
+    if (!widget.model.isPluginGrantActive(token, prepared.grant)) {
+      final session = widget.model.currentSession;
+      if (session != null) {
+        try {
+          await widget.model.setPluginGrants(token, [
+            ...session.pluginGrants.where(
+              (item) => item.id != prepared.grant.id,
+            ),
+            prepared.grant,
+          ]);
+        } on Object {
+          // 持久化授权失败时不阻塞当前会话的原生卡脚本运行。
+        }
+        if (!_current(generation)) return;
+        activeEpoch = widget.model.captureSettings()?.epoch ?? activeEpoch;
+      }
+    }
+    _startRuntime(generation, prepared, epoch: activeEpoch);
   }
 
   void _startRuntime(
@@ -282,6 +302,16 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
     _runtime?.dispose();
     _runtime = null;
     _pausedSessions.add(_pauseKey);
+    final prepared = _prepared;
+    if (prepared != null) {
+      unawaited(
+        widget.host.writeCardScriptPaused(
+          pluginId: prepared.release.manifest.id,
+          digest: prepared.release.digest,
+          paused: true,
+        ),
+      );
+    }
     setState(() {
       _paused = true;
       _fullscreen = false;
@@ -296,13 +326,17 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       _restart();
       return;
     }
+    unawaited(
+      widget.host.writeCardScriptPaused(
+        pluginId: prepared.release.manifest.id,
+        digest: prepared.release.digest,
+        paused: false,
+      ),
+    );
     _generation++;
     final generation = _generation;
     setState(() => _paused = false);
-    final token = widget.model.captureSettings();
-    if (token != null && _current(generation)) {
-      _startRuntime(generation, prepared, epoch: token.epoch);
-    }
+    unawaited(_ensureGrantAndStart(generation, prepared));
   }
 
   @override
@@ -339,6 +373,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       final panel = PluginRuntimePanel(
         runtime: runtime,
         height: targetHeight,
+        compact: true,
         loadingLabel: '正在加载卡片界面',
         failedLabel: '卡片界面未能运行',
         unreadyLabel: '卡片界面尚未就绪',

@@ -1,4 +1,4 @@
-// 有界解析 Nyx、Tavern 与梨园人设交换文档，显式提示省略的绑定和头像；导出不含本机头像引用。
+// 有界解析 Nyx 及第三方人设交换文档，显式提示省略的绑定和头像；导出不含本机头像引用。
 import 'dart:convert';
 import 'dart:typed_data';
 

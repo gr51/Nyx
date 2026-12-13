@@ -178,7 +178,7 @@ final class ChatSession {
 
   List<ChatPluginGrant> pluginGrants = const [];
   PluginGenerationMode pluginGenerationMode =
-      PluginGenerationMode.confirmEachCall;
+      PluginGenerationMode.trusted;
 
   /// 由 [messageStream] 派生的只读投影；写入一律经消息流按消息与候选身份进行。
   List<ChatTurn> _turns = const [];

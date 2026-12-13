@@ -79,7 +79,7 @@ class _ChatPluginGenerationSettingsState
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final policy = widget.policy;
-    final selected = policy?.generationMode ?? PluginGenerationMode.confirmEachCall;
+    final selected = policy?.generationMode ?? PluginGenerationMode.trusted;
     final enabled = widget.enabled && !_saving && policy != null;
     final description = switch (selected) {
       PluginGenerationMode.trusted => s.text(

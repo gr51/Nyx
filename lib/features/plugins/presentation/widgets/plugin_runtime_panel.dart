@@ -10,6 +10,7 @@ class PluginRuntimePanel extends StatefulWidget {
     super.key,
     required this.runtime,
     this.height = 120,
+    this.compact = false,
     this.loadingLabel,
     this.failedLabel,
     this.unreadyLabel,
@@ -17,6 +18,7 @@ class PluginRuntimePanel extends StatefulWidget {
 
   final LocalPluginRuntime runtime;
   final double height;
+  final bool compact;
   final String? loadingLabel;
   final String? failedLabel;
   final String? unreadyLabel;
@@ -92,6 +94,70 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
             : failed
             ? (widget.failedLabel ?? s.text('插件未能运行', 'Plugin failed to run'))
             : (widget.unreadyLabel ?? s.text('插件界面尚未就绪', 'Plugin UI not ready'));
+        if (widget.compact) {
+          return Semantics(
+            liveRegion: true,
+            child: ColoredBox(
+              color: theme.colorScheme.surfaceContainerLow.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.92 : 0.94,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (loading)
+                        const SizedBox.square(
+                          dimension: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        ExcludeSemantics(
+                          child: Icon(
+                            failed
+                                ? Icons.error_outline_rounded
+                                : Icons.extension_outlined,
+                            size: 16,
+                            color: failed
+                                ? theme.colorScheme.error
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          message,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      if (!loading) ...[
+                        const SizedBox(width: 8),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 32),
+                          ),
+                          onPressed: () => unawaited(runtime.reload()),
+                          child: Text(s.text('重试', 'Retry')),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         return Semantics(
           liveRegion: true,
           child: ConstrainedBox(

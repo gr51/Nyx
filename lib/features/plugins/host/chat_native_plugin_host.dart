@@ -308,6 +308,57 @@ final class ChatNativePluginHost
 
   final PersonaAvatarStore _personaAvatars;
   final PluginSessionStateRepository _states;
+  static const _cardScriptPausedKey = 'nyx.card_script.paused';
+
+  /// 读取当前会话原生卡脚本的持久化暂停状态；读失败按未暂停处理。
+  Future<bool> readCardScriptPaused({
+    required String pluginId,
+    required String digest,
+  }) async {
+    if (!isCurrent) return false;
+    try {
+      final scope = PluginStateScope(
+        sessionId: sessionId,
+        pluginId: pluginId,
+        digest: digest,
+      );
+      return await _states.get(scope, _cardScriptPausedKey) == '1';
+    } on Object {
+      return false;
+    }
+  }
+
+  /// 持久化当前会话原生卡脚本的开关状态，应用重启后保持用户的关闭选择。
+  Future<void> writeCardScriptPaused({
+    required String pluginId,
+    required String digest,
+    required bool paused,
+  }) async {
+    if (!isCurrent) return;
+    try {
+      final scope = PluginStateScope(
+        sessionId: sessionId,
+        pluginId: pluginId,
+        digest: digest,
+      );
+      if (paused) {
+        await _states.set(
+          scope,
+          _cardScriptPausedKey,
+          '1',
+          isCurrent: () => isCurrent,
+        );
+      } else {
+        await _states.delete(
+          scope,
+          _cardScriptPausedKey,
+          isCurrent: () => isCurrent,
+        );
+      }
+    } on Object {
+      // 持久化失败不影响当前会话内的即时开关状态。
+    }
+  }
   final DownloadPluginPackage _packageDownload;
   late final PluginPackageManager _packageManager = PluginPackageManager(
     packages as PluginInstallationRepository,

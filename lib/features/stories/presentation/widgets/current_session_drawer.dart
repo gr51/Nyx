@@ -486,6 +486,12 @@ class CurrentSessionDrawer extends StatelessWidget {
                               ),
                             ),
                             children: [
+                              if (canUsePlugins)
+                                _DrawerEntryTile(
+                                  icon: NyxIcons.plugins,
+                                  title: s.text('插件', 'Plugins'),
+                                  onTap: _afterClose(context, onOpenPlugins),
+                                ),
                               if (onOpenSessionNote case final note?)
                                 _DrawerEntryTile(
                                   tileKey: const Key('current-session-note'),
@@ -537,12 +543,6 @@ class CurrentSessionDrawer extends StatelessWidget {
                                   onTap: canPreviewPrompt
                                       ? _afterClose(context, preview)
                                       : null,
-                                ),
-                              if (canUsePlugins)
-                                _DrawerEntryTile(
-                                  icon: NyxIcons.plugins,
-                                  title: s.text('插件', 'Plugins'),
-                                  onTap: _afterClose(context, onOpenPlugins),
                                 ),
                               ?transferActions,
                             ],
