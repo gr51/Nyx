@@ -47,7 +47,6 @@ import 'package:nyx/features/library/domain/repositories/read_only_character_cat
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_connection_repository.dart';
-import 'package:nyx/features/model_settings/data/services/nyx_default_model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/native_card_plugins/presentation/services/native_card_session_contribution.dart';
@@ -279,7 +278,6 @@ class _NyxAppState extends State<NyxApp> {
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
     _entranceReady = _shell.load(entranceReady: widget.entranceReady);
     _dependencies.seedInitialResources();
-    unawaited(_seedDefaultModelConfiguration());
   }
 
   Future<void> _reloadAfterBackupRestore() async {
@@ -423,28 +421,6 @@ class _NyxAppState extends State<NyxApp> {
     await _navigatorKey.currentState?.pushNamed<void>(NyxRoutes.modelSettings);
     if (mounted) await _onboarding.refreshModel();
   });
-
-  /// 首次启动且无任何模型连接时写入默认接口与模型，避免新装后为空状态。
-  Future<void> _seedDefaultModelConfiguration() async {
-    if (widget.modelConnectionRepository is! LocalModelConnectionRepository) {
-      return;
-    }
-    try {
-      final updated = await NyxDefaultModelConfiguration.seedIfEmpty(
-        widget.modelConnectionRepository,
-      );
-      if (updated != null && mounted) {
-        try {
-          await _entranceReady;
-        } on Object {
-          // 入场等待失败仍尝试刷新引导状态。
-        }
-        if (mounted) _onModelConfigurationChanged(updated);
-      }
-    } on Object {
-      // 默认模型初始化失败不影响启动。
-    }
-  }
 
   /// 仅调试构建：文档目录存在 debug-model.json 时直接写入模型配置，
   /// 避免模拟器表单输入不可用导致无法验证生成链路。
