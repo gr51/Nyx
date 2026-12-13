@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 从真实预载快照安装作者 API，业务映射留在插件内，宿主只执行通用事务与文档传输。
 import {createEventScope} from './event-scope.js';
 import {createTransferClient} from './transfer.js';
@@ -146,6 +147,8 @@ function installRuntime(seed, factories, version) {
     updateSnapshot: value => state.mergeSnapshot(value), commitSettings: state.commitSettings,
     onError: error => {
       console.error('[TavernHelper resources]', error);
+      // 切会话或上下文撤销导致的 stale_context / closed 属于正常竞态，不弹错误提示。
+      if (error?.code === 'stale_context' || error?.code === 'closed') return;
       request('ui.notice', {kind: 'error', message: `资源更新失败（${error?.code ?? 'failed'}）`}).catch(() => {});
     }});
   const local = factories.local({check, fail, clone, request, readSnapshot: state.readSnapshot, updateSnapshot: state.mergeSnapshot, author,

@@ -272,10 +272,9 @@ final class QuickJsLocalPluginRuntime {
           })
           .timeout(const Duration(seconds: 10));
     } on Exception catch (error) {
+      if (_disposed || !isCurrent()) return false;
       debugPrint('[nyx-qjs] plugin=$instanceId sdk event failed: $error');
-      if (!_disposed && isCurrent()) {
-        onFailed('event_failed');
-      }
+      onFailed('event_failed');
       rethrow;
     }
     return !_disposed && isCurrent();
@@ -301,12 +300,11 @@ final class QuickJsLocalPluginRuntime {
           })
           .timeout(const Duration(seconds: 10));
     } catch (error) {
+      if (_disposed || !isCurrent()) return false;
       debugPrint(
         '[nyx-qjs] plugin=$instanceId chat event=$name failed: $error',
       );
-      if (!_disposed && isCurrent()) {
-        onFailed('event_failed');
-      }
+      onFailed('event_failed');
       rethrow;
     }
     return !_disposed && isCurrent();
@@ -327,12 +325,11 @@ final class QuickJsLocalPluginRuntime {
             })
             .timeout(const Duration(seconds: 10));
       } catch (error) {
+        if (_disposed || !isCurrent()) return;
         debugPrint(
           '[nyx-qjs] plugin=$instanceId flush sdk event failed: $error',
         );
-        if (!_disposed && isCurrent()) {
-          onFailed('event_failed');
-        }
+        onFailed('event_failed');
         return;
       }
     }

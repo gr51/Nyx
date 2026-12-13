@@ -54,6 +54,10 @@ void _installGlobalErrorHandlers() {
 
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  // 限制 Flutter 图片解码缓存上限，避免多张重型角色卡切换时原生堆持续膨胀。
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 80
+    ..maximumSizeBytes = 64 * 1024 * 1024;
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   _installGlobalErrorHandlers();
   final proxyReady = _initializeNetworkProxy();

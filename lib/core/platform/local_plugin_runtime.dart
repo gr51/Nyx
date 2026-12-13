@@ -159,6 +159,8 @@ bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
     if (bytes == null) continue;
     try {
       final text = utf8.decode(bytes, allowMalformed: false);
+      // 仅用于序列化注入卡片沙箱帧的源码模块（不直接在本插件进程执行 DOM）跳过扫描。
+      if (text.startsWith('// @nyx-sandbox-bridge-module')) continue;
       if (_webViewOnlyGlobalsPattern.hasMatch(text)) {
         return false;
       }

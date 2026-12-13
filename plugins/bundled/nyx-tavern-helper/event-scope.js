@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 在同会话作者文档间保留事件参数和全局对象引用，宿主事件只由真实 owner 路径投递。
 export function createEventScope() {
   const fail = code => { throw Object.assign(new Error(code), {code}); };

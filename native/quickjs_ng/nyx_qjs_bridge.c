@@ -245,6 +245,16 @@ static JSModuleDef *nyx_module_loader(
         module_name,
         JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(func_val)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *msg = JS_ToCString(ctx, exc);
+        JS_ThrowSyntaxError(
+            ctx,
+            "module '%s' (len=%zu) failed: %s",
+            module_name,
+            entry->source_len,
+            msg ? msg : "unknown error");
+        if (msg) JS_FreeCString(ctx, msg);
+        JS_FreeValue(ctx, exc);
         return NULL;
     }
 
@@ -347,6 +357,85 @@ static JSValue nyx_js_host_invoke(
     return promise;
 }
 
+static const int8_t nyx_b64_lut[128] = {
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+    52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
+    -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+    15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+    -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+    41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1
+};
+
+/* Fast native Base64 -> Uint8Array (avoids multi-second JS loop on multi-MB chunks). */
+static JSValue nyx_js_b64_to_bytes(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_ThrowTypeError(ctx, "expected base64 string");
+    size_t len = 0;
+    const char *src = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!src) return JS_EXCEPTION;
+
+    size_t max_out = (len * 3) / 4 + 4;
+    uint8_t *buf = (uint8_t *)malloc(max_out);
+    if (!buf) {
+        JS_FreeCString(ctx, src);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+
+    size_t out_pos = 0;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '=' || c == ' ' || c == 9 || c == 13 || c == 10) continue;
+        if (c >= 128) {
+            free(buf);
+            JS_FreeCString(ctx, src);
+            return JS_ThrowRangeError(ctx, "InvalidCharacterError: base64");
+        }
+        int8_t v = nyx_b64_lut[c];
+        if (v < 0) {
+            free(buf);
+            JS_FreeCString(ctx, src);
+            return JS_ThrowRangeError(ctx, "InvalidCharacterError: base64");
+        }
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            buf[out_pos++] = (uint8_t)((acc >> bits) & 0xff);
+        }
+    }
+    JS_FreeCString(ctx, src);
+
+    JSValue arr = JS_NewUint8ArrayCopy(ctx, buf, out_pos);
+    free(buf);
+    return arr;
+}
+
+/* Fast native UTF-8 Uint8Array -> JS string. */
+static JSValue nyx_js_utf8_decode(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_NewStringLen(ctx, "", 0);
+    size_t byte_offset = 0, byte_len = 0, bpe = 0;
+    JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[0], &byte_offset, &byte_len, &bpe);
+    if (!JS_IsException(ab)) {
+        size_t ab_len = 0;
+        uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, ab);
+        JSValue res = ptr ? JS_NewStringLen(ctx, (const char *)(ptr + byte_offset), byte_len) : JS_NewStringLen(ctx, "", 0);
+        JS_FreeValue(ctx, ab);
+        return res;
+    }
+    /* Fallback: ArrayBuffer directly */
+    JSValue exc = JS_GetException(ctx);
+    JS_FreeValue(ctx, exc);
+    size_t ab_len = 0;
+    uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, argv[0]);
+    if (!ptr) return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    return JS_NewStringLen(ctx, (const char *)ptr, ab_len);
+}
+
 NYX_QJS_EXPORT NyxQjsRuntime *nyx_qjs_create(size_t memory_limit_bytes, uint64_t timeout_ms) {
     NyxQjsRuntime *h = (NyxQjsRuntime *)calloc(1, sizeof(NyxQjsRuntime));
     if (!h) return NULL;
@@ -379,6 +468,8 @@ NYX_QJS_EXPORT NyxQjsRuntime *nyx_qjs_create(size_t memory_limit_bytes, uint64_t
     JSValue global = JS_GetGlobalObject(h->ctx);
     JSValue invoke_fn = JS_NewCFunction(h->ctx, nyx_js_host_invoke, "__nyx_host_invoke", 2);
     JS_SetPropertyStr(h->ctx, global, "__nyx_host_invoke", invoke_fn);
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_b64_to_bytes", JS_NewCFunction(h->ctx, nyx_js_b64_to_bytes, "__nyx_native_b64_to_bytes", 1));
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_utf8_decode", JS_NewCFunction(h->ctx, nyx_js_utf8_decode, "__nyx_native_utf8_decode", 1));
     JS_FreeValue(h->ctx, global);
 
     return h;

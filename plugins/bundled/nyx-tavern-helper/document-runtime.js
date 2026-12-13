@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 在助手文档内解释酒馆变量宏，并按文档租约安装与释放 TH 视口别名。
 export function createDocumentRuntime({readSnapshot, targetDocument = document,
   readMessageIndex = () => window.__nyxCardMessageIndex,
@@ -31,7 +32,7 @@ export function createDocumentRuntime({readSnapshot, targetDocument = document,
   const own = (value, key) => value != null && Object.prototype.hasOwnProperty.call(value, key);
   const pathParts = raw => {
     const path = raw.trim();
-    const name = /(?:\\[\s\S]|[^.\\[\]])+/y, index = /\[(\d+)\]/y;
+    const name = /(?:\\[\s\S]|[^.\\\[\]])+/y, index = /\[(\d+)\]/y;
     const parts = [];
     let offset = 0;
     while (offset < path.length) {

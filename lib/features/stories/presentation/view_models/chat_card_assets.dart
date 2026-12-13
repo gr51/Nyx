@@ -8,7 +8,7 @@ import 'package:nyx/features/library/data/services/character_offline_image.dart'
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
-const _maxCachedCharacters = 6;
+const _maxCachedCharacters = 2;
 final _offlineAssetCache = <String, Map<String, Uint8List>>{};
 final _resolvedAssetsCache = <String, SandboxAssets>{};
 final _inFlightAssets = <String, Future<SandboxAssets>>{};

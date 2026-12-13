@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 用宿主的会话快照和 swipe 选择能力建立酒馆宿主门面，作者脚本按原生 ST 原语即可跳转。
 // 工厂会被字符串化后嵌入沙箱帧，函数体只能引用参数与全局内建。
 export function createSillyTavernCompat({readSnapshot, request, check, fail, getApi}) {

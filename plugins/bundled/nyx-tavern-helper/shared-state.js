@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 协调同页面所有作者帧的公开会话事务，统一修订、同步镜像广播和保存屏障。
 export function createSharedStateClient({seed, request, check, fail, clone}) {
   const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);

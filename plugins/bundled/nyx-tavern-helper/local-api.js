@@ -1,3 +1,4 @@
+// @nyx-sandbox-bridge-module
 // 实现文档内音频、宏、变量结构和脚本按钮，保留同步返回与文档撤销清理。
 export function createLocalApi({check, fail, clone, request, readSnapshot, updateSnapshot, author, flushResources, refreshResources}) {
   const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);

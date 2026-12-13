@@ -67,6 +67,7 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
   const effects = new Map();
   let effectsCard = null;
   let cachedBookSettings;
+  const cachedBooks = new Map();
   const readBookSettings = async () => {
     let source = null;
     try { source = await sdk.storage.get('worldbook.perBook'); } catch (_) {}
@@ -83,9 +84,11 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
     return result;
   };
   const clear = async () => {
-    for (const key of [...ownedKeys]) {
+    const keys = [...ownedKeys];
+    if (!keys.length) return;
+    await Promise.all(keys.map(async key => {
       try { await sdk.prompt.uninject(key); ownedKeys.delete(key); } catch (_) {}
-    }
+    }));
   };
   return {
     clear() { serial++; return enqueue(clear); },
@@ -112,12 +115,11 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           const snapshotPromise = typeof sdk.macros?.expand === 'function' &&
             typeof sdk.conversation?.snapshot === 'function'
               ? sdk.conversation.snapshot().catch(() => null) : Promise.resolve(null);
-          let messages = [];
-          let selection = {};
-          let snapshot = null;
-          try { messages = await sdk.chat.readMessages(1024); } catch (_) {}
-          try { selection = await sdk.resources.selection(); } catch (_) {}
-          try { snapshot = await snapshotPromise; } catch (_) {}
+          const [messages, selection, snapshot] = await Promise.all([
+            sdk.chat.readMessages(1024).catch(() => []),
+            sdk.resources.selection().catch(() => ({})),
+            snapshotPromise,
+          ]);
           check();
           if (selection.characterId !== cardId()) return result;
           const context = snapshot?.context ?? {};
@@ -135,15 +137,55 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             ...(selection.characterWorldbookId && !sessionIds.includes(selection.characterWorldbookId) ? [selection.characterWorldbookId] : []),
             ...(selection.characterAdditionalWorldbookIds ?? []), ...(selection.defaultWorldbookIds ?? []), ...sessionIds,
           ])];
+          const revisionMap = new Map();
+          if (typeof sdk.resources?.list === 'function') {
+            try {
+              const listing = await sdk.resources.list('worldbook', {scope: 'session'});
+              const items = Array.isArray(listing) ? listing : listing?.items ?? [];
+              for (const item of items) {
+                if (item && typeof item.id === 'string' && item.revision != null) {
+                  revisionMap.set(item.id, String(item.revision));
+                }
+              }
+            } catch (_) {}
+          }
+          const docs = await Promise.all(
+            ids.map(async id => {
+              const rev = revisionMap.get(id);
+              const hit = rev != null ? cachedBooks.get(id) : null;
+              if (hit && hit.revision === rev) return hit.document;
+              const document = await sdk.resources.get('worldbook', id, {scope: 'session'});
+              const docRev = document?.revision != null ? String(document.revision) : rev;
+              if (document && docRev != null) {
+                const entries = worldbookDto(document).map(entry => ({
+                  ...entry, bookId: id, position: {
+                    ...entry.position,
+                    type: enginePositions.get(entry.position.type) ?? entry.position.type,
+                  },
+                }));
+                cachedBooks.set(id, {revision: docRev, document, entries});
+              }
+              return document;
+            }),
+          );
+          check();
           const books = [];
-          for (const id of ids) {
-            const document = await sdk.resources.get('worldbook', id, {scope: 'session'});
-            check();
-            if (document) books.push({id,
+          for (let i = 0; i < ids.length; i++) {
+            const id = ids[i], document = docs[i];
+            if (!document) continue;
+            const hit = cachedBooks.get(id);
+            const entries = hit && hit.document === document
+              ? hit.entries
+              : worldbookDto(document).map(entry => ({
+                ...entry, bookId: id, position: {
+                  ...entry.position,
+                  type: enginePositions.get(entry.position.type) ?? entry.position.type,
+                },
+              }));
+            books.push({
+              id,
               overrides: bookSettings.values.get(id) ?? bookSettings.values.get(document.content.name),
-              entries: worldbookDto(document)
-              .map(entry => ({...entry, bookId: id, position: {...entry.position,
-                type: enginePositions.get(entry.position.type) ?? entry.position.type}})),
+              entries,
             });
           }
           const history = scanHistory(messages, turn);
@@ -190,13 +232,18 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             characters: 0, tokens: 0, count: 0,
           }]));
           const measured = [];
-          for (const block of blocks) {
+          await Promise.all(blocks.map(async block => {
             block.text = await expandPromptMacros(sdk, block.text, context);
             check();
             let tokens;
             try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
             check();
             if (!Number.isFinite(tokens) || tokens < 0) tokens = Math.ceil(block.text.length / 4);
+            block._measuredTokens = tokens;
+          }));
+          for (const block of blocks) {
+            const tokens = block._measuredTokens;
+            delete block._measuredTokens;
             usedCharacters += block.text.length;
             usedTokens += tokens;
             const usage = bookUsage.get(block.bookId);

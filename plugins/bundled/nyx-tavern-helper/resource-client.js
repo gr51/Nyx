@@ -113,11 +113,17 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     let result;
     for (let attempt = 1; ; attempt++) {
       try { result = await send(); break; } catch (error) {
-        if (error?.code !== 'conflict' && error?.code !== 'resource_conflict') throw error;
-        // 并发写入推进了目录修订；刷新镜像并重建 expected，直到收敛或达到重试上限。
+        const retryable = error?.code === 'conflict' ||
+          error?.code === 'resource_conflict' ||
+          error?.code === 'busy';
+        if (!retryable) throw error;
+        // 并发写入推进了目录修订或宿主短时繁忙；刷新镜像并重建 expected，直到收敛或达到重试上限。
         console.error('[TavernHelper resource-write] ' + method + ' code=' + (error?.code ?? '') +
           ' attempt=' + attempt);
         if (attempt >= 3) throw error;
+        if (error?.code === 'busy') {
+          await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+        }
         try { await refresh(); } catch (_) { /* 刷新失败仍按原冲突重试。 */ }
       }
     }

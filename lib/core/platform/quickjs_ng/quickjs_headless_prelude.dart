@@ -89,7 +89,9 @@ const String quickJsWebApiPrelude = r'''
 
   if (typeof globalThis.btoa !== 'function') globalThis.btoa = btoaShim;
   if (typeof globalThis.atob !== 'function') globalThis.atob = atobShim;
-  globalThis.__nyxBase64ToBytes = base64ToUint8Array;
+  globalThis.__nyxBase64ToBytes = typeof globalThis.__nyx_native_b64_to_bytes === 'function'
+    ? input => globalThis.__nyx_native_b64_to_bytes(String(input ?? ''))
+    : base64ToUint8Array;
 
   function bytesToBase64(bytes) {
     const parts = [];
@@ -256,6 +258,13 @@ const String quickJsWebApiPrelude = r'''
         bytes = new Uint8Array(input);
       } else {
         throw new TypeError('Invalid input for TextDecoder.decode');
+      }
+
+      if (!this.fatal && typeof globalThis.__nyx_native_utf8_decode === 'function') {
+        const view = (!this.ignoreBOM && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+          ? bytes.subarray(3)
+          : bytes;
+        return globalThis.__nyx_native_utf8_decode(view);
       }
 
       let i = 0;
