@@ -463,11 +463,7 @@ static int nyx_get_bytes_view(
 
     size_t ab_len = 0;
     uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, val);
-    if (!ptr && ab_len > 0) return -1;
-    if (!ptr) {
-        /* Distinguish non-ArrayBuffer from empty ArrayBuffer */
-        if (JS_IsException(JS_GetException(ctx))) return -1;
-    }
+    if (!ptr && JS_HasException(ctx)) return -1;
     *out_ptr = ptr;
     *out_len = ab_len;
     return 0;

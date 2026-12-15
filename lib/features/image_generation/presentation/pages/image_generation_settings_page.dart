@@ -513,8 +513,14 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
       _workflowFetchError = null;
     });
     try {
+      final apiKey = _apiKey.text.trim();
       final resp = await http
-          .get(Uri.parse('$clean/api/userdata?dir=nyx'))
+          .get(
+            Uri.parse('$clean/api/userdata?dir=nyx'),
+            headers: apiKey.isEmpty
+                ? null
+                : {'Authorization': 'Bearer $apiKey'},
+          )
           .timeout(const Duration(seconds: 12));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw Exception('HTTP ${resp.statusCode}');
@@ -891,10 +897,9 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                               Expanded(
                                 child: DropdownButtonFormField<String>(
                                   key: ValueKey('workflow-$_workflowName'),
-                                  initialValue:
-                                      _workflowFiles.contains(_workflowName)
-                                      ? _workflowName
-                                      : null,
+                                  initialValue: _workflowName.isEmpty
+                                      ? null
+                                      : _workflowName,
                                   decoration: InputDecoration(
                                     labelText: s.text(
                                       'ComfyUI 工作流',
@@ -910,6 +915,15 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                                     ),
                                   ),
                                   items: [
+                                    if (_workflowName.isNotEmpty &&
+                                        !_workflowFiles.contains(_workflowName))
+                                      DropdownMenuItem<String>(
+                                        value: _workflowName,
+                                        child: Text(
+                                          _workflowName,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                     for (final name in _workflowFiles)
                                       DropdownMenuItem<String>(
                                         value: name,

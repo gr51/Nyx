@@ -53,15 +53,24 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
     ));
   }
   excluded.sort((left, right) => left.start.compareTo(right.start));
-  var excludedIndex = 0;
-  bool excludedAt(int offset) {
-    while (excludedIndex < excluded.length &&
-        excluded[excludedIndex].end <= offset) {
-      excludedIndex++;
+  ({int start, int end})? excludedRangeAt(int offset) {
+    var low = 0;
+    var high = excluded.length - 1;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      final range = excluded[mid];
+      if (offset < range.start) {
+        high = mid - 1;
+      } else if (offset >= range.end) {
+        low = mid + 1;
+      } else {
+        return range;
+      }
     }
-    return excludedIndex < excluded.length &&
-        offset >= excluded[excludedIndex].start;
+    return null;
   }
+
+  bool excludedAt(int offset) => excludedRangeAt(offset) != null;
 
   var cursor = 0;
   while (cursor < source.length) {
@@ -84,11 +93,9 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
     while (scan < source.length && stack.isNotEmpty) {
       final next = source.indexOf('<', scan);
       if (next < 0) break;
-      if (excludedAt(next)) {
-        final range = excluded.firstWhere(
-          (entry) => next >= entry.start && next < entry.end,
-        );
-        scan = range.end;
+      final excludedRange = excludedRangeAt(next);
+      if (excludedRange != null) {
+        scan = excludedRange.end;
         continue;
       }
       if (source.startsWith('<!--', next)) {

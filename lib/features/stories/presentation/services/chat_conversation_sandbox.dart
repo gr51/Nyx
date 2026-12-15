@@ -406,7 +406,7 @@ final class _ChatConversationSandboxState
         inline &&
         (segments.isEmpty
             ? _slots.values.any((slot) => slot.key == messageKey)
-            : segments.every(
+            : segments.any(
                 (segment) => _slots[segment.frameIndex]?.key == messageKey,
               ));
     final relevant =
@@ -453,8 +453,10 @@ final class _ChatConversationSandboxState
             if (_current &&
                 resources != null &&
                 document != null &&
-                segments.isEmpty &&
-                (mountedInline || hasBackgroundScripts)) {
+                ((segments.isEmpty && (mountedInline || hasBackgroundScripts)) ||
+                    (segments.isNotEmpty &&
+                        !mountedInline &&
+                        hasBackgroundScripts))) {
               final sandboxKey = _sandboxKey;
               sandbox = PluginScriptSandbox(
                 key: sandboxKey,
@@ -534,6 +536,18 @@ final class _ChatConversationSandboxState
         final inlineAction = canMountInline ? null : action;
         final hasInlineFrames =
             document != null && document.projection.frames.isNotEmpty;
+        final anySegmentReady =
+            segments.isNotEmpty &&
+            segments.any((segment) => _frameReady[segment.frameIndex] == true);
+        final allSegmentsFailed =
+            segments.isNotEmpty &&
+            segments.every(
+              (segment) => _sandboxFailedByFrame[segment.frameIndex] == true,
+            );
+        final inlineReady = segments.isEmpty ? _sandboxReady : anySegmentReady;
+        final inlineFailed = segments.isEmpty
+            ? _sandboxFailed
+            : allSegmentsFailed;
         final needsInlineGate =
             !_initialGatePassed &&
             hasInlineFrames &&
@@ -542,8 +556,8 @@ final class _ChatConversationSandboxState
             !_gateTimedOut &&
             !_invalidDocument &&
             !snapshot.hasError &&
-            !_sandboxFailed &&
-            (!canMountInline || !mountedInline || !_sandboxReady);
+            !inlineFailed &&
+            (!canMountInline || !mountedInline || !inlineReady);
         if (needsInlineGate) {
           _armGateTimeout(document);
         } else if (_gateTimer != null) {
@@ -562,6 +576,7 @@ final class _ChatConversationSandboxState
         if (inline && canMountInline && inlineAction == null) {
           for (final item in segments) {
             final frameIndex = item.frameIndex;
+            final slotMounted = _slots[frameIndex]?.key == messageKey;
             final key = _sandboxKeys.putIfAbsent(frameIndex, GlobalKey.new);
             final itemSandbox = PluginScriptSandbox(
               key: key,
@@ -578,7 +593,7 @@ final class _ChatConversationSandboxState
               onAction: authorized
                   ? null
                   : (action) => unawaited(_confirmAction(action)),
-              conversationProjection: mountedInline
+              conversationProjection: slotMounted
                   ? document.projection
                   : _backgroundProjection,
               conversationAssets: resources,
@@ -605,7 +620,7 @@ final class _ChatConversationSandboxState
                 key: ValueKey((messageKey, frameIndex)),
                 onMount: (owner, active) =>
                     _slotChanged(frameIndex, messageKey, owner, active),
-                child: mountedInline ? itemSandbox : const SizedBox(height: 1),
+                child: slotMounted ? itemSandbox : const SizedBox(height: 1),
               ),
             ));
           }

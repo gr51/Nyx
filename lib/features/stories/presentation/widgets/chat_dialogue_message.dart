@@ -565,7 +565,7 @@ class ChatDialogueMessage extends StatelessWidget {
                           final end = slot.end.clamp(start, text.length);
                           if (start > cursor) {
                             final textPart = text.substring(cursor, start);
-                            if (text.trim().isNotEmpty) {
+                            if (textPart.trim().isNotEmpty) {
                               children.add(
                                 ChatMarkdownBody(
                                   textPart,
@@ -631,7 +631,9 @@ class ChatDialogueMessage extends StatelessWidget {
                           isStreaming: isStreaming,
                         ),
                         markdown: renderSegments
-                            ? (context, text) => mixed(context, text)
+                            ? (context, text) => text == visibleBody
+                                  ? mixed(context, text)
+                                  : markdown(context, text)
                             : markdown,
                         fallback: (context) => mixed(context, visibleBody),
                       );
