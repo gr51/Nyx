@@ -115,7 +115,11 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            NyxStrings.tr(context, '最多选择 32 项', 'Up to 32 items can be selected'),
+            NyxStrings.tr(
+              context,
+              '最多选择 32 项',
+              'Up to 32 items can be selected',
+            ),
           ),
         ),
       );
@@ -242,7 +246,10 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               ),
             ),
             const SizedBox(height: 16),
-            ChatResourceCatalog(repository: widget.repository, builder: _catalog),
+            ChatResourceCatalog(
+              repository: widget.repository,
+              builder: _catalog,
+            ),
           ],
         ),
       ),
@@ -250,7 +257,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
           border: Border(
-            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
           ),
         ),
         child: SafeArea(
@@ -281,13 +290,22 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     onTap: widget.canChange ? () => _preset(mode) : null,
   );
 
-  Widget _catalog(BuildContext context, ResourceCatalogSnapshot? catalog) {
+  Widget _catalog(BuildContext context, ResourceCatalogSnapshot? sharedCatalog) {
     // 右侧选择器必须看见本会话私有正文，不能退回同 ID 的共享源。
-    if (catalog != null) {
-      catalog = _selected.effectiveCatalog(catalog);
-    } else if (_selected.bodyOverrides != null) {
-      catalog = _selected.effectiveCatalog(ResourceCatalogSnapshot());
-    }
+    final catalog = sharedCatalog != null
+        ? _selected.effectiveCatalog(sharedCatalog)
+        : _selected.bodyOverrides != null
+        ? _selected.effectiveCatalog(ResourceCatalogSnapshot())
+        : null;
+    // 预设配套正则需要看到被本会话单独关闭的条目，方便重新开启。
+    final unfilteredCatalog = sharedCatalog == null
+        ? catalog
+        : _selected
+              .withBodies(
+                _selected.bodyOverrides ?? ResourceCatalogSnapshot(),
+                hiddenResourceIds: const [],
+              )
+              .effectiveCatalog(sharedCatalog);
     final entries = catalog == null
         ? <({String id, String name})>[]
         : switch (widget.kind) {
@@ -318,6 +336,25 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         : null;
     final availableIds = {for (final entry in entries) entry.id};
     final selectedIds = _selected.idsFor(widget.kind);
+    final presetCompanionIds =
+        unfilteredCatalog != null &&
+            widget.kind == ResourceKind.regex &&
+            _selected.usesPresetRegex
+        ? _selected.presetRegexIds(unfilteredCatalog, includeHidden: true)
+        : const <String>[];
+    final presetCompanionSet = presetCompanionIds.toSet();
+    final presetCompanionEntries = [
+      for (final id in presetCompanionIds)
+        if (unfilteredCatalog!.regexRules
+                .where((rule) => rule.id == id)
+                .firstOrNull
+            case final rule?)
+          (
+            id: rule.id,
+            name: rule.name,
+            active: !_selected.hiddenResourceIds.contains(rule.id),
+          ),
+    ];
     if (widget.kind == ResourceKind.regex) {
       bool own(String id) =>
           widget.characterId != null &&
@@ -333,6 +370,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         (entry) =>
             own(entry.id) ||
             (isCharacterRegexRuleId(entry.id) &&
+                !selectedIds.contains(entry.id)) ||
+            (entry.id.startsWith('preset-regex-') &&
+                !presetCompanionSet.contains(entry.id) &&
                 !selectedIds.contains(entry.id)),
       );
       entries.insertAll(0, embedded);
@@ -346,7 +386,12 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     entries.remove(own);
     final unchosenEntries = widget.kind == ResourceKind.regex
         ? entries
-              .where((entry) => !selectedIds.contains(entry.id))
+              .where(
+                (entry) =>
+                    !selectedIds.contains(entry.id) &&
+                    !presetCompanionSet.contains(entry.id) &&
+                    !entry.id.startsWith('preset-regex-'),
+              )
               .toList(growable: false)
         : entries;
     final missingSelected = selectedIds
@@ -398,6 +443,36 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               ),
             ),
           ),
+        if (presetCompanionEntries.isNotEmpty) ...[
+          _PickerSectionLabel(
+            s.text('预设正则（随当前预设生效）', 'Preset regex (active with preset)'),
+          ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, entry) in presetCompanionEntries.indexed) ...[
+                  if (index > 0) const Divider(height: 1, indent: 16),
+                  SwitchListTile(
+                    key: ValueKey('chat-preset-regex-${entry.id}'),
+                    title: Text(entry.name),
+                    value: entry.active,
+                    onChanged: widget.canChange && !_confirming
+                        ? (value) => setState(
+                            () => _selected = _selected.withHiddenResource(
+                              entry.id,
+                              !value,
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         if (selectedPreset != null &&
             (selectedPreset.stSource != null ||
                 selectedPreset.promptOrders.isNotEmpty))

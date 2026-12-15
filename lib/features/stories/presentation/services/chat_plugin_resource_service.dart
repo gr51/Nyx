@@ -2,6 +2,7 @@
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
@@ -43,7 +44,8 @@ final class ChatPluginResourceService
     ChatResourceSelection selection,
     int baseRevision,
     ResourceCatalogSnapshot projected,
-  })? _sessionCatalogCache;
+  })?
+  _sessionCatalogCache;
 
   Future<ResourceCatalogMeta> _loadMeta(
     NyxPluginAccess access,
@@ -321,12 +323,7 @@ final class ChatPluginResourceService
       final meta = scope == NyxResourceScope.global
           ? shared
           : _effectiveMeta(shared, model.currentSession!.resources);
-      return _summariesFromMeta(
-        meta,
-        kind,
-        scope,
-        _metaRevision(meta, scope),
-      );
+      return _summariesFromMeta(meta, kind, scope, _metaRevision(meta, scope));
     }
     final catalog = await _catalog(access, scope);
     return _summaries(catalog, kind, scope);
@@ -384,9 +381,8 @@ final class ChatPluginResourceService
             targetPresetId = selection.presetId;
           case ChatPresetMode.inherit:
             final meta = await _loadMeta(access, scope);
-            targetPresetId = selection.hiddenResourceIds.contains(
-              meta.defaultPresetId,
-            )
+            targetPresetId =
+                selection.hiddenResourceIds.contains(meta.defaultPresetId)
                 ? null
                 : meta.defaultPresetId;
         }
@@ -494,9 +490,8 @@ final class ChatPluginResourceService
             targetPresetId = selection.presetId;
           case ChatPresetMode.inherit:
             final meta = await _loadMeta(access, scope);
-            targetPresetId = selection.hiddenResourceIds.contains(
-              meta.defaultPresetId,
-            )
+            targetPresetId =
+                selection.hiddenResourceIds.contains(meta.defaultPresetId)
                 ? null
                 : meta.defaultPresetId;
         }
@@ -1040,7 +1035,42 @@ final class ChatPluginResourceService
         session.promptCharacter.id,
         legacyPrimaryId: selection.characterWorldbookId,
       );
-      final hasCharacterRegex = selection.regexRuleIds.any(
+      final prefix = selection.usesPresetRegex
+          ? selection.presetRegexPrefix(meta.defaultPresetId)
+          : null;
+      final companionIds = prefix == null
+          ? const <String>[]
+          : [
+              for (final item in meta.summaries)
+                if (item.kind == ResourceKind.regex &&
+                    item.id.startsWith(prefix) &&
+                    !selection.hiddenResourceIds.contains(item.id))
+                  item.id,
+              for (final rule
+                  in selection.bodyOverrides?.regexRules ?? const [])
+                if (rule.scriptType == RegexScriptType.preset &&
+                    rule.canExecute &&
+                    rule.id.startsWith(prefix) &&
+                    !selection.hiddenResourceIds.contains(rule.id))
+                  rule.id,
+            ];
+      final ruleIds = <String>{...selection.regexRuleIds, ...companionIds};
+      final loaded = ruleIds.isEmpty
+          ? const <CatalogResource>[]
+          : await _queryRepository!.loadItems(ruleIds);
+      checkCurrent(access);
+      if (!identical(model.currentSession, session) ||
+          session.resources != selection) {
+        throw StateError('stale');
+      }
+      final regexCatalog = selection.effectiveCatalog(
+        ResourceCatalogSnapshot(
+          defaultPresetId: meta.defaultPresetId,
+          regexRules: loaded.whereType<RegexRule>().toList(growable: false),
+        ),
+      );
+      final effectiveRegexIds = selection.effectiveRegexIds(regexCatalog);
+      final hasCharacterRegex = effectiveRegexIds.any(
         (id) => characterRegexRuleIndex(session.promptCharacter.id, id) != null,
       );
       return {
@@ -1057,7 +1087,8 @@ final class ChatPluginResourceService
         ),
         'defaultWorldbookIds': List<String>.of(meta.defaultWorldbookIds),
         'worldbookIds': List<String>.of(selection.worldbookIds),
-        'regexRuleIds': List<String>.of(selection.regexRuleIds),
+        'regexRuleIds': List<String>.of(effectiveRegexIds),
+        'followPresetRegex': selection.followPresetRegex,
         'characterRegexEnabled': hasCharacterRegex,
         'quickPhraseIds': List<String>.of(selection.quickPhraseIds),
       };
@@ -1070,7 +1101,8 @@ final class ChatPluginResourceService
       session.promptCharacter.id,
       legacyPrimaryId: selection.characterWorldbookId,
     );
-    final hasCharacterRegex = selection.regexRuleIds.any(
+    final effectiveRegexIds = selection.effectiveRegexIds(catalog);
+    final hasCharacterRegex = effectiveRegexIds.any(
       (id) => characterRegexRuleIndex(session.promptCharacter.id, id) != null,
     );
     return {
@@ -1085,7 +1117,8 @@ final class ChatPluginResourceService
       'characterAdditionalWorldbookIds': List<String>.of(binding.additionalIds),
       'defaultWorldbookIds': List<String>.of(catalog.defaultWorldbookIds),
       'worldbookIds': List<String>.of(selection.worldbookIds),
-      'regexRuleIds': List<String>.of(selection.regexRuleIds),
+      'regexRuleIds': List<String>.of(effectiveRegexIds),
+      'followPresetRegex': selection.followPresetRegex,
       'characterRegexEnabled': hasCharacterRegex,
       'quickPhraseIds': List<String>.of(selection.quickPhraseIds),
     };
@@ -1104,6 +1137,7 @@ final class ChatPluginResourceService
       'worldbookIds',
       'characterWorldbookId',
       'regexRuleIds',
+      'followPresetRegex',
       'quickPhraseIds',
       'bodyOverrides',
       'hiddenResourceIds',
@@ -1146,6 +1180,11 @@ final class ChatPluginResourceService
         throw ArgumentError('Preset 选择不完整');
       }
       selection = selection.withPreset(mode, rawId as String?);
+    }
+    if (overrides.containsKey('followPresetRegex')) {
+      final enabled = overrides['followPresetRegex'];
+      if (enabled is! bool) throw ArgumentError('Preset regex flag invalid');
+      selection = selection.withPresetRegex(enabled);
     }
     if (overrides.containsKey('worldbookIds')) {
       selection = selection.withIds(

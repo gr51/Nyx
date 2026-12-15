@@ -1,4 +1,8 @@
 // 表达会话资源的继承、关闭、有序选择及持久化正文覆盖，永不包含模型凭据。
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
 enum ChatPresetMode { inherit, none, selected }
@@ -9,6 +13,7 @@ final class ChatResourceSelection {
       presetId = null,
       characterWorldbookId = null,
       worldbookIds = const [],
+      followPresetRegex = true,
       regexRuleIds = const [],
       quickPhraseIds = const [],
       bodyOverrides = null,
@@ -19,6 +24,7 @@ final class ChatResourceSelection {
     this.presetId,
     this.characterWorldbookId,
     Iterable<String> worldbookIds = const [],
+    this.followPresetRegex = true,
     Iterable<String> regexRuleIds = const [],
     Iterable<String> quickPhraseIds = const [],
     this.bodyOverrides,
@@ -69,6 +75,83 @@ final class ChatResourceSelection {
   final String? characterWorldbookId;
   final List<String> worldbookIds;
   final List<String> regexRuleIds;
+  final bool followPresetRegex;
+  bool get usesPresetRegex =>
+      followPresetRegex && presetMode != ChatPresetMode.none;
+
+  String? presetRegexPrefix(String? defaultId) {
+    final owner = switch (presetMode) {
+      ChatPresetMode.inherit => defaultId,
+      ChatPresetMode.selected => presetId,
+      ChatPresetMode.none => null,
+    };
+    if (owner == null || hiddenResourceIds.contains(owner)) return null;
+    final digest = sha256.convert(utf8.encode(owner));
+    return 'preset-regex-$digest-';
+  }
+
+  /// 只关联按预设身份导入的规则，按原始序号执行。
+  List<String> presetRegexIds(
+    ResourceCatalogSnapshot catalog, {
+    bool includeHidden = false,
+  }) {
+    final prefix = presetRegexPrefix(catalog.defaultPresetId);
+    if (prefix == null) return const [];
+    final found = <({String id, int index})>[];
+    for (final rule in catalog.regexRules) {
+      if (!rule.canExecute ||
+          (!includeHidden && hiddenResourceIds.contains(rule.id)) ||
+          rule.scriptType != RegexScriptType.preset ||
+          !rule.id.startsWith(prefix)) {
+        continue;
+      }
+      final suffix = rule.id.substring(prefix.length);
+      final index = int.tryParse(suffix);
+      if (index != null && index >= 0 && index.toString() == suffix) {
+        found.add((id: rule.id, index: index));
+      }
+    }
+    found.sort((a, b) => a.index.compareTo(b.index));
+    return [for (final item in found) item.id];
+  }
+
+  /// 在本会话隐藏或恢复某条资源（用于逐条开关预设配套正则）。
+  ChatResourceSelection withHiddenResource(String id, bool hidden) {
+    final next = hiddenResourceIds.toList();
+    if (hidden) {
+      if (!next.contains(id)) next.add(id);
+    } else {
+      next.remove(id);
+    }
+    return ChatResourceSelection(
+      presetMode: presetMode,
+      presetId: presetId,
+      characterWorldbookId: characterWorldbookId,
+      worldbookIds: worldbookIds,
+      followPresetRegex: followPresetRegex,
+      regexRuleIds: regexRuleIds,
+      quickPhraseIds: quickPhraseIds,
+      bodyOverrides: bodyOverrides,
+      hiddenResourceIds: next,
+    );
+  }
+
+  List<String> effectiveRegexIds(ResourceCatalogSnapshot catalog) {
+    if (!usesPresetRegex) return regexRuleIds;
+    final companions = presetRegexIds(catalog);
+    if (companions.isEmpty) return regexRuleIds;
+    final scoped = {
+      for (final rule in catalog.regexRules)
+        if (rule.scriptType == RegexScriptType.scoped) rule.id,
+    };
+    final manual = regexRuleIds
+        .where((id) => !companions.contains(id))
+        .toList();
+    final firstCard = manual.indexWhere(scoped.contains);
+    manual.insertAll(firstCard < 0 ? manual.length : firstCard, companions);
+    return manual;
+  }
+
   final List<String> quickPhraseIds;
 
   /// 会话私有正文随会话存档，覆盖同 kind/id 的共享资源。
@@ -127,6 +210,7 @@ final class ChatResourceSelection {
     presetId: presetId,
     characterWorldbookId: characterWorldbookId,
     worldbookIds: worldbookIds,
+    followPresetRegex: followPresetRegex,
     regexRuleIds: regexRuleIds,
     quickPhraseIds: quickPhraseIds,
     bodyOverrides: value,
@@ -149,11 +233,24 @@ final class ChatResourceSelection {
         presetId: mode == ChatPresetMode.selected ? id : null,
         characterWorldbookId: characterWorldbookId,
         worldbookIds: worldbookIds,
+        followPresetRegex: followPresetRegex,
         regexRuleIds: regexRuleIds,
         quickPhraseIds: quickPhraseIds,
         bodyOverrides: bodyOverrides,
         hiddenResourceIds: hiddenResourceIds,
       );
+
+  ChatResourceSelection withPresetRegex(bool enabled) => ChatResourceSelection(
+    presetMode: presetMode,
+    presetId: presetId,
+    characterWorldbookId: characterWorldbookId,
+    worldbookIds: worldbookIds,
+    regexRuleIds: regexRuleIds,
+    followPresetRegex: enabled,
+    quickPhraseIds: quickPhraseIds,
+    bodyOverrides: bodyOverrides,
+    hiddenResourceIds: hiddenResourceIds,
+  );
 
   ChatResourceSelection withIds(ResourceKind kind, Iterable<String> ids) {
     if (kind == ResourceKind.preset) {
@@ -164,6 +261,7 @@ final class ChatResourceSelection {
       presetId: presetId,
       characterWorldbookId: characterWorldbookId,
       worldbookIds: kind == ResourceKind.worldbook ? ids : worldbookIds,
+      followPresetRegex: followPresetRegex,
       regexRuleIds: kind == ResourceKind.regex ? ids : regexRuleIds,
       quickPhraseIds: kind == ResourceKind.quickPhrase ? ids : quickPhraseIds,
       bodyOverrides: bodyOverrides,
@@ -178,6 +276,7 @@ final class ChatResourceSelection {
         presetId: presetId,
         characterWorldbookId: id,
         worldbookIds: worldbookIds,
+        followPresetRegex: followPresetRegex,
         regexRuleIds: regexRuleIds,
         quickPhraseIds: quickPhraseIds,
         bodyOverrides: bodyOverrides,
@@ -191,6 +290,7 @@ final class ChatResourceSelection {
       presetId == other.presetId &&
       characterWorldbookId == other.characterWorldbookId &&
       _same(worldbookIds, other.worldbookIds) &&
+      followPresetRegex == other.followPresetRegex &&
       _same(regexRuleIds, other.regexRuleIds) &&
       _same(quickPhraseIds, other.quickPhraseIds) &&
       _sameBodies(bodyOverrides, other.bodyOverrides) &&
@@ -231,6 +331,7 @@ final class ChatResourceSelection {
     presetId,
     characterWorldbookId,
     Object.hashAll(worldbookIds),
+    followPresetRegex,
     Object.hashAll(regexRuleIds),
     Object.hashAll(quickPhraseIds),
     bodyOverrides?.revision,

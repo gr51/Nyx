@@ -17,24 +17,38 @@ abstract final class ChatResourceMapper {
     'characterWorldbook': value.characterWorldbookId,
     'worldbooks': value.worldbookIds,
     'regex': value.regexRuleIds,
+    if (!value.followPresetRegex) 'followPresetRegex': false,
     'quickPhrases': value.quickPhraseIds,
-    if (value.bodyOverrides != null) 'bodyOverrides': _bodies(value.bodyOverrides!),
-    if (value.hiddenResourceIds.isNotEmpty) 'hiddenResourceIds': value.hiddenResourceIds,
+    if (value.bodyOverrides != null)
+      'bodyOverrides': _bodies(value.bodyOverrides!),
+    if (value.hiddenResourceIds.isNotEmpty)
+      'hiddenResourceIds': value.hiddenResourceIds,
   };
 
   static Map<String, Object?> _bodies(ResourceCatalogSnapshot value) {
     ResourceCatalogMapper.validate(value);
-    if (value.defaultPresetId != null || value.quickPhrases.isNotEmpty) _invalid();
+    if (value.defaultPresetId != null || value.quickPhrases.isNotEmpty) {
+      _invalid();
+    }
     return {
       'revision': value.revision,
       'presets': [for (final item in value.presets) PresetMapper.encode(item)],
-      'worldbooks': [for (final item in value.worldbooks) WorldbookMapper.encode(item)],
-      'regexRules': [for (final item in value.regexRules) RegexRuleMapper.encode(item)],
+      'worldbooks': [
+        for (final item in value.worldbooks) WorldbookMapper.encode(item),
+      ],
+      'regexRules': [
+        for (final item in value.regexRules) RegexRuleMapper.encode(item),
+      ],
     };
   }
 
   static ResourceCatalogSnapshot _readBodies(Object? value) {
-    final map = _object(value, {'revision', 'presets', 'worldbooks', 'regexRules'});
+    final map = _object(value, {
+      'revision',
+      'presets',
+      'worldbooks',
+      'regexRules',
+    });
     final revision = map['revision'];
     if (revision is! int) _invalid();
     List<Object?> items(String key) {
@@ -42,6 +56,7 @@ abstract final class ChatResourceMapper {
       if (list is! List || list.length > 128) _invalid();
       return list;
     }
+
     final snapshot = ResourceCatalogSnapshot(
       revision: revision,
       presets: items('presets').map(PresetMapper.decode).toList(),
@@ -64,10 +79,17 @@ abstract final class ChatResourceMapper {
       if (characterWorldbook) 'characterWorldbook',
       'worldbooks',
       'regex',
+      if (value is Map && value.containsKey('followPresetRegex'))
+        'followPresetRegex',
       phraseKey,
       if (value is Map && value.containsKey('bodyOverrides')) 'bodyOverrides',
-      if (value is Map && value.containsKey('hiddenResourceIds')) 'hiddenResourceIds',
+      if (value is Map && value.containsKey('hiddenResourceIds'))
+        'hiddenResourceIds',
     });
+    if (map.containsKey('followPresetRegex') &&
+        map['followPresetRegex'] is! bool) {
+      _invalid();
+    }
     final mode = _enum(ChatPresetMode.values, map['presetMode']);
     final preset = map['presetId'];
     if (preset != null && preset is! String) _invalid();
@@ -79,9 +101,16 @@ abstract final class ChatResourceMapper {
       characterWorldbookId: own as String?,
       worldbookIds: _ids(map['worldbooks']),
       regexRuleIds: _ids(map['regex']),
+      followPresetRegex: map.containsKey('followPresetRegex')
+          ? map['followPresetRegex'] == true
+          : true,
       quickPhraseIds: _ids(map[phraseKey]),
-      bodyOverrides: map.containsKey('bodyOverrides') ? _readBodies(map['bodyOverrides']) : null,
-      hiddenResourceIds: map.containsKey('hiddenResourceIds') ? _ids(map['hiddenResourceIds'], max: 384) : const [],
+      bodyOverrides: map.containsKey('bodyOverrides')
+          ? _readBodies(map['bodyOverrides'])
+          : null,
+      hiddenResourceIds: map.containsKey('hiddenResourceIds')
+          ? _ids(map['hiddenResourceIds'], max: 384)
+          : const [],
     );
   }
 

@@ -266,8 +266,7 @@ class ChatPageSessionDrawer extends StatelessWidget {
       onOpenRules: onOpenRules,
       presetSummary: switch (session?.resources.presetMode) {
         ChatPresetMode.selected =>
-          presetNames[session?.resources.presetId] ??
-              s.text('已指定', 'Selected'),
+          presetNames[session?.resources.presetId] ?? s.text('已指定', 'Selected'),
         ChatPresetMode.none => s.text('已关闭', 'Off'),
         ChatPresetMode.inherit => s.text('沿用全局', 'Global'),
         null => null,
@@ -290,6 +289,8 @@ class ChatPageSessionDrawer extends StatelessWidget {
                 '${resources.regexRuleIds.length} 条',
                 '${resources.regexRuleIds.length} active',
               )
+            : resources.usesPresetRegex
+            ? s.text('随预设', 'With preset')
             : s.text('未启用', 'Off');
       }(),
       quickPhraseSummary: () {
@@ -318,18 +319,24 @@ class ChatPageSessionDrawer extends StatelessWidget {
                   ? pluginExports
                   : const [],
               onImport:
-                  transfer != null && transfer.available && hasTransferRepository
+                  transfer != null &&
+                      transfer.available &&
+                      hasTransferRepository
                   ? transfer.importChat
                   : null,
               onExportText:
-                  transfer != null && transfer.available && hasTranscriptExporter
+                  transfer != null &&
+                      transfer.available &&
+                      hasTranscriptExporter
                   ? () => transfer.exportReadable(
                       ReadableTranscriptFormat.txt,
                       () => confirmReadableExport(context),
                     )
                   : null,
               onExportMarkdown:
-                  transfer != null && transfer.available && hasTranscriptExporter
+                  transfer != null &&
+                      transfer.available &&
+                      hasTranscriptExporter
                   ? () => transfer.exportReadable(
                       ReadableTranscriptFormat.markdown,
                       () => confirmReadableExport(context),

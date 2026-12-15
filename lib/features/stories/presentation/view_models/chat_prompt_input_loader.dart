@@ -175,7 +175,9 @@ final class _ChatPromptInputLoader {
         native ? model._nativePluginVariables?.call() ?? const {} : const {},
       );
       nativePrompts = List<String>.unmodifiable(
-        native ? await model._nativePluginPrompts?.call() ?? const [] : const [],
+        native
+            ? await model._nativePluginPrompts?.call() ?? const []
+            : const [],
       );
       if (!isCurrent()) {
         throw const ChatFailure(ChatFailureKind.interrupted);
@@ -192,7 +194,7 @@ final class _ChatPromptInputLoader {
                 .where((item) => item.key.startsWith('tavern-worldbook:'))
                 .length,
             'promptFragments': nativePrompts.length,
-          'samples': nativePrompts,
+            'samples': nativePrompts,
             'activePlugins': model._debugActivePlugins?.call() ?? const [],
           }),
         );
@@ -385,7 +387,8 @@ final class _ChatPromptInputLoader {
         attempt.isRegeneration &&
         attempt.guidance != null &&
         attempt.guidance!.isNotEmpty;
-    final hasGuidanceSource = hasGuidance && attempt.guidanceSourceReply != null;
+    final hasGuidanceSource =
+        hasGuidance && attempt.guidanceSourceReply != null;
     List<DepthNote> buildExtraNotes({required bool includeGuidanceSource}) => [
       ...tables.depthNotes,
       ...?ruleEvaluation?.depthNotes,
@@ -524,7 +527,9 @@ final class _ChatPromptInputLoader {
         allowNativeWorldbookTakeover &&
         (model._cardRuntimeHandlesWorldbooks?.call() ?? false);
     final handlesRegex = model._cardRuntimeHandlesRegex?.call() ?? false;
-    final rewriter = handlesRegex ? model._cardRuntimeTextRewriter?.call() : null;
+    final rewriter = handlesRegex
+        ? model._cardRuntimeTextRewriter?.call()
+        : null;
     if (kDebugMode) {
       debugPrint(
         'NYX_TAKEOVER worldbooks=$handlesWorldbooks regex=$handlesRegex '
@@ -659,6 +664,7 @@ final class _ChatPromptInputLoader {
         if (selection.presetMode == ChatPresetMode.selected ||
             selection.worldbookIds.isNotEmpty ||
             selection.regexRuleIds.isNotEmpty ||
+            selection.usesPresetRegex ||
             (pins?.isNotEmpty ?? false)) {
           throw const ChatResourceCompileException(
             ChatResourceCompileFailureKind.missing,
@@ -683,19 +689,23 @@ final class _ChatPromptInputLoader {
         generationMode: attempt.promptMode,
       );
       final bodies = selection.bodyOverrides;
-      final activePresetId = pins == null && selection.presetMode == ChatPresetMode.inherit
+      final activePresetId =
+          pins == null && selection.presetMode == ChatPresetMode.inherit
           ? catalog.defaultPresetId
           : presetId;
-      if (bodies != null && bodies.presets.any((item) => item.id == activePresetId)) {
+      if (bodies != null &&
+          bodies.presets.any((item) => item.id == activePresetId)) {
         // This detached selection is request-only. The preset owner merges its
         // archived edits before projecting this speaker and generation mode.
-        selection = selection.withBodies(await model.resources!.projectForCharacter(
-          bodies,
-          characterId: session.promptCharacter.id,
-          presetId: activePresetId,
-          useDefaultPreset: false,
-          generationMode: attempt.promptMode,
-        ));
+        selection = selection.withBodies(
+          await model.resources!.projectForCharacter(
+            bodies,
+            characterId: session.promptCharacter.id,
+            presetId: activePresetId,
+            useDefaultPreset: false,
+            generationMode: attempt.promptMode,
+          ),
+        );
       }
     } on ChatResourceCompileException {
       rethrow;
@@ -705,11 +715,8 @@ final class _ChatPromptInputLoader {
         'Resource catalog unavailable',
       );
     }
-    return (tokenizer) => plan(
-      tokenizer,
-      catalog: catalog,
-      selection: selection,
-    );
+    return (tokenizer) =>
+        plan(tokenizer, catalog: catalog, selection: selection);
   }
 
   ChatPromptPreviewRequest? capturePromptPreview() {

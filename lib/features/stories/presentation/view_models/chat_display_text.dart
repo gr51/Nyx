@@ -162,7 +162,14 @@ final class ChatDisplayText extends ChangeNotifier {
   final _broken = <String>{};
   final _shown = <String, _Shown>{};
   final _sessionShownCache =
-      <String, ({List<RegexRule> rules, MacroContext? macros, Map<String, _Shown> shown})>{};
+      <
+        String,
+        ({
+          List<RegexRule> rules,
+          MacroContext? macros,
+          Map<String, _Shown> shown,
+        })
+      >{};
   final _strippedCache =
       <String, ({String raw, String? sessionId, int gen, String stripped})>{};
   final _refreshed = <String>{};
@@ -239,7 +246,9 @@ final class ChatDisplayText extends ChangeNotifier {
     _reasoningKey = reasoningKey;
     _lines = lines;
     _reasoning = reasoning;
-    final nextMacros = ruleIds.isEmpty ? null : macros();
+    final nextMacros = ruleIds.isEmpty && selection?.usesPresetRegex != true
+        ? null
+        : macros();
     final macrosChanged = !_sameMacroContext(_macros, nextMacros);
     if (macrosChanged) {
       _generation++;
@@ -250,7 +259,7 @@ final class ChatDisplayText extends ChangeNotifier {
       _ruleIds = List.of(ruleIds);
       _selection = selection;
       _resolve();
-      if (_catalog == null) unawaited(_reload());
+      unawaited(_reload());
     }
     _restoreSessionCacheIfValid();
     unawaited(_work());
@@ -336,21 +345,68 @@ final class ChatDisplayText extends ChangeNotifier {
   }
 
   Future<void> _reload() async {
-    // Nothing chosen needs no catalog; it is read once something is.
-    if (_ruleIds.isEmpty) {
+    final read = ++_reads;
+    final selection = _selection;
+    if (_ruleIds.isEmpty && selection?.usesPresetRegex != true) {
       _catalog = null;
       return;
     }
-    final read = ++_reads;
     try {
       final resources = _resources!;
       final ResourceCatalogSnapshot catalog;
       if (resources is ResourceCatalogQueryRepository) {
-        final rules = (await (resources as ResourceCatalogQueryRepository)
-                .loadByKind(ResourceKind.regex))
-            .whereType<RegexRule>()
-            .toList(growable: false);
-        catalog = ResourceCatalogSnapshot(regexRules: rules);
+        final query = resources as ResourceCatalogQueryRepository;
+        final ids = selection?.regexRuleIds.toSet() ?? <String>{};
+        String? defaultId;
+        if (selection != null && selection.usesPresetRegex) {
+          final meta = await query.loadMeta();
+          if (_disposed || read != _reads) return;
+          defaultId = meta.defaultPresetId;
+          final prefix = selection.presetRegexPrefix(defaultId);
+          if (prefix != null) {
+            for (final item in meta.summaries) {
+              if (item.kind == ResourceKind.regex &&
+                  item.id.startsWith(prefix) &&
+                  !selection.hiddenResourceIds.contains(item.id)) {
+                ids.add(item.id);
+              }
+            }
+            for (final item
+                in selection.bodyOverrides?.regexRules ?? const []) {
+              if (item.id.startsWith(prefix) &&
+                  !selection.hiddenResourceIds.contains(item.id)) {
+                ids.add(item.id);
+              }
+            }
+          }
+        }
+        ids.addAll(_ruleIds);
+        final items = ids.isEmpty
+            ? const <CatalogResource>[]
+            : await query.loadItems(ids);
+        final rulesById = {
+          for (final item in items.whereType<RegexRule>()) item.id: item,
+        };
+        for (final rule in selection?.bodyOverrides?.regexRules ?? const []) {
+          if (ids.contains(rule.id) &&
+              !selection!.hiddenResourceIds.contains(rule.id)) {
+            rulesById[rule.id] = rule;
+          }
+        }
+        final loadedRules = rulesById.values.toList(growable: false);
+        final loadedCatalog = ResourceCatalogSnapshot(
+          defaultPresetId: defaultId,
+          regexRules: loadedRules,
+        );
+        final requestedIds = selection?.usesPresetRegex == true
+            ? selection!
+                  .effectiveRegexIds(selection.effectiveCatalog(loadedCatalog))
+                  .toSet()
+            : ids;
+        catalog = ResourceCatalogSnapshot(
+          defaultPresetId: defaultId,
+          regexRules: [for (final id in requestedIds) ?rulesById[id]],
+        );
       } else {
         catalog = await resources.read();
       }
@@ -368,8 +424,11 @@ final class ChatDisplayText extends ChangeNotifier {
     final source = _catalog ?? ResourceCatalogSnapshot();
     final effective = _selection?.effectiveCatalog(source) ?? source;
     final catalog = {for (final rule in effective.regexRules) rule.id: rule};
+    final ids = _selection?.usesPresetRegex == true
+        ? _selection!.effectiveRegexIds(effective)
+        : _ruleIds;
     final rules = [
-      for (final id in _ruleIds)
+      for (final id in ids)
         if (catalog[id] case final rule?
             when rule.enabled && rule.scope != RegexScope.prompt)
           rule,
@@ -445,7 +504,7 @@ final class ChatDisplayText extends ChangeNotifier {
     for (final (index, line) in lines.indexed) {
       final depth = byDepth ? lines.length - index - 1 : null;
       final shown = _shown[line.key];
-      if (_refreshed.remove(line.key) ||
+      if (_refreshed.contains(line.key) ||
           shown == null ||
           shown.raw != line.text ||
           shown.settled != line.settled ||
@@ -455,6 +514,17 @@ final class ChatDisplayText extends ChangeNotifier {
       }
     }
     if (stale.isEmpty && !reasoningStale) return false;
+    // 最新回复先按完整会话的深度独立投影，避免历史消息匹配超时丢掉当前卡片。
+    if (stale.length > 1 &&
+        stale.last.line.key == lines.last.key &&
+        !stale.last.line.isUser &&
+        stale.last.line.settled) {
+      stale.removeRange(0, stale.length - 1);
+      _again = true;
+    }
+    for (final entry in stale) {
+      _refreshed.remove(entry.line.key);
+    }
     RegexSubject subject(int index, String text) => (
       text: text,
       placement: stale[index].line.isUser
@@ -462,68 +532,78 @@ final class ChatDisplayText extends ChangeNotifier {
           : RegexPlacement.aiOutput,
       depth: stale[index].depth,
     );
-    final List<String> texts;
+    late final List<String> texts;
     var reasoningText = shownReasoning?.text;
-    try {
-      final rewriter = RegexRewriter(_matcher!);
-      if (reasoningStale) {
-        if (reasoning == null) {
-          reasoningText = null;
-        } else {
-          final reasoningRewriter = RegexRewriter(
-            _matcher,
-            order: RegexExecutionOrder.globalPresetScoped,
-          );
-          // Always start with the complete provider reasoning, not the last
-          // rewritten result or an individual delta: matches may span chunks.
-          final keptReasoning = await reasoningRewriter.rewriteOne(
-            reasoning,
-            rules,
-            stage: RegexStage.message,
-            placement: RegexPlacement.reasoning,
-            macros: macros,
-          );
-          reasoningText = await reasoningRewriter.rewriteOne(
-            keptReasoning,
-            rules,
-            stage: RegexStage.display,
-            placement: RegexPlacement.reasoning,
-            depth: 0,
-            macros: macros,
-          );
+    while (true) {
+      try {
+        final rewriter = RegexRewriter(_matcher!);
+        if (reasoningStale) {
+          if (reasoning == null) {
+            reasoningText = null;
+          } else {
+            final reasoningRewriter = RegexRewriter(
+              _matcher,
+              order: RegexExecutionOrder.globalPresetScoped,
+            );
+            // Always start with the complete provider reasoning, not the last
+            // rewritten result or an individual delta: matches may span chunks.
+            final keptReasoning = await reasoningRewriter.rewriteOne(
+              reasoning,
+              rules,
+              stage: RegexStage.message,
+              placement: RegexPlacement.reasoning,
+              macros: macros,
+            );
+            reasoningText = await reasoningRewriter.rewriteOne(
+              keptReasoning,
+              rules,
+              stage: RegexStage.display,
+              placement: RegexPlacement.reasoning,
+              depth: 0,
+              macros: macros,
+            );
+          }
+        }
+        // A reply still being written is shown the way it will be kept.
+        final unsettled = [
+          for (final (index, entry) in stale.indexed)
+            if (!entry.line.settled && !entry.line.isUser) index,
+        ];
+        final kept = await rewriter.rewrite(
+          [
+            for (final index in unsettled)
+              subject(index, stale[index].line.text),
+          ],
+          rules,
+          stage: RegexStage.message,
+          macros: macros,
+        );
+        final written = [for (final entry in stale) entry.line.text];
+        for (final (position, index) in unsettled.indexed) {
+          written[index] = kept[position];
+        }
+        texts = await rewriter.rewrite(
+          [for (final (index, text) in written.indexed) subject(index, text)],
+          rules,
+          stage: RegexStage.display,
+          macros: macros,
+        );
+        break;
+      } on RegexFailure catch (failure) {
+        if (_disposed || generation != _generation) return false;
+        // 只有编译错误与输入无关。超时或输出过大只在本批重试时跳过。
+        final id = failure.ruleId;
+        if (id != null && failure.kind == RegexFailureKind.invalid) {
+          _broken.add(id);
+        }
+        final count = rules.length;
+        rules.removeWhere((rule) => rule.id == id);
+        if (rules.isEmpty || rules.length == count) {
+          texts = [for (final entry in stale) entry.line.text];
+          if (reasoningStale) reasoningText = reasoning;
+          break;
         }
       }
-      // A reply still being written is shown the way it will be kept.
-      final unsettled = [
-        for (final (index, entry) in stale.indexed)
-          if (!entry.line.settled && !entry.line.isUser) index,
-      ];
-      final kept = await rewriter.rewrite(
-        [for (final index in unsettled) subject(index, stale[index].line.text)],
-        rules,
-        stage: RegexStage.message,
-        macros: macros,
-      );
-      final written = [for (final entry in stale) entry.line.text];
-      for (final (position, index) in unsettled.indexed) {
-        written[index] = kept[position];
-      }
-      texts = await rewriter.rewrite(
-        [for (final (index, text) in written.indexed) subject(index, text)],
-        rules,
-        stage: RegexStage.display,
-        macros: macros,
-      );
-    } on RegexFailure catch (failure) {
-      if (_disposed || generation != _generation) return false;
-      // The conversation stays readable without the rule that failed.
-      if (failure.ruleId case final id?) {
-        _broken.add(id);
-      } else {
-        _broken.addAll(rules.map((rule) => rule.id));
-      }
-      _again = true;
-      return false;
     }
     if (_disposed || generation != _generation) return false;
     var reasoningChanged = false;
@@ -553,9 +633,7 @@ final class ChatDisplayText extends ChangeNotifier {
     }
     // 流式增量到达时只提交仍匹配最新行身份与未落盘前缀的条目，避免整轮输出被持续丢弃。
     final current = _lines;
-    final currentByDepth = rules.any(
-      (rule) => rule.minDepth != null || rule.maxDepth != null,
-    );
+    final currentByDepth = byDepth;
     final currentLines = <String, ({ChatDisplayLine line, int? depth})>{
       for (final (index, line) in current.indexed)
         line.key: (

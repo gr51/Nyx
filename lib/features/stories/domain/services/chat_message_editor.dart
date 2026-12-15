@@ -18,7 +18,7 @@ Future<String> rewriteChatMessageEdit({
   required MacroContext macros,
   ChatResourceSelection? selection,
 }) async {
-  if (ruleIds.isEmpty) return text;
+  if (ruleIds.isEmpty && selection?.usesPresetRegex != true) return text;
   if (resources == null) {
     throw const ResourceCatalogException(ResourceCatalogIssue.load);
   }
@@ -28,7 +28,10 @@ Future<String> rewriteChatMessageEdit({
       ? RegexPlacement.userInput
       : RegexPlacement.aiOutput;
   final rules = <RegexRule>[];
-  for (final id in ruleIds) {
+  final ids = selection?.usesPresetRegex == true
+      ? selection!.effectiveRegexIds(catalog)
+      : ruleIds;
+  for (final id in ids) {
     final matches = catalog.regexRules.where((rule) => rule.id == id);
     if (matches.isEmpty) {
       throw const ResourceCatalogException(ResourceCatalogIssue.load);

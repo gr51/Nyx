@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
@@ -90,7 +91,8 @@ final class ChatResourceCompiler {
   /// Defaults, one character owner and this session each have a bounded list.
   static const int maxWorldbookResources =
       ResourceCatalogSnapshot.maxWorldbooksPerBinding * 2 + maxResourcesPerKind;
-  static const int maxPins = 1 + maxWorldbookResources + maxResourcesPerKind;
+  static const int maxPins =
+      1 + maxWorldbookResources + ResourceCatalogLimits.resourcesPerKind;
 
   /// The resources a turn uses, in effect order: what [selection] and the
   /// global default name, or on a retry exactly what [retryPins] fixed. An
@@ -335,8 +337,14 @@ final class ChatResourceCompiler {
     for (final id in sessionIds) {
       addBook(id);
     }
-    // Execution follows this session's explicit order, not workshop defaults.
-    for (final id in _checkedIds(selection.regexRuleIds)) {
+    final regexIds = selection.effectiveRegexIds(catalog);
+    if (regexIds.length > ResourceCatalogLimits.resourcesPerKind) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.limit,
+        'Too many active regex rules',
+      );
+    }
+    for (final id in regexIds) {
       resources.add(_lookup(catalog, ResourceKind.regex, id));
     }
     return resources;
@@ -371,6 +379,7 @@ final class ChatResourceCompiler {
       final most = switch (pin.kind) {
         ResourceKind.preset => 1,
         ResourceKind.worldbook => maxWorldbookResources,
+        ResourceKind.regex => ResourceCatalogLimits.resourcesPerKind,
         _ => maxResourcesPerKind,
       };
       if (count > most) {

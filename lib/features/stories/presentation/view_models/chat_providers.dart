@@ -55,7 +55,10 @@ final chatMessageStreamProvider = Provider.autoDispose
 
 /// 显示正则依赖规范消息、规则宏和推理；草稿正文不进入这条订阅链。
 final chatDisplayProjectionProvider = Provider.autoDispose
-    .family<ChatDisplayProjectionState, ChatViewModel Function()>((ref, create) {
+    .family<ChatDisplayProjectionState, ChatViewModel Function()>((
+      ref,
+      create,
+    ) {
       // The message provider and this projection share one bridge. Watching
       // both would run the projection twice for each model notification.
       ref.watch(_chatChangesProvider(create));
@@ -66,7 +69,9 @@ final chatDisplayProjectionProvider = Provider.autoDispose
       return ChatDisplayProjectionState(
         messages: messages,
         ruleIds: ruleIds,
-        macros: ruleIds.isEmpty ? null : session?.macros,
+        macros: ruleIds.isEmpty && session?.resources.usesPresetRegex != true
+            ? null
+            : session?.macros,
         reasoning: model.generatingReasoning,
         selection: session?.resources,
       );
