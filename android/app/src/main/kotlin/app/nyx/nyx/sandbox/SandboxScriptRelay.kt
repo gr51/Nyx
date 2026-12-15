@@ -165,6 +165,8 @@ internal class SandboxScriptRelay(
         current.scriptDocumentCurrent(request.id, request.url, request.revision, request.token) &&
         leases.isCurrent(request.lease) && (request.bridgeReply == null || request.bridgeReply.isCurrent())
 
+    private class EncodedObject(val json: String)
+
     private fun finish(requestId: Long, value: Any?, error: String?, revoked: String? = null) {
         // 先取走再回调；迟到完成、重复撤销和重入只能结算一次。
         val request = pending.remove(requestId) ?: return
@@ -187,8 +189,9 @@ internal class SandboxScriptRelay(
             return
         }
         var failure = reason ?: error
+        val encoded = if (failure == null) value as? EncodedObject else null
         val safeValue = try {
-            SandboxScriptProtocol.json(if (failure == null) value else null)
+            SandboxScriptProtocol.json(if (failure == null && encoded == null) value else null)
         } catch (rejection: SandboxRejection) {
             failure = if (rejection.code == "input_too_large") rejection.code else "host_failure"
             JSONObject.NULL
@@ -200,9 +203,20 @@ internal class SandboxScriptRelay(
             .put("requestLeaseId", request.lease.requestLeaseId).put("documentLeaseId", request.lease.documentLeaseId)
             .put("id", request.id).put("requestId", request.lease.clientRequestId)
             .put("revision", request.revision).put("documentUrl", request.url)
-            .put("ok", failure == null).put("value", safeValue).put("error", failure ?: JSONObject.NULL)
+            .put("ok", failure == null).put("error", failure ?: JSONObject.NULL)
         try {
-            request.reply(SandboxScriptProtocol.encode(result))
+            if (encoded != null) {
+                // Dart 已编码且通过完整对象校验，直接嵌入，避免主线程重建大字符串和 JSON 树。
+                val header = SandboxScriptProtocol.encode(result)
+                request.reply(buildString(header.length + encoded.json.length + 10) {
+                    append(header, 0, header.length - 1)
+                    append(",\"value\":")
+                    append(encoded.json)
+                    append('}')
+                })
+            } else {
+                request.reply(SandboxScriptProtocol.encode(result.put("value", safeValue)))
+            }
         } catch (_: Exception) { request.bridgeReply?.fail(NyxWebMessageBridge.ReplyError.HOST_FAILURE) }
     }
 
@@ -240,7 +254,12 @@ internal class SandboxScriptRelay(
         val result = when (reply.outcome) {
             app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> {
                 val raw = reply.resultJson ?: return false
-                runCatching { JSONTokener(raw).nextValue() }.getOrNull() ?: return false
+                if (raw.length >= 64 * 1024 && pending[identity.requestId]?.bridgeReply != null &&
+                    NyxWebMessageBridge.acceptsNestedResultObject(raw)) {
+                    EncodedObject(raw)
+                } else {
+                    runCatching { JSONTokener(raw).nextValue() }.getOrNull() ?: return false
+                }
             }
             else -> null
         }

@@ -106,11 +106,13 @@ internal val compatibilityScriptHost = """
       const saved = scrollState();
       slot.frame.style.height = height + 'px';
       slot.height = height; dirty = true;
+      notifyFirstLayout(slot);
       restoreScroll(saved); return;
     }
     if (data.kind === 'ready') {
       slot.loaded = true; slot.transportReady = true; clearTimeout(slot.deadline);
       slot.issues.delete('load_failed'); dirty = true;
+      notifyFirstLayout(slot);
       scriptPost(slot, {kind: 'viewport', height: viewport});
       if (scriptState) scriptPost(slot, {kind: 'state', state: scriptState});
       return;

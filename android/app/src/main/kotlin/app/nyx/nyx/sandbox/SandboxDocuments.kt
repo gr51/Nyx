@@ -57,8 +57,10 @@ internal fun compatibilityInteger(value: Any?, minimum: Long): Long {
     return (value as Number).toLong().also { rejectUnless(it in minimum..9007199254740991L) }
 }
 
+// 文档开头允许空白与 HTML 注释；浏览器与酒馆助手同样接受注释位于 doctype 之前。
+private const val documentPrelude = """(?:[ \t\n\r\u000C]+|<!--[\s\S]*?-->)*+"""
 // 标签属性里的 > 不结束起始标签，桥不能插进作者的引号属性中。
-private val completeStart = Regex("""^(?:<!doctype\s+html\b[^>]*>\s*)?<html(?=[\t\n\r\u000C />])(?:[^<>"']++|"[^"]*"|'[^']*')*+>""", RegexOption.IGNORE_CASE)
+private val completeStart = Regex("""^$documentPrelude(?:<!doctype\s+html\b[^>]*>\s*)?<html(?=[\t\n\r\u000C />])(?:[^<>"']++|"[^"]*"|'[^']*')*+>""", RegexOption.IGNORE_CASE)
 internal val compatibilityDocumentEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)
 private val bodyOrHead = Regex("<(?:head|body)(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
 private val explicitHead = Regex("<head(?=[\\t\\n\\r\\u000C />])(?:[^<>\"']++|\"[^\"]*\"|'[^']*')*+>", RegexOption.IGNORE_CASE)

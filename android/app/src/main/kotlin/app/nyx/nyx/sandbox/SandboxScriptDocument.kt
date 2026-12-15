@@ -497,8 +497,11 @@ internal fun compatibilityScriptPrelude(
       for (const el of document.body.children) {
         const cs = window.getComputedStyle(el);
         if (cs.position === 'fixed' && cs.display !== 'none' && cs.visibility !== 'hidden') {
-          const bottom = parseFloat(cs.bottom);
-          if (Number.isFinite(bottom) && bottom >= 0 && bottom <= 180 && el.offsetHeight > 0 && el.offsetHeight <= 120) {
+          const bounds = el.getBoundingClientRect();
+          const inset = (window.innerHeight || vh) - bounds.bottom;
+          // 保留距底 0..180px 的底部悬浮栏兼容，同时通过 bounds.top > inset 排除靠顶锚定的
+          // fixed 提示条，避免其在短视口下因增删 padding-bottom 产生高度自激振荡。
+          if (bounds.height > 0 && bounds.height <= 120 && inset >= -1 && inset <= 180 && bounds.top > inset) {
             hasFixedBottom = true;
             break;
           }

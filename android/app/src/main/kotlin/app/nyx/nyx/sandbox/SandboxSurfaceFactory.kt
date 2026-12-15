@@ -71,22 +71,19 @@ class SandboxSurfaceFactory(private val messenger: BinaryMessenger) : PlatformVi
     }
 }
 
-// 平台视图及通道均在 UI 线程执行；跨引擎也不允许同会话有第二个 surface。
+// 平台视图及通道均在 UI 线程执行；同一会话的多个独立片段各自持有租约。
 private object SandboxLeases {
-    private val owners = mutableMapOf<String, Any>()
+    private val owners = mutableMapOf<String, MutableSet<Any>>()
 
     fun claim(sessionId: String, owner: Any): Boolean {
-        if (owners[sessionId] != null && owners[sessionId] !== owner) {
-            return false
-        }
-        owners[sessionId] = owner
-        return true
+        val sessionOwners = owners.getOrPut(sessionId) { mutableSetOf() }
+        return sessionOwners.add(owner)
     }
 
     fun release(sessionId: String, owner: Any) {
-        if (owners[sessionId] === owner) {
-            owners.remove(sessionId)
-        }
+        val sessionOwners = owners[sessionId] ?: return
+        sessionOwners.remove(owner)
+        if (sessionOwners.isEmpty()) owners.remove(sessionId)
     }
 }
 
@@ -117,7 +114,7 @@ private class SandboxPromptInteraction(
 private class SandboxPlatformView(
     context: Context,
     messenger: BinaryMessenger,
-    instanceSuffix: String,
+    private val instanceSuffix: String,
 ) : PlatformView {
     private val pigeonHost = SandboxPigeonHost(
         messenger, instanceSuffix, ::dispatchCommand, context.cacheDir,
@@ -132,6 +129,7 @@ private class SandboxPlatformView(
     private var messageBridge: NyxWebMessageBridge? = null
     private var bridgeTransport = "prompt"
     private var surfaceMount = 0L
+    private var leaseKey: String? = null
     @Volatile private var surfaceScope: Triple<String, Long, Long>? = null
     @Volatile private var resources: SandboxResources? = null
     private var ready = false
@@ -142,6 +140,7 @@ private class SandboxPlatformView(
     private val pending = mutableMapOf<MethodChannel.Result, Runnable>()
     private var activationDeadline: Runnable? = null
     private var sampling = false
+    private var layoutPending = false
     private var flutterVisibleBounds: Pair<SandboxResources, JSONObject>? = null
     private var lastStatus: String? = null
     private var statusMonitor: Runnable? = null
@@ -201,11 +200,13 @@ private class SandboxPlatformView(
                         next.close()
                         throw SandboxRejection("invalid_input")
                     }
-                    if (!SandboxLeases.claim(next.sessionId, this)) {
+                    val nextLeaseKey = "${next.sessionId}:$instanceSuffix"
+                    stop(releaseLease = true)
+                    if (!SandboxLeases.claim(nextLeaseKey, this)) {
                         next.close()
                         throw SandboxRejection("busy")
                     }
-                    stop(releaseLease = false)
+                    leaseKey = nextLeaseKey
                     generations.accept(next.sessionId, next.epoch, next.generation)
                     surfaceMount = nextMount
                     surfaceScope = nextScope
@@ -603,7 +604,7 @@ private class SandboxPlatformView(
         ) { hostCurrent() && !projectionUpdating }
         val bridgeResult = NyxWebMessageBridge.install(
             view, "NyxSandboxMessages", current.sessionId, current.epoch, current.generation,
-            setOf(current.origin), setOf("host.ready", "host.overscroll", "script.request", "script.cancel"),
+            setOf(current.origin), setOf("host.ready", "host.layout", "host.overscroll", "script.request", "script.cancel"),
             maxPerSecond = 1024,
             isSessionCurrent = { id, epoch, generation -> hostCurrent() &&
                 current.sessionId == id && current.epoch == epoch && current.generation == generation },
@@ -615,6 +616,16 @@ private class SandboxPlatformView(
                         reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
                     } else {
                         if (canRun(current)) completeReady(current, view) else pendingHostReady = true
+                        reply.success("{}")
+                    }
+                } else if (request.method == "host.layout") {
+                    if (request.params.length() != 1 ||
+                        runCatching { compatibilityInteger(request.params.get("mount"), 1) }.getOrNull() != current.surfaceMount) {
+                        reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
+                    } else {
+                        if (ready && canRun(current)) {
+                            if (sampling) layoutPending = true else sampleStatus(current)
+                        }
                         reply.success("{}")
                     }
                 } else if (request.method == "host.overscroll") {
@@ -899,6 +910,10 @@ private class SandboxPlatformView(
             view.evaluateJavascript(script) { raw ->
                 if (!hostCurrent(current, view) || !ready) return@evaluateJavascript
                 sampling = false
+                if (layoutPending) {
+                    layoutPending = false
+                    if (canRun(current)) sampleStatus(current)
+                }
                 if (raw == null) return@evaluateJavascript
                 try {
                     val decoded = JSONTokener(raw).nextValue()
@@ -982,6 +997,7 @@ private class SandboxPlatformView(
         activationDeadline = null
         statusMonitor?.let(main::removeCallbacks)
         statusMonitor = null
+        layoutPending = false
         val previous = resources
         val view = web
         val retiringOwner = webOwner
@@ -1020,8 +1036,11 @@ private class SandboxPlatformView(
         scriptStateRevision = -1L
         scriptStateUpdating = false
         projectionUpdating = false
+        if (releaseLease) {
+            leaseKey?.let { SandboxLeases.release(it, this) }
+            leaseKey = null
+        }
         if (previous != null) {
-            if (releaseLease) SandboxLeases.release(previous.sessionId, this)
             for (document in revokedBackground) reportBackground(previous, document, "revoked")
         }
         if (backgroundCompletion != null) {

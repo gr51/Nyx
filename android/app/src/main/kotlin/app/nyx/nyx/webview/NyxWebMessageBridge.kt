@@ -199,18 +199,33 @@ internal class NyxWebMessageBridge private constructor(
         val item = pending[serial] ?: return false
         if (exactOrigin(webView?.url, true) != item.origin) { release(serial); return false }
         var failure = if (SystemClock.elapsedRealtime() >= item.expiresAt) ReplyError.TIMEOUT else error
-        val result = if (failure == null && resultJson != null && withinByteBudget(resultJson)) {
-            parseObject(resultJson)
-        } else null
-        if (failure == null && result == null) {
-            failure = if (resultJson != null && !withinByteBudget(resultJson)) {
-                ReplyError.RESPONSE_TOO_LARGE
-            } else ReplyError.HOST_FAILURE
-        }
-        var wire = response(item.requestId, result, failure)
-        // 校验完整信封的深度合法性，与 parseObject 保持一致。
-        if (failure == null && !JsonPreflight(wire, maxDepth = MAX_DEPTH, maxNodes = Int.MAX_VALUE).accept()) {
-            failure = ReplyError.RESPONSE_TOO_LARGE
+        var wire: String
+        if (failure == null) {
+            if (resultJson == null) {
+                failure = ReplyError.HOST_FAILURE
+                wire = response(item.requestId, null, failure)
+            } else if (!withinByteBudget(resultJson)) {
+                failure = ReplyError.RESPONSE_TOO_LARGE
+                wire = response(item.requestId, null, failure)
+            } else if (!JsonPreflight(resultJson, maxDepth = MAX_DEPTH - 1, maxNodes = Int.MAX_VALUE).accept()) {
+                failure = ReplyError.HOST_FAILURE
+                wire = response(item.requestId, null, failure)
+            } else {
+                wire = buildString(resultJson.length + 128) {
+                    append("""{"sessionId":""")
+                    append(JSONObject.quote(sessionId))
+                    append(""","epoch":""")
+                    append(epoch)
+                    append(""","generation":""")
+                    append(generation)
+                    append(""","requestId":""")
+                    append(JSONObject.quote(item.requestId))
+                    append(""","ok":true,"result":""")
+                    append(resultJson)
+                    append('}')
+                }
+            }
+        } else {
             wire = response(item.requestId, null, failure)
         }
         // 校验/序列化也消耗截止预算；主线程尚未执行到期回调时仍不能交付迟到成功。
@@ -327,6 +342,10 @@ internal class NyxWebMessageBridge private constructor(
         }
 
         private fun withinByteBudget(raw: String): Boolean = true
+
+        // 脚本结果还要嵌入沙箱和 WebMessage 两层回执，预留对应的深度。
+        internal fun acceptsNestedResultObject(raw: String): Boolean =
+            JsonPreflight(raw, maxDepth = MAX_DEPTH - 2).accept()
 
         internal fun parseObject(
             raw: String,

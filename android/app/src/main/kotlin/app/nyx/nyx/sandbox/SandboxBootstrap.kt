@@ -76,7 +76,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const nativeSend = (method, params, requestId, onReply) => {
     if ((stopped && method !== 'script.cancel') || !nativeBridge ||
         typeof nativeBridge.postMessage !== 'function' ||
-        !['host.ready', 'host.overscroll', 'script.request', 'script.cancel'].includes(method) ||
+        !['host.ready', 'host.layout', 'host.overscroll', 'script.request', 'script.cancel'].includes(method) ||
         typeof requestId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,95}$/.test(requestId) ||
         !params || typeof params !== 'object' || Array.isArray(params) ||
         nativeReplies.has(requestId)) return false;
@@ -147,6 +147,12 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const maxViewport = 20000, maxActiveFrames = 8, placeholderHeight = 320;
   let revision = initial.revision, viewport = Math.max(1, Math.min(maxViewport, innerHeight || 1)), hasHostViewport = false;
   let queued = 0, dirty = true, following = false;
+  // 每次挂载仅唤醒一次原生采样，实际高度仍由 readStatus 统一上报。
+  const notifyFirstLayout = slot => {
+    if (!nativeBridge || !slot.loaded || slot.height < 40 || slot.layoutNotified === slot.mount) return;
+    slot.layoutNotified = slot.mount;
+    nativeSend('host.layout', {mount: initial.mount}, 'layout-' + slot.mount);
+  };
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
                      'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
     Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false});
@@ -520,6 +526,7 @@ ${compatibilityScriptHost}
         issue(slot, 'layout_overflow');
       if (height !== slot.height) {
         slot.frame.style.height = height + 'px'; slot.height = height; dirty = true;
+        notifyFirstLayout(slot);
       }
       return {height, viewportHeight: viewport};
     } catch (_) { issue(slot, 'load_failed'); return null; }
