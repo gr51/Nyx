@@ -177,8 +177,7 @@ final class ChatSession {
   }
 
   List<ChatPluginGrant> pluginGrants = const [];
-  PluginGenerationMode pluginGenerationMode =
-      PluginGenerationMode.trusted;
+  PluginGenerationMode pluginGenerationMode = PluginGenerationMode.trusted;
 
   /// 由 [messageStream] 派生的只读投影；写入一律经消息流按消息与候选身份进行。
   List<ChatTurn> _turns = const [];
@@ -206,6 +205,13 @@ final class ChatSession {
 
   Map<String, Object?> get detachedCharacterVariables =>
       _messageStream?.characterVariables ?? const {};
+
+  MessageVariableView? projectedMessageVariables() {
+    final projector = _replyProjection;
+    return projector is MessageVariableProjector
+        ? projector.latestView(messageStream, turns)
+        : null;
+  }
 
   /// Retry/regenerate read the state before their target; a continuation
   /// reads the approved part of the selected reply it is extending.
@@ -1000,8 +1006,7 @@ final class ChatSession {
     }
     final summaryMessage = ChatMessage(
       role: ChatMessageRole.system,
-      content:
-          '[早期剧情摘要（已自动压缩，以下为较早对话的滚动总结）]\n${compact.summary.trim()}',
+      content: '[早期剧情摘要（已自动压缩，以下为较早对话的滚动总结）]\n${compact.summary.trim()}',
     );
     return [
       if (hasOpening) history.first,

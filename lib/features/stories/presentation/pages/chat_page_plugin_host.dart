@@ -149,6 +149,14 @@ extension _ChatPagePluginHost on _ChatPageState {
     if (model != null && pluginSnapshot == null) {
       _sessionContribution?.synchronize();
     }
+    nyxPerfTrace('pluginHost.sync', {
+      'sessionId': sessionId,
+      'ready': _ready,
+      'registrations':
+          pluginSnapshot?.length ??
+          _sessionContribution?.registrations.length ??
+          0,
+    });
     if (model == null ||
         sessionId == null ||
         states == null ||
@@ -172,8 +180,7 @@ extension _ChatPagePluginHost on _ChatPageState {
       for (final registration in plugins)
         registration.release.manifest.id: registration,
     };
-    final hostPlugins =
-        pluginSnapshot ?? byId.values.toList(growable: false);
+    final hostPlugins = pluginSnapshot ?? byId.values.toList(growable: false);
     if (!forceRecreate &&
         old != null &&
         old.sessionId == sessionId &&
@@ -230,11 +237,7 @@ extension _ChatPagePluginHost on _ChatPageState {
         );
       });
       unawaited(
-        _startNativePluginHost(
-          host,
-          session!,
-          rehostAttempt: rehostAttempt,
-        ),
+        _startNativePluginHost(host, session!, rehostAttempt: rehostAttempt),
       );
       return host;
     } finally {
@@ -251,14 +254,18 @@ extension _ChatPagePluginHost on _ChatPageState {
     bool current() =>
         mounted && identical(_nativePluginHost, host) && host.isCurrent;
     if (!current()) return;
+    final startWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
     try {
+      nyxPerfTrace('pluginHost.start.begin');
       await host.start();
+      if (startWatch != null)
+        nyxPerfTrace('pluginHost.start.complete', {
+          'ms': startWatch.elapsedMilliseconds,
+        });
       if (!current()) return;
       await _attachCardRuntime(host, session);
     } on Object catch (error) {
-      if (!mounted ||
-          !identical(_nativePluginHost, host) ||
-          !host.isCurrent) {
+      if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
         return;
       }
       if (rehostAttempt >= 2) {
@@ -280,9 +287,7 @@ extension _ChatPagePluginHost on _ChatPageState {
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted ||
-          !identical(_nativePluginHost, host) ||
-          !host.isCurrent) {
+      if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
         return;
       }
       ChatNativePluginHost? replacement;
@@ -297,20 +302,21 @@ extension _ChatPagePluginHost on _ChatPageState {
         _syncPluginExecutionController();
         _appendNativePluginRehostDebug(
           attempt: rehostAttempt + 1,
-          reason: '${error.toString()}; rehost failed: ${rehostError.toString()}',
+          reason:
+              '${error.toString()}; rehost failed: ${rehostError.toString()}',
           previousHost: host,
           currentHost: _nativePluginHost,
         );
         if (mounted && _ready) {
           showNyxNotice(
-          context,
-          NyxStrings.tr(
             context,
-            '无法启动原生插件，请重新打开会话',
-            'Could not start native plugin. Please reopen the session.',
-          ),
-          isError: true,
-        );
+            NyxStrings.tr(
+              context,
+              '无法启动原生插件，请重新打开会话',
+              'Could not start native plugin. Please reopen the session.',
+            ),
+            isError: true,
+          );
         }
         return;
       }
@@ -326,14 +332,14 @@ extension _ChatPagePluginHost on _ChatPageState {
             currentHost: _nativePluginHost,
           );
           showNyxNotice(
-          context,
-          NyxStrings.tr(
             context,
-            '无法启动原生插件，请重新打开会话',
-            'Could not start native plugin. Please reopen the session.',
-          ),
-          isError: true,
-        );
+            NyxStrings.tr(
+              context,
+              '无法启动原生插件，请重新打开会话',
+              'Could not start native plugin. Please reopen the session.',
+            ),
+            isError: true,
+          );
         }
         return;
       }
@@ -357,23 +363,15 @@ extension _ChatPagePluginHost on _ChatPageState {
         '${jsonEncode(<String, Object?>{
           'attempt': attempt,
           'reason': reason,
-          'hostIdentity': {
-            'previous': identityHashCode(previousHost),
-            'current': currentHost == null
-                ? null
-                : identityHashCode(currentHost),
-            'changed':
-                currentHost != null && !identical(previousHost, currentHost),
-          },
+          'hostIdentity': {'previous': identityHashCode(previousHost), 'current': currentHost == null ? null : identityHashCode(currentHost), 'changed': currentHost != null && !identical(previousHost, currentHost)},
         })}\n';
     _nativePluginRehostDebugWrites = _nativePluginRehostDebugWrites.then((
       _,
     ) async {
       try {
         final directory = await getApplicationDocumentsDirectory();
-        await File(
-          '${directory.path}/nyx-plugin-rehost-debug.json',
-        ).writeAsString(line, mode: FileMode.append, flush: true);
+        await File('${directory.path}/nyx-plugin-rehost-debug.json')
+            .writeAsString(line, mode: FileMode.append, flush: true);
       } on Object {
         // 调试日志写入失败不影响宿主重试。
       }
@@ -385,18 +383,39 @@ extension _ChatPagePluginHost on _ChatPageState {
     ChatNativePluginHost host,
     ChatSession session,
   ) async {
+    final attachWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    nyxPerfTrace('pluginHost.attachCardRuntime.begin');
     final request = chatCardRuntimeRequest(session);
     var missing = await host.attachCardRuntime(request);
+    if (attachWatch != null)
+      nyxPerfTrace('pluginHost.attachCardRuntime.first', {
+        'ms': attachWatch.elapsedMilliseconds,
+        'missing': missing,
+      });
     if (missing != null) {
       final activation = _pluginExecutionController?.pendingActivation(missing);
       if (activation != null) {
+        final activationWatch = nyxPerfTraceEnabled
+            ? (Stopwatch()..start())
+            : null;
         await activation;
-        if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
+        if (activationWatch != null)
+          nyxPerfTrace('pluginHost.attachCardRuntime.activationWait', {
+            'ms': activationWatch.elapsedMilliseconds,
+          });
+        if (!mounted ||
+            !identical(_nativePluginHost, host) ||
+            !host.isCurrent) {
           return;
         }
         missing = await host.attachCardRuntime(request);
       }
     }
+    if (attachWatch != null)
+      nyxPerfTrace('pluginHost.attachCardRuntime.complete', {
+        'ms': attachWatch.elapsedMilliseconds,
+        'missing': missing,
+      });
     if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
       return;
     }
@@ -438,10 +457,7 @@ extension _ChatPagePluginHost on _ChatPageState {
     );
   }
 
-  void _onPluginSuggestionSelected(
-    String text,
-    Map<String, Object?> data,
-  ) {
+  void _onPluginSuggestionSelected(String text, Map<String, Object?> data) {
     final host = _nativePluginHost;
     if (!mounted ||
         host == null ||

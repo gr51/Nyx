@@ -12,6 +12,7 @@ import 'package:nyx/app/routes.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/diagnostics/nyx_perf_trace.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/image_generation/data/repositories/local_image_generation_config_repository.dart';
 import 'package:nyx/features/image_generation/data/repositories/local_session_visual_repository.dart';
@@ -48,6 +49,7 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+
 import '../services/chat_card_session_adapter.dart';
 import '../services/chat_sandbox_document_source.dart';
 import '../services/chat_page_actions.dart';
@@ -351,12 +353,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _historyVisible || _sessionDrawerVisible || _drawerNavigating;
 
   CharacterCard? get _character => _model?.character ?? _fixtureCharacter;
+  bool _perfReadyLogged = false;
+  bool _perfBuildLogged = false;
+
   bool get _ready =>
       !(_model?.loading ?? false) && !(_model?.loadFailed ?? false);
 
   @override
   void initState() {
     super.initState();
+    nyxPerfTrace('chatPage.initState');
     _imageScheduler = ImageGenerationScheduler(
       configRepository: LocalImageGenerationConfigRepository(),
       visualRepository: LocalSessionVisualRepository(),
@@ -392,9 +398,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (!mounted) return null;
           return showDialog<List<ChatPluginGrant>>(
             context: context,
-            builder: (_) => ChatDefaultPluginPicker(
-              installations: installations,
-            ),
+            builder: (_) =>
+                ChatDefaultPluginPicker(installations: installations),
           );
         },
         characters: widget.characterRepository,
@@ -437,7 +442,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _nativePluginHost?.cardRuntimeHandlesWorldbooks ?? false,
         cardRuntimeHandlesRegex: () =>
             _nativePluginHost?.cardRuntimeHandlesRegex ?? false,
-        cardRuntimeTextRewriter: () => _nativePluginHost?.cardRuntimeTextRewriter,
+        cardRuntimeTextRewriter: () =>
+            _nativePluginHost?.cardRuntimeTextRewriter,
         debugActivePlugins: () =>
             _nativePluginHost?.debugActivePluginIds ?? const [],
       );
@@ -648,11 +654,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-
   void _onModelChanged() {
     if (!mounted) return;
     final model = _model;
     if (model == null) return;
+    if (_ready && !_perfReadyLogged) {
+      _perfReadyLogged = true;
+      nyxPerfTrace('chatPage.modelReady', {
+        'sessionId': model.sessionId,
+        'turns': model.turns.length,
+      });
+    }
     final sessionId = model.sessionId;
     final ready = _ready;
     final hostReady =
@@ -678,8 +690,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (wasBusy && !model.busy && sessionId != null) {
       _maybeAutoGenerateReplyImage(model, sessionId);
     }
-    if (_batchSelecting &&
-        (sessionId != _batchSessionId || model.busy)) {
+    if (_batchSelecting && (sessionId != _batchSessionId || model.busy)) {
       _batchSelecting = false;
       _batchSessionId = null;
       _batchSelectedKeys.clear();
@@ -918,9 +929,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scaffoldKey.currentState?.closeDrawer();
   }
 
-
   @override
   Widget build(BuildContext context) {
+    if (!_perfBuildLogged) {
+      _perfBuildLogged = true;
+      nyxPerfTrace('chatPage.firstBuild');
+    }
     final model = _model;
     if (model == null) return _buildChat(context);
     // 卡片脚本在可见卡片面内按需运行，普通聊天不再拉起额外的隐藏 WebView。
@@ -936,7 +950,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _interactionContext = context;
           return PluginInteractionScope(
             service: _pluginInteractions,
-            child: _sessionContribution?.wrapConversation(
+            child:
+                _sessionContribution?.wrapConversation(
                   context,
                   _buildChat(context),
                 ) ??
@@ -976,10 +991,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           unawaited(() async {
             try {
               final dir = await getApplicationDocumentsDirectory();
-              await File('${dir.path}/nyx-surface-debug.json').writeAsString(
-                payload,
-                flush: true,
-              );
+              await File('${dir.path}/nyx-surface-debug.json')
+                  .writeAsString(payload, flush: true);
             } on Object {
               // 调试日志写入失败不影响渲染。
             }
@@ -1009,14 +1022,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         warmChatCardAssets(widget.characterRepository, session.character);
       }
     }
-    final hasGrants =
+    final expectsCardRuntime =
+        runtimes.isEmpty &&
+        !_pluginGateTimedOut &&
         session != null &&
-        session.pluginGrants.any((grant) => !grant.isNativeCardGrant);
-    final hasProjectedCard =
-        session != null &&
+        session.pluginGrants.any((grant) => !grant.isNativeCardGrant) &&
         projectChatSandboxDocuments(session, display: _display).messageKey !=
             null;
-    final expectsCardRuntime = hasGrants && hasProjectedCard;
     final controller = _pluginExecutionController;
     Widget buildPool({required bool pluginLoading}) {
       return ChatCompatibilitySurfacePool(
@@ -1042,12 +1054,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             sessionId: binding.sessionId,
             messageKey: binding.messageKey,
             card: binding.card,
+            segment: binding.segment,
+            segments: binding.segments,
             loading: pluginLoading || binding.loading,
           )),
         ),
       );
     }
-    if (!expectsCardRuntime || runtimes.isNotEmpty) {
+
+    if (!expectsCardRuntime) {
       _pluginGateTimer?.cancel();
       _pluginGateTimer = null;
       return buildPool(pluginLoading: false);
@@ -1069,6 +1084,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       return buildPool(pluginLoading: awaiting);
     }
+
     if (controller == null) return buildGated(context);
     return ListenableBuilder(
       listenable: controller,
@@ -1083,7 +1099,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         widget.pluginStateRepository != null &&
         model.sessionId != null &&
         _ready &&
-        (_lastSyncedSessionId != model.sessionId || _lastSyncedReady != _ready)) {
+        (_lastSyncedSessionId != model.sessionId ||
+            _lastSyncedReady != _ready)) {
       _lastSyncedSessionId = model.sessionId;
       _lastSyncedReady = _ready;
       _syncNativePluginHost();
@@ -1218,13 +1235,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         transfer: _transfer,
         presetNames: {
           for (final entry in _presetNames.entries)
-            if (!(model?.currentSession?.resources.hiddenResourceIds
-                    .contains(entry.key) ?? false))
+            if (!(model?.currentSession?.resources.hiddenResourceIds.contains(
+                  entry.key,
+                ) ??
+                false))
               entry.key: entry.value,
-          for (final preset in model?.currentSession?.resources.bodyOverrides
-                  ?.presets ?? const <Preset>[])
-            if (!(model?.currentSession?.resources.hiddenResourceIds
-                    .contains(preset.id) ?? false))
+          for (final preset
+              in model?.currentSession?.resources.bodyOverrides?.presets ??
+                  const <Preset>[])
+            if (!(model?.currentSession?.resources.hiddenResourceIds.contains(
+                  preset.id,
+                ) ??
+                false))
               preset.id: preset.name,
         },
         pluginExports: ChatPageActions.pluginExports(
@@ -1346,84 +1368,103 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 model: model,
                 repository: widget.imageRepository,
                 child: ChatConversation(
-                key: ValueKey(
-                  model?.sessionId ?? character?.id ?? 'unselected',
-                ),
-                header: header,
-                searchOpen: _searchOpen,
-                bookmarkTarget: _bookmarks?.target,
-                bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
-                onCloseBookmark: _bookmarks?.closeNavigation,
-                onSearchQueryChanged: widget.onSearchQueryChanged,
-                onCloseSearch: _closeSearch,
-                transcriptLoading: binding.loading,
-                wrapTranscript: (transcript, {required active}) {
-                  // 展开编辑器时对话子树已 Offstage，继续保留楼层挂载。
-                  return ChatInlineCompatibilityScope(
-                    messageKey: binding.messageKey,
-                    card: binding.card,
-                    child: transcript,
-                  );
-                },
-                messages: messages,
-                emptyState: !_ready && status != null
-                    ? status
-                    : ChatEmptyState(
-                        onOpenCharacters: _openCharacters,
-                        onOpenImport: widget.onOpenImport,
-                        hasCharacter: character != null,
-                        onOpenHistory:
-                            model != null &&
-                                model.sessionId == null &&
-                                model.sessions.isNotEmpty
-                            ? _openHistory
-                            : null,
-                        greetingControls: greetingControls,
-                      ),
-                draftController: model == null
-                    ? widget.draftController
-                    : _draft,
-                draftFocusNode: model == null ? null : _draftFocus,
-                inputEnabled: _ready,
-                inputState: _inputState,
-                displayState: _displayState,
-                onOpenActions: () => _openComposerActions(context),
-                stageBackground: widget.stageBackground,
-                stageSprite: widget.stageSprite,
-                onSend: model == null ? widget.onSend : null,
-                onSubmit: model?.send,
-                onStop: model?.stop,
-                status: _ready ? status : null,
-                bottomOverlay: _batchSelecting
-                    ? ChatBatchActionBar(
-                        selectedCount: _batchSelectedKeys.length,
-                        busy: _batchBusy,
-                        onHide: () =>
-                            _applyBatchVisibility(ChatMessageVisibility.hidden),
-                        onFold: () =>
-                            _applyBatchVisibility(ChatMessageVisibility.folded),
-                        onRestore: () => _applyBatchVisibility(
-                          ChatMessageVisibility.visible,
+                  key: ValueKey(
+                    model?.sessionId ?? character?.id ?? 'unselected',
+                  ),
+                  header: header,
+                  searchOpen: _searchOpen,
+                  bookmarkTarget: _bookmarks?.target,
+                  bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
+                  onCloseBookmark: _bookmarks?.closeNavigation,
+                  onSearchQueryChanged: widget.onSearchQueryChanged,
+                  onCloseSearch: _closeSearch,
+                  transcriptLoading: binding.loading,
+                  wrapTranscript: (transcript, {required active}) {
+                    // 展开编辑器时对话子树已 Offstage，继续保留楼层挂载。
+                    return ChatInlineCompatibilityScope(
+                      messageKey: binding.messageKey,
+                      card: binding.card,
+                      segment: binding.segment == null
+                          ? null
+                          : (
+                              start: binding.segment!.start,
+                              end: binding.segment!.end,
+                              frameIndex: binding.segment!.frameIndex,
+                            ),
+                      segments: [
+                        for (final slot in binding.segments)
+                          (
+                            start: slot.segment.start,
+                            end: slot.segment.end,
+                            frameIndex: slot.segment.frameIndex,
+                            card: slot.card,
+                          ),
+                      ],
+                      child: transcript,
+                    );
+                  },
+                  messages: messages,
+                  emptyState: !_ready && status != null
+                      ? status
+                      : ChatEmptyState(
+                          onOpenCharacters: _openCharacters,
+                          onOpenImport: widget.onOpenImport,
+                          hasCharacter: character != null,
+                          onOpenHistory:
+                              model != null &&
+                                  model.sessionId == null &&
+                                  model.sessions.isNotEmpty
+                              ? _openHistory
+                              : null,
+                          greetingControls: greetingControls,
                         ),
-                        onDelete: () => _applyBatchVisibility(
-                          ChatMessageVisibility.deleted,
-                        ),
-                        onCancel: _clearBatchSelection,
-                      )
-                    : null,
-                pluginPanel: _withNativeScriptButtons(
-                  ChatPageComposerPanels(
-                    model: model,
-                    ready: _ready,
-                    canChangeModel: permissions?.canChangeModel ?? true,
-                    pluginExecutionController: _pluginExecutionController,
-                    nativeCardScript: contributionComposer,
-                    cardSessionPort: _cardSessionPort,
-                    onOpenGroupSettings: () => unawaited(_openGroupSettings()),
-                    onOpenPluginSettings: _openSessionPlugins,
+                  draftController: model == null
+                      ? widget.draftController
+                      : _draft,
+                  draftFocusNode: model == null ? null : _draftFocus,
+                  inputEnabled: _ready,
+                  inputState: _inputState,
+                  displayState: _displayState,
+                  onOpenActions: () => _openComposerActions(context),
+                  stageBackground: widget.stageBackground,
+                  stageSprite: widget.stageSprite,
+                  onSend: model == null ? widget.onSend : null,
+                  onSubmit: model?.send,
+                  onStop: model?.stop,
+                  status: _ready ? status : null,
+                  bottomOverlay: _batchSelecting
+                      ? ChatBatchActionBar(
+                          selectedCount: _batchSelectedKeys.length,
+                          busy: _batchBusy,
+                          onHide: () => _applyBatchVisibility(
+                            ChatMessageVisibility.hidden,
+                          ),
+                          onFold: () => _applyBatchVisibility(
+                            ChatMessageVisibility.folded,
+                          ),
+                          onRestore: () => _applyBatchVisibility(
+                            ChatMessageVisibility.visible,
+                          ),
+                          onDelete: () => _applyBatchVisibility(
+                            ChatMessageVisibility.deleted,
+                          ),
+                          onCancel: _clearBatchSelection,
+                        )
+                      : null,
+                  pluginPanel: _withNativeScriptButtons(
+                    ChatPageComposerPanels(
+                      model: model,
+                      ready: _ready,
+                      canChangeModel: permissions?.canChangeModel ?? true,
+                      pluginExecutionController: _pluginExecutionController,
+                      nativeCardScript: contributionComposer,
+                      cardSessionPort: _cardSessionPort,
+                      onOpenGroupSettings: () =>
+                          unawaited(_openGroupSettings()),
+                      onOpenPluginSettings: _openSessionPlugins,
+                    ),
                   ),
                 ),
-              ),
               ),
             ),
           ),

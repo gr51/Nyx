@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/diagnostics/nyx_perf_trace.dart';
 import 'package:nyx/core/platform/takeover_debug.dart';
 import 'package:flutter/widgets.dart' show TextEditingController;
 import 'package:nyx/core/platform/local_plugin_execution_manager.dart';
@@ -16,7 +17,9 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_re
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/services/chat_session_read_source.dart';
+
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+
 import '../services/chat_plugin_script_lease.dart';
 import '../services/chat_script_release.dart';
 import 'chat_plugin_generation_controller.dart';
@@ -85,6 +88,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   ChatSessionSettingsToken? _token;
   ChatSessionReadLease? _readLease;
   List<ChatPluginGrant> _grants = const [];
+  static final _programs = Expando<PluginRuntimeProgram>();
   int _scopeGeneration = 0;
   int _startupGeneration = 0;
   int _slotSerial = 0;
@@ -174,14 +178,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     _grants = grants;
     if (kDebugMode) {
       unawaited(
-        writeTakeoverDebug(
-          {
-            'grants': [for (final grant in grants) grant.id],
-            'saved': [for (final grant in saved) grant.id],
-            'token': token?.sessionId,
-          },
-          name: 'nyx-controller-debug.json',
-        ),
+        writeTakeoverDebug({
+          'grants': [for (final grant in grants) grant.id],
+          'saved': [for (final grant in saved) grant.id],
+          'token': token?.sessionId,
+        }, name: 'nyx-controller-debug.json'),
       );
     }
     final removed = {
@@ -198,7 +199,8 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     generation.checkCurrent();
     if (token != null && readLease != null) {
       final host = _nativeHost;
-      if (host == null || (host.isCurrent && host.sessionId == token.sessionId)) {
+      if (host == null ||
+          (host.isCurrent && host.sessionId == token.sessionId)) {
         _prepareSlots(token, readLease, _scopeGeneration);
       }
     }
@@ -249,20 +251,29 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     void debug(String reason) {
       if (kDebugMode) {
         unawaited(
-          writeTakeoverDebug(
-            {'plugin': grant.id, 'reason': reason},
-            name: 'nyx-plugin-debug.json',
-          ),
+          writeTakeoverDebug({
+            'plugin': grant.id,
+            'reason': reason,
+          }, name: 'nyx-plugin-debug.json'),
         );
       }
     }
+
     slot.name = grant.id;
+    final prepareWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    final prepareId = '${grant.id}:${slot.serial}';
     try {
       // 授权冻结摘要，工坊升级不会替换仍被本会话引用的版本。
+      final phaseWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
       final installation = await packages.readInstalledVersion(
         grant.id,
         grant.digest,
       );
+      if (phaseWatch != null)
+        nyxPerfTrace('plugin.$prepareId.readInstalledVersion', {
+          'ms': phaseWatch.elapsedMilliseconds,
+        });
+      phaseWatch?.reset();
       if (!current()) return debug('stale_before_install');
       if (installation.manifest.id != grant.id ||
           installation.digest != grant.digest) {
@@ -279,6 +290,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       slot.name = manifest.name;
       slot.dependencies = installationDependencyIds(manifest.contributions);
       final files = await packages.readRuntimeFiles(grant.id, grant.digest);
+      if (phaseWatch != null)
+        nyxPerfTrace('plugin.$prepareId.readRuntimeFiles', {
+          'ms': phaseWatch.elapsedMilliseconds,
+        });
+      phaseWatch?.reset();
       if (!current()) return debug('stale_after_files');
       final scope = PluginStateScope(
         sessionId: token.sessionId,
@@ -289,6 +305,7 @@ final class ChatPluginExecutionController extends ChangeNotifier {
           ? packages.bundledCatalog.byId(grant.id)
           : null;
       if (bundled != null) {
+        phaseWatch?.reset();
         await migrateBundledPluginState(
           repository: states,
           entry: bundled,
@@ -296,15 +313,26 @@ final class ChatPluginExecutionController extends ChangeNotifier {
           sessionId: token.sessionId,
           isCurrent: current,
         );
+        if (phaseWatch != null)
+          nyxPerfTrace('plugin.$prepareId.migrateBundledState', {
+            'ms': phaseWatch.elapsedMilliseconds,
+          });
         if (!current()) return;
       }
+      phaseWatch?.reset();
       final state = grant.capabilities.contains('storage.local')
           ? await states.read(scope)
           : const <String, String>{};
+      if (phaseWatch != null)
+        nyxPerfTrace('plugin.$prepareId.readState', {
+          'ms': phaseWatch.elapsedMilliseconds,
+        });
+      phaseWatch?.reset();
       if (!current()) return;
       final sdk = manifest.abiVersion == PluginApi.abiVersionV2;
       slot.script = sdk;
-      if (sdk && (host == null || !host.isCurrent)) return debug('host_missing');
+      if (sdk && (host == null || !host.isCurrent))
+        return debug('host_missing');
       late final LocalPluginRuntime created;
       final script = sdk
           ? ChatPluginScriptLease(
@@ -325,18 +353,34 @@ final class ChatPluginExecutionController extends ChangeNotifier {
               publishEvent: (event) => created.publishSdk(event),
             )
           : null;
+      final cachedProgram = _programs[files];
+      final program =
+          cachedProgram ??
+          PluginRuntimeProgram(manifest.entry, {
+            for (final file in files.entries)
+              if (file.key != 'manifest.json') file.key: file.value,
+          }, shareReadOnlyFiles: true);
+      if (cachedProgram == null) _programs[files] = program;
+      if (prepareWatch != null) {
+        nyxPerfTrace('plugin.$prepareId.program', {
+          'ms': prepareWatch.elapsedMilliseconds,
+          'cacheHit': cachedProgram != null,
+          'files': files.length,
+        });
+      }
+      prepareWatch?.reset();
+      if (program.entry != manifest.entry) {
+        throw StateError('插件版本入口与缓存程序不一致');
+      }
       created = LocalPluginRuntime(
         configuration: PluginRuntimeConfiguration(
           sessionId: token.sessionId,
           instanceId: '${grant.id}:${slot.serial}',
           epoch: token.epoch,
           entry: manifest.entry,
+          program: program,
           css: manifest.css,
-          files: {
-            for (final file in files.entries)
-              if (file.key != 'manifest.json')
-                file.key: Uint8List.fromList(file.value),
-          },
+          files: program.files,
           capabilities: {
             for (final capability in grant.capabilities)
               if (localPluginCapabilities.contains(capability) &&
@@ -371,19 +415,22 @@ final class ChatPluginExecutionController extends ChangeNotifier {
         if (!current()) return;
         if (kDebugMode) {
           unawaited(
-            writeTakeoverDebug(
-              {'plugin': grant.id, 'state': created.state.value.name, 'error': created.failure},
-              name: 'nyx-plugin-debug.json',
-            ),
+            writeTakeoverDebug({
+              'plugin': grant.id,
+              'state': created.state.value.name,
+              'error': created.failure,
+            }, name: 'nyx-plugin-debug.json'),
           );
         }
         switch (created.state.value) {
           case PluginRuntimeState.loading:
+            nyxPerfTrace('plugin.$prepareId.runtime.loading');
             if (slot.activation.isCompleted) {
               slot.activation = Completer<void>();
             }
             script?.prepare();
           case PluginRuntimeState.ready:
+            nyxPerfTrace('plugin.$prepareId.runtime.ready');
             if (!slot.activation.isCompleted) slot.activation.complete();
             _notify();
             _send(created, 'draft.changed', {'text': _draft.text});
@@ -406,6 +453,12 @@ final class ChatPluginExecutionController extends ChangeNotifier {
         }
       });
       slot.runtime = created;
+      if (prepareWatch != null) {
+        nyxPerfTrace('plugin.$prepareId.prepared', {
+          'ms': prepareWatch.elapsedMilliseconds,
+          'headlessEligible': program.headlessEligible,
+        });
+      }
     } on PluginPackageException catch (failure) {
       if (failure.code == 'conflict') slot.name = null;
     } on Object {
@@ -420,7 +473,14 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   ) async {
     final generation = ++_startupGeneration;
     final slots = _slots.values.toList();
+    final waitWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
     await Future.wait(slots.map((slot) => slot.prepared));
+    if (waitWatch != null) {
+      nyxPerfTrace('plugin.startPrepared.waitPrepared', {
+        'ms': waitWatch.elapsedMilliseconds,
+        'slots': slots.length,
+      });
+    }
     if (generation != _startupGeneration) return;
     final runnable = _nativeHost?.runnablePluginIds;
     for (final slot in slots) {
@@ -474,6 +534,8 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     ChatSessionReadLease readLease,
     int scopeGeneration,
   ) async {
+    final startWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    final startId = '${slot.grant.id}:${slot.serial}';
     slot.started = true;
     var runtime = slot.runtime;
     if (runtime != null) {
@@ -492,6 +554,12 @@ final class ChatPluginExecutionController extends ChangeNotifier {
     if (name != null && _current(slot, token, readLease, scopeGeneration)) {
       slot.entry = ChatPluginExecutionEntry(slot.grant, name, runtime);
       _notify();
+    }
+    if (startWatch != null) {
+      nyxPerfTrace('plugin.$startId.startSlot.complete', {
+        'ms': startWatch.elapsedMilliseconds,
+        'state': runtime?.state.value.name,
+      });
     }
   }
 

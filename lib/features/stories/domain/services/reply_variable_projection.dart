@@ -1,4 +1,5 @@
 // 声明回复变量投影的插件挂载点：核心只维护契约与注册表，具体投影语义由启用的插件安装。
+import '../models/chat_message_stream.dart';
 import '../models/chat_reply.dart';
 import '../models/chat_turn.dart';
 
@@ -18,6 +19,22 @@ abstract interface class ReplyVariableProjector {
     required ChatTurn turn,
     required ReplyVariableReleaseRange range,
   });
+}
+
+/// 只读候选视图。没有增量时引用快照中的来源候选，避免重复传输变量树。
+typedef MessageVariableView = ({
+  int target,
+  int source,
+  String key,
+  Map<String, Object?>? value,
+});
+
+abstract interface class MessageVariableProjector
+    implements ReplyVariableProjector {
+  MessageVariableView? latestView(
+    ChatMessageStream stream,
+    List<ChatTurn> turns,
+  );
 }
 
 /// 每个会话各自的投影实例，插件以闭包形式提供。

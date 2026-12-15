@@ -7,7 +7,7 @@ import '../../domain/services/reply_variable_projection.dart';
 const embeddedCardText = '内嵌卡片 · 可在消息菜单查看原文';
 
 final _documentStart = RegExp(
-  r'^\s*(?:<!doctype\s+html\b[^>]{0,512}>\s*)?<html(?:\s[^<>]{0,512})?>',
+  r'^(?:\s+|<!--[\s\S]*?-->)*(?:<!doctype\s+html\b[^>]{0,512}>\s*)?<html(?:\s[^<>]{0,512})?>',
   caseSensitive: false,
 );
 final _documentEnd = RegExp(r'</html\s*>\s*$', caseSensitive: false);
@@ -65,20 +65,18 @@ Iterable<({int start, int end})> _cardFences(
       continue;
     }
     final language = opening[2]!.trim().toLowerCase();
-    if ((language.isEmpty || language == 'html') &&
-        _isCardBlock(source, opening.end, match.start, language == 'html')) {
+    // 围栏语言不参与判定：酒馆卡片常用 ```text 包裹完整 HTML；
+    // 是否为可读卡片由 _isCardBlock 的文档结构校验决定。
+    if (_isCardBlock(source, opening.end, match.start, language == 'html')) {
       yield (start: opening.start, end: match.end);
     }
     opening = null;
   }
   if (truncated && opening != null) {
-    final language = opening[2]!.trim().toLowerCase();
     final prefix = source.substring(opening.end);
-    if ((language.isEmpty || language == 'html') &&
-        (_documentStart.hasMatch(prefix) ||
-            (language == 'html' &&
-                prefix.trimLeft().startsWith('<') &&
-                _cardMarkup.hasMatch(prefix)))) {
+    // 摘要只取前缀，无法等待 </html> 闭合；有完整文档或明确布局标记才算卡片。
+    if (_documentStart.hasMatch(prefix) ||
+        (prefix.trimLeft().startsWith('<') && _cardMarkup.hasMatch(prefix))) {
       yield (start: opening.start, end: source.length);
     }
   }
@@ -157,7 +155,7 @@ final _control = RegExp(
   caseSensitive: false,
 );
 final _markers = RegExp(
-  r'</?(?:content|daqian_gateway|start|sum|StatusPlaceHolderImpl|Gui)\b[^>\r\n]{0,160}>',
+  r'</?(?:content|maintext|daqian_gateway|start|sum|StatusPlaceHolderImpl|Gui)\b[^>\r\n]{0,160}>',
   caseSensitive: false,
 );
 final _heading = RegExp(r'^[ \t]*#{1,6}[ \t]+', multiLine: true);
