@@ -100,8 +100,10 @@ class SandboxProjection {
     required List<SandboxMessage> messages,
     this.renderDepth = compatibilityMobileMaxActiveFrames,
     this.forwardStaticClickHandlers = false,
+    this.onlyFrameIndex,
   }) : messages = List.unmodifiable(messages) {
     if (renderDepth < 0 ||
+        (onlyFrameIndex != null && onlyFrameIndex! < 0) ||
         this.messages.map((message) => message.id).toSet().length !=
             this.messages.length) {
       throw const SandboxException(SandboxIssue.invalidInput);
@@ -115,9 +117,14 @@ class SandboxProjection {
 
   /// 由静态宿主在挂载时选择，将真实点击的属性原文交还宿主解释。
   final bool forwardStaticClickHandlers;
-  late final List<SandboxFrame> frames = _selectFrames();
 
-  List<SandboxFrame> _selectFrames() {
+  /// When set, expose only this frame from the projection. The source message
+  /// and document order remain unchanged for frame identity and script checks.
+  final int? onlyFrameIndex;
+  late final List<SandboxFrame> frames = _selectFrames();
+  late final List<SandboxFrame> allFrames = _selectFrames(filter: false);
+
+  List<SandboxFrame> _selectFrames({bool filter = true}) {
     final start = messages.length > renderDepth
         ? messages.length - renderDepth
         : 0;
@@ -147,12 +154,18 @@ class SandboxProjection {
         );
       }
     }
-    return List.unmodifiable(frames);
+    final selected = !filter || onlyFrameIndex == null
+        ? frames
+        : onlyFrameIndex! < frames.length
+        ? [frames[onlyFrameIndex!]]
+        : const <SandboxFrame>[];
+    return List.unmodifiable(selected);
   }
 
   bool sameAs(SandboxProjection other) =>
       renderDepth == other.renderDepth &&
       forwardStaticClickHandlers == other.forwardStaticClickHandlers &&
+      onlyFrameIndex == other.onlyFrameIndex &&
       messages.length == other.messages.length &&
       List.generate(messages.length, (index) => index).every(
         (index) => _sameMessage(messages[index], other.messages[index]),

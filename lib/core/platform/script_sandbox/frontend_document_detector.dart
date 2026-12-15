@@ -10,6 +10,138 @@ String? detectFrontendDocument(
   extractFromMessage: extractFromMessage,
 ).firstOrNull;
 
+/// A complete interactive HTML fragment and its source range inside a message.
+typedef FrontendDocumentSegment = ({
+  int start,
+  int end,
+  String source,
+  String document,
+});
+
+/// Finds the first complete interactive HTML fragment outside Markdown code.
+/// Its source remains in the original message; callers can place the sandbox at
+/// the same position while rendering surrounding Markdown natively.
+FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
+  if (message.length > compatibilityMaxMessageBytes) return null;
+  final source = message;
+  final normalized = _normalizeLines(source);
+  final excluded = <({int start, int end})>[];
+  // Scan original code units so ranges stay valid for callers slicing the message.
+  final normalizedToOriginal = List<int>.filled(normalized.length + 1, 0);
+  var originalIndex = 0;
+  for (var i = 0; i < normalized.length; i++) {
+    normalizedToOriginal[i] = originalIndex;
+    if (source.codeUnitAt(originalIndex) == 0x0d &&
+        originalIndex + 1 < source.length &&
+        source.codeUnitAt(originalIndex + 1) == 0x0a) {
+      originalIndex += 2;
+    } else {
+      originalIndex++;
+    }
+  }
+  normalizedToOriginal[normalized.length] = originalIndex;
+  for (final block in _fencedBlocks(normalized)) {
+    excluded.add((
+      start: normalizedToOriginal[block.start],
+      end: block.end == null ? source.length : normalizedToOriginal[block.end!],
+    ));
+  }
+  for (final inline in _inlineCodeRangesOutsideFences(normalized)) {
+    excluded.add((
+      start: normalizedToOriginal[inline.start],
+      end: normalizedToOriginal[inline.end],
+    ));
+  }
+  excluded.sort((left, right) => left.start.compareTo(right.start));
+  var excludedIndex = 0;
+  bool excludedAt(int offset) {
+    while (excludedIndex < excluded.length &&
+        excluded[excludedIndex].end <= offset) {
+      excludedIndex++;
+    }
+    return excludedIndex < excluded.length &&
+        offset >= excluded[excludedIndex].start;
+  }
+
+  var cursor = 0;
+  while (cursor < source.length) {
+    final start = source.indexOf('<', cursor);
+    if (start < 0) return null;
+    cursor = start + 1;
+    if (excludedAt(start) || source.startsWith('<!--', start)) continue;
+    final opening = _tagName.matchAsPrefix(source, start + 1);
+    if (opening == null || opening[1]!.isNotEmpty) continue;
+    final firstName = opening[2]!.toLowerCase();
+    if (!_htmlContainerTags.contains(firstName) ||
+        _voidTags.contains(firstName)) {
+      continue;
+    }
+    final firstEnd = _readTagEnd(source, opening.end);
+    if (firstEnd == null || firstEnd.selfClosing) continue;
+
+    final stack = <String>[firstName];
+    var scan = firstEnd.end;
+    while (scan < source.length && stack.isNotEmpty) {
+      final next = source.indexOf('<', scan);
+      if (next < 0) break;
+      if (excludedAt(next)) {
+        final range = excluded.firstWhere(
+          (entry) => next >= entry.start && next < entry.end,
+        );
+        scan = range.end;
+        continue;
+      }
+      if (source.startsWith('<!--', next)) {
+        final commentEnd = _commentEnd.allMatches(source, next + 4).firstOrNull;
+        if (commentEnd == null) break;
+        scan = commentEnd.end;
+        continue;
+      }
+      final tag = _tagName.matchAsPrefix(source, next + 1);
+      if (tag == null) {
+        scan = next + 1;
+        continue;
+      }
+      final tagName = tag[2]!.toLowerCase();
+      final closing = tag[1]!.isNotEmpty;
+      final rawEnd = _rawTextEnds[tagName];
+      if (!closing && rawEnd != null) {
+        final close = rawEnd.firstMatch(source.substring(tag.end));
+        if (close == null) break;
+        final closeStart = tag.end + close.start;
+        final closeEnd = source.indexOf('>', closeStart);
+        if (closeEnd < 0) break;
+        scan = closeEnd + 1;
+        final match = stack.lastIndexOf(tagName);
+        if (match >= 0) stack.removeRange(match, stack.length);
+        continue;
+      }
+      final tagEnd = _readTagEnd(source, tag.end);
+      if (tagEnd == null) break;
+      scan = tagEnd.end;
+      if (_voidTags.contains(tagName)) continue;
+      if (!closing && !tagEnd.selfClosing) {
+        stack.add(tagName);
+      } else if (closing) {
+        final match = stack.lastIndexOf(tagName);
+        if (match >= 0) stack.removeRange(match, stack.length);
+      }
+    }
+    if (stack.isNotEmpty || excludedAt(start)) continue;
+    final fragment = source.substring(start, scan);
+    if (!_interactiveMarkup.hasMatch(fragment)) continue;
+    final document = _documentFromCandidate(fragment);
+    if (document == null) continue;
+    return (start: start, end: scan, source: fragment, document: document);
+  }
+  return null;
+}
+
+final _interactiveMarkup = RegExp(
+  r'<(?:button|input|select|textarea|form)\b|<[^>]+\bon[a-z][a-z0-9:_-]*\s*=',
+  caseSensitive: false,
+);
+
 /// 按消息中的围栏顺序提取独立文档，不执行脚本、不合并不同文档的 DOM。
 /// 裸文档必须独占消息；无法识别的内容保留为普通正文。
 List<String> detectFrontendDocuments(
@@ -48,7 +180,6 @@ List<String> detectFrontendDocuments(
 String _normalizeLines(String source) =>
     source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-
 final _fenceLine = RegExp(r'^ {0,3}(`{3,}|~{3,})([^\n]*)', multiLine: true);
 final _infoToken = RegExp(r'^[ \t]*([^ \t]+)');
 final _blankFenceSuffix = RegExp(r'^[ \t]*$');
@@ -76,7 +207,9 @@ Iterable<_FencedBlock> _fencedBlocks(String source, {int from = 0}) sync* {
       opening = marker;
       final language = _infoToken.firstMatch(suffix)?[1]?.toLowerCase();
       explicitHtml = language == 'html';
-      eligible = language == null || explicitHtml;
+      // 酒馆助手按“反引号围栏 + 完整 HTML 文档”渲染界面，不限制围栏语言；
+      // 内容仍由 _documentFromCandidate 校验完整根结构。
+      eligible = true;
       start = line.end == source.length ? line.end : line.end + 1;
     } else if (marker[0] == opening[0] &&
         marker.length >= opening.length &&
@@ -142,9 +275,53 @@ const _visibleTags = {
   'ul',
   'video',
 };
+Iterable<({int start, int end})> _inlineCodeRangesOutsideFences(
+  String source,
+) sync* {
+  final fenced = _fencedBlocks(source).toList(growable: false);
+  var fenceIndex = 0;
+  var cursor = 0;
+  while (cursor < source.length) {
+    while (fenceIndex < fenced.length &&
+        (fenced[fenceIndex].end ?? source.length) <= cursor) {
+      fenceIndex++;
+    }
+    final block = fenceIndex < fenced.length ? fenced[fenceIndex] : null;
+    if (block != null && cursor >= block.start) {
+      cursor = block.end ?? source.length;
+      continue;
+    }
+    final nextFence = block?.start ?? source.length;
+    final boundary = source.indexOf('`', cursor);
+    if (boundary < 0 || boundary >= nextFence) {
+      cursor = nextFence;
+      continue;
+    }
+    var markerEnd = boundary + 1;
+    while (markerEnd < nextFence && source.codeUnitAt(markerEnd) == 0x60) {
+      markerEnd++;
+    }
+    final marker = source.substring(boundary, markerEnd);
+    var close = source.indexOf(marker, markerEnd);
+    while (close >= 0 &&
+        close < nextFence &&
+        close + marker.length < source.length &&
+        source.codeUnitAt(close + marker.length) == 0x60) {
+      close = source.indexOf(marker, close + marker.length);
+    }
+    if (close < 0 || close >= nextFence) {
+      cursor = markerEnd;
+      continue;
+    }
+    yield (start: boundary, end: close + marker.length);
+    cursor = close + marker.length;
+  }
+}
+
 final _rawTextEnds = {
   for (final name in {
     'script',
+    'template',
     'style',
     'textarea',
     'title',
@@ -246,6 +423,9 @@ String? _documentFromCandidate(
   var cursor = 0;
   var lastMarkupEnd = 0;
   var doctypeEnd = 0;
+  // 文档开头允许空白与注释；浏览器同样接受注释位于 doctype 之前。
+  var preludeEnd = 0;
+  var preludeCommentsOnly = true;
   var templateDepth = 0;
   var root = false;
   var head = false;
@@ -268,6 +448,10 @@ String? _documentFromCandidate(
     if (start == -1) break;
     cursor = start + 1;
     if (source.startsWith('<!--', start)) {
+      if (preludeCommentsOnly &&
+          source.substring(preludeEnd, start).trim().isNotEmpty) {
+        preludeCommentsOnly = false;
+      }
       final content = start + 4;
       if (source.startsWith('>', content)) {
         cursor = content + 1;
@@ -279,14 +463,19 @@ String? _documentFromCandidate(
         cursor = end.end;
       }
       lastMarkupEnd = cursor;
+      if (preludeCommentsOnly) preludeEnd = cursor;
       continue;
     }
     final doctype = _doctypeStart.matchAsPrefix(source, start);
     if (doctype != null) {
-      if (start != 0) return null;
+      if (!preludeCommentsOnly ||
+          doctypeEnd != 0 ||
+          source.substring(preludeEnd, start).trim().isNotEmpty) {
+        return null;
+      }
       final end = _readDoctypeEnd(source, doctype.end);
       if (end == null) return null;
-      doctypeEnd = cursor = lastMarkupEnd = end;
+      doctypeEnd = preludeEnd = cursor = lastMarkupEnd = end;
       continue;
     }
     if (source.startsWith('<!', start) || source.startsWith('<?', start)) {
@@ -294,6 +483,7 @@ String? _documentFromCandidate(
       final end = source.indexOf('>', cursor + 1);
       if (end == -1) return null;
       cursor = lastMarkupEnd = end + 1;
+      preludeCommentsOnly = false;
       continue;
     }
     final nameMatch = _tagName.matchAsPrefix(source, cursor);
@@ -304,6 +494,8 @@ String? _documentFromCandidate(
     if (tag == null) return null;
     cursor = lastMarkupEnd = tag.end;
     boundary?.read(name, closing: closing, selfClosing: tag.selfClosing);
+    final wasPreludeOnly = preludeCommentsOnly;
+    preludeCommentsOnly = false;
 
     if (name == 'html') {
       if (closing) {
@@ -318,7 +510,8 @@ String? _documentFromCandidate(
       if (root ||
           tag.selfClosing ||
           templateDepth != 0 ||
-          source.substring(doctypeEnd, start).trim().isNotEmpty) {
+          !wasPreludeOnly ||
+          source.substring(preludeEnd, start).trim().isNotEmpty) {
         return null;
       }
       root = true;
@@ -384,7 +577,11 @@ String? _documentFromCandidate(
 }
 
 bool _space(int unit) =>
-    unit == 0x09 || unit == 0x0a || unit == 0x0c || unit == 0x20;
+    unit == 0x09 ||
+    unit == 0x0a ||
+    unit == 0x0c ||
+    unit == 0x0d ||
+    unit == 0x20;
 
 int? _readDoctypeEnd(String source, int index) {
   while (index < source.length) {

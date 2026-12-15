@@ -26,9 +26,11 @@ import 'package:nyx/features/image_generation/presentation/widgets/image_generat
 import '../../domain/models/chat_bookmark.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/services/chat_reasoning_splitter.dart';
 import '../../domain/services/chat_tts_narration.dart';
 import '../../domain/services/chat_tts_service.dart';
 import 'chat_appearance_scope.dart';
+import 'chat_inline_card_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_image_strip.dart';
 import '../../domain/models/chat_image_attachment.dart';
@@ -168,7 +170,10 @@ class ChatDialogueMessage extends StatelessWidget {
 
   String get visibleText => isUser
       ? body
-      : stripCharacterExpressionMarkers(body, streaming: isStreaming);
+      : stripCharacterExpressionMarkers(
+          stripVisibleThoughtTags(body),
+          streaming: isStreaming,
+        );
 
   String textAt(int replyIndex) => isHidden
       ? '消息已隐藏'
@@ -176,7 +181,9 @@ class ChatDialogueMessage extends StatelessWidget {
       ? '消息已折叠'
       : replyControls != null || replyIndex == 0
       ? visibleText
-      : stripCharacterExpressionMarkers(alternatives[replyIndex - 1]);
+      : stripCharacterExpressionMarkers(
+          stripVisibleThoughtTags(alternatives[replyIndex - 1]),
+        );
 
   VoidCallback? get onReveal => isHidden
       ? onHide
@@ -222,10 +229,7 @@ class ChatDialogueMessage extends StatelessWidget {
   ChatSpeechItem? speechItem(MacroContext? macros) {
     final speechKey = key;
     if (speechKey == null || isHidden || isFolded || isStreaming) return null;
-    final text = narrationText(
-      isUser ? body : _stripVisibleThoughtTags(visibleText),
-      macros: macros,
-    );
+    final text = narrationText(visibleText, macros: macros);
     return text.isEmpty ? null : (key: speechKey, text: text);
   }
 
@@ -413,6 +417,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final customRadius = appearance?.bubbleRadius == null
         ? style?.radius
         : null;
+    final inlineScope = ChatInlineCompatibilityScope.maybeOf(context);
     final hasInlineCard =
         !searching &&
         !isUser &&
@@ -420,14 +425,10 @@ class ChatDialogueMessage extends StatelessWidget {
         !isFolded &&
         !isStreaming &&
         compatibilityMessageKey != null &&
-        ChatInlineCompatibilityScope.maybeOf(context)
-                ?.cardFor(compatibilityMessageKey!) !=
-            null;
-    final visibleBody = body.isEmpty
-        ? ''
-        : ((!isUser && !searching)
-              ? _stripVisibleThoughtTags(visibleText)
-              : visibleText);
+        (inlineScope?.cardFor(compatibilityMessageKey!) != null ||
+            inlineScope?.segmentsFor(compatibilityMessageKey!).isNotEmpty ==
+                true);
+    final visibleBody = visibleText;
     final content = GestureDetector(
       onTap: hasInlineCard ? null : onToggleBatchSelect,
       onLongPress: hasInlineCard
@@ -532,6 +533,96 @@ class ChatDialogueMessage extends StatelessWidget {
                             ),
                           );
                       if (searching) return markdown(context, visibleBody);
+                      final scope = ChatInlineCompatibilityScope.maybeOf(
+                        context,
+                      );
+                      final slots = compatibilityMessageKey == null
+                          ? const <
+                              ({
+                                int start,
+                                int end,
+                                int frameIndex,
+                                Widget card,
+                              })
+                            >[]
+                          : scope?.segmentsFor(compatibilityMessageKey!) ??
+                                const <
+                                  ({
+                                    int start,
+                                    int end,
+                                    int frameIndex,
+                                    Widget card,
+                                  })
+                                >[];
+                      Widget mixed(BuildContext context, String text) {
+                        if (slots.isEmpty) return markdown(context, text);
+                        final ordered = [...slots]
+                          ..sort((left, right) => left.start - right.start);
+                        final children = <Widget>[];
+                        var cursor = 0;
+                        for (final slot in ordered) {
+                          final start = slot.start.clamp(0, text.length);
+                          final end = slot.end.clamp(start, text.length);
+                          if (start > cursor) {
+                            final textPart = text.substring(cursor, start);
+                            if (text.trim().isNotEmpty) {
+                              children.add(
+                                ChatMarkdownBody(
+                                  textPart,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: customText == null
+                                        ? (userBubble
+                                              ? nyx.bubbleUserText
+                                              : nyx.text)
+                                        : Color(customText),
+                                    fontSize: nyx.readingSize,
+                                    height:
+                                        nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                                    letterSpacing: novel ? 0.15 : null,
+                                    fontFamily: nyx.readingFontFamily,
+                                  ),
+                                  collapseHtmlCard: false,
+                                  compatibilityMessageKey: null,
+                                ),
+                              );
+                            }
+                          }
+                          children.add(slot.card);
+                          cursor = end;
+                        }
+                        if (cursor < text.length) {
+                          final textPart = text.substring(cursor);
+                          if (textPart.trim().isNotEmpty) {
+                            children.add(
+                              ChatMarkdownBody(
+                                textPart,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: customText == null
+                                      ? (userBubble
+                                            ? nyx.bubbleUserText
+                                            : nyx.text)
+                                      : Color(customText),
+                                  fontSize: nyx.readingSize,
+                                  height:
+                                      nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                                  letterSpacing: novel ? 0.15 : null,
+                                  fontFamily: nyx.readingFontFamily,
+                                ),
+                                collapseHtmlCard: false,
+                                compatibilityMessageKey: null,
+                              ),
+                            );
+                          }
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: children,
+                        );
+                      }
+
+                      final renderSegments = slots.isNotEmpty;
                       return PluginMessageBody(
                         message: NyxMessageRenderContext(
                           messageId: sourceMessageId,
@@ -539,8 +630,10 @@ class ChatDialogueMessage extends StatelessWidget {
                           text: visibleBody,
                           isStreaming: isStreaming,
                         ),
-                        markdown: markdown,
-                        fallback: (context) => markdown(context, visibleBody),
+                        markdown: renderSegments
+                            ? (context, text) => mixed(context, text)
+                            : markdown,
+                        fallback: (context) => mixed(context, visibleBody),
                       );
                     },
                   ),
@@ -787,7 +880,10 @@ class ChatDialogueMessage extends StatelessWidget {
     );
     // 增量与完成态共用同一表面结构，不随生成状态切换滤镜和边框几何；流畅优先或内嵌 WebView 卡片时关闭毛玻璃，避免每帧触发 SaveLayer 离屏渲染。
     final bubbleSurface =
-        !hasInlineCard && !nyx.smoothPriority && nyx.bubbleBlur > 0 && customFill == null
+        !hasInlineCard &&
+            !nyx.smoothPriority &&
+            nyx.bubbleBlur > 0 &&
+            customFill == null
         ? ClipRRect(
             borderRadius: bubbleRadius,
             child: BackdropFilter(
@@ -804,7 +900,8 @@ class ChatDialogueMessage extends StatelessWidget {
     final bubbleMaxWidth = nyx.bubbleMaxWidth >= maxBubbleMaxWidth
         ? double.infinity
         : nyx.bubbleMaxWidth;
-    final hasSpeakerName = nyx.showName && (speaker?.trim().isNotEmpty ?? false);
+    final hasSpeakerName =
+        nyx.showName && (speaker?.trim().isNotEmpty ?? false);
     final hasHeaderRow = nyx.showAvatar || hasSpeakerName;
     return RepaintBoundary(
       child: Align(
@@ -1034,32 +1131,6 @@ class _QuickIconAction extends StatelessWidget {
     ),
     icon: Icon(icon, size: 15),
   );
-}
-
-final _visibleThoughtPairPattern = RegExp(
-  r'<(think|thinking|thought)\b[^>]*>[\s\S]*?</\1\s*>\s*',
-  caseSensitive: false,
-);
-final _visibleThoughtOrphanClosePattern = RegExp(
-  r'^[\s\S]*?</(?:think|thinking|thought)\s*>\s*',
-  caseSensitive: false,
-);
-
-/// 过滤模型回复里残留的完整思考标签或前导孤立闭合标签（兼容预填开标签的预设与代理）。
-String _stripVisibleThoughtTags(String source) {
-  if (!source.contains('<')) return source;
-  // 若带围栏代码块且无 HTML 卡片标签，先快速检查闭合关键词避免误伤普通文本。
-  final lower = source.toLowerCase();
-  if (!lower.contains('</think') && !lower.contains('</thought')) {
-    return source;
-  }
-  if (source.contains('```')) return source;
-  var out = source.replaceAll(_visibleThoughtPairPattern, '');
-  if (!out.toLowerCase().contains('<think') &&
-      !out.toLowerCase().contains('<thought')) {
-    out = out.replaceFirst(_visibleThoughtOrphanClosePattern, '');
-  }
-  return out.trimLeft();
 }
 
 /// 流式思考折叠面板：展开后自动跟随最新思考内容滚到底部，用户手动上滑时停止拉回。
@@ -1311,10 +1382,7 @@ class _ChatStreamingReasoningPanelState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (reduced)
-                        RotatedBox(
-                          quarterTurns: _expanded ? 1 : 0,
-                          child: icon,
-                        )
+                        RotatedBox(quarterTurns: _expanded ? 1 : 0, child: icon)
                       else
                         AnimatedRotation(
                           turns: _expanded ? 0.25 : 0,

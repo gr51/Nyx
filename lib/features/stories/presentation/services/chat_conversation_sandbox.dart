@@ -53,7 +53,13 @@ final class _ChatConversationSandboxState
   var _sandboxKey = GlobalKey();
   final _backgroundProjection = SandboxProjection(messages: const []);
   ChatSandboxDocumentProjection? _document;
-  (String, Object)? _slot;
+  final _slots = <int, ({String key, Object owner})>{};
+  final _slotOwners = <int, Object>{};
+  final _frameReady = <int, bool>{};
+  final _sandboxKeys = <int, GlobalKey>{};
+  final _sandboxFailedByFrame = <int, bool>{};
+  String? _frameStateMessageKey;
+  bool _projectionRefreshScheduled = false;
   Future<SandboxAssets?>? _resources;
   bool _invalidDocument = false;
   bool _authorizing = false;
@@ -105,7 +111,7 @@ final class _ChatConversationSandboxState
       _resources = null;
       _sandboxFailed = false;
     }
-    _updateProjection();
+    _refresh();
   }
 
   @override
@@ -155,7 +161,12 @@ final class _ChatConversationSandboxState
   }
 
   void _refresh() {
-    if (mounted && _updateProjection()) setState(() {});
+    if (!mounted || _projectionRefreshScheduled) return;
+    _projectionRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _projectionRefreshScheduled = false;
+      if (mounted && _updateProjection()) setState(() {});
+    });
   }
 
   bool _updateProjection() {
@@ -172,6 +183,7 @@ final class _ChatConversationSandboxState
     } on SandboxException {
       // 超限的文档保留聊天正文，并撤销上一投影的帧请求。
     }
+    final nextMessageKey = next?.messageKey;
     final invalid = next == null;
     final changed =
         _invalidDocument != invalid ||
@@ -182,6 +194,25 @@ final class _ChatConversationSandboxState
         (next != null && _document?.projection.sameAs(next.projection) != true);
     _invalidDocument = invalid;
     if (changed) {
+      if (_frameStateMessageKey != nextMessageKey) {
+        final failedFrames = [
+          for (final entry in _sandboxFailedByFrame.entries)
+            if (entry.value) entry.key,
+        ];
+        for (final frameIndex in failedFrames) {
+          _sandboxKeys[frameIndex] = GlobalKey();
+          _frameReady.remove(frameIndex);
+        }
+        _sandboxFailedByFrame.clear();
+        if (_sandboxFailed) {
+          _sandboxFailed = false;
+          _sandboxReady = false;
+          _sandboxKey = GlobalKey();
+        }
+        _slots.clear();
+        _slotOwners.clear();
+        _frameStateMessageKey = nextMessageKey;
+      }
       _document = next;
       _writeProjectionDebug(next, invalid);
     }
@@ -274,26 +305,60 @@ final class _ChatConversationSandboxState
     }
   }
 
-  void _slotChanged(String key, Object owner, bool attached) {
+  void _slotChanged(int frameIndex, String key, Object owner, bool attached) {
     if (!mounted) return;
-    if (kDebugMode) debugPrint('[NyxConversationSandbox] slot changed key=$key attached=$attached doc=${_document?.messageKey}');
+    if (kDebugMode) {
+      debugPrint(
+        '[NyxConversationSandbox] slot frame=$frameIndex key=$key attached=$attached doc=${_document?.messageKey}',
+      );
+    }
     if (attached && _document?.messageKey == key) {
-      setState(() => _slot = (key, owner));
-    } else if (identical(_slot?.$2, owner)) {
-      setState(() => _slot = null);
+      setState(() {
+        _slots[frameIndex] = (key: key, owner: owner);
+        _slotOwners[frameIndex] = owner;
+      });
+    } else if (identical(_slotOwners[frameIndex], owner)) {
+      setState(() {
+        _slots.remove(frameIndex);
+        _slotOwners.remove(frameIndex);
+      });
     }
   }
 
-  void _sandboxFailureChanged(Key key, bool failed) {
-    if (mounted && key == _sandboxKey && _sandboxFailed != failed) {
-      setState(() => _sandboxFailed = failed);
+  void _frameReadyChanged(int frameIndex, Key key, bool ready) {
+    if (!mounted || !identical(_sandboxKeys[frameIndex], key)) return;
+    if (_frameReady[frameIndex] == ready) return;
+    setState(() {
+      _frameReady[frameIndex] = ready;
+      if (ready) _initialGatePassed = true;
+    });
+  }
+
+  void _sandboxFailureChanged(int frameIndex, Key key, bool failed) {
+    if (!mounted) return;
+    if (frameIndex == 0 && identical(key, _sandboxKey)) {
+      if (_sandboxFailed != failed) setState(() => _sandboxFailed = failed);
+      return;
+    }
+    final sandboxKey = _sandboxKeys[frameIndex];
+    if (key == sandboxKey && _sandboxFailedByFrame[frameIndex] != failed) {
+      setState(() => _sandboxFailedByFrame[frameIndex] = failed);
     }
   }
 
-  bool _ownsFrame(SandboxFrame frame) =>
-      _current &&
-      _slot?.$1 == _document?.messageKey &&
-      (_document?.projection.frames.any(frame.sameAs) ?? false);
+  bool _ownsFrame(SandboxFrame frame) {
+    if (!_current || _document?.messageKey == null) return false;
+    final index = _document!.projection.frames.indexWhere(frame.sameAs);
+    if (index < 0) return false;
+    if (_document!.segments.isEmpty) {
+      return _slots.values.any((slot) => slot.key == _document!.messageKey);
+    }
+    return _document!.segments.any(
+      (segment) =>
+          segment.frameIndex == index &&
+          _slots[index]?.key == _document!.messageKey,
+    );
+  }
 
   Future<void> _confirmAction(SandboxAction action) async {
     if (_confirmingAction || _authorized || !_ownsFrame(action.frame)) return;
@@ -336,7 +401,14 @@ final class _ChatConversationSandboxState
     final inline =
         messageKey != null &&
         (widget.inlineMessageFilter?.call(messageKey) ?? true);
-    final mountedInline = inline && _slot?.$1 == messageKey;
+    final segments = document?.segments ?? const [];
+    final mountedInline =
+        inline &&
+        (segments.isEmpty
+            ? _slots.values.any((slot) => slot.key == messageKey)
+            : segments.every(
+                (segment) => _slots[segment.frameIndex]?.key == messageKey,
+              ));
     final relevant =
         messageKey != null ||
         _invalidDocument ||
@@ -381,6 +453,7 @@ final class _ChatConversationSandboxState
             if (_current &&
                 resources != null &&
                 document != null &&
+                segments.isEmpty &&
                 (mountedInline || hasBackgroundScripts)) {
               final sandboxKey = _sandboxKey;
               sandbox = PluginScriptSandbox(
@@ -411,7 +484,7 @@ final class _ChatConversationSandboxState
                   if (kDebugMode && !(same && owns)) {
                     debugPrint(
                       '[NyxConversationSandbox] frame stale same=$same owns=$owns '
-                      'current=$_current slot=${_slot?.$1} '
+                      'current=$_current slot=${_slots.values.firstOrNull?.key} '
                       'doc=${_document?.messageKey} '
                       'msg=${frame.messageId}/${frame.messageIndex}',
                     );
@@ -419,7 +492,7 @@ final class _ChatConversationSandboxState
                   return same && owns;
                 },
                 onFailureChanged: (failed) =>
-                    _sandboxFailureChanged(sandboxKey, failed),
+                    _sandboxFailureChanged(0, sandboxKey, failed),
                 onReadyChanged: (ready) {
                   if (!mounted || !identical(_sandboxKey, sandboxKey)) return;
                   if (_sandboxReady == ready) return;
@@ -449,12 +522,14 @@ final class _ChatConversationSandboxState
             resources != null &&
             _current;
         if (kDebugMode) {
-          debugPrint('[NyxConversationSandbox] build key=$messageKey inline=$inline '
-              'authorized=$authorized hasDoc=${document != null} resources=${resources != null} '
-              'state=${snapshot.connectionState} err=${snapshot.hasError}'
-              '${snapshot.hasError ? ' (${snapshot.error})' : ''} current=$_current '
-              'slot=${_slot?.$1} mountedInline=$mountedInline canMount=$canMountInline '
-              'bg=${widget.document.backgroundScripts.length}');
+          debugPrint(
+            '[NyxConversationSandbox] build key=$messageKey inline=$inline '
+            'authorized=$authorized hasDoc=${document != null} resources=${resources != null} '
+            'state=${snapshot.connectionState} err=${snapshot.hasError}'
+            '${snapshot.hasError ? ' (${snapshot.error})' : ''} current=$_current '
+            'slot=${_slots.values.firstOrNull?.key} mountedInline=$mountedInline canMount=$canMountInline '
+            'bg=${widget.document.backgroundScripts.length}',
+          );
         }
         final inlineAction = canMountInline ? null : action;
         final hasInlineFrames =
@@ -475,24 +550,88 @@ final class _ChatConversationSandboxState
           _gateTimer?.cancel();
           _gateTimer = null;
         }
+        final segment = segments.isEmpty
+            ? null
+            : (
+                messageKey: messageKey!,
+                start: segments.first.start,
+                end: segments.first.end,
+                frameIndex: segments.first.frameIndex,
+              );
+        final slots = <ChatInlineCardSlot>[];
+        if (inline && canMountInline && inlineAction == null) {
+          for (final item in segments) {
+            final frameIndex = item.frameIndex;
+            final key = _sandboxKeys.putIfAbsent(frameIndex, GlobalKey.new);
+            final itemSandbox = PluginScriptSandbox(
+              key: key,
+              registry: widget.registry,
+              pluginId: widget.pluginId,
+              cardId: widget.cardId,
+              protocol: widget.document.protocol,
+              document: widget.document,
+              onlyFrameIndex: frameIndex,
+              includeDocumentBackgroundScripts:
+                  frameIndex == segments.first.frameIndex,
+              isCurrent: () => _current && _authorized == authorized,
+              staticMode: !authorized,
+              onAction: authorized
+                  ? null
+                  : (action) => unawaited(_confirmAction(action)),
+              conversationProjection: mountedInline
+                  ? document.projection
+                  : _backgroundProjection,
+              conversationAssets: resources,
+              conversationMessageIds: {
+                if (document.messageId case final id?)
+                  for (final message in document.projection.messages)
+                    message.id: id,
+              },
+              isFrameCurrent: (frame) =>
+                  identical(_document, document) && _ownsFrame(frame),
+              onFailureChanged: (failed) =>
+                  _sandboxFailureChanged(frameIndex, key, failed),
+              onReadyChanged: (ready) =>
+                  _frameReadyChanged(frameIndex, key, ready),
+            );
+            slots.add((
+              segment: (
+                messageKey: messageKey,
+                start: item.start,
+                end: item.end,
+                frameIndex: frameIndex,
+              ),
+              card: _SandboxSlot(
+                key: ValueKey((messageKey, frameIndex)),
+                onMount: (owner, active) =>
+                    _slotChanged(frameIndex, messageKey, owner, active),
+                child: mountedInline ? itemSandbox : const SizedBox(height: 1),
+              ),
+            ));
+          }
+        }
         final binding = (
           sessionId: session?.id,
           messageKey: inline && (inlineAction != null || canMountInline)
               ? messageKey
               : null,
-          card: !inline
-              ? null
-              : inlineAction ??
+          card: segments.isNotEmpty
+              ? (slots.isEmpty ? inlineAction : null)
+              : inline
+              ? inlineAction ??
                     (!canMountInline
                         ? null
                         : _SandboxSlot(
                             key: ValueKey(messageKey),
                             onMount: (owner, active) =>
-                                _slotChanged(messageKey, owner, active),
+                                _slotChanged(0, messageKey, owner, active),
                             child: mountedInline
                                 ? sandbox ?? const SizedBox.shrink()
                                 : const SizedBox(height: 1),
-                          )),
+                          ))
+              : inlineAction,
+          segment: segments.isEmpty ? null : segment,
+          segments: List<ChatInlineCardSlot>.unmodifiable(slots),
           loading: needsInlineGate,
         );
         return Stack(

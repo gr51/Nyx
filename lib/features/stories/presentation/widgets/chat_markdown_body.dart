@@ -10,6 +10,7 @@ import 'chat_markdown_document.dart';
 import 'chat_search_text.dart';
 import '../../data/services/chat_readable_preview.dart';
 import 'chat_compatibility_surface.dart';
+import 'chat_inline_card_scope.dart';
 
 class ChatMarkdownBody extends StatefulWidget {
   const ChatMarkdownBody(
@@ -50,6 +51,7 @@ class ChatMarkdownBody extends StatefulWidget {
 
 class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
   String? _source;
+  Object? _segmentFingerprint;
   String? _displayText;
   _ReadingLayout? _layout;
   String? _inlineTextSource;
@@ -73,9 +75,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         ?.match;
     final nyx = context.nyx;
     var effectiveText = widget.text;
-    if (!searching &&
-        !widget.isStreaming &&
-        widget.collapseHtmlCard) {
+    if (!searching && !widget.isStreaming && widget.collapseHtmlCard) {
       final messageKey = widget.compatibilityMessageKey;
       final inlineCard = messageKey == null
           ? null
@@ -154,9 +154,24 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       }
       return ChatSearchText(effectiveText, style: widget.style);
     }
-    if (_source != effectiveText) {
+    final embeddedSegments = widget.compatibilityMessageKey == null
+        ? const <({int start, int end, int frameIndex, Widget card})>[]
+        : ChatInlineCompatibilityScope.maybeOf(context)
+                  ?.segmentsFor(widget.compatibilityMessageKey!) ??
+              const <({int start, int end, int frameIndex, Widget card})>[];
+    final segmentFingerprint = Object.hashAll([
+      for (final segment in embeddedSegments)
+        (segment.start, segment.end, segment.frameIndex),
+    ]);
+    if (_source != effectiveText || _segmentFingerprint != segmentFingerprint) {
       _source = effectiveText;
-      _displayText = _readableEmbeddedHtml(effectiveText);
+      _segmentFingerprint = segmentFingerprint;
+      _displayText = embeddedSegments.isEmpty
+          ? _readableEmbeddedHtml(effectiveText)
+          : _readableEmbeddedHtmlOutsideSegments(
+              effectiveText,
+              embeddedSegments,
+            );
       _layout = null;
     }
     final displayText = _displayText ?? effectiveText;
@@ -244,6 +259,24 @@ final _embeddedHtmlLayoutTag = RegExp(
 );
 final _embeddedMarkdownFence = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
 
+String _readableEmbeddedHtmlOutsideSegments(
+  String source,
+  List<({int start, int end, int frameIndex, Widget card})> segments,
+) {
+  final ordered = [...segments]..sort((a, b) => a.start - b.start);
+  final output = StringBuffer();
+  var cursor = 0;
+  for (final segment in ordered) {
+    final start = segment.start.clamp(cursor, source.length);
+    final end = segment.end.clamp(start, source.length);
+    output.write(_readableEmbeddedHtml(source.substring(cursor, start)));
+    output.write(source.substring(start, end));
+    cursor = end;
+  }
+  output.write(_readableEmbeddedHtml(source.substring(cursor)));
+  return output.toString();
+}
+
 String _readableEmbeddedHtml(String source) {
   if (source.length > ChatMarkdownDocument.maxCodeUnits ||
       source.split('\n').length > ChatMarkdownDocument.maxLines) {
@@ -257,26 +290,30 @@ String _readableEmbeddedHtml(String source) {
       processed.add(chunk);
       continue;
     }
-    for (final codeChunk in _splitInlineCode(chunk.text)) {
-      if (codeChunk.code) {
-        processed.add(codeChunk);
+    for (final indentedChunk in _splitIndentedCode(chunk.text)) {
+      if (indentedChunk.code) {
+        processed.add(indentedChunk);
         continue;
       }
-      final text = codeChunk.text.replaceAllMapped(_embeddedHtmlStyle, (_) {
-        foundStyle = true;
-        return ' ';
-      });
-      processed.add(_HtmlSourceChunk(text, code: false));
+      for (final codeChunk in _splitInlineCode(indentedChunk.text)) {
+        if (codeChunk.code) {
+          processed.add(codeChunk);
+          continue;
+        }
+        final text = codeChunk.text.replaceAllMapped(_embeddedHtmlStyle, (_) {
+          foundStyle = true;
+          return ' ';
+        });
+        processed.add(_HtmlSourceChunk(text, code: false));
+      }
     }
   }
-  if (!foundStyle) return source;
-
-  final hasLayout = processed.any(
-    (chunk) =>
-        !chunk.fenced &&
-        !chunk.code &&
-        _embeddedHtmlLayoutTag.hasMatch(chunk.text),
+  final hasPairedLayout = !foundStyle && processed.any(
+    (chunk) => !chunk.fenced && !chunk.code && _hasPairedLayoutTag(chunk.text),
   );
+  if (!foundStyle && !hasPairedLayout) return source;
+
+  final hasLayout = foundStyle || hasPairedLayout;
   final output = processed.map((chunk) {
     if (chunk.fenced || chunk.code) return chunk.text;
     return hasLayout ? _toReadableHtmlText(chunk.text) : chunk.text;
@@ -338,6 +375,58 @@ List<_HtmlSourceChunk> _splitHtmlFences(String source) {
   }
   flushPlain();
   return chunks;
+}
+
+bool _hasPairedLayoutTag(String source) {
+  final tags = <String, ({bool opening, bool closing})>{};
+  for (final match in _embeddedHtmlLayoutTag.allMatches(source)) {
+    final raw = match.group(0)!;
+    final name = match.group(1)!.toLowerCase();
+    final closing = raw.startsWith('</');
+    if (name == 'br' || raw.trimRight().endsWith('/>')) continue;
+    final current = tags[name] ?? (opening: false, closing: false);
+    tags[name] = closing
+        ? (opening: current.opening, closing: true)
+        : (opening: true, closing: current.closing);
+  }
+  return tags.values.any((tag) => tag.opening && tag.closing);
+}
+
+List<_HtmlSourceChunk> _splitIndentedCode(String source) {
+  final chunks = <_HtmlSourceChunk>[];
+  final lines = source.split('\n');
+  var plain = StringBuffer();
+  var code = StringBuffer();
+  void flushPlain() {
+    if (plain.isEmpty) return;
+    chunks.add(_HtmlSourceChunk(plain.toString()));
+    plain = StringBuffer();
+  }
+
+  void flushCode() {
+    if (code.isEmpty) return;
+    chunks.add(_HtmlSourceChunk(code.toString(), code: true));
+    code = StringBuffer();
+  }
+
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    final newline = index + 1 < lines.length ? '\n' : '';
+    if (RegExp(r'^(?: {4,}|\t)').hasMatch(line)) {
+      flushPlain();
+      code
+        ..write(line)
+        ..write(newline);
+    } else {
+      flushCode();
+      plain
+        ..write(line)
+        ..write(newline);
+    }
+  }
+  flushCode();
+  flushPlain();
+  return chunks.isEmpty ? [_HtmlSourceChunk(source)] : chunks;
 }
 
 List<_HtmlSourceChunk> _splitInlineCode(String source) {
@@ -694,8 +783,10 @@ final class _DetailStyle {
 
   static double? _parsePx(String? raw) {
     if (raw == null) return null;
-    final match = RegExp(r'([0-9]*\.?[0-9]+)\s*px', caseSensitive: false)
-        .firstMatch(raw);
+    final match = RegExp(
+      r'([0-9]*\.?[0-9]+)\s*px',
+      caseSensitive: false,
+    ).firstMatch(raw);
     return match == null ? null : double.tryParse(match.group(1)!);
   }
 
@@ -707,8 +798,10 @@ final class _DetailStyle {
 
   static double? _parseLetterSpacing(String? raw, double fontSize) {
     if (raw == null) return null;
-    final em = RegExp(r'([0-9]*\.?[0-9]+)\s*em', caseSensitive: false)
-        .firstMatch(raw);
+    final em = RegExp(
+      r'([0-9]*\.?[0-9]+)\s*em',
+      caseSensitive: false,
+    ).firstMatch(raw);
     if (em != null) {
       final value = double.tryParse(em.group(1)!);
       return value == null ? null : value * fontSize;
@@ -793,8 +886,7 @@ final class _ReadingLayout {
       final codeClosers = <int, int>{};
       for (var index = tokens.length - 1; index >= 0; index--) {
         final token = tokens[index];
-        if (text.codeUnitAt(token.start) != 96 ||
-            _escaped(text, token.start)) {
+        if (text.codeUnitAt(token.start) != 96 || _escaped(text, token.start)) {
           continue;
         }
         final length = token.end - token.start;
@@ -885,9 +977,8 @@ final class _ReadingLayout {
           out.write(part.text);
           continue;
         }
-        var cleaned = _stripLayoutTags(
-          part.text,
-        ).replaceAll(_unknownXmlTag, '\n');
+        var cleaned = _stripLayoutTags(part.text)
+            .replaceAll(_unknownXmlTag, '\n');
         cleaned = cleaned.replaceAllMapped(
           _standaloneJsonArray,
           (match) => '\n```json\n${match.group(1)!.trim()}\n```\n',

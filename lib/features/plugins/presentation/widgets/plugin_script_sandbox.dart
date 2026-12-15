@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/diagnostics/nyx_perf_trace.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/script_sandbox/android_sandbox_view.dart';
@@ -26,9 +27,11 @@ final class PluginScriptSandbox extends StatefulWidget {
     required this.document,
     required this.isCurrent,
     this.conversationProjection,
+    this.onlyFrameIndex,
     this.conversationMessageIds = const {},
     this.conversationAssets,
     this.conversationScripts,
+    this.includeDocumentBackgroundScripts = true,
     this.isFrameCurrent,
     this.onFailureChanged,
     this.onReadyChanged,
@@ -43,9 +46,11 @@ final class PluginScriptSandbox extends StatefulWidget {
   final NyxScriptSandboxDocument document;
   final bool Function() isCurrent;
   final SandboxProjection? conversationProjection;
+  final int? onlyFrameIndex;
   final Map<String, String> conversationMessageIds;
   final SandboxAssets? conversationAssets;
   final SandboxBackgroundScriptSet? conversationScripts;
+  final bool includeDocumentBackgroundScripts;
   final bool Function(SandboxFrame)? isFrameCurrent;
   final ValueChanged<bool>? onFailureChanged;
   final ValueChanged<bool>? onReadyChanged;
@@ -73,6 +78,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   Timer? _readySettleTimer;
   double _height = 180;
   bool _interactiveScroll = false;
+  bool _perfHeightReadyLogged = false;
 
   bool get _current =>
       mounted &&
@@ -100,7 +106,10 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     final registry = widget.registry;
     _changes = widget.registry.changes.listen((_) {
       if (!mounted || !identical(widget.registry, registry)) return;
-      if (kDebugMode) debugPrint('[NyxPluginSandbox] registry change current=${widget.isCurrent()} conn=${_connection?.isCurrent}');
+      if (kDebugMode)
+        debugPrint(
+          '[NyxPluginSandbox] registry change current=${widget.isCurrent()} conn=${_connection?.isCurrent}',
+        );
       if (!widget.isCurrent()) {
         if (_connection != null || _surface != null || _staticBatch != null) {
           _release();
@@ -133,6 +142,9 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         oldWidget.cardId != widget.cardId ||
         oldWidget.protocol != widget.protocol ||
         oldWidget.staticMode != widget.staticMode ||
+        oldWidget.onlyFrameIndex != widget.onlyFrameIndex ||
+        oldWidget.includeDocumentBackgroundScripts !=
+            widget.includeDocumentBackgroundScripts ||
         !identical(oldWidget.document, widget.document) ||
         (widget.staticMode &&
             !mapEquals(
@@ -173,7 +185,10 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     _readySettleTimer?.cancel();
     _readySettleTimer = null;
     if (_connection == null && _surface == null && _staticBatch == null) return;
-    if (kDebugMode) debugPrint('[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}');
+    if (kDebugMode)
+      debugPrint(
+        '[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}',
+      );
     _epoch++;
     _cancelStaticBatch();
     _connection?.close();
@@ -186,7 +201,15 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   }
 
   void _prepare() {
-    if (kDebugMode) debugPrint('[NyxPluginSandbox] prepare visible=$_visible current=${widget.isCurrent()} static=${widget.staticMode}');
+    _perfHeightReadyLogged = false;
+    nyxPerfTrace('cardSandbox.prepare', {
+      'static': widget.staticMode,
+      'visible': _visible,
+    });
+    if (kDebugMode)
+      debugPrint(
+        '[NyxPluginSandbox] prepare visible=$_visible current=${widget.isCurrent()} static=${widget.staticMode}',
+      );
     _release();
     _setFailed(false);
     _setReady(false);
@@ -234,13 +257,14 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         enabledScriptMethods: const {'sandbox.message'},
         backgroundScriptSet: SandboxBackgroundScriptSet([
           ...?widget.conversationScripts?.scripts,
-          for (final script in document.backgroundScripts)
-            SandboxBackgroundScript(
-              id: script.id,
-              content: script.source,
-              initialData: script.initialData,
-              module: script.module,
-            ),
+          if (widget.includeDocumentBackgroundScripts)
+            for (final script in document.backgroundScripts)
+              SandboxBackgroundScript(
+                id: script.id,
+                content: script.source,
+                initialData: script.initialData,
+                module: script.module,
+              ),
         ]),
         isBackgroundScriptsVisible: current,
         onLeasedScriptRequest: (frame, _, method, params, lease) =>
@@ -326,7 +350,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       final projection = _projection(widget.document);
       original = projection;
       if (!current()) return;
-      final documents = <String, List<String>>{};
+      final renderedDocuments = <String, String>{};
       for (final frame in projection.frames) {
         final output = await connection.renderStaticDocument(
           NyxScriptSandboxStaticDocument(
@@ -344,41 +368,55 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         if (!current()) return;
         final html = detectFrontendDocument(output ?? frame.document);
         if (html == null) throw const FormatException();
-        (documents[frame.sourceMessageId] ??= []).add(html);
+        renderedDocuments[frame.messageId] = html;
       }
+      final allFrames = projection.allFrames;
       final rendered = SandboxProjection(
         messages: [
           for (final message in projection.messages)
-            if (!documents.containsKey(message.id))
-              message
-            else
-              SandboxMessage(
-                id: message.id,
-                text: message.text,
-                selection: message.selection,
-                messageIndex: message.messageIndex,
-                documents: documents[message.id],
-                variables: {
-                  for (final entry in (jsonDecode(
-                    message.variablesJson,
-                  ) as Map<String, dynamic>).entries)
-                    entry.key: (entry.value as Map).cast<String, Object?>(),
-                },
-              ),
+            SandboxMessage(
+              id: message.id,
+              text: message.text,
+              selection: message.selection,
+              messageIndex: message.messageIndex,
+              documents: [
+                for (final frame in allFrames.where(
+                  (frame) => frame.sourceMessageId == message.id,
+                ))
+                  renderedDocuments[frame.messageId] ?? frame.document,
+              ],
+              variables: {
+                for (final entry in (jsonDecode(
+                  message.variablesJson,
+                ) as Map<String, dynamic>).entries)
+                  entry.key: (entry.value as Map).cast<String, Object?>(),
+              },
+            ),
         ],
         renderDepth: projection.renderDepth,
         forwardStaticClickHandlers: projection.forwardStaticClickHandlers,
+        onlyFrameIndex: null,
       );
+      final renderedProjection = projection.onlyFrameIndex == null
+          ? rendered
+          : SandboxProjection(
+              messages: rendered.messages,
+              renderDepth: rendered.renderDepth,
+              forwardStaticClickHandlers: rendered.forwardStaticClickHandlers,
+              onlyFrameIndex: projection.onlyFrameIndex,
+            );
       // 立即检查帧数和整个投影预算，避免把部分成功的输出交给展示宿主。
-      if (rendered.frames.length != projection.frames.length) {
+      if (renderedProjection.frames.length != projection.frames.length) {
         throw const FormatException();
       }
       if (!current()) return;
       final surface = _surface;
       if (surface == null) {
-        _bindSurface(_createStaticSurface(connection, rendered, epoch));
+        _bindSurface(
+          _createStaticSurface(connection, renderedProjection, epoch),
+        );
       } else {
-        final accepted = await surface.replaceProjection(rendered);
+        final accepted = await surface.replaceProjection(renderedProjection);
         if (!current() || !identical(_surface, surface)) return;
         if (!accepted) throw StateError('unavailable');
       }
@@ -521,11 +559,15 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       if (projection == null || widget.conversationAssets == null) {
         throw const FormatException();
       }
-      if (!widget.staticMode) return projection;
+      if (!widget.staticMode && widget.onlyFrameIndex == null)
+        return projection;
       return SandboxProjection(
         messages: projection.messages,
         renderDepth: projection.renderDepth,
-        forwardStaticClickHandlers: _connection?.handlesStaticClicks == true,
+        forwardStaticClickHandlers: widget.staticMode
+            ? _connection?.handlesStaticClicks == true
+            : projection.forwardStaticClickHandlers,
+        onlyFrameIndex: widget.onlyFrameIndex,
       );
     }
     final html = detectFrontendDocument(document.html);
@@ -583,14 +625,26 @@ $source
     final height = clampedHeights != null && clampedHeights.isNotEmpty
         ? clampedHeights.fold<double>(0, (sum, value) => sum + value)
         : (dockOnly ? dockHeight : _height);
+    if (!_perfHeightReadyLogged &&
+        ((heights?.any((value) => value >= 40) ?? false) ||
+            (dockOnly && dockHeight >= 40))) {
+      _perfHeightReadyLogged = true;
+      nyxPerfTrace('cardSandbox.heightReady', {
+        'state': surface?.state.value.name,
+        'height': height,
+        'docs': surface?.documents.length ?? 0,
+      });
+    }
     // 卡内有可滚动容器或单帧超限启用内部滚动时把纵向拖动交给平台视图，否则手势会先被聊天列表吞掉。
     final interactiveScroll =
         anyClamped ||
         (surface?.documents.any((item) => item.interactiveScroll) ?? false) ||
         (dockOnly && dockHeight > 120);
     if (kDebugMode) {
-      debugPrint('[NyxPluginSandbox] changed state=${surface?.state.value} docs=${surface?.documents.length} '
-          'heights=${surface?.documents.map((d) => d.height).toList()} dock=$dockHeight height=$height scroll=$interactiveScroll');
+      debugPrint(
+        '[NyxPluginSandbox] changed state=${surface?.state.value} docs=${surface?.documents.length} '
+        'heights=${surface?.documents.map((d) => d.height).toList()} dock=$dockHeight height=$height scroll=$interactiveScroll',
+      );
     }
     setState(() {
       _height = dockOnly
@@ -609,6 +663,8 @@ $source
   }
 
   Future<void> _attach(WebHostPort host, int epoch) async {
+    final attachWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    nyxPerfTrace('cardSandbox.attach.begin');
     final surface = _surface;
     final connection = _connection;
     if (surface == null || connection == null || epoch != _epoch || !_current) {
@@ -616,6 +672,11 @@ $source
     }
     try {
       if (!widget.staticMode) await connection.attach();
+      if (attachWatch != null)
+        nyxPerfTrace('cardSandbox.attach.connection', {
+          'ms': attachWatch.elapsedMilliseconds,
+        });
+      attachWatch?.reset();
       if (!mounted ||
           epoch != _epoch ||
           !_current ||
@@ -624,6 +685,11 @@ $source
         return;
       }
       final accepted = await surface.attachHost(host);
+      if (attachWatch != null)
+        nyxPerfTrace('cardSandbox.attach.host', {
+          'ms': attachWatch.elapsedMilliseconds,
+          'accepted': accepted,
+        });
       if (!mounted || epoch != _epoch || !identical(_surface, surface)) return;
       if (!accepted) setState(() => _setFailed(true));
     } on Object {
@@ -649,10 +715,7 @@ $source
           Expanded(
             child: Text(s.text('脚本视图加载失败', 'Failed to load script view')),
           ),
-          TextButton(
-            onPressed: () => setState(_prepare),
-            child: Text(s.retry),
-          ),
+          TextButton(onPressed: () => setState(_prepare), child: Text(s.retry)),
         ],
       );
     }
