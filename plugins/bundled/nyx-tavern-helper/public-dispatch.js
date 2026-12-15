@@ -76,10 +76,7 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
   // 变量快照与资源目录都要读取当前角色扩展，提前发起并复用同一个在途请求。
   const [snapshot, resources, providers, packages] = await Promise.all([
     (async () => {
-    const task = (async () => {
-      let lastError;
       for (let attempt = 0; attempt < 5; attempt++) {
-        const generation = stateGeneration;
         try {
           const base = await context.document('conversation.snapshot');
           const preset = await presetVariables.snapshot(context, base);
