@@ -198,8 +198,8 @@ extension _LocalCharacterDocuments on LocalCharacterRepository {
         try {
           if (await sidecar.exists()) {
             final raw = await sidecar.readAsString();
-            final parsed = raw.length >= 64 * 1024
-                ? await Isolate.run(() => jsonDecode(raw))
+            final parsed = raw.length >= 256 * 1024
+                ? await _jsonDecodeAsync(raw)
                 : jsonDecode(raw);
             if (parsed is Map &&
                 parsed['size'] == size &&
@@ -215,6 +215,7 @@ extension _LocalCharacterDocuments on LocalCharacterRepository {
               );
               return content;
             }
+            // 旁路缓存尺寸或修改时间不匹配时静默回退到主文档重建。
           }
         } catch (_) {
           // 旁路缓存损坏或不可读时静默回退到主文档重建。
@@ -500,10 +501,7 @@ extension _LocalCharacterDocuments on LocalCharacterRepository {
             LocalCharacterRepository._blueprintCache.remove(cacheKey);
             return null;
           }
-          final envelope = decodeNyxCardDocument(source);
-          final value = envelope is NyxCardDocumentSuccess
-              ? decodeNyxCardNativeBlueprint(envelope)
-              : null;
+          final value = await _decodeNativeBlueprintAsync(source);
           if (LocalCharacterRepository._blueprintCache.length >= 64) {
             LocalCharacterRepository._blueprintCache.remove(LocalCharacterRepository._blueprintCache.keys.first);
           }
@@ -517,9 +515,7 @@ extension _LocalCharacterDocuments on LocalCharacterRepository {
         LocalCharacterRepository._blueprintCache.remove(cacheKey);
         final source = await storage.read();
         if (source == null) return null;
-        final envelope = decodeNyxCardDocument(source);
-        if (envelope is! NyxCardDocumentSuccess) return null;
-        return decodeNyxCardNativeBlueprint(envelope);
+        return _decodeNativeBlueprintAsync(source);
       });
     } on DocumentTooLargeException {
       return null;

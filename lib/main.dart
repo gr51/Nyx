@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'app/app.dart';
 import 'app/widgets/startup_recovery_gate.dart';
 import 'core/diagnostics/nyx_crash_log_store.dart';
+import 'core/diagnostics/nyx_perf_trace.dart';
 import 'core/platform/nyx_http_overrides.dart';
 import 'core/platform/nyx_splash_handoff.dart';
 import 'features/appearance/data/repositories/local_appearance_repository.dart';
@@ -53,7 +54,24 @@ void _installGlobalErrorHandlers() {
 }
 
 void main() {
+  nyxPerfTrace('main.enter');
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  if (nyxPerfTraceEnabled) {
+    binding.addTimingsCallback((timings) {
+      for (final timing in timings) {
+        if (timing.buildDuration.inMilliseconds >= 24 ||
+            timing.rasterDuration.inMilliseconds >= 24 ||
+            timing.totalSpan.inMilliseconds >= 40) {
+          nyxPerfTrace('frame.slow', {
+            'buildMs': timing.buildDuration.inMilliseconds,
+            'rasterMs': timing.rasterDuration.inMilliseconds,
+            'totalMs': timing.totalSpan.inMilliseconds,
+            'vsyncOverheadMs': timing.vsyncOverhead.inMilliseconds,
+          });
+        }
+      }
+    });
+  }
   // 限制 Flutter 图片解码缓存上限，避免多张重型角色卡切换时原生堆持续膨胀。
   PaintingBinding.instance.imageCache
     ..maximumSize = 80
@@ -61,6 +79,7 @@ void main() {
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   _installGlobalErrorHandlers();
   final proxyReady = _initializeNetworkProxy();
+  unawaited(proxyReady.then((_) => nyxPerfTrace('startup.proxy.ready')));
   // 词表在后台隔离区加载，不阻塞首帧；就绪前计量明确退回估算。
   final tokenizerProvider = BundledTokenizerProvider(
     onError: (error, stack) => FlutterError.reportError(
@@ -81,6 +100,12 @@ void main() {
     if (defaultTargetPlatform == TargetPlatform.android)
       NyxSplashHandoff.waitForNativeExit(),
   ]);
+  nyxPerfTrace('startup.runApp');
+  unawaited(
+    binding.waitUntilFirstFrameRasterized.then(
+      (_) => nyxPerfTrace('startup.firstFrameRasterized'),
+    ),
+  );
   runApp(
     StartupRecoveryGate(
       recover: () async {

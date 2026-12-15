@@ -256,6 +256,19 @@ Future<CharacterCard> _decodeCharacterDocumentAsync(
     ? Isolate.run(() => decodeCharacterDocument(bytes, id: id))
     : Future.value(decodeCharacterDocument(bytes, id: id));
 
+/// 大卡沿用完整信封与原生配置校验，只将解码计算移出界面 isolate。
+Future<NyxCardNativeBlueprint?> _decodeNativeBlueprintAsync(Uint8List source) =>
+    source.length >= _asyncDocumentThresholdBytes
+    ? Isolate.run(() => _decodeNativeBlueprint(source))
+    : Future.value(_decodeNativeBlueprint(source));
+
+NyxCardNativeBlueprint? _decodeNativeBlueprint(Uint8List source) {
+  final envelope = decodeNyxCardDocument(source);
+  return envelope is NyxCardDocumentSuccess
+      ? decodeNyxCardNativeBlueprint(envelope)
+      : null;
+}
+
 Future<Uint8List> _prepareImportDocumentAsync(Uint8List bytes, String id) =>
     bytes.length >= _asyncPrepareImportThresholdBytes
     ? Isolate.run(() => CharacterVariableDocument.prepareImport(bytes, id))

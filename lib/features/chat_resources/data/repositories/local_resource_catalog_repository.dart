@@ -37,6 +37,10 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
   static final _pending = <Future<void>>{};
   static final _cache = <String, ResourceCatalogSnapshot>{};
 
+  // 单条查询不加载整个目录。跨会话仅复用最近一次校验过的共享世界书。
+  static ({String key, int revision, Worldbook book})? _lastWorldbook;
+  static int _restoreGeneration = 0;
+
   /// Call only after the shell has stopped catalog write scheduling.
   static Future<void> drainWrites() async {
     while (_pending.isNotEmpty) {
@@ -47,6 +51,8 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
 
   /// Replaced files may happen to share the old metadata used by cache lookups.
   static void invalidateAfterRestore() {
+    _restoreGeneration++;
+    _lastWorldbook = null;
     _cache.clear();
     ResourceCatalogSqliteStore.scheduleCloseAll();
   }
@@ -127,7 +133,26 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
       }
       return null;
     }
-    return _sqliteStore.readItem(directory, id);
+    final key = _cacheKey(directory);
+    final generation = _restoreGeneration;
+    final last = _lastWorldbook;
+    if (last != null && last.key == key && last.book.id == id) {
+      final revision = await _sqliteStore.readRevision(directory);
+      if (generation == _restoreGeneration && revision == last.revision) {
+        return last.book;
+      }
+      if (identical(_lastWorldbook?.book, last.book)) _lastWorldbook = null;
+    }
+
+    // _run 串行化同目录读写；迁移完成后再记录实际修订号。
+    final item = await _sqliteStore.readItem(directory, id);
+    if (item is Worldbook && item.id == id) {
+      final revision = await _sqliteStore.readRevision(directory);
+      if (generation == _restoreGeneration && revision != null && revision > 0) {
+        _lastWorldbook = (key: key, revision: revision, book: item);
+      }
+    }
+    return item;
   }, ResourceCatalogIssue.load);
 
   @override
@@ -193,6 +218,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
       }
     }
     final loaded = await _sqliteStore.loadSnapshot(directory);
+    if (_lastWorldbook?.key == key) _lastWorldbook = null;
     _cache[key] = loaded;
     return loaded;
   }
@@ -247,6 +273,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
         _cache.remove(key);
         rethrow;
       }
+      if (_lastWorldbook?.key == key) _lastWorldbook = null;
       _cache[key] = next;
       return next;
     }, ResourceCatalogIssue.save);

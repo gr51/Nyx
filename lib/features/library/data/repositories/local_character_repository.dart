@@ -20,7 +20,9 @@ import '../../../stories/data/repositories/local_chat_session_repository.dart';
 import '../../../stories/domain/models/chat_session.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
 import '../../../stories/domain/services/variable_document_owner.dart';
+import '../../../stories/domain/models/variable_address.dart';
 import '../../../stories/domain/models/variable_snapshot.dart';
+import '../../../stories/domain/models/variable_values.dart';
 import '../services/character_variable_document.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
@@ -141,19 +143,78 @@ final class LocalCharacterRepository
         cached.modifiedMicros == stat.modified.microsecondsSinceEpoch) {
       return (generation: cached.generation, snapshot: cached.snapshot);
     }
+    final varSidecar = File.fromUri(
+      directory.uri.resolve('.card-vars.json'),
+    );
+    try {
+      if (await varSidecar.exists()) {
+        final raw = await varSidecar.readAsString();
+        final parsed = jsonDecode(raw);
+        if (parsed is Map &&
+            parsed['size'] == stat.size &&
+            parsed['modifiedMicros'] == stat.modified.microsecondsSinceEpoch &&
+            parsed['generation'] is String &&
+            parsed['revision'] is int &&
+            parsed['values'] is Map) {
+          final generation = parsed['generation'] as String;
+          final revision = parsed['revision'] as int;
+          final values = VariableValues(
+            (parsed['values'] as Map).cast<String, Object?>(),
+          );
+          final snapshot = VariableSnapshot.fromValues(
+            revision: revision,
+            values: {VariableAddress.character(id): values},
+          );
+          if (_variableSnapshotCache.length >= 32) {
+            _variableSnapshotCache.remove(_variableSnapshotCache.keys.first);
+          }
+          _variableSnapshotCache[key] = _VariableSnapshotCacheEntry(
+            size: stat.size,
+            modifiedMicros: stat.modified.microsecondsSinceEpoch,
+            generation: generation,
+            snapshot: snapshot,
+          );
+          return (generation: generation, snapshot: snapshot);
+        }
+      }
+    } catch (_) {
+      // 变量旁路缓存损坏或不可读时静默回退到主文档解码。
+    }
     final source = await _storage(directory).read();
     if (source == null) return null;
-    final document = CharacterVariableDocument.decode(source, id);
+    final decoded = source.length >= 64 * 1024
+        ? await _decodeVariableDocumentAsync(source, id)
+        : _decodeVariableDocument(source, id);
+    final snapshot = VariableSnapshot.fromValues(
+      revision: decoded.revision,
+      values: {VariableAddress.character(id): VariableValues(decoded.values)},
+    );
     if (_variableSnapshotCache.length >= 32) {
       _variableSnapshotCache.remove(_variableSnapshotCache.keys.first);
     }
     _variableSnapshotCache[key] = _VariableSnapshotCacheEntry(
       size: stat.size,
       modifiedMicros: stat.modified.microsecondsSinceEpoch,
-      generation: document.generation,
-      snapshot: document.snapshot,
+      generation: decoded.generation,
+      snapshot: snapshot,
     );
-    return (generation: document.generation, snapshot: document.snapshot);
+    try {
+      final tmp = File.fromUri(directory.uri.resolve('.card-vars.tmp'));
+      await tmp.writeAsString(
+        jsonEncode({
+          'size': stat.size,
+          'modifiedMicros': stat.modified.microsecondsSinceEpoch,
+          'generation': decoded.generation,
+          'revision': decoded.revision,
+          'values': decoded.values,
+        }),
+        flush: false,
+      );
+      await tmp.rename(varSidecar.path);
+    } catch (_) {
+      // 旁路缓存写入失败不影响主流程返回。
+    }
+    return (generation: decoded.generation, snapshot: snapshot);
   });
 
   Future<T> _variableTransaction<T>(
@@ -737,4 +798,21 @@ final class LocalCharacterRepository
     CharacterImportDraft draft, {
     required bool Function() isCurrent,
   }) => _saveImportGuarded(draft, isCurrent: isCurrent);
+}
+
+Future<Object?> _jsonDecodeAsync(String raw) =>
+    Isolate.run(() => jsonDecode(raw));
+
+Future<({String generation, int revision, Map<String, Object?> values})>
+_decodeVariableDocumentAsync(Uint8List source, String id) =>
+    Isolate.run(() => _decodeVariableDocument(source, id));
+
+({String generation, int revision, Map<String, Object?> values})
+_decodeVariableDocument(Uint8List source, String id) {
+  final doc = CharacterVariableDocument.decode(source, id);
+  return (
+    generation: doc.generation,
+    revision: doc.revision,
+    values: doc.values.entries,
+  );
 }
