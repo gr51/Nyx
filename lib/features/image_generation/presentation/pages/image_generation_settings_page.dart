@@ -309,6 +309,10 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
   bool _fetchingModels = false;
   String? _fetchError;
   List<String> _discoveredModels = const [];
+  String _workflowName = '';
+  List<String> _workflowFiles = const [];
+  bool _fetchingWorkflows = false;
+  String? _workflowFetchError;
 
   @override
   void initState() {
@@ -331,10 +335,18 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
           'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
     );
     _workflowJson = TextEditingController(text: e?.customWorkflowJson ?? '');
+    _workflowName = e?.workflowName ?? '';
     _timeoutSeconds = TextEditingController(
       text: (e?.timeoutSeconds ?? 120).toString(),
     );
     _maxRetries = (e?.maxRetries ?? 0).clamp(0, 5);
+    if (_protocol == ImageGenerationProtocol.comfyUi) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _baseUrl.text.trim().isNotEmpty) {
+          _fetchComfyWorkflows();
+        }
+      });
+    }
   }
 
   @override
@@ -481,6 +493,59 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
     ];
   }
 
+  Future<void> _fetchComfyWorkflows() async {
+    final s = NyxStrings.of(context);
+    final baseUrl = _baseUrl.text.trim();
+    if (baseUrl.isEmpty) {
+      setState(
+        () => _workflowFetchError = s.text(
+          '请先填写接口地址',
+          'Please enter Base URL first',
+        ),
+      );
+      return;
+    }
+    final clean = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    setState(() {
+      _fetchingWorkflows = true;
+      _workflowFetchError = null;
+    });
+    try {
+      final resp = await http
+          .get(Uri.parse('$clean/api/userdata?dir=nyx'))
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw Exception('HTTP ${resp.statusCode}');
+      }
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      final files = <String>[
+        if (decoded is List)
+          for (final item in decoded)
+            if (item is String && item.endsWith('.json'))
+              item.substring(0, item.length - 5),
+      ];
+      if (!mounted) return;
+      setState(() {
+        _fetchingWorkflows = false;
+        _workflowFiles = files;
+        if (files.isEmpty) {
+          _workflowFetchError = s.text(
+            'ComfyUI 的 nyx 目录下没有工作流',
+            'No workflows found in the nyx folder',
+          );
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fetchingWorkflows = false;
+        _workflowFetchError = s.text('获取失败：$e', 'Failed to fetch: $e');
+      });
+    }
+  }
+
   static bool _looksLikeImageModel(String id) {
     final lower = id.toLowerCase();
     return lower.contains('image') ||
@@ -547,6 +612,7 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
         defaultStylePrompt: _stylePrompt.text.trim(),
         defaultNegativePrompt: _negativePrompt.text.trim(),
         customWorkflowJson: _workflowJson.text.trim(),
+        workflowName: _workflowName,
         timeoutSeconds: timeoutSeconds,
         maxRetries: _maxRetries,
       ),
@@ -820,20 +886,101 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                         ],
                         if (_protocol.supportsCustomWorkflow) ...[
                           const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('workflow-$_workflowName'),
+                                  initialValue:
+                                      _workflowFiles.contains(_workflowName)
+                                      ? _workflowName
+                                      : null,
+                                  decoration: InputDecoration(
+                                    labelText: s.text(
+                                      'ComfyUI 工作流',
+                                      'ComfyUI workflow',
+                                    ),
+                                    hintText: s.text(
+                                      '点击右侧刷新获取',
+                                      'Tap refresh to load',
+                                    ),
+                                    filled: true,
+                                    fillColor: nyx.surfaceAlt.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                  ),
+                                  items: [
+                                    for (final name in _workflowFiles)
+                                      DropdownMenuItem<String>(
+                                        value: name,
+                                        child: Text(
+                                          name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (value) {
+                                    if (value != null) {
+                                      setState(() => _workflowName = value);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              if (_workflowName.isNotEmpty)
+                                IconButton(
+                                  tooltip: s.text(
+                                    '清空已选工作流',
+                                    'Clear selected workflow',
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _workflowName = ''),
+                                  icon: const Icon(Icons.clear),
+                                ),
+                              IconButton(
+                                tooltip: s.text(
+                                  '获取工作流列表',
+                                  'Refresh workflows',
+                                ),
+                                onPressed: _fetchingWorkflows
+                                    ? null
+                                    : _fetchComfyWorkflows,
+                                icon: _fetchingWorkflows
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.refresh),
+                              ),
+                            ],
+                          ),
+                          if (_workflowFetchError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _workflowFetchError!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
                           TextField(
                             controller: _workflowJson,
                             decoration: InputDecoration(
                               labelText: s.text(
-                                'ComfyUI 工作流 JSON',
-                                'ComfyUI Workflow JSON',
+                                '备用：工作流 JSON',
+                                'Fallback: workflow JSON',
                               ),
                               hintText:
                                   '{{prompt}} / {{negative}} / {{ref_image_1}}',
                               filled: true,
                               fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
                             ),
-                            minLines: 4,
-                            maxLines: 8,
+                            minLines: 2,
+                            maxLines: 5,
                           ),
                         ],
                       ],

@@ -590,12 +590,43 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
 
     final seed = request.seed ?? math.Random().nextInt(1 << 30);
     var workflowText = profile.customWorkflowJson;
+    final workflowName = profile.workflowName.trim();
+    if (workflowName.isNotEmpty) {
+      final file = workflowName.endsWith('.json')
+          ? workflowName
+          : '$workflowName.json';
+      final workflowUri = Uri.parse(
+        '$base/api/userdata/${Uri.encodeComponent('nyx/$file')}',
+      );
+      final wfResp = await _client
+          .get(workflowUri, headers: _bearerHeaders(profile))
+          .timeout(timeout);
+      if (wfResp.statusCode < 200 || wfResp.statusCode >= 300) {
+        throw ImageGenerationFailure(
+          ImageGenerationFailureKind.invalidResponse,
+          '无法从 ComfyUI 获取工作流 $workflowName（HTTP ${wfResp.statusCode}）',
+        );
+      }
+      workflowText = utf8.decode(wfResp.bodyBytes);
+    }
+    if (workflowText.trim().isEmpty) {
+      throw const ImageGenerationFailure(
+        ImageGenerationFailureKind.invalidResponse,
+        '未选择 ComfyUI 工作流',
+      );
+    }
     workflowText = workflowText
         .replaceAll('{{prompt}}', _jsonEscape(request.prompt))
         .replaceAll('{{negative}}', _jsonEscape(request.negativePrompt))
         .replaceAll('{{width}}', '${request.aspectRatio.width}')
         .replaceAll('{{height}}', '${request.aspectRatio.height}')
         .replaceAll('{{seed}}', '$seed');
+    workflowText = workflowText.replaceAll(
+      '{{ref_image_1_or_blank}}',
+      _jsonEscape(
+        uploadedNames.isNotEmpty ? uploadedNames.first : 'nyx_blank.png',
+      ),
+    );
     for (var i = 0; i < 4; i++) {
       final name = i < uploadedNames.length ? uploadedNames[i] : '';
       workflowText = workflowText.replaceAll(

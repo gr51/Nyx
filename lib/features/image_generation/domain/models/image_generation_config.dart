@@ -14,6 +14,7 @@ final class ImageGenerationProfile {
     this.defaultNegativePrompt =
         'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
     this.customWorkflowJson = '',
+    this.workflowName = '',
     this.timeoutSeconds = 120,
     this.maxRetries = 0,
   });
@@ -28,13 +29,16 @@ final class ImageGenerationProfile {
   final String defaultStylePrompt;
   final String defaultNegativePrompt;
   final String customWorkflowJson;
+  final String workflowName;
   final int timeoutSeconds;
   final int maxRetries;
 
   bool get isReady {
     if (baseUrl.trim().isEmpty) return false;
     if (protocol.requiresApiKey && apiKey.trim().isEmpty) return false;
-    if (protocol.supportsCustomWorkflow && customWorkflowJson.trim().isEmpty) {
+    if (protocol.supportsCustomWorkflow &&
+        customWorkflowJson.trim().isEmpty &&
+        workflowName.trim().isEmpty) {
       return false;
     }
     return true;
@@ -51,6 +55,7 @@ final class ImageGenerationProfile {
     String? defaultStylePrompt,
     String? defaultNegativePrompt,
     String? customWorkflowJson,
+    String? workflowName,
     int? timeoutSeconds,
     int? maxRetries,
   }) => ImageGenerationProfile(
@@ -64,6 +69,7 @@ final class ImageGenerationProfile {
     defaultStylePrompt: defaultStylePrompt ?? this.defaultStylePrompt,
     defaultNegativePrompt: defaultNegativePrompt ?? this.defaultNegativePrompt,
     customWorkflowJson: customWorkflowJson ?? this.customWorkflowJson,
+    workflowName: workflowName ?? this.workflowName,
     timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
     maxRetries: maxRetries ?? this.maxRetries,
   );
@@ -78,6 +84,7 @@ final class ImageGenerationProfile {
     'defaultAspectRatio': defaultAspectRatio.id,
     'defaultStylePrompt': defaultStylePrompt,
     'defaultNegativePrompt': defaultNegativePrompt,
+    'workflowName': workflowName,
     'customWorkflowJson': customWorkflowJson,
     'timeoutSeconds': timeoutSeconds,
     'maxRetries': maxRetries,
@@ -108,6 +115,7 @@ final class ImageGenerationProfile {
           'lowres, bad anatomy, bad hands, text, error, missing fingers, blurry, watermark',
       customWorkflowJson: (json['customWorkflowJson'] as String?) ?? '',
       timeoutSeconds: (json['timeoutSeconds'] as int?)?.clamp(15, 600) ?? 120,
+      workflowName: (json['workflowName'] as String?) ?? '',
       maxRetries: (json['maxRetries'] as int?)?.clamp(0, 5) ?? 0,
     );
   }
