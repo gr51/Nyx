@@ -150,25 +150,48 @@ bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
       return false;
     }
   }
-  final pathsToScan = _collectReachableModulePaths(
-    configuration.files,
-    configuration.entry,
-  );
-  for (final path in pathsToScan) {
-    final bytes = configuration.files[path];
+  return configuration._program.headlessEligible;
+}
+
+bool _scanHeadlessEligibility(Map<String, Uint8List> files, String entry) {
+  for (final path in _collectReachableModulePaths(files, entry)) {
+    final bytes = files[path];
     if (bytes == null) continue;
     try {
       final text = utf8.decode(bytes, allowMalformed: false);
       // 仅用于序列化注入卡片沙箱帧的源码模块（不直接在本插件进程执行 DOM）跳过扫描。
       if (text.startsWith('// @nyx-sandbox-bridge-module')) continue;
-      if (_webViewOnlyGlobalsPattern.hasMatch(text)) {
-        return false;
-      }
+      if (_webViewOnlyGlobalsPattern.hasMatch(text)) return false;
     } on FormatException {
       // 非 UTF-8 二进制资源不参与源码扫描。
     }
   }
   return true;
+}
+
+/// 源码扫描结果与不可变程序文件同寿命，不包含任何会话状态。
+final class PluginRuntimeProgram {
+  PluginRuntimeProgram(
+    this.entry,
+    Map<String, List<int>> source, {
+    bool shareReadOnlyFiles = false,
+  }) : files = Map.unmodifiable({
+         for (final file in source.entries)
+           file.key: shareReadOnlyFiles
+               ? _readOnlyFile(file.value)
+               : Uint8List.fromList(file.value).asUnmodifiableView(),
+       });
+
+  static Uint8List _readOnlyFile(List<int> bytes) {
+    if (bytes is! Uint8List) {
+      throw ArgumentError('Shared plugin files must be Uint8List views');
+    }
+    return bytes.asUnmodifiableView();
+  }
+
+  final String entry;
+  final Map<String, Uint8List> files;
+  late final bool headlessEligible = _scanHeadlessEligibility(files, entry);
 }
 
 class PluginRuntimeConfiguration {
@@ -177,18 +200,23 @@ class PluginRuntimeConfiguration {
     required this.instanceId,
     required this.epoch,
     required this.entry,
+    PluginRuntimeProgram? program,
     List<String> css = const [],
     required Map<String, Uint8List> files,
     required Set<String> capabilities,
     Map<String, Object?> contextSnapshot = const {},
     Map<String, String> initialState = const {},
-  }) : css = List.unmodifiable(css),
-       files = Map.unmodifiable(
-         files.map(
-           (key, value) =>
-               MapEntry(key, Uint8List.fromList(value).asUnmodifiableView()),
-         ),
-       ),
+  }) : _suppliedProgram = program,
+       css = List.unmodifiable(css),
+       files = program?.files ??
+           Map.unmodifiable(
+             files.map(
+               (key, value) => MapEntry(
+                 key,
+                 Uint8List.fromList(value).asUnmodifiableView(),
+               ),
+             ),
+           ),
        capabilities = Set.unmodifiable(capabilities),
        _contextJson = jsonEncode(
          capabilities.contains('chat.read') ? contextSnapshot : const {},
@@ -198,6 +226,9 @@ class PluginRuntimeConfiguration {
              ? initialState
              : const <String, String>{},
        ) {
+    if (program != null && program.entry != entry) {
+      throw ArgumentError('Plugin program entry does not match configuration');
+    }
     if (sessionId.isEmpty ||
         instanceId.isEmpty ||
         epoch < 0 ||
@@ -215,6 +246,13 @@ class PluginRuntimeConfiguration {
     }
   }
 
+  final PluginRuntimeProgram? _suppliedProgram;
+  PluginRuntimeProgram? _generatedProgram;
+  PluginRuntimeProgram get _program {
+    final supplied = _suppliedProgram;
+    if (supplied != null) return supplied;
+    return _generatedProgram ??= PluginRuntimeProgram(entry, files);
+  }
   final String sessionId, instanceId, entry;
   final int epoch;
   final List<String> css;

@@ -2,7 +2,9 @@
 part of 'chat_native_plugin_host.dart';
 
 extension ChatNativePluginCardRuntime on ChatNativePluginHost {
-  Future<Map<String, Object?>> _hostReadRegexRules(NyxPluginAccess access) async {
+  Future<Map<String, Object?>> _hostReadRegexRules(
+    NyxPluginAccess access,
+  ) async {
     _require(access, 'resources.read');
     final session = model.currentSession!;
     final selection = session.resources;
@@ -11,10 +13,10 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
     if (repository == null) throw UnsupportedError('当前聊天未提供资源目录');
     final List<RegexRule> effectiveRules;
     if (repository is ResourceCatalogQueryRepository) {
-      final baseRules = (await (repository as ResourceCatalogQueryRepository)
-              .loadByKind(ResourceKind.regex))
-          .whereType<RegexRule>()
-          .toList(growable: false);
+      final baseRules =
+          (await (repository as ResourceCatalogQueryRepository).loadByKind(
+            ResourceKind.regex,
+          )).whereType<RegexRule>().toList(growable: false);
       _check(access);
       effectiveRules = selection
           .effectiveCatalog(ResourceCatalogSnapshot(regexRules: baseRules))
@@ -82,8 +84,7 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
       for (final kind in ResourceKind.values)
         if (kind != ResourceKind.regex)
           for (final resource in catalog.resources(kind)) resource.id,
-      for (final preset
-          in previous.bodyOverrides?.presets ?? const <Preset>[])
+      for (final preset in previous.bodyOverrides?.presets ?? const <Preset>[])
         preset.id,
       for (final worldbook
           in previous.bodyOverrides?.worldbooks ?? const <Worldbook>[])
@@ -148,7 +149,8 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
     int expectedRevision,
   ) {
     _check(access);
-    if (session.revision != expectedRevision || session.resources != selection) {
+    if (session.revision != expectedRevision ||
+        session.resources != selection) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
     }
   }
@@ -167,6 +169,8 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
       model.currentSession!.promptCharacter.id,
       legacyPrimaryId: selection.characterWorldbookId,
     );
+    final activeRegexIds = selection.effectiveRegexIds(catalog);
+    final rulesById = {for (final rule in catalog.regexRules) rule.id: rule};
     final activeWorldbooks = {
       ...catalog.defaultWorldbookIds,
       ?binding.primaryId,
@@ -196,26 +200,25 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
             },
       ],
       regexState: {
-        'ruleIds': selection.regexRuleIds,
+        'ruleIds': activeRegexIds,
         'rules': [
-          for (final rule in catalog.regexRules.where(
-            (item) => selection.regexRuleIds.contains(item.id),
-          ))
-            {
-              'id': rule.id,
-              'name': rule.name,
-              'pattern': rule.pattern,
-              'replacement': rule.replacement,
-              'enabled': rule.enabled,
-              'revision': rule.revision,
-              'scope': rule.scope.name,
-              'placements': [
-                for (final placement in rule.placements) placement.name,
-              ],
-              'minDepth': rule.minDepth,
-              'maxDepth': rule.maxDepth,
-              'runOnEdit': rule.runOnEdit,
-            },
+          for (final id in activeRegexIds)
+            if (rulesById[id] case final rule?)
+              {
+                'id': rule.id,
+                'name': rule.name,
+                'pattern': rule.pattern,
+                'replacement': rule.replacement,
+                'enabled': rule.enabled,
+                'revision': rule.revision,
+                'scope': rule.scope.name,
+                'placements': [
+                  for (final placement in rule.placements) placement.name,
+                ],
+                'minDepth': rule.minDepth,
+                'maxDepth': rule.maxDepth,
+                'runOnEdit': rule.runOnEdit,
+              },
         ],
       },
     );
@@ -600,5 +603,4 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
     _check(access);
     return response;
   }
-
 }

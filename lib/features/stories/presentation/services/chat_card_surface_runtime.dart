@@ -13,13 +13,25 @@ import '../../domain/repositories/card_storage_repository.dart';
 import '../view_models/chat_display_text.dart';
 import '../view_models/chat_variable_view.dart';
 import 'chat_card_session_host.dart';
+
 import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
 
 /// 多会话保活表面池传给子页面的实时卡片绑定。
+typedef ChatInlineCardSegment = ({
+  String messageKey,
+  int start,
+  int end,
+  int frameIndex,
+});
+
+typedef ChatInlineCardSlot = ({ChatInlineCardSegment segment, Widget card});
+
 typedef ChatInlineCardBinding = ({
   String? sessionId,
   String? messageKey,
   Widget? card,
+  ChatInlineCardSegment? segment,
+  List<ChatInlineCardSlot> segments,
   bool loading,
 });
 
@@ -27,6 +39,8 @@ const ChatInlineCardBinding emptyChatInlineCardBinding = (
   sessionId: null,
   messageKey: null,
   card: null,
+  segment: null,
+  segments: const [],
   loading: false,
 );
 

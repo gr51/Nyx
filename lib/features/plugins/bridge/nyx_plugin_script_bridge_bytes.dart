@@ -15,10 +15,16 @@ final class _ScriptByteTransfers {
       throw _failure('invalid_arguments');
     }
     if (bytes.length <= inlineBytes) return List<int>.of(bytes);
+    return _add(bytes.length, bytes: Uint8List.fromList(bytes));
+  }
+
+  // 新编码的缓冲区由传输句柄独占。
+  Object takeEncoded(Uint8List bytes) {
+    if (bytes.length <= inlineBytes) return List<int>.of(bytes);
     return _add(bytes.length, bytes: bytes);
   }
 
-  Map<String, Object?> _add(int length, {List<int>? bytes}) {
+  Map<String, Object?> _add(int length, {Uint8List? bytes}) {
     if (length < 0 || length > 9007199254740991) {
       throw _failure('invalid_arguments');
     }
@@ -63,7 +69,9 @@ final class _ScriptByteTransfers {
     }
     if (operation == 'bytes.read' && !entry.upload) {
       final end = (offset + readChunkBytes).clamp(0, entry.length);
-      final data = base64Encode(entry.bytes!.sublist(offset, end));
+      final data = base64Encode(
+        Uint8List.sublistView(entry.bytes!, offset, end),
+      );
       entry.offset = end;
       return {'data': data, 'offset': end, 'done': end == entry.length};
     }
@@ -122,9 +130,8 @@ final class _ScriptByteTransfers {
 }
 
 final class _ScriptByteTransfer {
-  _ScriptByteTransfer(this.length, {List<int>? bytes})
-    : bytes = bytes == null ? null : Uint8List.fromList(bytes),
-      chunks = bytes == null ? BytesBuilder(copy: false) : null;
+  _ScriptByteTransfer(this.length, {this.bytes})
+    : chunks = bytes == null ? BytesBuilder(copy: false) : null;
 
   final int length;
   final Uint8List? bytes;

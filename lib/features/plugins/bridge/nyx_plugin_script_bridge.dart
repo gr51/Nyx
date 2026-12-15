@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:nyx/core/diagnostics/nyx_perf_trace.dart';
 import 'package:flutter/services.dart';
 
 import 'package:nyx/core/platform/bounded_raster_image.dart';
@@ -62,6 +63,7 @@ final class NyxPluginScriptBridge {
   final _bytes = _ScriptByteTransfers();
   final _subscriptions = <String, StreamSubscription<Object?>>{};
   final _tasks = <String, _ScriptTask>{};
+  final _taskStartedAt = <String, ({int startedAt, String target})>{};
   final _interactionCancellation = NyxPluginCancellationToken();
   bool _disposed = false;
   int _sequence = 0;
@@ -78,6 +80,23 @@ final class NyxPluginScriptBridge {
     String operation,
     Map<String, Object?> arguments,
   ) async {
+    final perfLabel = switch (operation) {
+      'bytes.open' => 'bridge.bytes.open.${arguments['length']}',
+      'bytes.read' => 'bridge.bytes.read',
+      'bytes.write' => 'bridge.bytes.write',
+      'tasks.start' => 'bridge.task.start.${arguments['operation']}',
+      'tasks.complete' => 'bridge.task.complete',
+      'callbacks.complete' => 'bridge.callback.complete',
+      _ => 'bridge.$operation',
+    };
+    final perfWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    final perfFields = <String, Object?>{
+      if (arguments['length'] != null) 'length': arguments['length'],
+      if (operation == 'callbacks.complete') 'callbackId': arguments['id'],
+      if (operation == 'tasks.start') 'taskId': arguments['id'],
+      if (arguments['operation'] != null) 'target': arguments['operation'],
+      if (arguments['phase'] != null) 'phase': arguments['phase'],
+    };
     Completer<Object?>? call;
     try {
       _check();
@@ -85,10 +104,18 @@ final class NyxPluginScriptBridge {
       // 控制消息必须能在普通请求占满配额时完成回调和取消任务。
       if (operation == 'callbacks.complete') return _completeCallback(args);
       if (operation == 'bytes.open') {
-        if (kDebugMode) debugPrint('NyxImportTrace bytes.open length=${args['length']}');
+        if (kDebugMode)
+          debugPrint('NyxImportTrace bytes.open length=${args['length']}');
       }
       if (operation.startsWith('bytes.')) {
-        return _json(_bytes.dispatch(operation, args));
+        final result = _json(_bytes.dispatch(operation, args));
+        if (operation == 'bytes.read' && result is Map<String, Object?>) {
+          final data = result['data'];
+          if (data is String) perfFields['base64Characters'] = data.length;
+          perfFields['offset'] = result['offset'];
+          perfFields['done'] = result['done'];
+        }
+        return result;
       }
       if (operation == 'tasks.cancel' || operation == 'generation.stop') {
         final result = _cancelTask(_string(args, 'id'));
@@ -100,16 +127,17 @@ final class NyxPluginScriptBridge {
       if (kDebugMode && (operation == 'tasks.start' || leaseId != null)) {
         if (kDebugMode) {
           debugPrint(
-          'NyxImportTrace invoke op=$operation id=${args['id']} '
-          'target=${args['operation']} lease=$leaseId '
-          'present=${leaseId != null && _callbackCalls.containsKey(leaseId)}',
-        );
+            'NyxImportTrace invoke op=$operation id=${args['id']} '
+            'target=${args['operation']} lease=$leaseId '
+            'present=${leaseId != null && _callbackCalls.containsKey(leaseId)}',
+          );
         }
       }
       bool current() {
         final bridge = _current;
         final present =
-            leaseId == null || (lease != null && _callbackCalls.containsKey(leaseId));
+            leaseId == null ||
+            (lease != null && _callbackCalls.containsKey(leaseId));
         final same = lease == null || identical(_callbackCalls[leaseId], lease);
         final leased =
             leaseId == null ||
@@ -123,18 +151,19 @@ final class NyxPluginScriptBridge {
               .join(' | ');
           if (kDebugMode) {
             debugPrint(
-            'NyxImportTrace current false bridge=${identityHashCode(this)} '
-            'op=$operation id=${args['id']} target=${args['operation']} '
-            'lease=$leaseId '
-            'bridgeCurrent=$bridge '
-            'present=$present same=$same leased=$leased '
-            'host=${_host.isCurrent} doc=${_documentIsCurrent?.call()} '
-            'trace=$trace',
-          );
+              'NyxImportTrace current false bridge=${identityHashCode(this)} '
+              'op=$operation id=${args['id']} target=${args['operation']} '
+              'lease=$leaseId '
+              'bridgeCurrent=$bridge '
+              'present=$present same=$same leased=$leased '
+              'host=${_host.isCurrent} doc=${_documentIsCurrent?.call()} '
+              'trace=$trace',
+            );
           }
         }
         return ok;
       }
+
       if (!current()) throw _failure('stale_context');
       args.remove('callbackLeaseId');
       call = Completer<Object?>();
@@ -170,6 +199,12 @@ final class NyxPluginScriptBridge {
     } on Object catch (error) {
       throw _sanitize(error);
     } finally {
+      if (perfWatch != null) {
+        nyxPerfTrace('$perfLabel.done', {
+          'ms': perfWatch.elapsedMilliseconds,
+          ...perfFields,
+        });
+      }
       if (call != null) _calls.remove(call);
     }
   }
@@ -182,9 +217,11 @@ final class NyxPluginScriptBridge {
         if (target.startsWith('tasks.') || target == 'callbacks.complete') {
           throw _failure('invalid_arguments');
         }
-        return _longOperation({
-          'taskId': _string(args, 'id'),
-        }, () => _dispatch(target, _optionalMap(args, 'arguments')));
+        return _longOperation(
+          {'taskId': _string(args, 'id')},
+          () => _dispatch(target, _optionalMap(args, 'arguments')),
+          label: target,
+        );
       case 'host.info':
         return {
           'abiVersion': NyxPluginHostContext.abiVersion,
@@ -364,10 +401,18 @@ final class NyxPluginScriptBridge {
     Map<String, Object?> args,
     Future<Object?> Function() run, {
     void Function()? cancel,
+    String label = 'unknown',
   }) {
     final id = _nullableString(args, 'taskId');
     if (id == null) return run();
     final task = _newTask(id, cancel: cancel);
+    final taskCall = Zone.current[_scriptTaskZone] as _ScriptTask?;
+    if (nyxPerfTraceEnabled && taskCall == null) {
+      _taskStartedAt[id] = (
+        startedAt: DateTime.now().microsecondsSinceEpoch,
+        target: label,
+      );
+    }
     unawaited(
       Future<Object?>.sync(
         () => runZoned(() {
@@ -384,9 +429,9 @@ final class NyxPluginScriptBridge {
           if (kDebugMode) {
             if (kDebugMode) {
               debugPrint(
-              'NyxImportTrace task fail id=$id error=$error '
-              'stack=${stack.toString().split('\n').take(8).join(' | ')}',
-            );
+                'NyxImportTrace task fail id=$id error=$error '
+                'stack=${stack.toString().split('\n').take(8).join(' | ')}',
+              );
             }
           }
           _finishTask(id, task, error: error);
@@ -399,7 +444,7 @@ final class NyxPluginScriptBridge {
   _ScriptTask _newTask(String id, {void Function()? cancel}) {
     _check();
     if (_tasks.containsKey(id)) throw _failure('duplicate_id');
-    final task = _ScriptTask(cancel);
+    final task = _ScriptTask(id, cancel);
     _tasks[id] = task;
     return task;
   }
@@ -412,6 +457,15 @@ final class NyxPluginScriptBridge {
   }) async {
     if (!identical(_tasks[id], task)) return;
     _tasks.remove(id);
+    final started = _taskStartedAt.remove(id);
+    if (started != null) {
+      nyxPerfTrace('bridge.task.result.${started.target}', {
+        'id': id,
+        'ms':
+            (DateTime.now().microsecondsSinceEpoch - started.startedAt) ~/ 1000,
+        'ok': error == null,
+      });
+    }
     try {
       await _send({
         'type': 'task.complete',
@@ -438,8 +492,8 @@ final class NyxPluginScriptBridge {
       if (!identical(entry.value.task, task)) continue;
       if (kDebugMode) {
         debugPrint(
-        'NyxImportTrace callback cancel-task id=${entry.key} task=$id',
-      );
+          'NyxImportTrace callback cancel-task id=${entry.key} task=$id',
+        );
       }
       _callbackCalls.remove(entry.key);
       entry.value.timer?.cancel();
@@ -493,19 +547,21 @@ final class NyxPluginScriptBridge {
     _check();
     if (!_callbacks.contains(callbackId)) throw _failure('callback_revoked');
     final id = 'native-${++_sequence}';
+    final callbackWatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
+    final nestedTask = Zone.current[_scriptTaskZone] as _ScriptTask?;
     final pending = _ScriptCallbackCall(
       callbackId,
-      Zone.current[_scriptTaskZone] as _ScriptTask?,
+      nestedTask,
       jsonOnly: jsonOnly,
       isRequestCurrent: isRequestCurrent,
     );
     _callbackCalls[id] = pending;
     if (kDebugMode) {
       debugPrint(
-      'NyxImportTrace callback create bridge=${identityHashCode(this)} id=$id '
-      'callbackId=$callbackId revoked=${revoked != null} '
-      'scoped=${isRequestCurrent != null} task=${pending.task != null}',
-    );
+        'NyxImportTrace callback create bridge=${identityHashCode(this)} id=$id '
+        'callbackId=$callbackId revoked=${revoked != null} '
+        'scoped=${isRequestCurrent != null} task=${pending.task != null}',
+      );
     }
     pending.timer = Timer(timeout, () {
       if (_callbackCalls.remove(id) == pending && !pending.result.isCompleted) {
@@ -520,9 +576,9 @@ final class NyxPluginScriptBridge {
           if (!identical(_callbackCalls[id], pending)) return;
           if (kDebugMode) {
             debugPrint(
-            'NyxImportTrace callback cancelled id=$id callbackId=$callbackId '
-            'done=${pending.result.isCompleted}',
-          );
+              'NyxImportTrace callback cancelled id=$id callbackId=$callbackId '
+              'done=${pending.result.isCompleted}',
+            );
           }
           _callbackCalls.remove(id);
           pending.timer?.cancel();
@@ -547,9 +603,9 @@ final class NyxPluginScriptBridge {
       ) {
         if (kDebugMode) {
           debugPrint(
-          'NyxImportTrace callback send failed bridge=${identityHashCode(this)} '
-          'id=$id error=$error',
-        );
+            'NyxImportTrace callback send failed bridge=${identityHashCode(this)} '
+            'id=$id error=$error',
+          );
         }
         if (_callbackCalls.remove(id) == pending &&
             !pending.result.isCompleted) {
@@ -563,9 +619,28 @@ final class NyxPluginScriptBridge {
       _check();
       return value;
     } finally {
+      if (callbackWatch != null) {
+        nyxPerfTrace('bridge.callback.wait', {
+          'ms': callbackWatch.elapsedMilliseconds,
+          'id': id,
+          'task': nestedTask?.id,
+          'phase': arguments['phase'],
+          'jsonOnly': jsonOnly,
+          if (arguments['phase'] == 'surface')
+            'bridgeBytes': (arguments['bridgeScriptBytes'] as List?)?.length,
+          if (arguments['phase'] == 'surface')
+            'initialBytes': (arguments['initialDataBytes'] as List?)?.length,
+          if (arguments['phase'] == 'surface')
+            'backgroundScripts':
+                (arguments['backgroundScripts'] as List?)?.length,
+        });
+      }
       pending.timer?.cancel();
       if (_callbackCalls.remove(id) != null) {
-        if (kDebugMode) debugPrint('NyxImportTrace callback finish bridge=${identityHashCode(this)} id=$id');
+        if (kDebugMode)
+          debugPrint(
+            'NyxImportTrace callback finish bridge=${identityHashCode(this)} id=$id',
+          );
       }
     }
   }
@@ -576,9 +651,9 @@ final class NyxPluginScriptBridge {
     final ok = _boolean(args, 'ok');
     if (kDebugMode) {
       debugPrint(
-      'NyxImportTrace callback complete bridge=${identityHashCode(this)} '
-      'id=$id ok=$ok present=${_callbackCalls.containsKey(id)}',
-    );
+        'NyxImportTrace callback complete bridge=${identityHashCode(this)} '
+        'id=$id ok=$ok present=${_callbackCalls.containsKey(id)}',
+      );
     }
     final pending = _callbackCalls.remove(id);
     if (pending == null) throw _failure('callback_revoked');
@@ -594,7 +669,10 @@ final class NyxPluginScriptBridge {
         pending.result.completeError(_sanitize(error));
       }
     } else {
-      if (kDebugMode) debugPrint('NyxImportTrace callback reply id=$id error=${args['error']}');
+      if (kDebugMode)
+        debugPrint(
+          'NyxImportTrace callback reply id=$id error=${args['error']}',
+        );
       // 插件业务错误码属于固定词表时按原身份结束，沙箱层据此执行冲突重试等语义。
       final raw = args['error'];
       final value = raw is Map ? raw['code'] : raw;
@@ -620,9 +698,9 @@ final class NyxPluginScriptBridge {
         if (entry.value.callbackId != callback) continue;
         if (kDebugMode) {
           debugPrint(
-          'NyxImportTrace callback release-registration id=${entry.key} '
-          'callback=$callback',
-        );
+            'NyxImportTrace callback release-registration id=${entry.key} '
+            'callback=$callback',
+          );
         }
         _callbackCalls.remove(entry.key);
         entry.value.timer?.cancel();
@@ -700,7 +778,8 @@ final class NyxPluginScriptBridge {
 final _scriptTaskZone = Object();
 
 final class _ScriptTask {
-  _ScriptTask(this.cancel);
+  _ScriptTask(this.id, this.cancel);
+  final String id;
   final void Function()? cancel;
   final cancellation = NyxPluginCancellationToken();
   StreamSubscription<String>? subscription;

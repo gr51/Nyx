@@ -97,7 +97,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   NyxRenderedContent? _convertedContent;
   NyxRenderedContent? _convertedFrom;
   NyxRenderedContent? _fallbackContent;
-  Object? _surfaceTriggerCacheKey;
+  String? _surfaceTriggerText;
   bool _surfaceTriggerCachedValue = false;
 
   @override
@@ -182,7 +182,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _convertedContent = null;
     _convertedFrom = null;
     _fallbackContent = null;
-    _surfaceTriggerCacheKey = null;
+    _surfaceTriggerText = null;
     _surfaceTriggerCachedValue = false;
     if (_content != null && mounted) {
       setState(() => _content = null);
@@ -200,44 +200,15 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         session.character.runtimeProtocolId != request.protocol) {
       return false;
     }
-    final lastTurn = session.turns.lastOrNull;
-    final display = widget.request.display;
-    final displayedTail = lastTurn != null
-        ? display?.of(
-            '${session.id}/reply/${lastTurn.id}',
-            lastTurn.assistantText,
-            sessionId: session.id,
-          )
-        : display?.of(
-            '${session.id}/opening',
-            session.openingText,
-            sessionId: session.id,
-          );
-    final key = (
-      session.id,
-      session.character.id,
-      request.protocol,
-      session.turns.length,
-      lastTurn?.id,
-      lastTurn?.assistantText,
-      session.openingText,
-      displayedTail,
-    );
-    if (_surfaceTriggerCacheKey == key) return _surfaceTriggerCachedValue;
-    bool hit;
-    try {
-      hit = projectChatSandboxDocuments(
-        session,
-        display: widget.request.display,
-      ).conversationSurfaceTriggered;
-    } on Object {
-      hit = chatMessageHasConversationSurfaceTriggers(
-        lastTurn?.assistantText ?? session.openingText,
+    final text = latestConversationSurfaceText(session);
+    if (text == null) return false;
+    if (_surfaceTriggerText != text) {
+      _surfaceTriggerCachedValue = chatMessageHasConversationSurfaceTriggers(
+        text,
       );
+      _surfaceTriggerText = text;
     }
-    _surfaceTriggerCacheKey = key;
-    _surfaceTriggerCachedValue = hit;
-    return hit;
+    return _surfaceTriggerCachedValue;
   }
 
   NyxRenderedContent? _contentForBuild(
@@ -420,6 +391,22 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         ChatInlineCompatibilityScope(
           messageKey: binding.messageKey,
           card: binding.card,
+          segment: binding.segment == null
+              ? null
+              : (
+                  start: binding.segment!.start,
+                  end: binding.segment!.end,
+                  frameIndex: binding.segment!.frameIndex,
+                ),
+          segments: [
+            for (final slot in binding.segments)
+              (
+                start: slot.segment.start,
+                end: slot.segment.end,
+                frameIndex: slot.segment.frameIndex,
+                card: slot.card,
+              ),
+          ],
           child: widget.request.fallback,
         );
     final content = _content;
@@ -452,10 +439,14 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
           _runtime != null &&
           _registrationToken != null &&
           _content == null;
-      return buildConversation(
-        context,
-        (sessionId: null, messageKey: null, card: null, loading: loading),
-      );
+      return buildConversation(context, (
+        sessionId: null,
+        messageKey: null,
+        card: null,
+        segment: null,
+        segments: const [],
+        loading: loading,
+      ));
     }
     bool isCurrent() => _current(generation, host, request, runtime, token);
     if (effectiveContent case NyxScriptSandboxContent(:final document)

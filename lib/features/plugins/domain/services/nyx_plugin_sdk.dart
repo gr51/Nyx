@@ -361,9 +361,9 @@ final class NyxPluginHostContext {
         if (kDebugMode) {
           if (kDebugMode) {
             debugPrint(
-            'NyxImportTrace guard false parent=$parentOk current=$currentOk '
-            'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
-          );
+              'NyxImportTrace guard false parent=$parentOk current=$currentOk '
+              'stack=${StackTrace.current.toString().split('\n').take(6).join(' | ')}',
+            );
           }
         }
       }
@@ -628,4 +628,3 @@ final class NyxPluginTables {
   /// 返回 null 表示未批准；只返回经过用户批准并成功持久化的表格。
   final Future<TableDocument?> Function(TableExtractionDraft draft) review;
 }
-

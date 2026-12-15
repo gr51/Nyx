@@ -166,7 +166,9 @@ final class NyxScriptSandboxConnection {
       final live = this.isCurrent;
       final closed = ended.isCompleted;
       final pending = _pending.contains(ended);
-      final widget = live && !closed && pending ? (isCurrent?.call() ?? true) : true;
+      final widget = live && !closed && pending
+          ? (isCurrent?.call() ?? true)
+          : true;
       final ok = live && !closed && pending && widget;
       if (!ok && kDebugMode) {
         debugPrint(
@@ -177,6 +179,7 @@ final class NyxScriptSandboxConnection {
       }
       return ok;
     }
+
     try {
       if (!current()) throw const PluginStateException(PluginStateIssue.stale);
       final result = await Future.any<T>([
@@ -550,10 +553,10 @@ final class NyxPluginRuntimeRegistry {
 
     final next = <String, _RuntimePlugin>{};
     try {
+        checkGeneration();
       final ordered = _dependencyOrder(releases);
       checkGeneration();
       for (final release in ordered) {
-        checkGeneration();
         final id = release.manifest.id;
         final existing = _active[id];
         final changedDependency = release

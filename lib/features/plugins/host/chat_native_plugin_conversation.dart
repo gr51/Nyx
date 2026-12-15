@@ -80,6 +80,7 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
     void clearInflight() {
       if (identical(inflight[key], future)) inflight.remove(key);
     }
+
     future.then<void>(
       (_) => clearInflight(),
       onError: (_, _) => clearInflight(),
@@ -136,6 +137,9 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
         );
         check();
         final stream = session.messageStream;
+        final view = session.projectedMessageVariables();
+        final target = view == null ? null : stream.messages[view.target];
+        final source = view == null ? null : stream.messages[view.source];
         final settings = session.worldbookSettings;
         final effective = settings.effective;
         final completedLink = stream.turnLinks
@@ -146,8 +150,25 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
             .lastOrNull;
         return {
           'revision': revision,
+          'messageProjection': view == null || target == null || source == null
+              ? null
+              : {
+                  'messageId': target.id,
+                  'candidateId': target.candidateIds[target.swipeId],
+                  'sourceIndex': view.source,
+                  'sourceId': source.id,
+                  'sourceCandidateId': source.candidateIds[source.swipeId],
+                  'key': view.key,
+                  if (view.value != null) 'value': view.value,
+                },
           'messages': [
-            for (final record in stream.messages) _conversationMessage(record),
+            for (final record in stream.messages)
+              // 酒馆在渲染第一楼时会把开场中的宏替换后写回 chat[0].mes，
+              // 卡片随后读取到的是已代入人设名的正文；这里给插件提供同一视图。
+              _conversationMessage(
+                record,
+                selectedText: record.isOpening ? session.openingText : null,
+              ),
           ],
           'variables': {
             'chat': stream.chatVariables,
@@ -492,13 +513,21 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
   }
 }
 
-Map<String, Object?> _conversationMessage(ChatMessageRecord record) => {
+Map<String, Object?> _conversationMessage(
+  ChatMessageRecord record, {
+  String? selectedText,
+}) => {
   'id': record.id,
   'role': record.role.value,
   'name': record.name,
   'hidden': record.hidden,
-  'text': record.mes,
-  'swipes': record.swipes,
+  'text': selectedText ?? record.mes,
+  'swipes': selectedText == null
+      ? record.swipes
+      : [
+          for (var index = 0; index < record.swipes.length; index++)
+            index == record.swipeId ? selectedText : record.swipes[index],
+        ],
   'swipeIndex': record.swipeId,
   'variables': record.variables,
   'swipeInfo': record.swipeInfo,

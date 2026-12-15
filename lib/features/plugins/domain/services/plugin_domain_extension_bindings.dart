@@ -2,6 +2,7 @@
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:nyx/features/smart_import/domain/services/native_status_hud_source.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
@@ -76,7 +77,7 @@ final class PluginDomainExtensionBindings {
   }
 }
 
-final class _LeasedProjector implements ReplyVariableProjector {
+final class _LeasedProjector implements MessageVariableProjector {
   const _LeasedProjector(this.delegate, this.current);
   final ReplyVariableProjector delegate;
   final bool Function() current;
@@ -88,6 +89,14 @@ final class _LeasedProjector implements ReplyVariableProjector {
   @override
   bool acceptsRelease({required Map<String, Object?> variables, required ChatTurn turn, required ReplyVariableReleaseRange range}) =>
       current() && delegate.acceptsRelease(variables: variables, turn: turn, range: range);
+
+  @override
+  MessageVariableView? latestView(ChatMessageStream stream, List<ChatTurn> turns) {
+    final active = delegate;
+    return current() && active is MessageVariableProjector
+        ? active.latestView(stream, turns)
+        : null;
+  }
 }
 
 final class _LeasedInterpreter implements RuleImportBlockInterpreter {

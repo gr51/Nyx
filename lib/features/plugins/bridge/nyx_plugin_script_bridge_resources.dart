@@ -78,12 +78,36 @@ extension _ScriptResources on NyxPluginScriptBridge {
         if (rawIds.length > 512 || rawIds.any((id) => id is! String)) {
           throw _failure('invalid_arguments');
         }
+        final contentScriptType = _nullableString(args, 'contentScriptType');
+        if (contentScriptType != null &&
+            (kind != NyxResourceKind.regex || contentScriptType.isEmpty)) {
+          throw _failure('invalid_arguments');
+        }
         final ids = rawIds.cast<String>();
         final documents = await resources.getMany(kind, ids, scope: scope);
         _check();
-        return _encodeResourceDocumentAsync({
-          'items': [for (final document in documents) document?.toJson()],
-        });
+        // 按请求顺序保留缺失项和修订号，只有匹配的正则需要跨桥传输正文。
+        final items = <Map<String, Object?>?>[];
+        for (final doc in documents) {
+          if (doc == null ||
+              contentScriptType == null ||
+              doc.content['scriptType'] == contentScriptType) {
+            items.add(doc?.toJson());
+            continue;
+          }
+          items.add({
+            'kind': doc.kind.name,
+            'scope': doc.scope.name,
+            'catalogRevision': doc.catalogRevision,
+            'contentOmitted': true,
+            'content': {
+              'id': doc.id,
+              'revision': doc.revision,
+              'scriptType': doc.content['scriptType'],
+            },
+          });
+        }
+        return _encodeResourceDocumentAsync({'items': items});
       case 'resources.create':
         final kind = _resourceKind(args), scope = _resourceScope(args);
         final revision = _resourceRevision(args, 'expectedCatalogRevision');
@@ -190,14 +214,12 @@ extension _ScriptResources on NyxPluginScriptBridge {
         _check();
         final Uint8List rawBytes;
         if (document['unchanged'] == true) {
-          rawBytes = Uint8List.fromList(utf8.encode(jsonEncode(document)));
+          rawBytes = utf8.encode(jsonEncode(document));
         } else {
-          rawBytes = await Isolate.run(
-            () => Uint8List.fromList(utf8.encode(jsonEncode(document))),
-          );
+          rawBytes = await Isolate.run(() => utf8.encode(jsonEncode(document)));
           _check();
         }
-        final encoded = _bytes.encode(rawBytes);
+        final encoded = _bytes.takeEncoded(rawBytes);
         stopwatch.stop();
         debugPrint(
           '[nyx-perf] bridge characters.documents.readVersioned '
@@ -249,17 +271,15 @@ extension _ScriptResources on NyxPluginScriptBridge {
   Object? _encodeResourceDocument(Map<String, Object?>? document) =>
       document == null
       ? null
-      : _bytes.encode(utf8.encode(jsonEncode(document)));
+      : _bytes.takeEncoded(utf8.encode(jsonEncode(document)));
 
   Future<Object?> _encodeResourceDocumentAsync(
     Map<String, Object?>? document,
   ) async {
     if (document == null) return null;
-    final encoded = await Isolate.run(
-      () => Uint8List.fromList(utf8.encode(jsonEncode(document))),
-    );
+    final encoded = await Isolate.run(() => utf8.encode(jsonEncode(document)));
     _check();
-    return _bytes.encode(encoded);
+    return _bytes.takeEncoded(encoded);
   }
 }
 

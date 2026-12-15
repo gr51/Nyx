@@ -51,7 +51,7 @@ final class _SyntaxPatch {
 }
 
 /// Syntax is data, never a callback: operations map external names to one of
-/// set/add/assign/remove. JSON Patch add deliberately means set, not numeric add.
+/// set/insert/add/assign/remove. Array insertion is distinct from numeric add.
 final class _PatchSyntax {
   const _PatchSyntax({
     required this.commands,
@@ -270,6 +270,10 @@ final class _PatchSyntax {
       return;
     }
     if (node is List<Object?>) {
+      if (leaf && patch.operation == 'insert' && key == '-') {
+        node.add(_mutableSyntaxValue(patch.value));
+        return;
+      }
       if (!RegExp(r'^(?:0|[1-9][0-9]{0,3})$').hasMatch(key)) {
         throw const FormatException('Invalid array index');
       }
@@ -286,6 +290,8 @@ final class _PatchSyntax {
           throw const FormatException('Missing removal target');
         }
         node.removeAt(index);
+      } else if (patch.operation == 'insert') {
+        node.insert(index, _mutableSyntaxValue(patch.value));
       } else if (index == node.length) {
         if (patch.operation == 'add') {
           throw const FormatException('Missing increment target');
@@ -311,6 +317,8 @@ final class _PatchSyntax {
         : null;
     final value = _mutableSyntaxValue(patch.value);
     switch (patch.operation) {
+      case 'insert':
+        return value;
       case 'set':
         return tuple != null && value is! Map && value is! List
             ? <Object?>[value, tuple[1]]
@@ -361,7 +369,11 @@ Map<String, String> _syntaxOperations(Object? value) {
   return Map.unmodifiable({
     for (final entry in value.entries)
       _string(entry.key, 64): switch (entry.value) {
-        'set' || 'add' || 'assign' || 'remove' => entry.value as String,
+        'set' ||
+        'insert' ||
+        'add' ||
+        'assign' ||
+        'remove' => entry.value as String,
         _ => throw const FormatException('Unknown variable operation'),
       },
   });

@@ -7,7 +7,11 @@ import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dar
 import 'package:nyx/features/rules/domain/models/variable_schema.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart'
     show RuleImportDetector;
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart'
+    show MessageVariableProjector, MessageVariableView;
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
@@ -52,7 +56,24 @@ abstract final class NyxDeclarativeExtensions {
   static NyxReplyVariableProjection replyVariableProjection(
     Map<String, Object?> spec,
   ) {
-    final data = _descriptor(spec, {'id', 'directivePattern', 'syntax'});
+    final data = _descriptor(spec, {
+      'id',
+      'directivePattern',
+      'syntax',
+      'messageVariableKey',
+    });
+    final key = _optionalString(
+      data,
+      'messageVariableKey',
+      VariableValues.maxKeyLength,
+    );
+    if (key != null) {
+      try {
+        VariableValues.checkKey(key);
+      } on Object {
+        throw const FormatException('Invalid message variable key');
+      }
+    }
     final syntax = data.containsKey('syntax')
         ? _PatchSyntax.read(data['syntax'])
         : null;
@@ -63,7 +84,7 @@ abstract final class NyxDeclarativeExtensions {
     );
     return NyxReplyVariableProjection(
       id: _id(data),
-      create: () => _MergeProjector(pattern, syntax),
+      create: () => _MergeProjector(pattern, syntax, key),
       stripDirectives: syntax == null
           ? pattern.strip
           : (text) => syntax.strip(pattern, text),
@@ -416,10 +437,64 @@ Map<String, Object?> _merge(
   return result;
 }
 
-final class _MergeProjector implements ReplyVariableProjector {
-  const _MergeProjector(this.pattern, [this.syntax]);
+final class _MergeProjector implements MessageVariableProjector {
+  const _MergeProjector(this.pattern, this.syntax, this.messageKey);
   final _BlockPattern pattern;
   final _PatchSyntax? syntax;
+  final String? messageKey;
+
+  @override
+  MessageVariableView? latestView(
+    ChatMessageStream stream,
+    List<ChatTurn> turns,
+  ) {
+    final key = messageKey;
+    if (key == null || stream.turnLinks.length != turns.length) return null;
+    final messages = stream.messages;
+    var target = -1;
+    for (var i = messages.length - 1; i >= 0; i--) {
+      final record = messages[i];
+      if (record.hidden || record.role != ChatMessageRole.assistant) continue;
+      final stored = record.variables[record.swipeId];
+      if (target < 0) {
+        if (record.isOpening || stored.containsKey(key)) return null;
+        target = i;
+        continue;
+      }
+      if (!stored.containsKey(key)) continue;
+      final seed = stored[key];
+      if (seed is! Map<String, Object?>) return null;
+      var next = seed;
+      // 独立消息只提供持久化状态。仅关联回合的选中候选有正文发布范围。
+      for (final (j, link) in stream.turnLinks.indexed) {
+        final index = stream.indexOfId(link.assistantMessageId);
+        if (index <= i || index > target || messages[index].hidden) continue;
+        final turn = turns[j];
+        final row = messages[index];
+        if (turn.assistantVisibility == ChatMessageVisibility.deleted ||
+            turn.assistantCandidateIds[turn.selectedReply] !=
+                row.candidateIds[row.swipeId]) {
+          continue;
+        }
+        final reply = turn.replies[turn.selectedReply];
+        if (!_validRanges(reply)) continue;
+        for (final range in reply.variableReleaseRanges) {
+          try {
+            next = _applyRange(next, reply.text, range);
+          } on FormatException {
+            // 片段失败时沿用上一份有效状态。
+          }
+        }
+      }
+      return (
+        target: target,
+        source: i,
+        key: key,
+        value: identical(next, seed) ? null : next,
+      );
+    }
+    return null;
+  }
 
   Map<String, Object?> _base(Map<String, Object?> value) => syntax == null
       ? _frozen(value) as Map<String, Object?>
@@ -462,7 +537,9 @@ final class _MergeProjector implements ReplyVariableProjector {
         next = _merge(next, patch);
       }
     }
-    if (active != null) return active.apply(next, operations);
+    if (active != null) {
+      return operations.isEmpty ? next : active.apply(next, operations);
+    }
     return _frozen(next) as Map<String, Object?>;
   }
 
