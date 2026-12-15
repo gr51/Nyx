@@ -414,26 +414,201 @@ static JSValue nyx_js_b64_to_bytes(JSContext *ctx, JSValueConst this_val, int ar
     return arr;
 }
 
-/* Fast native UTF-8 Uint8Array -> JS string. */
-static JSValue nyx_js_utf8_decode(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    (void)this_val;
-    if (argc < 1) return JS_NewStringLen(ctx, "", 0);
+static const char nyx_b64_chars[65] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static uint32_t nyx_crc32_table[256];
+static int nyx_crc32_table_ready = 0;
+
+static void nyx_init_crc32_table(void) {
+    if (nyx_crc32_table_ready) return;
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; k++) {
+            c = (c >> 1) ^ ((c & 1u) ? 0xedb88320u : 0u);
+        }
+        nyx_crc32_table[i] = c;
+    }
+    nyx_crc32_table_ready = 1;
+}
+
+/* Extract raw byte pointer + length from Uint8Array/TypedArray or ArrayBuffer.
+ * If *out_ab_to_free is not JS_UNDEFINED, caller must JS_FreeValue(ctx, *out_ab_to_free). */
+static int nyx_get_bytes_view(
+    JSContext *ctx,
+    JSValueConst val,
+    const uint8_t **out_ptr,
+    size_t *out_len,
+    JSValue *out_ab_to_free) {
+    *out_ptr = NULL;
+    *out_len = 0;
+    *out_ab_to_free = JS_UNDEFINED;
+
     size_t byte_offset = 0, byte_len = 0, bpe = 0;
-    JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[0], &byte_offset, &byte_len, &bpe);
+    JSValue ab = JS_GetTypedArrayBuffer(ctx, val, &byte_offset, &byte_len, &bpe);
     if (!JS_IsException(ab)) {
         size_t ab_len = 0;
         uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, ab);
-        JSValue res = ptr ? JS_NewStringLen(ctx, (const char *)(ptr + byte_offset), byte_len) : JS_NewStringLen(ctx, "", 0);
-        JS_FreeValue(ctx, ab);
-        return res;
+        if (!ptr && byte_len > 0) {
+            JS_FreeValue(ctx, ab);
+            return -1;
+        }
+        *out_ptr = ptr ? (ptr + byte_offset) : NULL;
+        *out_len = byte_len;
+        *out_ab_to_free = ab;
+        return 0;
     }
-    /* Fallback: ArrayBuffer directly */
     JSValue exc = JS_GetException(ctx);
     JS_FreeValue(ctx, exc);
+
     size_t ab_len = 0;
-    uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, argv[0]);
-    if (!ptr) return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
-    return JS_NewStringLen(ctx, (const char *)ptr, ab_len);
+    uint8_t *ptr = JS_GetArrayBuffer(ctx, &ab_len, val);
+    if (!ptr && ab_len > 0) return -1;
+    if (!ptr) {
+        /* Distinguish non-ArrayBuffer from empty ArrayBuffer */
+        if (JS_IsException(JS_GetException(ctx))) return -1;
+    }
+    *out_ptr = ptr;
+    *out_len = ab_len;
+    return 0;
+}
+
+static int nyx_validate_utf8(const uint8_t *s, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        uint8_t b0 = s[i];
+        if (b0 < 0x80) {
+            i += 1;
+        } else if ((b0 & 0xe0) == 0xc0) {
+            if (i + 1 >= len) return 0;
+            uint8_t b1 = s[i + 1];
+            if ((b1 & 0xc0) != 0x80) return 0;
+            uint32_t cp = ((uint32_t)(b0 & 0x1f) << 6) | (uint32_t)(b1 & 0x3f);
+            if (cp < 0x80) return 0;
+            i += 2;
+        } else if ((b0 & 0xf0) == 0xe0) {
+            if (i + 2 >= len) return 0;
+            uint8_t b1 = s[i + 1];
+            uint8_t b2 = s[i + 2];
+            if ((b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80) return 0;
+            uint32_t cp = ((uint32_t)(b0 & 0x0f) << 12) |
+                          ((uint32_t)(b1 & 0x3f) << 6) |
+                          (uint32_t)(b2 & 0x3f);
+            if (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)) return 0;
+            i += 3;
+        } else if ((b0 & 0xf8) == 0xf0) {
+            if (i + 3 >= len) return 0;
+            uint8_t b1 = s[i + 1];
+            uint8_t b2 = s[i + 2];
+            uint8_t b3 = s[i + 3];
+            if ((b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 || (b3 & 0xc0) != 0x80) return 0;
+            uint32_t cp = ((uint32_t)(b0 & 0x07) << 18) |
+                          ((uint32_t)(b1 & 0x3f) << 12) |
+                          ((uint32_t)(b2 & 0x3f) << 6) |
+                          (uint32_t)(b3 & 0x3f);
+            if (cp < 0x10000 || cp > 0x10ffff) return 0;
+            i += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Fast native Uint8Array/ArrayBuffer -> Base64 JS string. */
+static JSValue nyx_js_bytes_to_b64(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    const uint8_t *ptr = NULL;
+    size_t len = 0;
+    JSValue ab = JS_UNDEFINED;
+    if (nyx_get_bytes_view(ctx, argv[0], &ptr, &len, &ab) != 0) {
+        return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    }
+    if (len == 0) {
+        if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+        return JS_NewStringLen(ctx, "", 0);
+    }
+    size_t out_len = ((len + 2) / 3) * 4;
+    char *out = (char *)malloc(out_len);
+    if (!out) {
+        if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+    size_t i = 0, j = 0;
+    while (i + 3 <= len) {
+        uint32_t n = ((uint32_t)ptr[i] << 16) | ((uint32_t)ptr[i + 1] << 8) | (uint32_t)ptr[i + 2];
+        out[j++] = nyx_b64_chars[(n >> 18) & 63];
+        out[j++] = nyx_b64_chars[(n >> 12) & 63];
+        out[j++] = nyx_b64_chars[(n >> 6) & 63];
+        out[j++] = nyx_b64_chars[n & 63];
+        i += 3;
+    }
+    if (i < len) {
+        uint32_t n = (uint32_t)ptr[i] << 16;
+        if (i + 1 < len) n |= (uint32_t)ptr[i + 1] << 8;
+        out[j++] = nyx_b64_chars[(n >> 18) & 63];
+        out[j++] = nyx_b64_chars[(n >> 12) & 63];
+        out[j++] = (i + 1 < len) ? nyx_b64_chars[(n >> 6) & 63] : '=';
+        out[j++] = '=';
+    }
+    if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+    JSValue res = JS_NewStringLen(ctx, out, out_len);
+    free(out);
+    return res;
+}
+
+/* Fast native UTF-8 Uint8Array -> JS string (optional 2nd arg: fatal boolean). */
+static JSValue nyx_js_utf8_decode(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_NewStringLen(ctx, "", 0);
+    int fatal = (argc >= 2) ? JS_ToBool(ctx, argv[1]) : 0;
+    if (fatal < 0) return JS_EXCEPTION;
+
+    const uint8_t *ptr = NULL;
+    size_t len = 0;
+    JSValue ab = JS_UNDEFINED;
+    if (nyx_get_bytes_view(ctx, argv[0], &ptr, &len, &ab) != 0) {
+        return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    }
+    if (fatal && len > 0 && !nyx_validate_utf8(ptr, len)) {
+        if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+        return JS_ThrowTypeError(ctx, "Invalid UTF-8 sequence");
+    }
+    JSValue res = (ptr && len > 0) ? JS_NewStringLen(ctx, (const char *)ptr, len) : JS_NewStringLen(ctx, "", 0);
+    if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+    return res;
+}
+
+/* Fast native JS string -> UTF-8 Uint8Array. */
+static JSValue nyx_js_utf8_encode(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_NewUint8ArrayCopy(ctx, (const uint8_t *)"", 0);
+    size_t len = 0;
+    const char *str = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!str) return JS_EXCEPTION;
+    JSValue arr = JS_NewUint8ArrayCopy(ctx, (const uint8_t *)str, len);
+    JS_FreeCString(ctx, str);
+    return arr;
+}
+
+/* Fast native IEEE 802.3 CRC-32 for Uint8Array/ArrayBuffer. */
+static JSValue nyx_js_crc32(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1) return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    nyx_init_crc32_table();
+    const uint8_t *ptr = NULL;
+    size_t len = 0;
+    JSValue ab = JS_UNDEFINED;
+    if (nyx_get_bytes_view(ctx, argv[0], &ptr, &len, &ab) != 0) {
+        return JS_ThrowTypeError(ctx, "expected Uint8Array or ArrayBuffer");
+    }
+    uint32_t crc = 0xffffffffu;
+    for (size_t i = 0; i < len; i++) {
+        crc = (crc >> 8) ^ nyx_crc32_table[(crc ^ ptr[i]) & 0xffu];
+    }
+    if (!JS_IsUndefined(ab)) JS_FreeValue(ctx, ab);
+    return JS_NewUint32(ctx, crc ^ 0xffffffffu);
 }
 
 NYX_QJS_EXPORT NyxQjsRuntime *nyx_qjs_create(size_t memory_limit_bytes, uint64_t timeout_ms) {
@@ -469,7 +644,10 @@ NYX_QJS_EXPORT NyxQjsRuntime *nyx_qjs_create(size_t memory_limit_bytes, uint64_t
     JSValue invoke_fn = JS_NewCFunction(h->ctx, nyx_js_host_invoke, "__nyx_host_invoke", 2);
     JS_SetPropertyStr(h->ctx, global, "__nyx_host_invoke", invoke_fn);
     JS_SetPropertyStr(h->ctx, global, "__nyx_native_b64_to_bytes", JS_NewCFunction(h->ctx, nyx_js_b64_to_bytes, "__nyx_native_b64_to_bytes", 1));
-    JS_SetPropertyStr(h->ctx, global, "__nyx_native_utf8_decode", JS_NewCFunction(h->ctx, nyx_js_utf8_decode, "__nyx_native_utf8_decode", 1));
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_bytes_to_b64", JS_NewCFunction(h->ctx, nyx_js_bytes_to_b64, "__nyx_native_bytes_to_b64", 1));
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_utf8_decode", JS_NewCFunction(h->ctx, nyx_js_utf8_decode, "__nyx_native_utf8_decode", 2));
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_utf8_encode", JS_NewCFunction(h->ctx, nyx_js_utf8_encode, "__nyx_native_utf8_encode", 1));
+    JS_SetPropertyStr(h->ctx, global, "__nyx_native_crc32", JS_NewCFunction(h->ctx, nyx_js_crc32, "__nyx_native_crc32", 1));
     JS_FreeValue(h->ctx, global);
 
     return h;

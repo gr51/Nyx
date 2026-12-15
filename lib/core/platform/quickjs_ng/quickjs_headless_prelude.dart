@@ -79,7 +79,9 @@ const String quickJsWebApiPrelude = r'''
   }
 
   function atobShim(input) {
-    const bytes = base64ToUint8Array(input);
+    const bytes = typeof globalThis.__nyx_native_b64_to_bytes === 'function'
+      ? globalThis.__nyx_native_b64_to_bytes(String(input ?? ''))
+      : base64ToUint8Array(input);
     const parts = [];
     for (let i = 0; i < bytes.length; i += 8192) {
       parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 8192, bytes.length))));
@@ -92,8 +94,14 @@ const String quickJsWebApiPrelude = r'''
   globalThis.__nyxBase64ToBytes = typeof globalThis.__nyx_native_b64_to_bytes === 'function'
     ? input => globalThis.__nyx_native_b64_to_bytes(String(input ?? ''))
     : base64ToUint8Array;
+  globalThis.__nyxBytesToBase64 = typeof globalThis.__nyx_native_bytes_to_b64 === 'function'
+    ? bytes => globalThis.__nyx_native_bytes_to_b64(bytes)
+    : bytesToBase64;
 
   function bytesToBase64(bytes) {
+    if (typeof globalThis.__nyx_native_bytes_to_b64 === 'function' && bytes instanceof Uint8Array) {
+      return globalThis.__nyx_native_bytes_to_b64(bytes);
+    }
     const parts = [];
     for (let i = 0; i < bytes.length; i += 8192) {
       const end = Math.min(i + 8192, bytes.length);
@@ -103,6 +111,9 @@ const String quickJsWebApiPrelude = r'''
   }
 
   function base64ToBytes(b64) {
+    if (typeof globalThis.__nyx_native_b64_to_bytes === 'function') {
+      return globalThis.__nyx_native_b64_to_bytes(String(b64 ?? ''));
+    }
     const binary = atobShim(b64);
     const out = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
@@ -144,6 +155,9 @@ const String quickJsWebApiPrelude = r'''
 
     encode(input = '') {
       const str = String(input);
+      if (typeof globalThis.__nyx_native_utf8_encode === 'function') {
+        return globalThis.__nyx_native_utf8_encode(str);
+      }
       const len = str.length;
       const bytes = [];
       for (let i = 0; i < len; i++) {
@@ -260,11 +274,11 @@ const String quickJsWebApiPrelude = r'''
         throw new TypeError('Invalid input for TextDecoder.decode');
       }
 
-      if (!this.fatal && typeof globalThis.__nyx_native_utf8_decode === 'function') {
+      if (typeof globalThis.__nyx_native_utf8_decode === 'function') {
         const view = (!this.ignoreBOM && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
           ? bytes.subarray(3)
           : bytes;
-        return globalThis.__nyx_native_utf8_decode(view);
+        return globalThis.__nyx_native_utf8_decode(view, this.fatal);
       }
 
       let i = 0;
