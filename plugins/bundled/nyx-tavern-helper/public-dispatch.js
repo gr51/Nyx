@@ -30,7 +30,9 @@ async function replaceScripts(context, envelope, method, args) {
   } else {
     keys(args, ['expected', 'buttons']);
     const current = inventory.find(item => item.id === sourceId);
-    if (JSON.stringify(args.expected) !== JSON.stringify(current.button ?? {enabled: false, buttons: []})) fail('conflict');
+    const currentButton = current.button ?? {enabled: false, buttons: []};
+    if (JSON.stringify(args.expected) !== JSON.stringify(currentButton)) fail('conflict');
+    if (JSON.stringify(currentButton.buttons ?? []) === JSON.stringify(args.buttons)) return {ok: true};
     const change = trees => {
       for (const entry of trees) {
         if (entry.type === 'folder') change(entry.scripts);
@@ -50,10 +52,7 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
   const inflightDocs = new Map();
   const rawDocument = async (operation, args = {}) => {
     check(); const value = await nyx.call(operation, args); check();
-    if (value instanceof Uint8Array || Array.isArray(value)) {
-      try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); } catch (_) { fail('invalid_response'); }
-    }
-    return value;
+    return decodeDocument(value);
   };
   const dedupedOps = new Set(['resources.selection', 'resources.currentPreset']);
   const context = {check, resourceDocCache, call: async (operation, args = {}) => { check(); const value = await nyx.call(operation, args); check(); return value; },
@@ -74,9 +73,13 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
   context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
   context.characterExtensions = idOrName => characterDocuments.read(context, idOrName, extensionDocumentFields);
   context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
+  // 变量快照与资源目录都要读取当前角色扩展，提前发起并复用同一个在途请求。
   const [snapshot, resources, providers, packages] = await Promise.all([
     (async () => {
+    const task = (async () => {
+      let lastError;
       for (let attempt = 0; attempt < 5; attempt++) {
+        const generation = stateGeneration;
         try {
           const base = await context.document('conversation.snapshot');
           const preset = await presetVariables.snapshot(context, base);
@@ -90,12 +93,13 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
     resourceOperation(context, {}, 'resource.snapshot', {}),
     context.call('models.providers'),
     context.call('packages.list'),
+    context.characterExtensions('current'),
   ]);
   if (!resources.handled) fail('unavailable');
   check();
   return {...snapshot, resources: resources.value, providers, packages};
 }
-function requestContext(request, signal, isLive, characterDocuments, resourceDocCache) {
+function requestContext(request, signal, isLive, characterDocuments, resourceDocCache, resourceDocInflight) {
   if (typeof request.call !== 'function') fail('unavailable');
   const check = () => { if (!isLive() || signal?.aborted) fail('stale_context'); };
   const call = (operation, args = {}) => {
@@ -109,23 +113,25 @@ function requestContext(request, signal, isLive, characterDocuments, resourceDoc
     Object.defineProperty(result, 'cancel', {value: cancel});
     return result;
   };
-  const context = {check, resourceDocCache, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
+  const context = {check, resourceDocCache, resourceDocInflight, call, document: async (operation, args = {}) => decodeDocument(await call(operation, args))};
   context.characterDocument = idOrName => characterDocuments.read(context, idOrName);
   context.characterExtensions = idOrName => characterDocuments.read(context, idOrName, extensionDocumentFields);
   context.invalidateCharacterDocuments = () => characterDocuments.invalidate();
   return context;
 }
 export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
-  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments(), resourceDocCache = new Map();
-  let inflightSnapshot = null, inflightResourceSnapshot = null;
+  const transfers = createTransfers(), generations = new Map(), presetVariables = createPresetVariables(), scopedVariables = createScopedVariables(), characterDocuments = createCharacterDocuments(), resourceDocCache = new Map(), resourceDocInflight = new Map();
+  let inflightSnapshot = null, inflightSnapshotGeneration = -1;
+  let inflightResourceSnapshot = null;
   let cachedState = null, cachedStateAt = 0;
   let cachedResource = null, cachedResourceAt = 0;
-  let stateDirty = false;
+  let stateDirty = false, stateGeneration = 0;
   let resourceDirty = false;
   let buttonEventSerial = 0;
   const buttonEvents = [];
   const cacheWindowMs = 4000;
   const invalidateStateCache = () => {
+    stateGeneration++;
     cachedState = null; cachedStateAt = 0;
     stateDirty = true;
   };
@@ -162,34 +168,46 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
     return {unchanged: true, signature: knownSignature};
   };
   const snapshot = async (context, fresh = false, knownSignature = null, knownButtonSerial = null) => {
-    if (!fresh && !stateDirty && cachedState) {
+    const requestGeneration = stateGeneration;
+    const cacheValid = !fresh && !stateDirty && cachedState &&
+      Date.now() - cachedStateAt < cacheWindowMs;
+    if (cacheValid) {
       if (knownSignature != null && knownSignature === stateSignature(cachedState)) {
         context.check();
         return unchangedResponse(knownSignature, knownButtonSerial);
       }
-      if (Date.now() - cachedStateAt < cacheWindowMs) {
-        context.check();
-        return attachButtonEvents(cachedState);
-      }
+      context.check();
+      return attachButtonEvents(cachedState);
     }
     if (inflightSnapshot) {
+      const sharedTask = inflightSnapshot;
+      const sharedGeneration = inflightSnapshotGeneration;
       try {
-        const value = await inflightSnapshot;
+        const value = await sharedTask;
         context.check();
+        if (requestGeneration !== stateGeneration ||
+            sharedGeneration !== stateGeneration) {
+          if (inflightSnapshot === sharedTask) inflightSnapshot = null;
+          return snapshot(context, fresh, knownSignature, knownButtonSerial);
+        }
         if (knownSignature != null && knownSignature === stateSignature(value)) {
           return unchangedResponse(knownSignature, knownButtonSerial);
         }
         return attachButtonEvents(value);
       } catch (error) {
-        // 先前的共享读因并发写入产生瞬时冲突时，当前调用自行重抓一次，避免一个冲突连坐所有并发帧。
+        if (inflightSnapshot === sharedTask) inflightSnapshot = null;
+        // 先前的共享读因并发写入产生瞬时冲突时，当前调用自行重抓一次。
         if (error?.code !== 'conflict' && error?.code !== 'resource_conflict' && error?.code !== 'invalid_state') throw error;
       }
     }
     const task = (async () => {
       let lastError;
-      for (let attempt = 0; attempt < 5; attempt++) {
+      let attempt = 0, refreshes = 0;
+      while (attempt < 5 && refreshes++ < 20) {
+        const generation = stateGeneration;
         try {
           const base = await context.document('conversation.snapshot');
+          if (generation !== stateGeneration) continue;
           if (!fresh && cachedState &&
               cachedState.revision === base.revision &&
               cachedState.context?.sessionId === base.context?.sessionId &&
@@ -201,34 +219,51 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
             const selection = await context.document('resources.selection');
             if (selection?.catalogRevision === cachedState.presetCatalogRevision &&
                 selection?.sessionRevision === base.revision) {
-              stateDirty = false;
+              if (generation !== stateGeneration) continue;
               cachedStateAt = Date.now();
+              stateDirty = false;
               return cachedState;
             }
           }
           const value = await scopedVariables.snapshot(context, await presetVariables.snapshot(context, base));
-          stateDirty = false;
+          if (generation !== stateGeneration) continue;
           cachedState = value;
           cachedStateAt = Date.now();
+          stateDirty = false;
           return value;
         } catch (error) {
           lastError = error;
           if ((error?.code === 'conflict' || error?.code === 'resource_conflict' || error?.code === 'invalid_state') && attempt < 4) {
+            attempt++;
             continue;
           }
           throw error;
         }
       }
-      throw lastError;
+      throw lastError ?? Object.assign(new Error('state_changed'), {code: 'conflict'});
     })();
     inflightSnapshot = task;
+    inflightSnapshotGeneration = stateGeneration;
     try {
       const value = await task;
+      context.check();
+      if (requestGeneration !== stateGeneration) {
+        if (inflightSnapshot === task) {
+          inflightSnapshot = null;
+          inflightSnapshotGeneration = -1;
+        }
+        return snapshot(context, fresh, knownSignature, knownButtonSerial);
+      }
       if (knownSignature != null && knownSignature === stateSignature(value)) {
         return unchangedResponse(knownSignature, knownButtonSerial);
       }
       return attachButtonEvents(value);
-    } finally { if (inflightSnapshot === task) inflightSnapshot = null; }
+    } finally {
+      if (inflightSnapshot === task) {
+        inflightSnapshot = null;
+        inflightSnapshotGeneration = -1;
+      }
+    }
   };
   let pending = 0, closed = false;
   const current = () => !closed && isLive();
@@ -423,7 +458,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
     if (pending >= 12) fail('busy');
     pending++;
     try {
-      const context = requestContext(request, signal, current, characterDocuments, resourceDocCache), envelope = object(request.message);
+      const context = requestContext(request, signal, current, characterDocuments, resourceDocCache, resourceDocInflight), envelope = object(request.message);
       if (envelope.method !== 'sandbox.message') fail('invalid');
       const payload = keys(object(object(envelope.params).message), ['method', 'params']);
       const method = text(payload.method, 128, false), args = object(payload.params ?? {});
@@ -449,20 +484,23 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
       return buttonEventSerial;
     },
     preload(nyx, isCurrent = () => true) {
+      const generation = stateGeneration;
       return preloadHelper(nyx, () => current() && isCurrent(), presetVariables, scopedVariables, characterDocuments, resourceDocCache)
         .then(seed => {
           const {resources, providers, packages, ...stateSeed} = seed;
-          stateDirty = false;
-          resourceDirty = false;
-          cachedState = stateSeed;
-          cachedStateAt = Date.now();
-          if (resources?.revisionToken != null) {
-            cachedResource = {
-              token: resources.revisionToken,
-              unchangedValue: {unchanged: true, revisionToken: resources.revisionToken},
-              fullValue: resources,
-            };
-            cachedResourceAt = Date.now();
+          if (generation === stateGeneration) {
+            stateDirty = false;
+            cachedState = stateSeed;
+            cachedStateAt = Date.now();
+            resourceDirty = false;
+            if (resources?.revisionToken != null) {
+              cachedResource = {
+                token: resources.revisionToken,
+                unchangedValue: {unchanged: true, revisionToken: resources.revisionToken},
+                fullValue: resources,
+              };
+              cachedResourceAt = Date.now();
+            }
           }
           return {...seed, buttonEventSerial, buttonEvents: buttonEvents.slice()};
         });
@@ -473,10 +511,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         check,
         document: async (operation, args = {}) => {
           check(); const value = await nyx.call(operation, args); check();
-          if (value instanceof Uint8Array || Array.isArray(value)) {
-            try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); } catch (_) { fail('invalid_response'); }
-          }
-          return value;
+          return decodeDocument(value);
         },
       };
       return characterDocuments.read(context, idOrName, fields);

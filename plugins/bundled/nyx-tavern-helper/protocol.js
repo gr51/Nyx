@@ -28,7 +28,7 @@ export function decodeDocument(value) {
     console.error('[nyx-plugin] decodeDocument non-byte array len=' + value.length + ' head=' + typeof value[0]);
     fail('invalid_response');
   }
-  try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(new Uint8Array(value))); }
+  try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(value instanceof Uint8Array ? value : new Uint8Array(value))); }
   catch (error) {
     console.error('[nyx-plugin] decodeDocument json failed len=' + value.length + ' error=' + (error?.message ?? error));
     fail('invalid_response');

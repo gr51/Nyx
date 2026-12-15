@@ -4,6 +4,9 @@
     "summary": "导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。",
     "defaultEnabled": true,
     "previousDigests": [
+      "b61d3d14b4fa4601f2429f039b4b5864a22d2dd6a108fb6ec6fd1aae492f61f3",
+      "aa889fcb32838c33ead3841afa3eec79d00533adf861915e8d4d686732457441",
+      "2d3fbe25be6ff682c839a191c8b303d09cac005e88587812891746005bf62419",
       "ab0736c8da073f3631f4898040eaa58c00a4f580322991392797a5261a8a12d8",
       "9af0d7781990f5314d66671f16a1f4d79f40e19f7413a7c7cbf1ac82615761ba",
       "245ee3ddc4436e8b3f3fc7cf1ac4b4b096c7f00e2323630ce791fd4203c8961a",
@@ -19,6 +22,17 @@
     "summary": "酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。",
     "defaultEnabled": true,
     "previousDigests": [
+      "10a2c835e05c2be6bfe40c4abed475221bd371cacfc8cf0feda369450fe0a87d",
+      "b0123382e0c9cae2932e93fd5c66c1bee99f7d56f2c7b806b5846e38ba76477f",
+      "6576b12998265fc8d36245a64bfeff21255b881232eb8d3f3ef7fd2dd17e6d98",
+      "b23f12793e136d71d5e94b24867db53980e8e0e111106fb950d7e75a28f2fe7b",
+      "cf471a189bd2bcb2d39348fb85d10954a39df16e78ac4c5c49ca9442f8e8f546",
+      "04bea018bc1d7f0e4022cad13fe1f08a8351aa151718d6a78ed604c8c3a84c3b",
+      "ff0c948372be0698fc27a2994741e49551fa905a345f49a8f36f1d9a3f8771e9",
+      "4ea517afc3d863ad9b0239d878521e66ee0014892c1a9c3dee54c4384c0f73a7",
+      "a189adca4eb984897c1473a27d5a3c4db2b3a6fc0e0da32b6ebaab923bdf3417",
+      "f6d63ede275981304ba39f58c290e2a42d6c361561b2d5613c37695445e0108c",
+      "e4cc26dc9b225ffec9c80a0cdbb452c6d2b73801b0e62c3f442a619464d8c7d1",
       "d2a2ffa6701d3af2785e4803ec0ada63ae2b5edef74a06faa086d7b3cacf4f64",
       "4f5ef0f588b0bd694abeeb1d5e658e37a9de9fd732e1f214125470853fd5bada",
       "72fbabdc2dfa1056c9bf7350ea62b26034f02c2c416495fb2fc0cc3664f059ff",
@@ -224,6 +238,8 @@
     "summary": "回复变量指令、规则导入与状态栏配置。",
     "defaultEnabled": true,
     "previousDigests": [
+      "ed6644594a509c7ed5e914df32c97a064e273ff516351921a24a718cbdb313b0",
+      "b966689fca88b396a4952ed67c7e6715af5a40d03596d23240ce630e9db27127",
       "41010e4e3c444454e44b3f630033a2e6c5b98e932dd4f62065779ccf8d391351",
       "e8caa2c049ed08954346f08a3d63725d614f3bd6df124d6a9b3cd4fa6923cf1a"
     ]
@@ -233,6 +249,7 @@
     "summary": "按卡片配置选择开局，保存选择并注入开局设定。",
     "defaultEnabled": false,
     "previousDigests": [
+      "5687a899100f5d3dc779d7384d00afaa4dc2153c3b6d260012b7a6ff511eeeb1",
       "61c0357b3d11078f4c77fbae2bd8f946b925567e2eab4262b72d6c39a57cd9b7"
     ],
     "legacyStateDigests": [
@@ -244,6 +261,7 @@
     "summary": "从卡片角色池筛选编队，保存队伍并注入在场角色。",
     "defaultEnabled": false,
     "previousDigests": [
+      "aee356440cf7d7e7656cbb099f991f4610506a5fbde223d0b38d4ac513b229e9",
       "7c99cd2f5c0b1fee5843f8be0a632b637242156fd2f3c7571b8cfa6f642f170f"
     ],
     "legacyStateDigests": [
@@ -255,6 +273,7 @@
     "summary": "声明式状态栏与交互面板，绑定当前会话变量。",
     "defaultEnabled": false,
     "previousDigests": [
+      "de5c1078cfbba4e79489d8eb25ab5f28067226a274a706ef8bb716334b9bc165",
       "24ec4a01c5e7260c29e327c043807fbcd767d048b602c881ea9458f18fc3420c",
       "38f8ba103f17c934343f8a25bc11a5f26b36a9cf6db2ded35b0dabaa603ae65a"
     ],
@@ -267,6 +286,7 @@
     "summary": "会话内的手机消息、联系人、动态和备忘。",
     "defaultEnabled": false,
     "previousDigests": [
+      "197adbb63d4267d4b36081e6e370ae7635c053de4598099528ca6d70f678038d",
       "7e237702ceeb444b45f7c7357b0e348fd3d0a2dd9c5f397ff368aecf82195e5e"
     ],
     "legacyStateDigests": [
@@ -278,6 +298,7 @@
     "summary": "按回合冷却推演剧情事件，支持取消和单轮提示注入。",
     "defaultEnabled": false,
     "previousDigests": [
+      "4db805f93ab7aae4192396c6b019fd6453eca99941138d27e0cabec1d1391406",
       "dabb55e1a3bc69d7e3bcf24e21473f9a288dfdba466af52809cf2d3c2d1bb978"
     ],
     "legacyStateDigests": [

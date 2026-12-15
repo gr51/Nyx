@@ -103,15 +103,17 @@ export async function activate({sdk: nyx, root}) {
           if (!current()) fail('stale_context');
           const document = await dispatch.readCharacterDocument(scopedSdk, current, request.cardId, extensionDocumentFields);
           if (!current()) fail('stale_context');
-          await syncButtons(document?.content ?? document);
-          if (!current()) fail('stale_context');
+          const buttonsReady = syncButtons(document?.content ?? document);
           cachedBridgeBytes ??= new TextEncoder().encode(buildHelperBridge());
+          const initialDataBytes = new TextEncoder().encode(JSON.stringify(seed));
+          await buttonsReady;
+          if (!current()) fail('stale_context');
           return {
             type: 'scriptSandbox', protocol: request.protocol, html: '',
             useConversationDocuments: true,
             staticFallback: true,
             bridgeScriptBytes: cachedBridgeBytes,
-            initialDataBytes: new TextEncoder().encode(JSON.stringify(seed)),
+            initialDataBytes,
             externalResourcesEnabled: true,
             backgroundScripts: backgroundScripts(document?.content ?? document),
           };

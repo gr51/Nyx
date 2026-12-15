@@ -53,6 +53,7 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
   if (!host[key]) Object.defineProperty(host, key, {value: new Map(), configurable: true});
   const registry = host[key], id = JSON.stringify([identity.sessionId, identity.cardId, identity.protocol]);
   let shared = registry.get(id), seeded = false;
+  const joinExisting = !!shared;
   if (!shared) {
     shared = {snapshot: clone(seed), owners: new Set(), tail: Promise.resolve(), fault: null, presetEpoch: 0,
       characterEpoch: 0, scopeEpochs: new Map()};
@@ -67,9 +68,12 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
     }
     shared.snapshot = next;
   };
-  const nextSeed = snapshotFrom(shared.snapshot, seed);
-  if (!regresses(shared.snapshot, nextSeed) && advanced(shared.snapshot, nextSeed)) {
-    accept(nextSeed); shared.fault = null; seeded = true;
+  // 首帧刚用同一份 seed 创建镜像，只有后续帧才需要合并修订。
+  if (joinExisting) {
+    const nextSeed = snapshotFrom(shared.snapshot, seed);
+    if (!regresses(shared.snapshot, nextSeed) && advanced(shared.snapshot, nextSeed)) {
+      accept(nextSeed); shared.fault = null; seeded = true;
+    }
   }
   const owner = {receive: null, live: true};
   shared.owners.add(owner);
@@ -97,11 +101,16 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
     (pin.characterEpoch === undefined || pin.characterEpoch === shared.characterEpoch) &&
     (pin.presetEpoch === undefined || pin.presetEpoch === shared.presetEpoch);
   if (seeded) publish(shared.snapshot);
+  // 状态 API 已从独立副本初始化。绑定前若有其他帧更新快照，仍需补发最新版本。
+  let initialSnapshot = shared.snapshot;
   return {
-    seed: clone(shared.snapshot),
+    seed: clone(initialSnapshot),
     bind(receive) {
       live(); if (typeof receive !== 'function') fail('invalid');
-      owner.receive = receive; receive(clone(shared.snapshot));
+      owner.receive = receive;
+      const changed = initialSnapshot !== shared.snapshot;
+      initialSnapshot = null;
+      if (changed) receive(clone(shared.snapshot));
     },
     update(snapshot) {
       live();

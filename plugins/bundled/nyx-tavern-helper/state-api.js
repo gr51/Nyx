@@ -180,6 +180,16 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
     if (bounds[1] < 0 || bounds[0] >= messages.length) return null;
     return [Math.max(0, bounds[0]), Math.min(messages.length - 1, bounds[1])];
   };
+  // 只读视图按两端候选校验。写入和冲突比较仍使用持久化变量。
+  const visibleVariables = (message, swipe) => {
+    const values = message.variables[swipe], snapshot = current(), view = snapshot.messageProjection;
+    if (!view || view.messageId !== message.id || swipe !== message.swipeIndex ||
+        view.candidateId !== message.candidateIds?.[swipe] || own(values, view.key)) return values;
+    const source = snapshot.messages[view.sourceIndex];
+    if (!source || source.id !== view.sourceId || source.candidateIds?.[source.swipeIndex] !== view.sourceCandidateId) return values;
+    const value = view.value ?? source.variables[source.swipeIndex][view.key];
+    return value == null ? values : {...values, [view.key]: value};
+  };
   function getChatMessages(value, options = {}) {
     record(options);
     if (!['all', 'system', 'assistant', 'user'].includes(options.role ?? 'all') ||
@@ -191,8 +201,8 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
           options.hide_state === 'hidden' && !message.hidden || options.hide_state === 'unhidden' && message.hidden) return [];
       const common = {message_id: index, name: message.name, role: message.role, is_hidden: message.hidden};
       return [clone(options.include_swipes ? {...common, swipe_id: message.swipeIndex, swipes: message.swipes,
-        swipes_data: message.variables, swipes_info: message.swipeInfo} : {...common, message: message.swipes[message.swipeIndex],
-        data: message.variables[message.swipeIndex], extra: message.swipeInfo[message.swipeIndex]})];
+        swipes_data: message.variables.map((_, i) => visibleVariables(message, i)), swipes_info: message.swipeInfo} : {...common, message: message.swipes[message.swipeIndex],
+        data: visibleVariables(message, message.swipeIndex), extra: message.swipeInfo[message.swipeIndex]})];
     });
   }
   const refreshOption = options => {
@@ -305,13 +315,13 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
     if (scope === 'extension') provisionExtension(selected);
     return selected;
   };
-  const readVariables = selected => {
+  const readVariables = (selected, visible = false) => {
     const snapshot = current();
     checkScript(selected, snapshot);
     if (selected.scope === 'message') {
       const message = snapshot.messages.find(item => item.id === selected.messageId);
       if (!message || !message.variables[selected.swipeIndex]) fail('stale_context');
-      return record(message.variables[selected.swipeIndex]);
+      return record(visible ? visibleVariables(message, selected.swipeIndex) : message.variables[selected.swipeIndex]);
     }
     const key = scopeKey(selected);
     if (!own(snapshot.variables, key)) fail('not_found');
@@ -382,7 +392,7 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
       return setChatMessages([{...(typeof fields === 'string' ? {message: fields} : record(fields)), message_id: messageId}], options);
     },
     getLastMessageId() { return current().messages.length - 1; },
-    getVariables(option) { return clone(readVariables(target(option))); },
+    getVariables(option) { return clone(readVariables(target(option), true)); },
     getAllVariables() {
       const snapshot = current(), values = {};
       const assign = table => {
@@ -399,7 +409,7 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
       if (own(snapshot.variables, 'chat')) assign(snapshot.variables.chat);
       if (!(typeof scriptId === 'string' && scriptId) && window.__nyxCardMessageIndex != null) {
         const last = indexOf(window.__nyxCardMessageIndex, snapshot.messages);
-        for (const message of snapshot.messages.slice(0, last + 1)) assign(message.variables[message.swipeIndex]);
+        for (const message of snapshot.messages.slice(0, last + 1)) assign(visibleVariables(message, message.swipeIndex));
       }
       return values;
     },

@@ -3,6 +3,7 @@ const pattern = (prefix, suffix) => ({prefix, suffix, ignoreCase: true});
 
 export const replyProjection = Object.freeze({
   id: 'reply-variables',
+  messageVariableKey: 'stat_data',
   directivePattern: pattern('<UpdateVariable>', '</UpdateVariable>'),
   syntax: {
     commands: {
@@ -10,7 +11,7 @@ export const replyProjection = Object.freeze({
       allowUndefined: true,
     },
     jsonPatch: {
-      operations: {add: 'set', replace: 'set', set: 'set', remove: 'remove'},
+      operations: {add: 'set', insert: 'insert', replace: 'set', set: 'set', remove: 'remove'},
       wrapper: 'json_patch',
     },
     pathStyle: 'dotOrPointer',

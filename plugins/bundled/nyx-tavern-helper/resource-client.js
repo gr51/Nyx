@@ -44,12 +44,51 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     if (!matches.length && required) fail('not_found');
     return matches[0] ?? null;
   };
-  const readBook = async name => {
+  const sharedWorldbook = (() => {
+    try {
+      const host = globalThis.parent && globalThis.parent !== globalThis ? globalThis.parent : globalThis;
+      if (!host.__nyxRawWorldbookCache) host.__nyxRawWorldbookCache = new Map();
+      if (!host.__nyxRawWorldbookInflight) host.__nyxRawWorldbookInflight = new Map();
+      return {cache: host.__nyxRawWorldbookCache, inflight: host.__nyxRawWorldbookInflight};
+    } catch (_) {
+      return {cache: new Map(), inflight: new Map()};
+    }
+  })();
+  const worldbookCache = sharedWorldbook.cache;
+  const worldbookInflight = sharedWorldbook.inflight;
+  const invalidateWorldbookCache = id => {
+    if (id == null) worldbookCache.clear();
+    else worldbookCache.delete(id);
+  };
+  const readBook = async (name, {fresh = false} = {}) => {
     localCheck();
     const current = book(name);
-    const value = record(await request('worldbook.get', {name: current.id, scope: current.expected.scope}));
-    localCheck();
-    return value;
+    const cacheKey = `${current.expected.scope}:${current.id}`;
+    const expectedRev = current.expected.revision;
+    if (!fresh) {
+      const cached = worldbookCache.get(cacheKey);
+      if (cached && cached.revision === expectedRev) return cached.value;
+      const pending = worldbookInflight.get(cacheKey);
+      if (pending && pending.revision === expectedRev) {
+        const value = await pending.promise;
+        localCheck();
+        return value;
+      }
+    }
+    const promise = (async () => {
+      const value = record(await request('worldbook.get', {name: current.id, scope: current.expected.scope}));
+      worldbookCache.set(cacheKey, {revision: value.expected?.revision ?? expectedRev, value});
+      return value;
+    })();
+    const entry = {revision: expectedRev, promise};
+    worldbookInflight.set(cacheKey, entry);
+    try {
+      const value = await promise;
+      localCheck();
+      return value;
+    } finally {
+      if (worldbookInflight.get(cacheKey) === entry) worldbookInflight.delete(cacheKey);
+    }
   };
   const readCharacter = async name => {
     localCheck();
@@ -159,10 +198,14 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
     return write(method, async () => {
       const state = resources(), current = book(name, false);
       // 断言凭证来自宿主当前正文；镜像可能落后于其他写入。
-      const fresh = current ? await readBook(current.id) : null;
+      const fresh = current ? await readBook(current.id, {fresh: true}) : null;
+      if (current) invalidateWorldbookCache(`${current.expected.scope}:${current.id}`);
       return {name: fresh?.id ?? current?.id ?? name, entries: clone(entries), ...(fresh ? {expected: fresh.expected} :
         {expectedCatalogRevision: state.catalog.session.catalogRevision})};
-    }, value => value.created);
+    }, value => {
+      invalidateWorldbookCache();
+      return value.created;
+    });
   };
   const normalizeAvatar = dto => {
     if (!own(dto, 'avatar')) return dto;
@@ -306,15 +349,24 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
       options(option); if (typeof updater !== 'function') fail('invalid');
       const current = await readBook(name), entries = array(await updater(clone(current.entries)));
       await write('worldbook.replace', async () => {
-        const fresh = await readBook(current.id);
+        const fresh = await readBook(current.id, {fresh: true});
+        invalidateWorldbookCache(`${current.expected.scope}:${current.id}`);
         return {name: fresh.id, entries: clone(entries), expected: fresh.expected};
+      }, value => {
+        invalidateWorldbookCache();
+        return value;
       });
       return api.getWorldbook(current.id);
     },
     deleteWorldbook(name) {
       const current = book(name, false);
-      return current ? write('worldbook.delete', () => ({name: current.id,
-        expected: book(current.id, false)?.expected ?? current.expected})) : Promise.resolve(false);
+      return current ? write('worldbook.delete', () => {
+        invalidateWorldbookCache(`${current.expected.scope}:${current.id}`);
+        return {name: current.id, expected: book(current.id, false)?.expected ?? current.expected};
+      }, value => {
+        invalidateWorldbookCache();
+        return value;
+      }) : Promise.resolve(false);
     },
     async createWorldbookEntries(name, entries, option = {}) {
       options(option); array(entries);
@@ -325,8 +377,12 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
         const uid = next++; reserved.add(uid); return {...clone(row), uid};
       });
       await write('worldbook.replace', async () => {
-        const fresh = await readBook(current.id);
+        const fresh = await readBook(current.id, {fresh: true});
+        invalidateWorldbookCache(`${current.expected.scope}:${current.id}`);
         return {name: fresh.id, entries: [...fresh.entries, ...added], expected: fresh.expected};
+      }, value => {
+        invalidateWorldbookCache();
+        return value;
       });
       const worldbook = await api.getWorldbook(current.id), ids = new Set(added.map(row => row.uid));
       return {worldbook, new_entries: worldbook.filter(row => ids.has(row.uid))};
@@ -340,8 +396,12 @@ export function createResourceApi({request, readSnapshot, updateSnapshot, check,
         (decision ? removed : kept).push(entry);
       }
       if (removed.length) await write('worldbook.replace', async () => {
-        const fresh = await readBook(current.id);
+        const fresh = await readBook(current.id, {fresh: true});
+        invalidateWorldbookCache(`${current.expected.scope}:${current.id}`);
         return {name: fresh.id, entries: kept.map(entry => fresh.entries.find(row => row.uid === entry.uid) ?? entry), expected: fresh.expected};
+      }, value => {
+        invalidateWorldbookCache();
+        return value;
       });
       return {worldbook: await api.getWorldbook(current.id), deleted_entries: removed};
     },

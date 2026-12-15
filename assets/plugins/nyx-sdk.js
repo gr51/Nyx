@@ -184,13 +184,22 @@ export function createNyxSdk(transport, legacyGeneration) {
       for (let offset = 0; offset < value.length; offset += writeChunk) {
         guard();
         const end = Math.min(offset + writeChunk, value.length);
-        const parts = [];
-        for (let i = offset; i < end; i += 8192) {
-          const stop = Math.min(i + 8192, end);
-          parts.push(String.fromCharCode.apply(null,
-            value instanceof Uint8Array ? value.subarray(i, stop) : value.slice(i, stop)));
+        let data;
+        if (typeof globalThis.__nyxBytesToBase64 === 'function') {
+          const slice = value instanceof Uint8Array
+            ? value.subarray(offset, end)
+            : new Uint8Array(value.slice(offset, end));
+          data = globalThis.__nyxBytesToBase64(slice);
+        } else {
+          const parts = [];
+          for (let i = offset; i < end; i += 8192) {
+            const stop = Math.min(i + 8192, end);
+            parts.push(String.fromCharCode.apply(null,
+              value instanceof Uint8Array ? value.subarray(i, stop) : value.slice(i, stop)));
+          }
+          data = globalThis.btoa(parts.join(''));
         }
-        const result = await wire('bytes.write', {id, offset, data: globalThis.btoa(parts.join(''))}, true);
+        const result = await wire('bytes.write', {id, offset, data}, true);
         if (result.offset !== end) throw makeError('invalid_arguments');
       }
       guard();

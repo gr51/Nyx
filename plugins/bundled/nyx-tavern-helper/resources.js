@@ -613,7 +613,39 @@ export async function resourceByName(context, kind, name, scope = 'session', req
     }
   }
   if (!chosen) { if (required) fail('not_found'); return null; }
-  const document = await context.document('resources.get', {kind, id: chosen.id, scope});
+  const cache = context.resourceDocCache;
+  const inflight = context.resourceDocInflight;
+  const rev = chosen.revision;
+  const cacheKey = rev != null ? `${kind}:${chosen.id}:${rev}` : null;
+  if (cache && cacheKey) {
+    const hit = cache.get(cacheKey);
+    if (hit && hit.scope === scope) return hit;
+  }
+  const inflightKey = cacheKey ? `${scope}:${cacheKey}` : null;
+  if (inflight && inflightKey && inflight.has(inflightKey)) {
+    const shared = await inflight.get(inflightKey);
+    if (!shared && required) fail('not_found');
+    return shared;
+  }
+  const task = (async () => {
+    const document = await context.document('resources.get', {kind, id: chosen.id, scope});
+    if (document && cache && document.content?.revision != null) {
+      const prefix = `${kind}:${chosen.id}:`;
+      const storedKey = `${prefix}${document.content.revision}`;
+      for (const existing of cache.keys()) {
+        if (existing !== storedKey && existing.startsWith(prefix)) cache.delete(existing);
+      }
+      cache.set(storedKey, document);
+    }
+    return document;
+  })();
+  if (inflight && inflightKey) inflight.set(inflightKey, task);
+  let document;
+  try {
+    document = await task;
+  } finally {
+    if (inflight && inflightKey && inflight.get(inflightKey) === task) inflight.delete(inflightKey);
+  }
   if (!document && required) fail('not_found');
   return document;
 }

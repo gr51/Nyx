@@ -185,6 +185,8 @@ async function resourceSnapshotOnce(context, args) {
     try {
       const batch = await context.document('resources.getMany', {
         kind, scope, ids: missing.map(item => item.row.id),
+        // 共享目录也包含角色和预设正则，全局镜像只需要它们的修订信息。
+        ...(kind === 'regex' && scope === 'global' ? {contentScriptType: 'global'} : {}),
       });
       const fetched = batch?.items;
       if (!Array.isArray(fetched) || fetched.length !== missing.length) fail('invalid_response');
@@ -196,7 +198,7 @@ async function resourceSnapshotOnce(context, args) {
             expectedCatalogRevision, row.revision);
           fail('conflict');
         }
-        storeCachedDoc(kind, row.id, row.revision, document);
+        if (!document.contentOmitted) storeCachedDoc(kind, row.id, row.revision, document);
         out[index] = document;
       }
       return out;

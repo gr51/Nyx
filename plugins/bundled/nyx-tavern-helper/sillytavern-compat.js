@@ -249,15 +249,42 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
     });
     return {entries};
   };
+  const sharedWorldbook = (() => {
+    try {
+      const host = globalThis.parent && globalThis.parent !== globalThis ? globalThis.parent : globalThis;
+      if (!host.__nyxRawWorldbookCache) host.__nyxRawWorldbookCache = new Map();
+      if (!host.__nyxRawWorldbookInflight) host.__nyxRawWorldbookInflight = new Map();
+      return {cache: host.__nyxRawWorldbookCache, inflight: host.__nyxRawWorldbookInflight};
+    } catch (_) {
+      return {cache: new Map(), inflight: new Map()};
+    }
+  })();
   const worldbook = async name => {
     const entry = source();
     const state = snapshot(), books = Array.isArray(state.resources?.worldbooks) ? state.resources.worldbooks : [];
     const match = books.find(item => item.id === name || item.name === name);
     if (!match) fail('not_found');
-    const value = await entry.request('worldbook.get', {name: match.id, scope: match.expected?.scope});
-    if (!value || !Array.isArray(value.entries)) fail('invalid_response');
-    return {entries: Object.fromEntries(value.entries.map((item, index) =>
-      [String(item.uid), worldbookEntry(item, index)]))};
+    const cacheKey = `${match.expected?.scope ?? 'session'}:${match.id}`;
+    const expectedRev = match.expected?.revision;
+    const toResult = value => {
+      if (!value || !Array.isArray(value.entries)) fail('invalid_response');
+      return {entries: Object.fromEntries(value.entries.map((item, index) =>
+        [String(item.uid), worldbookEntry(item, index)]))};
+    };
+    const cached = sharedWorldbook.cache.get(cacheKey);
+    if (cached && cached.revision === expectedRev) return toResult(cached.value);
+    const pending = sharedWorldbook.inflight.get(cacheKey);
+    if (pending && pending.revision === expectedRev) return toResult(await pending.promise);
+    const promise = (async () => {
+      const value = await entry.request('worldbook.get', {name: match.id, scope: match.expected?.scope});
+      if (!value || !Array.isArray(value.entries)) fail('invalid_response');
+      sharedWorldbook.cache.set(cacheKey, {revision: value.expected?.revision ?? expectedRev, value});
+      return value;
+    })();
+    const inflight = {revision: expectedRev, promise};
+    sharedWorldbook.inflight.set(cacheKey, inflight);
+    try { return toResult(await promise); }
+    finally { if (sharedWorldbook.inflight.get(cacheKey) === inflight) sharedWorldbook.inflight.delete(cacheKey); }
   };
   // 扩展在前端帧里读写这两张设置表；数值语义由插件处理，宿主只保证对象稳定可写。
   const extensionSettings = {}, chatCompletionSettings = {};
@@ -338,11 +365,20 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
       }
     } catch (_) {}
   };
+  // 程序化写 value 不会派发原生 input 事件，jQuery 的 trigger('input') 也不会调用
+  // 原生监听器；因此把 value 写入本身当作草稿同步信号，宿主回写时用
+  // __nyxComposerApplying 标记，避免把宿主状态再发回宿主。
   const syncComposerDraft = value => {
     try {
       const textarea = host.document?.getElementById('send_textarea');
       if (!textarea || typeof value !== 'string') return;
-      if (textarea.value !== value) textarea.value = value;
+      if (textarea.value === value) return;
+      textarea.__nyxComposerApplying = true;
+      try {
+        textarea.value = value;
+      } finally {
+        textarea.__nyxComposerApplying = false;
+      }
     } catch (_) {}
   };
   // 酒馆前端卡片常直接读写父文档 #send_textarea 并触发 #send_but.click()；在兼容父页提供隐藏 DOM 契约。
@@ -372,23 +408,49 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
       }
       if (!textarea.__nyxComposerBound) {
         Object.defineProperty(textarea, '__nyxComposerBound', {value: true});
+        const valueDesc = Object.getOwnPropertyDescriptor(
+          (host.HTMLTextAreaElement || HTMLTextAreaElement).prototype,
+          'value',
+        );
+        const readNative = () =>
+          valueDesc?.get ? String(valueDesc.get.call(textarea) ?? '') : '';
+        const writeNative = text => {
+          if (valueDesc?.set) valueDesc.set.call(textarea, text);
+        };
+        let lastSynced = readNative();
         const syncDraft = () => {
+          const text = readNative();
+          if (text === lastSynced) return;
+          lastSynced = text;
           let entry;
           try { entry = source(); } catch (_) { return; }
-          Promise.resolve(entry.request('draft.set', {text: String(textarea.value ?? '')})).catch(() => {});
+          Promise.resolve(entry.request('draft.set', {text})).catch(() => {});
         };
+        // 卡片脚本常用 `$(parent.document).find('#send_textarea').val(text)` 填充输入框，
+        // 这只走 value 赋值。拦截实例上的 value 写入并透传原生属性，让程序化填充也进入草稿。
+        Object.defineProperty(textarea, 'value', {
+          configurable: true,
+          get: () => readNative(),
+          set: next => {
+            const text = next == null ? '' : String(next);
+            const prev = readNative();
+            if (text !== prev) writeNative(text);
+            if (textarea.__nyxComposerApplying) {
+              lastSynced = text;
+            } else {
+              syncDraft();
+            }
+          },
+        });
         textarea.addEventListener('input', syncDraft);
         textarea.addEventListener('change', syncDraft);
       }
       if (!sendButton.__nyxComposerBound) {
         Object.defineProperty(sendButton, '__nyxComposerBound', {value: true});
         sendButton.addEventListener('click', () => {
-          let entry;
-          try { entry = source(); } catch (_) { return; }
           const text = String(textarea.value ?? '').trim();
           if (!text) return;
           textarea.value = '';
-          Promise.resolve(entry.request('draft.set', {text: ''})).catch(() => {});
           submitUserMessage(text).catch(error => {
             console.error('[SillyTavern compat] #send_but submit failed', error);
           });

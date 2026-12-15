@@ -8,8 +8,11 @@ const crcTable = Uint32Array.from({length: 256}, (_, index) => {
 });
 
 export function crc32(bytes) {
+  if (typeof globalThis.__nyx_native_crc32 === 'function' && bytes instanceof Uint8Array) {
+    return globalThis.__nyx_native_crc32(bytes);
+  }
   let crc = 0xffffffff;
-  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -48,6 +51,9 @@ export async function decompress(bytes, format, limit) {
 
 export function decodeBase64(value) {
   const normalized = value.trim().replaceAll('-', '+').replaceAll('_', '/');
+  if (typeof globalThis.__nyxBase64ToBytes === 'function') {
+    return globalThis.__nyxBase64ToBytes(normalized);
+  }
   const binary = globalThis.atob(normalized);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
