@@ -1,0 +1,60 @@
+name: nyx
+description: "Nyx：从空白开始的 Flutter Android 应用。"
+publish_to: 'none'
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  archive: 3.6.1
+  crypto: ^3.0.6
+  drift: ^2.32.0
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  flutter_secure_storage: ^11.2.0
+  flutter_tts: ^4.2.5
+  http: ^1.6.0
+  image: ^4.3.0
+  markdown: ^7.4.0
+  material_ui: ^1.1.0
+  path_provider: ^2.1.5
+  record: ^7.2.0
+  sherpa_onnx: ^2.0.4
+  speech_to_text: ^7.5.0
+  sqlite3: ^3.9.2
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  pigeon: 30.0.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/plugins/nyx-sdk.js
+    - assets/plugins/bundled/
+    - assets/tokenizers/cl100k_base.tiktoken
+    - assets/tokenizers/o200k_base.tiktoken
+    - assets/tokenizers/LICENSE
+    - assets/brand/nyx_static_icon.png
+    - assets/stage/nyx_stage_default.jpg
+    - assets/characters/builtin/fogport_belltower.nyxcard
+    - assets/script_sandbox/vendor/jquery-3.7.1.js
+    - assets/script_sandbox/vendor/LICENSE.jquery-3.7.1.txt
+    - assets/script_sandbox/vendor/vue/3.5.13/vue.esm-browser.prod.js
+    - assets/script_sandbox/vendor/vue/3.5.13/LICENSE
+    - assets/script_sandbox/vendor/lodash-4.18.1.js
+    - assets/script_sandbox/vendor/LICENSE.lodash-4.18.1.txt
+    - assets/script_sandbox/vendor/zod-4.4.3.js
+    - assets/script_sandbox/vendor/LICENSE.zod-4.4.3.txt
+    - assets/script_sandbox/vendor/zod-3.24.4.js
+    - assets/script_sandbox/vendor/LICENSE.zod-3.24.4.txt
+    - assets/script_sandbox/vendor/yaml-2.9.1.js
+    - assets/script_sandbox/vendor/LICENSE.yaml-2.9.1.txt
+    - assets/script_sandbox/vendor/js-yaml-5.5.0.js
+    - assets/script_sandbox/vendor/LICENSE.js-yaml-5.5.0.txt

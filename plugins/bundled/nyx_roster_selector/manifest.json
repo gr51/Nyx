@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx_roster_selector",
+  "name": "角色编队",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": ["ui.render", "variables.read", "variables.write", "prompt.write", "events.subscribe"],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": ["chatStatusHud", "chatOverlay", "pluginSettings"],
+    "settingsSchema": [{"key": "injectPrompt", "label": "注入在场角色摘要", "type": "toggle", "defaultValue": true}],
+    "permissions": ["ui.render", "variables.read", "variables.write", "prompt.write", "events.subscribe"],
+    "dependencies": {}
+  }
+}

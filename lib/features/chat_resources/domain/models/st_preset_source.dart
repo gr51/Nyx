@@ -1,0 +1,98 @@
+// 保存预设原文与版本化的提示词身份绑定，供数据层重建编辑基线。
+/// The recipe used when assigning [StPresetSource.promptIds], not the catalog
+/// format. The original recipe omitted prompts whose triggers excluded send.
+enum StPresetBindingVersion { normalOnly, generationModes }
+
+final class StPresetSource {
+  StPresetSource({
+    required this.document,
+    required List<String> promptIds,
+    this.characterId,
+    this.bindingVersion = StPresetBindingVersion.normalOnly,
+    Map<String, String?>? promptIdentifiers,
+  }) : promptIds = List.unmodifiable(promptIds),
+       promptIdentifiers = promptIdentifiers == null
+           ? null
+           : Map.unmodifiable(promptIdentifiers);
+
+  static const maxBytes = 2 * 1024 * 1024;
+  static const maxCharacterId = 96;
+
+  /// Opaque archival text; only the data-layer codec may interpret it.
+  final String document;
+
+  /// IDs of the original compiled prompts, in their original compiled order.
+  /// These also retain the identity of prompts subsequently deleted by edits.
+  final List<String> promptIds;
+
+  /// Null selects the shared order, never the first unrelated character.
+  final String? characterId;
+  final StPresetBindingVersion bindingVersion;
+
+  /// Complete bindings for normalized definitions, including deleted rows.
+  /// A null map identifies the historical single-order representation.
+  final Map<String, String?>? promptIdentifiers;
+
+  StPresetSource remapIds(Map<String, String> ids) => StPresetSource(
+    document: document,
+    promptIds: [for (final id in promptIds) ids[id] ?? id],
+    characterId: characterId,
+    bindingVersion: bindingVersion,
+    promptIdentifiers: promptIdentifiers == null
+        ? null
+        : {
+            for (final entry in promptIdentifiers!.entries)
+              ids[entry.key] ?? entry.key: entry.value,
+          },
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is StPresetSource &&
+      other.document == document &&
+      other.characterId == characterId &&
+      other.bindingVersion == bindingVersion &&
+      _sameBindings(other.promptIdentifiers, promptIdentifiers) &&
+      other.promptIds.length == promptIds.length &&
+      Iterable.generate(promptIds.length)
+          .every((index) => other.promptIds[index] == promptIds[index]);
+
+  @override
+  int get hashCode => Object.hash(
+    document,
+    characterId,
+    bindingVersion,
+    promptIdentifiers == null
+        ? null
+        : Object.hashAllUnordered(
+            promptIdentifiers!.entries.map(
+              (entry) => Object.hash(entry.key, entry.value),
+            ),
+          ),
+    Object.hashAll(promptIds),
+  );
+
+  @override
+  String toString() => 'StPresetSource(<redacted>)';
+}
+
+bool _sameBindings(Map<String, String?>? a, Map<String, String?>? b) =>
+    a == null || b == null
+    ? a == b
+    : a.length == b.length &&
+          a.entries.every(
+            (entry) => b.containsKey(entry.key) && b[entry.key] == entry.value,
+          );
+
+/// Static diagnostics use fixed field names and array positions only. They
+/// never contain identifiers, prompt text, URLs or arbitrary external keys.
+final class StPresetUnsupported {
+  const StPresetUnsupported(this.field, {this.promptIndex, this.orderIndex});
+
+  final String field;
+  final int? promptIndex;
+  final int? orderIndex;
+
+  @override
+  String toString() => 'StPresetUnsupported(<redacted>)';
+}

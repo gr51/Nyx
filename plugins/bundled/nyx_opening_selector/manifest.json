@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx_opening_selector",
+  "name": "开场选择",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "css": [],
+  "assets": [],
+  "capabilities": ["ui.render", "chat.read", "variables.read", "variables.write", "prompt.write", "storage.local", "events.subscribe"],
+  "contributions": {
+    "sessionAutoStart": true,
+    "slots": ["chatStatusHud", "pluginSettings"],
+    "settingsSchema": [{"key": "injectPrompt", "label": "注入开局设定", "type": "toggle", "defaultValue": true}],
+    "permissions": ["ui.render", "chat.read", "variables.read", "variables.write", "prompt.write", "storage.local", "events.subscribe"],
+    "dependencies": {}
+  }
+}

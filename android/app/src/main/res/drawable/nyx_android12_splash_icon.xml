@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 为 Android 12 启动图标设置内缩比例，确保完整头像位于圆形安全区内。 -->
+<!-- Android 12 uses a 288 dp viewport with a 192 dp circular safe area.
+     Keep the complete portrait inside that area instead of cropping it. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/nyx_static_icon"
+    android:inset="16.666667%" />
