@@ -70,8 +70,13 @@ extension ChatNativePluginReplyProcessors on ChatNativePluginHost {
       _snapshotSelectedSwipes();
       return;
     }
+    final busy = model.busy;
+    final busyChanged = busy != _observedBusy;
+    _observedBusy = busy;
     final revision = model.currentSession!.revision;
-    if (revision != _observedSessionRevision) {
+    // 流式增量会持续推进 session.revision；生成期间合并中间修订，
+    // 仅在启停切换与空闲提交时发布 chat.session.changed，避免刷爆插件事件通道。
+    if (revision != _observedSessionRevision && (!busy || busyChanged)) {
       _observedSessionRevision = revision;
       eventBus.publish('chat.session.changed', sessionId, {
         'revision': revision,

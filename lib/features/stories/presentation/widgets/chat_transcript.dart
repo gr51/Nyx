@@ -84,6 +84,14 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       _follow = true;
       _setImmersive(false);
       _scheduleFollow();
+    } else if (widget.messages.length > oldWidget.messages.length &&
+        widget.messages.lastOrNull?.key ==
+            ValueKey('pending-assistant:${_pendingSessionId(widget.messages)}')) {
+      // 插件按钮或卡片触发发送不经过底部输入框的 onSubmit，新挂出的临时发送态同样强制滚到底部。
+      _userDragging = false;
+      _follow = true;
+      _setImmersive(false);
+      _scheduleFollow();
     } else if (widget.scrollToIndex != null &&
         (widget.scrollToRequest != oldWidget.scrollToRequest ||
             widget.scrollToIndex != oldWidget.scrollToIndex)) {
@@ -92,6 +100,14 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       _setImmersive(false);
       _scheduleScrollToTarget(widget.scrollToIndex!);
     }
+  }
+
+  static String _pendingSessionId(List<Widget> messages) {
+    final key = messages.lastOrNull?.key;
+    if (key is ValueKey<String> && key.value.startsWith('pending-assistant:')) {
+      return key.value.substring('pending-assistant:'.length);
+    }
+    return '';
   }
 
   void _scheduleScrollToTarget(int targetIndex) {

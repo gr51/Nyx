@@ -50,7 +50,16 @@ ChatViewModel _watchChatChanges(Ref ref, ChatViewModel Function() create) {
 final chatMessageStreamProvider = Provider.autoDispose
     .family<ChatMessageStreamState, ChatViewModel Function()>((ref, create) {
       final model = _watchChatChanges(ref, create);
-      return ChatMessageStreamState.fromSession(model.currentSession);
+      final pending = model.pendingSendPreview;
+      return ChatMessageStreamState.fromSession(
+        model.currentSession,
+        pendingTurn: pending == null
+            ? null
+            : ChatPendingTurnPreview(
+                text: pending.text,
+                images: pending.images,
+              ),
+      );
     });
 
 /// 显示正则依赖规范消息、规则宏和推理；草稿正文不进入这条订阅链。

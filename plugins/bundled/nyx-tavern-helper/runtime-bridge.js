@@ -137,6 +137,32 @@ function installRuntime(seed, factories, version) {
   };
   const state = factories.state({seed: coordinator.seed, request: coordinator.request, check, fail, clone, publish});
   coordinator.bind(state.updateSnapshot);
+  // 宿主在会话变更时推送精简修订通知时，由主节点立刻拉取一次最新快照并广播；
+  // 若正在刷新中则合并为一次紧随其后的重拉，避免丢事件或高频空闲轮询。
+  let pushScheduled = false;
+  let refreshPending = false;
+  let failureStreak = 0;
+  if (compatibility && typeof compatibility === 'object') {
+    compatibility.syncSnapshot = incoming => {
+      if (closed || !incoming || typeof incoming !== 'object') return;
+      if (refreshing) {
+        refreshPending = true;
+        return;
+      }
+      if (pushScheduled) return;
+      pushScheduled = true;
+      setTimeout(() => {
+        pushScheduled = false;
+        if (closed) return;
+        if (refreshing) {
+          refreshPending = true;
+          return;
+        }
+        clearTimeout(timer);
+        void refresh({fromHostPush: true});
+      }, 0);
+    };
+  }
   let apiRef = null;
   // 作者脚本按原生酒馆习惯读取 SillyTavern.getContext() 或调用 swipe 原语；门面装在脚本帧与兼容父页。
   const stCompat = factories.st({readSnapshot: state.readSnapshot, request, check, fail, getApi: () => apiRef});
@@ -177,8 +203,72 @@ function installRuntime(seed, factories, version) {
   Object.assign(api, factories.slash({api, fail}));
   const messageId = () => {
     check(); const index = window.__nyxCardMessageIndex;
-    if (!Number.isSafeInteger(index) || index < 0 || index >= state.readSnapshot().messages.length) fail('not_found');
+    if (!Number.isSafeInteger(index) || index < 0) fail('not_found');
     return index;
+  };
+  const needsInitialSync = (() => {
+    const index = window.__nyxCardMessageIndex;
+    const snap = state.readSnapshot();
+    if (!Number.isSafeInteger(index) || index < 0) return false;
+    if (index >= snap.messages.length) return true;
+    return snap.context?.generation?.busy === true &&
+      snap.context?.generation?.generatingMessageIndex === index;
+  })();
+  const isMessageSynced = index => {
+    const snap = state.readSnapshot();
+    if (!Number.isSafeInteger(index) || index < 0 || index >= snap.messages.length) return false;
+    if (snap.context?.generation?.busy === true &&
+        snap.context?.generation?.generatingMessageIndex === index) return false;
+    return true;
+  };
+  // 新消息帧挂入已存在父页时，若前序 __nyxBeforeFrameMount 尚未注册（例如无后台脚本的首帧替换），
+  // 仍保留快照拉取与渲染事件补发，避免卡在旧快照。
+  const primeSnapshot = async () => {
+    if (closed || !needsInitialSync) return;
+    let recovered = false;
+    for (let attempt = 0; attempt < 8 && !closed; attempt++) {
+      try {
+        const snapshot = await request('state.read', {buttonEventSerial: lastButtonEventSerial});
+        check();
+        if (snapshot && !snapshot.unchanged) {
+          for (const listener of Array.from(pollHub.listeners)) {
+            try { listener.onSnapshot(snapshot); } catch (_) {}
+          }
+        }
+        const index = window.__nyxCardMessageIndex;
+        if (isMessageSynced(index)) {
+          recovered = true;
+          break;
+        }
+      } catch (_) {}
+      await new Promise(resolve => setTimeout(resolve, 150 + 150 * attempt));
+    }
+    if (!recovered || closed) return;
+    setTimeout(() => {
+      if (closed) return;
+      try {
+        const idx = window.__nyxCardMessageIndex;
+        const msg = Number.isSafeInteger(idx) ? state.readSnapshot().messages[idx] : null;
+        if (msg) {
+          const events = author.api.tavern_events;
+          author.receiveHost(`prime:${idx}:${state.readSnapshot().revision}:rendered`, events.CHARACTER_MESSAGE_RENDERED, idx);
+        }
+      } catch (_) {}
+      setTimeout(() => {
+        if (closed) return;
+        try {
+          const idx = window.__nyxCardMessageIndex;
+          const reloadKey = Symbol.for('nyx.helper.primedReload.v1');
+          const host = pollHost;
+          if (host[reloadKey] === idx) return;
+          const bodyText = document.body?.innerText ?? '';
+          if (bodyText.includes('加载中') || bodyText.includes('加载选项中') || bodyText.includes('Loading')) {
+            host[reloadKey] = idx;
+            window.location.reload();
+          }
+        } catch (_) {}
+      }, 250);
+    }, 50);
   };
   Object.assign(api, {
     getTavernHelperVersion() { check(); return version; },
@@ -236,6 +326,9 @@ function installRuntime(seed, factories, version) {
     clearTimeout(timer);
     pollHub.listeners.delete(pollEntry);
     if (pollHub.leader === pollEntry) pollHub.leader = null;
+    if (pollHub.listeners.size === 0) {
+      try { delete pollHost.__nyxBeforeFrameMount; } catch (_) {}
+    }
     documentRuntime.dispose();
     generation.dispose(); resources.dispose?.(); local.dispose(); state.dispose(); coordinator.dispose(); author.dispose();
     closed = true;
@@ -280,32 +373,71 @@ function installRuntime(seed, factories, version) {
     if (closed || !resource || resource.unchanged) return;
     state.mergeSnapshot({resources: resource});
   };
-  const pollEntry = {onSnapshot: onPollSnapshot, onResource: onPollResource};
+  // 新消息帧在 preload 写文档前调用此钩子：目标楼层尚未同步进共享快照（或仍在旧流式快照中）时，
+  // 由当前活跃帧复用单次 state.read 拉齐快照并广播，确保作者脚本首帧执行即看到最新消息与事件。
+  const ensureMessageReady = async index => {
+    if (closed || !Number.isSafeInteger(index) || index < 0 || isMessageSynced(index)) return;
+    if (pollHub.waitPromise) {
+      try { await pollHub.waitPromise; } catch (_) {}
+      if (closed || isMessageSynced(index)) return;
+    }
+    const run = (async () => {
+      for (let attempt = 0; attempt < 10 && !closed; attempt++) {
+        try {
+          const snapshot = await request('state.read', {buttonEventSerial: lastButtonEventSerial});
+          if (closed) return;
+          if (snapshot && !snapshot.unchanged) {
+            for (const listener of Array.from(pollHub.listeners)) {
+              try { listener.onSnapshot(snapshot); } catch (_) {}
+            }
+          }
+          if (isMessageSynced(index)) return;
+        } catch (_) {}
+        await new Promise(resolve => setTimeout(resolve, 100 + attempt * 80));
+      }
+    })();
+    pollHub.waitPromise = run;
+    try { await run; } finally { if (pollHub.waitPromise === run) pollHub.waitPromise = null; }
+  };
+  const pollEntry = {onSnapshot: onPollSnapshot, onResource: onPollResource, ensureMessageReady};
   pollHub.listeners.add(pollEntry);
+  try {
+    pollHost.__nyxBeforeFrameMount = async index => {
+      if (!Number.isSafeInteger(index) || index < 0) return;
+      const active = pollHub.leader && pollHub.listeners.has(pollHub.leader)
+        ? pollHub.leader
+        : Array.from(pollHub.listeners)[0];
+      if (!active || typeof active.ensureMessageReady !== 'function') return;
+      await active.ensureMessageReady(index);
+    };
+  } catch (_) {}
   const electLeader = () => {
     if (!pollHub.leader || !pollHub.listeners.has(pollHub.leader)) {
       pollHub.leader = pollEntry;
     }
     return pollHub.leader === pollEntry;
   };
-  async function refresh() {
+  async function refresh({fromHostPush = false} = {}) {
     if (closed || refreshing) return;
     if (!electLeader()) {
-      timer = setTimeout(refresh, 1200);
+      timer = setTimeout(refresh, 15000);
       return;
     }
     refreshing = true;
     let stage = 'state.read';
     try {
-      // 同父页多帧共享一个轮询主节点，收到状态或资源更新后统一广播，避免 N 帧重复发 IPC。
+      // 同父页多帧共享一个同步主节点，优先由宿主推送驱动，空闲仅保留低频兜底。
       const sig = stateSignature(state.readSnapshot());
       const params = sig ? {signature: sig, buttonEventSerial: lastButtonEventSerial} : {buttonEventSerial: lastButtonEventSerial};
       const snapshot = await request('state.read', params); check();
+      refreshFailure = undefined;
+      failureStreak = 0;
       for (const listener of Array.from(pollHub.listeners)) {
         try { listener.onSnapshot(snapshot); } catch (_) {}
       }
+      const shouldSyncResources = refreshCount === 0 || !snapshot?.unchanged || fromHostPush;
       refreshCount += 1;
-      if (refreshCount % 5 === 0) {
+      if (shouldSyncResources) {
         stage = 'resource.snapshot';
         const resource = await request('resource.snapshot', {revisionToken: state.readSnapshot().resources?.revisionToken});
         check();
@@ -316,12 +448,25 @@ function installRuntime(seed, factories, version) {
         }
       }
     } catch (error) {
-      // 文档首次挂载时宿主注册存在短暂窗口，失败的快照读取按周期重试即可。
+      // 文档首次挂载时宿主注册存在短暂窗口，失败的快照读取按退避周期重试。
+      failureStreak = Math.min(failureStreak + 1, 5);
       if (!closed && error?.code !== refreshFailure) {
         refreshFailure = error?.code;
         console.error('[TavernHelper refresh]', window.__nyxCardMessageIndex ?? 'bg', stage, error?.code, error?.message);
       }
-    } finally { refreshing = false; if (!closed) timer = setTimeout(refresh, 600); }
+    } finally {
+      refreshing = false;
+      if (!closed) {
+        if (refreshPending) {
+          refreshPending = false;
+          timer = setTimeout(() => void refresh({fromHostPush: true}), 50);
+        } else if (failureStreak > 0) {
+          timer = setTimeout(refresh, Math.min(1500 * failureStreak, 10000));
+        } else {
+          timer = setTimeout(refresh, 20000);
+        }
+      }
+    }
   }
   apiRef = api;
   Object.assign(window, api); window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
@@ -332,8 +477,9 @@ function installRuntime(seed, factories, version) {
   } catch (_) {}
   window.Nyx = Object.freeze({apiVersion: '1.0.0', call: request, flush, supports: method => !closed &&
     ['state.read', 'state.commit', 'resource.snapshot', 'resources.replaceCollection', 'scripts.snapshot', 'display.message', 'display.refresh',
-      'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'chat.selectSwipe', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
+      'regex.format', 'imports.raw', 'models.list', 'chat.turn', 'chat.selectSwipe', 'chat.sendMessage', 'draft.set', 'ui.popup', 'ui.notice', 'ui.clear', 'file.read', 'file.write', 'file.delete'].includes(method)});
   window.addEventListener('pagehide', close, {once: true}); window.addEventListener('unload', close, {once: true});
+  if (needsInitialSync) void primeSnapshot();
   timer = setTimeout(refresh, 800);
 }
 

@@ -64,7 +64,7 @@ internal fun compatibilityScriptDocument(
     finished = true;
     clearTimeout(deadline);
   };
-  const deadline = setTimeout(() => finish(null), 1500);
+  const deadline = setTimeout(() => finish(null), ${if (document.messageIndex != null) 3500 else 1500});
   window.addEventListener('pagehide', cancel, {once: true});
   const waitInitialData = async () => {
     try {
@@ -76,6 +76,19 @@ internal fun compatibilityScriptDocument(
             new Promise(r => setTimeout(r, 800)),
           ]);
         }
+      }
+    } catch (_) {}
+  };
+  const waitFrameReady = async () => {
+    const idx = ${document.messageIndex ?: "null"};
+    if (idx === null) return;
+    try {
+      const hook = window.parent && window.parent !== window ? window.parent.__nyxBeforeFrameMount : null;
+      if (typeof hook === 'function') {
+        await Promise.race([
+          Promise.resolve(hook(idx)),
+          new Promise(r => setTimeout(r, 2500)),
+        ]);
       }
     } catch (_) {}
   };
@@ -115,7 +128,7 @@ internal fun compatibilityScriptDocument(
     }
     return null;
   };
-  Promise.all([waitInitialData(), loadLibs()]).then(([, shared]) => {
+  Promise.all([waitInitialData(), loadLibs(), waitFrameReady()]).then(([, shared]) => {
     if (!finished) setTimeout(() => finish(shared), 0);
   });
 })();
@@ -235,7 +248,13 @@ internal fun compatibilityScriptPrelude(
   };
   const close = () => {
     if (closed) return; closed = true;
-    for (const item of [...pending.values()]) item.settleCancelled('closed');
+    for (const item of [...pending.values()]) {
+      // 卡片脚本在点击回调内同步发起请求后立刻自删 iframe（如 removeOwnIframe()）时，
+      // 同步触发的 pagehide/unload 会立刻走到 close()；对已经发出的写操作不再补发 cancel，
+      // 让宿主按当前租约完成受理，避免把用户刚点选的动作半路撤回。
+      if (!item.sent) item.settleCancelled('closed');
+      else cleanPending(item.requestId, item);
+    }
     mountQueue.length = 0; mount = null;
     observer && observer.disconnect();
     layoutObserver && layoutObserver.disconnect();
@@ -275,7 +294,7 @@ internal fun compatibilityScriptPrelude(
       const expiresAt = now() + timeoutMs;
       const timer = setTimeout(() => settleCancelled('timeout'), timeoutMs);
       const removeAbort = () => { try { signal?.removeEventListener('abort', cancel); } catch (_) {} };
-      const item = {resolve, reject, timer, expiresAt, settleCancelled, removeAbort};
+      const item = {requestId, sent: false, resolve, reject, timer, expiresAt, settleCancelled, removeAbort};
       pending.set(requestId, item);
       try {
         signal?.addEventListener('abort', cancel, {once: true});
@@ -283,6 +302,7 @@ internal fun compatibilityScriptPrelude(
         if (!pending.has(requestId)) return;
         emit({kind: 'request', requestId, method, params: clean});
         sent = true;
+        item.sent = true;
       } catch (_) {
         if (cleanPending(requestId, item)) reject(error('unavailable'));
       }

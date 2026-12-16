@@ -1,6 +1,7 @@
 // 定义聊天规范消息切片，保留原始顺序、开场、候选和关联回合。
 import 'package:flutter/foundation.dart' show listEquals;
 
+import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -11,15 +12,39 @@ import '../../domain/models/chat_turn.dart';
 import 'chat_variable_state.dart'
     show sameChatSnapshotValue, hashChatSnapshotValue;
 
+/// 用户点击发送后、正式回合落盘前的临时 UI 投影，不改写会话消息流。
+final class ChatPendingTurnPreview {
+  const ChatPendingTurnPreview({
+    required this.text,
+    this.images = const [],
+  });
+
+  final String text;
+  final List<ChatImageAttachment> images;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatPendingTurnPreview &&
+          text == other.text &&
+          listEquals(images, other.images);
+
+  @override
+  int get hashCode => Object.hash(text, Object.hashAll(images));
+}
+
 final class ChatMessageStreamState {
-  ChatMessageStreamState.fromSession(ChatSession? session)
-    : sessionId = session?.id,
-      _stream = session?.messageStream,
-      opening = session?.openingText ?? '';
+  ChatMessageStreamState.fromSession(
+    ChatSession? session, {
+    this.pendingTurn,
+  }) : sessionId = session?.id,
+       _stream = session?.messageStream,
+       opening = session?.openingText ?? '';
 
   final String? sessionId;
   final String opening;
   final ChatMessageStream? _stream;
+  final ChatPendingTurnPreview? pendingTurn;
   // 只在消费者实际需要时从捕获的规范流构造，避免无关通知复制整段历史。
   late final List<ChatMessageStreamEntry> entries =
       _stream?.projectEntries() ?? const [];
@@ -36,6 +61,7 @@ final class ChatMessageStreamState {
       other is ChatMessageStreamState &&
           sessionId == other.sessionId &&
           opening == other.opening &&
+          pendingTurn == other.pendingTurn &&
           (identical(_stream, other._stream) ||
               openingMessageId == other.openingMessageId &&
                   openingVisibility == other.openingVisibility &&
@@ -46,6 +72,7 @@ final class ChatMessageStreamState {
   int get hashCode => Object.hash(
     sessionId,
     opening,
+    pendingTurn,
     openingMessageId,
     openingVisibility,
     Object.hashAll(messages.map(_messageHash)),

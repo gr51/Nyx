@@ -122,8 +122,14 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const mountedSlot = event => Array.from(slots.values()).find(slot =>
     slot.frame && slot.frame.isConnected && event.source === slot.frame.contentWindow);
   const mountMessage = event => {
-    const slot = mountedSlot(event), data = event.data;
-    if (!slot || !data || data.marker !== 'nyx-card-v1') return;
+    const data = event.data;
+    if (!data || data.marker !== 'nyx-card-v1') return;
+    let slot = mountedSlot(event);
+    if (!slot && data.kind === 'request' && Number.isSafeInteger(data.mount) && data.mount >= 1) {
+      slot = Array.from(slots.values()).find(item =>
+        item.frame && !item.frame.isConnected && item.mount === data.mount);
+    }
+    if (!slot) return;
     if (event.origin !== surfaceOrigin ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation || stopped) {
@@ -826,6 +832,27 @@ ${compatibilityCardActions}
     schedule();
   };
   window.addEventListener('resize', resize);
+  let pendingInitialSync = null, pendingInitialSyncTimer = null;
+  const flushPendingInitialSync = () => {
+    if (pendingInitialSyncTimer) { clearTimeout(pendingInitialSyncTimer); pendingInitialSyncTimer = null; }
+    const next = pendingInitialSync;
+    pendingInitialSync = null;
+    if (next && !stopped) sync(next);
+  };
+  const checkPendingInitialSync = () => {
+    if (!pendingInitialSync) return;
+    for (const slot of backgroundSlots.values()) {
+      if (!slot.ready) return;
+    }
+    flushPendingInitialSync();
+  };
+  const onBackgroundFramesSet = count => {
+    if (!pendingInitialSync) return;
+    if (count <= 0) { flushPendingInitialSync(); return; }
+    if (pendingInitialSyncTimer) clearTimeout(pendingInitialSyncTimer);
+    // 后台核心脚本（如大乾 1MB HUD）需在消息帧之前完成父页挂载，最多等待 8 秒后兜底放行前台帧。
+    pendingInitialSyncTimer = setTimeout(flushPendingInitialSync, 8000);
+  };
 ${compatibilityBackgroundHost}
   Object.defineProperty(window, '__nyxSandbox', {value: Object.freeze({
     dispatch(method, args) {
@@ -852,7 +879,14 @@ ${compatibilityBackgroundHost}
           listenerId: args.listenerId, args: JSON.parse(encoded)});
         return true;
       }
-      if (method === 'syncProjection') return sync(args);
+      if (method === 'syncProjection') {
+        if (pendingInitialSync) {
+          pendingInitialSync = args;
+          revision = args.revision;
+          return true;
+        }
+        return sync(args);
+      }
       if (method === 'requestFrameReload') {
         if (!scriptsEnabled || !args || args.token !== initial.frameReloadToken ||
             args.revision !== revision || typeof args.url !== 'string') return false;
@@ -871,6 +905,15 @@ ${compatibilityBackgroundHost}
       }
       if (method === 'readStatus') {
         fitSurfaceOverlays(args.visibleBounds);
+        // 作者脚本自删子 iframe（如选项卡点击后 removeOwnIframe）后，及时回收槽位高度，避免残留大片空白。
+        for (const slot of slots.values()) {
+          if (slot.frame && !slot.frame.isConnected && (slot.height !== 0 || slot.loaded)) {
+            slot.height = 0;
+            slot.loaded = false;
+            slot.interactiveScroll = false;
+            dirty = true;
+          }
+        }
         const nextParentScroll = scriptsEnabled && interactiveScroll();
         if (nextParentScroll !== parentScroll) { parentScroll = nextParentScroll; dirty = true; }
         const action = scriptsEnabled ? null : takeCardAction();
@@ -883,7 +926,7 @@ ${compatibilityBackgroundHost}
         const frames = dirty ? orderedSlots.map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues),
           interactiveScroll: parentScroll || slot.interactiveScroll === true,
-          ...(slot.loaded || !scriptsEnabled
+          ...((slot.loaded || !scriptsEnabled) && slot.height >= 1
             ? {height: slot.height + (slot.id === lastVisibleId ? floatingDockHeight : 0)} : {}),
           ...(slot.reloadRequested && !slot.reloadReported && Number.isSafeInteger(slot.mount)
             ? {reloadMount: slot.mount} : {})
@@ -898,6 +941,8 @@ ${compatibilityBackgroundHost}
       }
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);
+        if (pendingInitialSyncTimer) { clearTimeout(pendingInitialSyncTimer); pendingInitialSyncTimer = null; }
+        pendingInitialSync = null;
         for (const id of slots.keys()) destroy(id);
         slots.clear(); root.replaceChildren(); clearBackground(); sweepSurfaceNodes(); nativeClose();
         window.removeEventListener('message', backgroundMessage);
@@ -909,7 +954,13 @@ ${compatibilityBackgroundHost}
       return null;
     }
   })});
-  sync(initial);
+  if (scriptsEnabled && initial.hasBackgroundScripts === true && Array.isArray(initial.frames) && initial.frames.length > 0) {
+    pendingInitialSync = initial;
+    revision = initial.revision;
+    pendingInitialSyncTimer = setTimeout(flushPendingInitialSync, 5000);
+  } else {
+    sync(initial);
+  }
   // 现代桥与明确 Unsupported 的旧通道互斥；不等作者 iframe 的资源加载。
   if (initial.nativeTransport === 'web-message' && Number.isSafeInteger(initial.mount) && initial.mount > 0)
     nativeSend('host.ready', {mount: initial.mount}, 'ready-' + initial.mount);

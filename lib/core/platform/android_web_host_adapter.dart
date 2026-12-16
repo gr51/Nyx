@@ -50,6 +50,7 @@ final class AndroidWebHostAdapter
   final _documents = <String, WebHostDocumentIdentity>{};
   final _requests = <String, AndroidWebHostMessageLease>{};
   final _seenRequests = <String>{};
+  int _requestIdHighWater = 0;
   final AndroidWebHostWorkBudget _workBudget;
   bool _disposed = false;
   bool _suspending = false;
@@ -132,6 +133,7 @@ final class AndroidWebHostAdapter
     revokeRequests(const WebHostFailure('closed'));
     _documents.clear();
     _seenRequests.clear();
+    _requestIdHighWater = 0;
     final handler = _lifecycleHandler;
     _lifecycleHandler = null;
     _messageHandler = null;
@@ -301,11 +303,16 @@ final class AndroidWebHostAdapter
       throw const WebHostException('stale');
     }
     if (_workBudget._working >= 16) throw const WebHostException('busy');
-    if (_seenRequests.length >= 8192) {
-      throw const WebHostException('resource_limit');
+    if (request.requestId <= _requestIdHighWater) {
+      throw const WebHostException('stale');
     }
     if (!_seenRequests.add(request.requestLeaseId)) {
       throw const WebHostException('stale');
+    }
+    _requestIdHighWater = request.requestId;
+    // 请求序号已单调推进并防重放；租约集合仅保留有界滑动窗口，避免长会话触发伪配额上限。
+    if (_seenRequests.length > 1024) {
+      _seenRequests.remove(_seenRequests.first);
     }
     final previous = _documents[message.document.frameId];
     if (previous != null && previous != message.document) {

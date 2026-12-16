@@ -60,13 +60,6 @@ abstract final class ModelConnectionValidation {
           !_validPath(uri.path)) {
         throw invalid;
       }
-      // Never send an Authorization header over public cleartext HTTP. Private
-      // hosts must be literal IP addresses (or localhost), not DNS guesses.
-      if (uri.scheme == 'http' && !_privateHost(uri.host)) {
-        throw const ModelConnectionFailure(
-          ModelConnectionFailureKind.insecureRemoteAddress,
-        );
-      }
       return uri
           .replace(path: uri.path.replaceFirst(RegExp(r'/+$'), ''))
           .toString();

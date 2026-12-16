@@ -445,7 +445,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           ),
         if (presetCompanionEntries.isNotEmpty) ...[
           _PickerSectionLabel(
-            s.text('预设正则（随当前预设生效）', 'Preset regex (active with preset)'),
+            s.text('预设正则', 'Preset regex'),
           ),
           Card(
             margin: EdgeInsets.zero,

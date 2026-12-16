@@ -401,13 +401,13 @@ private class SandboxPlatformView(
     }
 
     private fun canRun(current: SandboxResources) = container.visibleForRendering ||
-        (current.isBackgroundOnly() && backgroundWanted && container.foregroundForScripts)
+        (current.scriptsEnabled && current.backgroundRequested && backgroundWanted && container.foregroundForScripts)
 
     private fun updateLifecycle() {
         val current = resources ?: return
         if (projectionUpdating) return
         if (disposed) return
-        webOwner?.setOffscreenExecutionAllowed(current.isBackgroundOnly())
+        webOwner?.setOffscreenExecutionAllowed(current.scriptsEnabled && current.backgroundRequested && backgroundWanted)
         if (!canRun(current)) {
             // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，暂停轮询并休眠离屏渲染以保留状态且释放瓦片缓存。
             statusMonitor?.let(main::removeCallbacks)
@@ -778,7 +778,7 @@ private class SandboxPlatformView(
         }
         // 不注册 addJavascriptInterface；没有可供任意子 frame 调用的原生桥。
         container.addView(view, FrameLayout.LayoutParams(-1, -1))
-        activeOwner.setOffscreenExecutionAllowed(current.isBackgroundOnly())
+        activeOwner.setOffscreenExecutionAllowed(current.scriptsEnabled && current.backgroundRequested && backgroundWanted)
         activeOwner.setActive(canRun(current))
         val deadline = Runnable {
             if (web === view && resources === current && !ready) fail()

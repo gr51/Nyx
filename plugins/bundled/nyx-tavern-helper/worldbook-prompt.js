@@ -36,18 +36,28 @@ function keyPart(value) {
   return `${encoded.slice(0, 39)}_${(hash >>> 0).toString(16)}`;
 }
 
-async function expandPromptMacros(sdk, text, context) {
-  if (typeof sdk.macros?.expand !== 'function') return text;
-  let marker = '\u0000tavern-macro:';
-  while (text.includes(marker)) marker += ':';
+const userOrCharMacro = /\{\{\s*(user|char)\s*\}\}/gi;
+
+async function expandPromptMacros(sdk, text, readContext) {
+  if (typeof text !== 'string' || !text.includes('{{') || typeof sdk.macros?.expand !== 'function') return text;
+  let source = text;
+  let marker = '';
   const names = [];
-  const source = text.replace(/\{\{\s*(user|char)\s*\}\}/gi, (macro, name) => {
-    const value = context[name.toLowerCase() === 'user' ? 'userName' : 'characterName'];
-    names.push(typeof value === 'string' ? value : macro);
-    return `${marker}${names.length - 1}\u0000`;
-  });
-  const expanded = await sdk.macros.expand(source);
-  return expanded.replace(new RegExp(`${marker}(\\d+)\u0000`, 'g'), (macro, index) => names[index] ?? macro);
+  if (userOrCharMacro.test(text)) {
+    userOrCharMacro.lastIndex = 0;
+    const context = await readContext();
+    marker = '\u0000tavern-macro:';
+    while (text.includes(marker)) marker += ':';
+    source = text.replace(userOrCharMacro, (macro, name) => {
+      const value = context[name.toLowerCase() === 'user' ? 'userName' : 'characterName'];
+      names.push(typeof value === 'string' ? value : macro);
+      return `${marker}${names.length - 1}\u0000`;
+    });
+  }
+  const expanded = source.includes('{{') ? await sdk.macros.expand(source) : source;
+  return names.length
+    ? expanded.replace(new RegExp(`${marker}(\\d+)\u0000`, 'g'), (macro, index) => names[index] ?? macro)
+    : expanded;
 }
 
 function scanHistory(messages, turn) {
@@ -112,24 +122,23 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           ]);
           check();
           if (settings.semanticsTakeover === false || !turn || !cardId()) return result;
-          const snapshotPromise = typeof sdk.macros?.expand === 'function' &&
-            typeof sdk.conversation?.snapshot === 'function'
-              ? sdk.conversation.snapshot().catch(() => null) : Promise.resolve(null);
-          const [messages, selection, snapshot] = await Promise.all([
+          const [messages, selection] = await Promise.all([
             sdk.chat.readMessages(1024).catch(() => []),
             sdk.resources.selection().catch(() => ({})),
-            snapshotPromise,
           ]);
           check();
           if (selection.characterId !== cardId()) return result;
-          const context = snapshot?.context ?? {};
+          // 仅在存在 {{user}}/{{char}} 宏时按需抓取一次完整会话快照，避免每次发送都多做一轮全量序列化。
+          let contextPromise = null;
+          const readContext = () => contextPromise ??= (
+            typeof sdk.conversation?.snapshot === 'function'
+              ? sdk.conversation.snapshot().then(snapshot => snapshot?.context ?? {}, () => ({}))
+              : Promise.resolve({})
+          );
           let expandedFragments = fragments;
-          if (typeof sdk.macros?.expand === 'function') {
-            expandedFragments = [];
-            for (const fragment of fragments) {
-              expandedFragments.push(await expandPromptMacros(sdk, fragment, context));
-              check();
-            }
+          if (typeof sdk.macros?.expand === 'function' && fragments.some(fragment => typeof fragment === 'string' && fragment.includes('{{'))) {
+            expandedFragments = await Promise.all(fragments.map(fragment => expandPromptMacros(sdk, fragment, readContext)));
+            check();
           }
           if (effectsCard !== selection.characterId) { effectsCard = selection.characterId; effects.clear(); }
           const sessionIds = selection.worldbookIds ?? [];
@@ -232,13 +241,16 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
             characters: 0, tokens: 0, count: 0,
           }]));
           const measured = [];
+          const needsTokenCount = tokenLimit < Number.MAX_SAFE_INTEGER || hasTokenOverrides;
           await Promise.all(blocks.map(async block => {
-            block.text = await expandPromptMacros(sdk, block.text, context);
+            block.text = await expandPromptMacros(sdk, block.text, readContext);
             check();
-            let tokens;
-            try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
-            check();
-            if (!Number.isFinite(tokens) || tokens < 0) tokens = Math.ceil(block.text.length / 4);
+            let tokens = 0;
+            if (needsTokenCount) {
+              try { tokens = await sdk.chat.countTokens(block.text); } catch (_) { tokens = Math.ceil(block.text.length / 4); }
+              check();
+              if (!Number.isFinite(tokens) || tokens < 0) tokens = Math.ceil(block.text.length / 4);
+            }
             block._measuredTokens = tokens;
           }));
           for (const block of blocks) {
@@ -275,14 +287,16 @@ export function createWorldbookPromptProcessor(sdk, isCurrent, cardId) {
           check();
           if (JSON.stringify(selection) !== JSON.stringify(latest) || latestBookSettings !== bookSettings) return result;
           const kept = blocks.filter(block => !discarded.has(block));
-          for (const block of kept) {
+          if (kept.length) {
             if (!sameTurn(turn, await sdk.chat.turn())) throw new Error('stale_context');
             check();
-            const key = `${prefix}${keyPart(block.bookId)}:${keyPart(block.entryId)}`;
-            ownedKeys.add(key);
-            inserted.push(key);
-            await sdk.prompt.inject({key, content: block.text, position: block.position,
-              role: block.position === 'inChat' ? block.role : 'system', depth: block.depth, order: block.order, ephemeral: true});
+            await Promise.all(kept.map(block => {
+              const key = `${prefix}${keyPart(block.bookId)}:${keyPart(block.entryId)}`;
+              ownedKeys.add(key);
+              inserted.push(key);
+              return sdk.prompt.inject({key, content: block.text, position: block.position,
+                role: block.position === 'inChat' ? block.role : 'system', depth: block.depth, order: block.order, ephemeral: true});
+            }));
             check();
           }
           if (!sameTurn(turn, await sdk.chat.turn()) || await readBookSettings() !== bookSettings) throw new Error('stale_context');

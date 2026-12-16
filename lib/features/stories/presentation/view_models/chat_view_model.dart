@@ -363,7 +363,22 @@ final class ChatViewModel extends ChangeNotifier
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
-  ChatGenerationAttempt? _attempt;
+  final Map<String, ChatGenerationAttempt> _attempts =
+      <String, ChatGenerationAttempt>{};
+  ChatGenerationAttempt? get _attempt {
+    final id = currentSession?.id;
+    return id == null ? null : _attempts[id];
+  }
+
+  void _setAttempt(ChatGenerationAttempt attempt) {
+    _attempts[attempt.session.id] = attempt;
+  }
+
+  void _clearAttempt(ChatGenerationAttempt attempt) {
+    if (identical(_attempts[attempt.session.id], attempt)) {
+      _attempts.remove(attempt.session.id);
+    }
+  }
   static const _impersonationPreviewInterval = Duration(milliseconds: 33);
   Timer? _impersonationPreviewTimer;
   late final _generation = _ChatGenerationFlow(this);
@@ -768,10 +783,10 @@ final class ChatViewModel extends ChangeNotifier
   /// 无群聊时以当前会话角色为首位建立成员快照，不重建已有消息流。
   bool get canChangeResources => canChangeModel;
 
-  /// 卡片/插件脚本写会话级资源时，主对话生成仍需互斥，但允许在辅助生成期间提交。
+  /// 卡片/插件脚本写会话级资源（如世界书）仅替换 resources，经 saveGuarded 修订号 CAS 保护，
+  /// 允许在主对话或辅助生成期间提交，避免生成阶段触发资源更新失败。
   bool get canCommitCardResources =>
       captureSettings() != null &&
-      _attempt == null &&
       !_editingMessage &&
       !_savingSessionSettings &&
       !_persistence.isDeleting(sessionId!) &&
@@ -787,7 +802,7 @@ final class ChatViewModel extends ChangeNotifier
       !_persistence.isDeleting(id) &&
       !_editingMessage &&
       !_savingSessionSettings &&
-      _attempt?.session.id != id &&
+      !_attempts.containsKey(id) &&
       !_acceptanceSaves.containsKey(id) &&
       !_pluginGrantSaves.containsKey(id);
 
@@ -1713,6 +1728,22 @@ final class ChatViewModel extends ChangeNotifier
   bool get preparingReply =>
       _attempt != null && !_attempt!.isImpersonation && _attempt!.turn == null;
 
+  /// 普通发送刚点击、正式回合尚未安装前的临时用户消息投影；不改变持久消息流。
+  ({String text, List<ChatImageAttachment> images})? get pendingSendPreview {
+    final attempt = _attempt;
+    final session = currentSession;
+    if (attempt == null ||
+        session == null ||
+        !identical(attempt.session, session) ||
+        attempt.mode != ChatGenerationMode.send ||
+        attempt.assistantOnly ||
+        attempt.existingUser != null ||
+        attempt.turn != null) {
+      return null;
+    }
+    return (text: attempt.text, images: attempt.images);
+  }
+
   /// 当前主候选明确配置为非流式传输时为 true，供等待提示区分流式与非流式等待。
   bool get activeReplyNonStreaming =>
       _attempt != null &&
@@ -2382,8 +2413,9 @@ final class ChatViewModel extends ChangeNotifier
       !_disposed &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
-      identical(_attempt, attempt) &&
-      identical(currentSession, attempt.session);
+      identical(_attempts[attempt.session.id], attempt) &&
+      !_persistence.isDeleting(attempt.session.id) &&
+      identical(_catalog.find(attempt.session.id), attempt.session);
 
   Future<bool> _saveStable(ChatSession session) async {
     final epoch = _selectionEpoch;
@@ -2461,7 +2493,7 @@ final class ChatViewModel extends ChangeNotifier
     _selectionEpoch++;
     _generationEpoch++;
     _persistence.pauseForBackup();
-    _generation._stop(notify: false, persist: false);
+    _generation._stopAll(notify: false, persist: false);
     _settings._cancelMemorySummary();
     _notify();
   }
@@ -2514,7 +2546,7 @@ final class ChatViewModel extends ChangeNotifier
     _selectionEpoch++;
     _generationEpoch++;
     _persistence.retireAfterRestore();
-    _generation._stop(notify: false, persist: false);
+    _generation._stopAll(notify: false, persist: false);
     _settings._cancelMemorySummary();
     _notify();
   }
@@ -2540,7 +2572,7 @@ final class ChatViewModel extends ChangeNotifier
     unawaited(_resourcePreviewChanges?.cancel());
     unawaited(_tableChanges?.cancel());
     _settings._cancelMemorySummary();
-    _generation._stop(
+    _generation._stopAll(
       notify: false,
       persist: !_writesFrozen && !_retiredAfterRestore,
     );

@@ -158,6 +158,7 @@ internal class SandboxBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolea
     }
 
     val requested = input.containsKey(PROTOCOL) || input.containsKey(REVISION)
+    val hasScripts get() = scripts.isNotEmpty()
     private val revision: Long
     private var scripts: List<Script>
     private var mountSerial = 0L
@@ -287,6 +288,7 @@ internal val compatibilityBackgroundHost = """
       // 后台页无需先发 RPC 才能接收状态；启动确认后立即跟随当前权威快照。
       if (scriptState) scriptPost(slot, {kind:'state', state:scriptState});
     } else dropBackground(slot);
+    if (typeof checkPendingInitialSync === 'function') checkPendingInitialSync();
   };
   const backgroundMessage = event => {
     const data = event.data;
@@ -318,6 +320,7 @@ internal val compatibilityBackgroundHost = """
       frame.src = slot.url;
       shellRoot.appendChild(frame);
     }
+    if (typeof onBackgroundFramesSet === 'function') onBackgroundFramesSet(args.frames.length);
     return true;
   };
   window.addEventListener('message', backgroundMessage);

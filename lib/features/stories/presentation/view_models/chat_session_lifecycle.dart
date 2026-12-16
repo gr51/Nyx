@@ -183,8 +183,10 @@ extension ChatSessionLifecycle on ChatViewModel {
     }
     _settingsEpoch++;
     final previous = currentSession;
-    _generation._stop(notify: false);
-    if (previous != null) unawaited(_saveStable(previous));
+    // 切换会话不中止上一会话的生成，使其在后台继续完成并落盘；仅对非生成中会话执行切换保存。
+    if (previous != null && !_attempts.containsKey(previous.id)) {
+      unawaited(_saveStable(previous));
+    }
     _catalog.current = next;
     _notify();
     unawaited(_reconcileSessionCharacterRegexes(next));
@@ -335,8 +337,9 @@ extension ChatSessionLifecycle on ChatViewModel {
   }) {
     _settingsEpoch++;
     final previous = currentSession;
-    _generation._stop(notify: false);
-    if (previous != null) unawaited(_saveStable(previous));
+    if (previous != null && !_attempts.containsKey(previous.id)) {
+      unawaited(_saveStable(previous));
+    }
     final next = prepared ?? _catalog.create(selected, publish: false);
     // 越界序号（角色在选择后被改短）保留默认开场白。
     if (openingIndex != 0) next.selectOpening(openingIndex);

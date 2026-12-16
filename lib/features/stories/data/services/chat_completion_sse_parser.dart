@@ -175,7 +175,7 @@ final class ChatCompletionSseParser {
     }
     final finish = choice['finish_reason'];
     final ChatFinishReason? reason = switch (finish) {
-      null => null,
+      null || '' => null,
       'stop' => ChatFinishReason.stop,
       'length' => ChatFinishReason.length,
       'content_filter' => ChatFinishReason.contentFilter,
@@ -183,7 +183,7 @@ final class ChatCompletionSseParser {
       String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
       _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
     };
-    if (finish is String) _providerFinishReason = finish;
+    if (finish is String && finish.isNotEmpty) _providerFinishReason = finish;
     final delta = choice['delta'];
     if (delta == null && reason != null) {
       yield* _finishChoice(reason);
@@ -192,12 +192,15 @@ final class ChatCompletionSseParser {
     if (delta is! Map<String, dynamic>) {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
-    if (delta['function_call'] != null ||
-        !allowToolCalls && delta['tool_calls'] != null) {
+    final rawToolCalls = delta['tool_calls'];
+    final hasToolCalls =
+        rawToolCalls != null && !(rawToolCalls is List && rawToolCalls.isEmpty);
+    if (_hasNonEmptyFunctionCall(delta['function_call']) ||
+        !allowToolCalls && hasToolCalls) {
       throw const ChatFailure(ChatFailureKind.unsupportedResponse);
     }
-    if (delta['tool_calls'] != null) {
-      _toolCalls.add(delta['tool_calls'], streaming: true);
+    if (hasToolCalls) {
+      _toolCalls.add(rawToolCalls, streaming: true);
     }
     if (delta['role'] != null && delta['role'] != 'assistant') {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
@@ -283,5 +286,13 @@ final class ChatCompletionSseParser {
       toolCalls: toolCalls,
       providerFinishReason: _providerFinishReason,
     );
+  }
+
+  static bool _hasNonEmptyFunctionCall(Object? value) {
+    if (value == null) return false;
+    if (value is Map) {
+      return value.values.any((v) => v != null && (v is! String || v.isNotEmpty));
+    }
+    return true;
   }
 }

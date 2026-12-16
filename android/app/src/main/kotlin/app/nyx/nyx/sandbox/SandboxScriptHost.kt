@@ -13,8 +13,9 @@ internal val compatibilityScriptHost = """
   let scriptSequence = 0;
   let scriptState = null, scriptStateRevision = -1;
   const scriptPost = (slot, value) => {
-    if (slot.frame && Number.isSafeInteger(slot.mount))
-      slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1',
+    const target = slot.frame && slot.frame.isConnected ? slot.frame.contentWindow : null;
+    if (target && Number.isSafeInteger(slot.mount))
+      target.postMessage(Object.assign({marker: 'nyx-card-v1',
         sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
         mount: slot.mount}, value), surfaceOrigin);
   };
@@ -82,12 +83,20 @@ internal val compatibilityScriptHost = """
   const scriptMessage = event => {
     if (!scriptsEnabled || stopped) return;
     // 不信任消息体的 id；跨帧伪造只能命中真正的发送者，旧 WindowProxy 永不复用。
-    const slot = [...slots.values(), ...backgroundSlots.values()].find(item =>
-      item.frame && item.frame.isConnected && event.source === item.frame.contentWindow);
+    // 允许刚被作者脚本同步自删的同源帧（如选项卡点击后立即调用 frame.remove()）
+    // 完成同一事件循环内发出的请求投递，但仍严格校验 origin、sessionId、epoch、generation 与 mount。
     const data = event.data;
-    if (!slot || !data || data.marker !== 'nyx-card-v1' || event.origin !== surfaceOrigin ||
+    if (!data || data.marker !== 'nyx-card-v1' || event.origin !== surfaceOrigin ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation) return;
+    const allSlots = [...slots.values(), ...backgroundSlots.values()];
+    let slot = allSlots.find(item =>
+      item.frame && item.frame.isConnected && event.source === item.frame.contentWindow);
+    if (!slot && data.kind === 'request' && Number.isSafeInteger(data.mount) && data.mount >= 1) {
+      slot = allSlots.find(item =>
+        item.frame && !item.frame.isConnected && item.mount === data.mount);
+    }
+    if (!slot) return;
     if (data.kind === 'mount') {
       if (data.mount !== undefined || !Number.isSafeInteger(slot.mount) || slot.mount < 1) return;
       scriptPost(slot, {kind: 'mount'});
@@ -145,8 +154,9 @@ internal val compatibilityScriptHost = """
     if (!scriptMethods.has(data.method)) { reject('unavailable'); return; }
     if (!data.params || typeof data.params !== 'object' || Array.isArray(data.params)) { reject('invalid'); return; }
     if (Array.from(scriptPending.values()).some(item => item.slot === slot && item.childId === data.requestId)) return;
-    if (data.requestId <= (scriptChildHighWater.get(event.source) || 0)) { reject('stale'); return; }
-    scriptChildHighWater.set(event.source, data.requestId);
+    const highWaterKey = event.source || slot;
+    if (data.requestId <= (scriptChildHighWater.get(highWaterKey) || 0)) { reject('stale'); return; }
+    scriptChildHighWater.set(highWaterKey, data.requestId);
     const now = scriptNow();
     if (scriptSequence >= Number.MAX_SAFE_INTEGER) { reject('busy'); return; }
     const requestId = ++scriptSequence;

@@ -62,15 +62,24 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
   const submitUserMessage = async text => {
     const message = String(text ?? '').trim();
     if (!message) return '';
-    const api = activeApi();
-    if (!api || typeof api.createChatMessages !== 'function' || typeof api.generate !== 'function') {
-      fail('unavailable');
+    // 直接走宿主原生发送入口（chat.sendMessage），一步完成：清草稿、写入用户消息并触发真实回复生成。
+    // 发送沿用当前存活提供者的授权与会话校验；仅在发送成功后清空隐藏输入框。
+    const entry = source();
+    try {
+      await entry.request('chat.sendMessage', {text: message});
+      try {
+        const textarea = host.document?.getElementById('send_textarea');
+        if (textarea && String(textarea.value ?? '').trim() === message) {
+          textarea.__nyxComposerApplying = true;
+          try { textarea.value = ''; } finally { textarea.__nyxComposerApplying = false; }
+        }
+      } catch (_) {}
+      return '';
+    } catch (error) {
+      if (error?.code === 'busy' || /busy/i.test(String(error?.message ?? ''))) throw error;
+      console.error('[SillyTavern compat] chat.sendMessage failed', error);
+      throw error;
     }
-    await api.createChatMessages([{role: 'user', message}]);
-    const generated = await api.generate({});
-    const reply = typeof generated === 'string' ? generated : '';
-    if (reply) await api.createChatMessages([{role: 'assistant', message: reply}]);
-    return reply;
   };
   const triggerSlash = command => {
     const raw = String(command ?? '').trim();
@@ -121,25 +130,70 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
     };
   };
   const getRequestHeaders = () => ({'Content-Type': 'application/json'});
+  // 对齐原生酒馆的 SillyTavern.chat：按消息 id 复用同一对象引用并原地更新字段，
+  // 避免脚本（如 MVU 异步回调）校验 `SillyTavern.chat[i] === s` 时因重复构造对象而恒假。
+  let cachedChatSessionId = null;
+  let cachedChatRevision = -1;
+  let cachedChatLength = -1;
+  const cachedChatById = new Map();
+  const cachedChatList = [];
+  const syncCachedChat = current => {
+    const sid = current?.context?.sessionId ?? null;
+    const rev = Number(current?.revision ?? -1);
+    const messages = Array.isArray(current?.messages) ? current.messages : [];
+    if (sid === cachedChatSessionId && rev === cachedChatRevision && messages.length === cachedChatLength) {
+      return cachedChatList;
+    }
+    if (sid !== cachedChatSessionId) {
+      cachedChatById.clear();
+      cachedChatSessionId = sid;
+    }
+    const seen = new Set();
+    cachedChatList.length = messages.length;
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+      const key = message.id ?? `#${i}`;
+      seen.add(key);
+      let entry = cachedChatById.get(key);
+      if (!entry) {
+        entry = {};
+        cachedChatById.set(key, entry);
+      }
+      const swipeIndex = message.swipeIndex ?? 0;
+      const baseExtra = (Array.isArray(message.swipeInfo) && message.swipeInfo[swipeIndex] &&
+        typeof message.swipeInfo[swipeIndex] === 'object') ? message.swipeInfo[swipeIndex] : {};
+      entry.name = message.name ?? (message.role === 'user' ? 'User' : 'Character');
+      entry.mes = message.text ?? '';
+      entry.message = message.text ?? '';
+      entry.is_user = message.role === 'user';
+      // 酒馆中 is_system=true 表示隐藏楼层，旁白系统消息通过 extra.type='narrator' 区分。
+      entry.is_system = message.hidden === true || message.role === 'system';
+      entry.is_hidden = message.hidden === true;
+      entry.swipe_id = swipeIndex;
+      entry.swipes = Array.isArray(message.swipes) ? message.swipes.slice() : [];
+      entry.swipe_info = Array.isArray(message.swipeInfo) ? message.swipeInfo.slice() : [];
+      entry.variables = Array.isArray(message.variables) ? message.variables.slice() : [];
+      entry.extra = {
+        ...baseExtra,
+        ...(message.role === 'system' ? {type: 'narrator'} : {}),
+        variables: (message.variables && message.variables[swipeIndex]) || {},
+      };
+      cachedChatList[i] = entry;
+    }
+    for (const key of Array.from(cachedChatById.keys())) {
+      if (!seen.has(key)) cachedChatById.delete(key);
+    }
+    cachedChatRevision = rev;
+    cachedChatLength = messages.length;
+    return cachedChatList;
+  };
   const getContext = () => {
     const current = snapshot();
-    const chat = current.messages.map(message => ({
-      name: message.name ?? (message.role === 'user' ? 'User' : 'Character'),
-      mes: message.text ?? '',
-      message: message.text ?? '',
-      is_user: message.role === 'user',
-      is_system: message.role === 'system',
-      is_hidden: message.hidden === true,
-      swipe_id: message.swipeIndex,
-      swipes: Array.isArray(message.swipes) ? message.swipes.slice() : [],
-      swipe_info: Array.isArray(message.swipeInfo) ? message.swipeInfo.slice() : [],
-      // MVU 与扩展直接按 swipe 索引读取消息变量；同时保留 extra.variables 供旧脚本使用。
-      variables: Array.isArray(message.variables) ? message.variables.slice() : [],
-      extra: {variables: (message.variables && message.variables[message.swipeIndex]) || {}},
-    }));
+    const chat = syncCachedChat(current);
     const charEntry = currentCharacterEntry(current);
     return {
       chat,
+      chatMetadata: {variables: current.variables?.chat ?? {}},
       characters: charEntry ? [charEntry] : [],
       characterId: charEntry ? 0 : null,
       groupId: null,
@@ -150,6 +204,14 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
       executeSlashCommands,
       sendMessageAsUser: submitUserMessage,
       generate: async () => {
+        // 原生酒馆的 context.generate() 会在 #send_textarea 有内容时先作为用户消息发出，
+        // 卡片脚本常直接写入 #send_textarea 后调用 context.generate() 而不点 #send_but。
+        let pendingDraft = '';
+        try {
+          const textarea = host.document?.getElementById('send_textarea');
+          if (textarea) pendingDraft = String(textarea.value ?? '').trim();
+        } catch (_) {}
+        if (pendingDraft) return submitUserMessage(pendingDraft);
         const api = activeApi();
         if (!api || typeof api.generate !== 'function') fail('unavailable');
         const generated = await api.generate({});
@@ -296,7 +358,7 @@ export function createSillyTavernCompat({readSnapshot, request, check, fail, get
     get characterId() { return getContext().characterId; },
     get groupId() { return null; },
     get streamingProcessor() { return null; },
-    get chatMetadata() { return {}; },
+    get chatMetadata() { return {variables: snapshot().variables?.chat ?? {}}; },
     get extensionSettings() { return extensionSettings; },
     get chatCompletionSettings() { return chatCompletionSettings; },
     getContext, getCurrentChatId, swipe, executeSlashCommands,

@@ -159,8 +159,13 @@ final class ChatDisplayText extends ChangeNotifier {
   /// Rules that could not be applied, left out until the rules change.
   static const _maxCachedSessions = 3;
 
+  static const _maxTimeoutRetries = 2;
+  static const _timeoutRetryDelay = Duration(milliseconds: 650);
+
   final _broken = <String>{};
   final _shown = <String, _Shown>{};
+  final _timeoutRetryCounts = <String, int>{};
+  Timer? _timeoutRetryTimer;
   final _sessionShownCache =
       <
         String,
@@ -201,6 +206,9 @@ final class ChatDisplayText extends ChangeNotifier {
     }
     _activeSessionId = nextSessionId;
     _shown.clear();
+    _timeoutRetryTimer?.cancel();
+    _timeoutRetryTimer = null;
+    _timeoutRetryCounts.clear();
   }
 
   void _restoreSessionCacheIfValid() {
@@ -438,6 +446,9 @@ final class ChatDisplayText extends ChangeNotifier {
     _generation++;
     _broken.clear();
     _sessionShownCache.clear();
+    _timeoutRetryTimer?.cancel();
+    _timeoutRetryTimer = null;
+    _timeoutRetryCounts.clear();
   }
 
   Future<void> _work() {
@@ -534,6 +545,7 @@ final class ChatDisplayText extends ChangeNotifier {
     );
     late final List<String> texts;
     var reasoningText = shownReasoning?.text;
+    var timedOut = false;
     while (true) {
       try {
         final rewriter = RegexRewriter(_matcher!);
@@ -591,6 +603,9 @@ final class ChatDisplayText extends ChangeNotifier {
         break;
       } on RegexFailure catch (failure) {
         if (_disposed || generation != _generation) return false;
+        if (failure.kind == RegexFailureKind.timeout) {
+          timedOut = true;
+        }
         // 只有编译错误与输入无关。超时或输出过大只在本批重试时跳过。
         final id = failure.ruleId;
         if (id != null && failure.kind == RegexFailureKind.invalid) {
@@ -606,6 +621,11 @@ final class ChatDisplayText extends ChangeNotifier {
       }
     }
     if (_disposed || generation != _generation) return false;
+    _scheduleTimeoutRetryIfNeeded(
+      stale: stale,
+      timedOut: timedOut,
+      generation: generation,
+    );
     var reasoningChanged = false;
     if (reasoningKey == _reasoningKey && reasoningRun == _reasoningRun) {
       _shownReasoning = reasoning == null || reasoningText == null
@@ -666,9 +686,55 @@ final class ChatDisplayText extends ChangeNotifier {
     return committed || reasoningChanged;
   }
 
+  String _retryToken(ChatDisplayLine line, int generation) =>
+      '${line.key}|$generation|${line.text.length}|${line.text.hashCode}';
+
+  void _scheduleTimeoutRetryIfNeeded({
+    required List<({ChatDisplayLine line, int? depth})> stale,
+    required bool timedOut,
+    required int generation,
+  }) {
+    if (!timedOut) {
+      for (final entry in stale) {
+        if (entry.line.settled && !entry.line.isUser) {
+          _timeoutRetryCounts.remove(_retryToken(entry.line, generation));
+        }
+      }
+      return;
+    }
+    final retryTargets = <String, String>{};
+    for (final entry in stale) {
+      if (!entry.line.settled || entry.line.isUser) continue;
+      final token = _retryToken(entry.line, generation);
+      final attempts = _timeoutRetryCounts[token] ?? 0;
+      if (attempts >= _maxTimeoutRetries) continue;
+      _timeoutRetryCounts[token] = attempts + 1;
+      retryTargets[entry.line.key] = entry.line.text;
+    }
+    if (retryTargets.isEmpty) return;
+    _timeoutRetryTimer?.cancel();
+    _timeoutRetryTimer = Timer(_timeoutRetryDelay, () {
+      _timeoutRetryTimer = null;
+      if (_disposed || generation != _generation) return;
+      var matched = false;
+      for (final line in _lines) {
+        final expectedText = retryTargets[line.key];
+        if (expectedText != null && line.settled && line.text == expectedText) {
+          _refreshed.add(line.key);
+          matched = true;
+        }
+      }
+      if (matched) {
+        unawaited(_work());
+      }
+    });
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _timeoutRetryTimer?.cancel();
+    _timeoutRetryTimer = null;
     unawaited(_watch?.cancel());
     super.dispose();
   }

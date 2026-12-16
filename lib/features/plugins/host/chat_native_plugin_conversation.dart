@@ -43,7 +43,7 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
     final inflight = _conversationInflight[this] ??=
         <String, Future<Map<String, Object?>>>{};
     final key =
-        '${access.pluginId}:${session.id}:${session.revision}:${session.draftRevision}:${model.completedReplySerial}';
+        '${access.pluginId}:${session.id}:${session.revision}:${session.draftRevision}:${model.busy}:${model.completedReplySerial}';
     final existing = inflight[key];
     if (existing != null) {
       return existing.then((result) {

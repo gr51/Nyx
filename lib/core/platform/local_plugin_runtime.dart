@@ -1105,10 +1105,28 @@ class LocalPluginRuntime
         utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
       return false;
     }
-    // SDK 单向事件与队列事件共用失败收口，撤销后不会继续持有业务文档。
+    // 单次投递超时仅向调用方报错，不撤销整份插件运行时；原生明确拒绝或传输失效才终止文档。
+    final watch = kDebugMode ? (Stopwatch()..start()) : null;
     try {
       await channel.host.event(encoded).timeout(const Duration(seconds: 10));
-    } on Exception {
+    } on TimeoutException {
+      if (kDebugMode) {
+        debugPrint(
+          'NyxImportTrace publishSdk timeout ${configuration.instanceId} '
+          'type=${payload['type']} id=${payload['id']} '
+          'len=${encoded.length} ms=${watch?.elapsedMilliseconds}',
+        );
+      }
+      rethrow;
+    } on Exception catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'NyxImportTrace publishSdk failed ${configuration.instanceId} '
+          'type=${payload['type']} id=${payload['id']} '
+          'len=${encoded.length} ms=${watch?.elapsedMilliseconds} '
+          'error=$error',
+        );
+      }
       if (_live(run) && _documentLeaseId == lease) {
         _failRun(run, 'event_failed');
       }

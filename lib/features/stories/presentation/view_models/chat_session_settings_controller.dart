@@ -172,9 +172,11 @@ final class _ChatSessionSettingsController {
     if (session == null ||
         !model.isSettingsCurrent(token) ||
         !model.canCommitCardResources ||
-        !isCurrent() ||
-        session.revision != expectedRevision) {
+        !isCurrent()) {
       throw StateError('stale');
+    }
+    if (session.revision != expectedRevision) {
+      throw StateError('conflict');
     }
     if (model._catalog.repository is! ChatSessionGuardedWrite) {
       throw StateError('unavailable');
@@ -188,6 +190,7 @@ final class _ChatSessionSettingsController {
       isCurrent: isCurrent,
       resources: value,
       allowAuxiliaryGeneration: true,
+      allowActiveGeneration: true,
       onCommitted: onCommitted,
     );
   }

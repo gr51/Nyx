@@ -123,10 +123,10 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
   let cachedState = null, cachedStateAt = 0;
   let cachedResource = null, cachedResourceAt = 0;
   let stateDirty = false, stateGeneration = 0;
-  let resourceDirty = false;
+  let resourceDirty = false, resourceGeneration = 0;
   let buttonEventSerial = 0;
   const buttonEvents = [];
-  const cacheWindowMs = 4000;
+  // 缓存失效由宿主事件与本地写入驱动，空闲期间不定时淘汰以消除周期性全量快照卡顿。
   const invalidateStateCache = () => {
     stateGeneration++;
     cachedState = null; cachedStateAt = 0;
@@ -134,6 +134,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
   };
   const invalidateReadCaches = () => {
     invalidateStateCache();
+    resourceGeneration++;
     cachedResource = null; cachedResourceAt = 0;
     resourceDirty = true;
   };
@@ -166,8 +167,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
   };
   const snapshot = async (context, fresh = false, knownSignature = null, knownButtonSerial = null) => {
     const requestGeneration = stateGeneration;
-    const cacheValid = !fresh && !stateDirty && cachedState &&
-      Date.now() - cachedStateAt < cacheWindowMs;
+    const cacheValid = !fresh && !stateDirty && cachedState != null;
     if (cacheValid) {
       if (knownSignature != null && knownSignature === stateSignature(cachedState)) {
         context.check();
@@ -282,23 +282,27 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
             return cachedResource.fullValue;
           }
         }
-        if (inflightResourceSnapshot && inflightResourceSnapshot.token === token) {
+        if (inflightResourceSnapshot && inflightResourceSnapshot.token === token &&
+            inflightResourceSnapshot.generation === resourceGeneration) {
           const value = await inflightResourceSnapshot.promise;
           context.check();
           return value;
         }
-        const entry = {token, promise: null};
+        const requestResourceGeneration = resourceGeneration;
+        const entry = {token, generation: requestResourceGeneration, promise: null};
         entry.promise = resourceOperation(context, envelope, method, args).then(result => {
           if (!result.handled) fail('unavailable');
           const nextToken = result.value?.revisionToken ?? token;
           const isUnchanged = result.value?.unchanged === true;
-          cachedResource = {
-            token: nextToken,
-            unchangedValue: {unchanged: true, revisionToken: nextToken},
-            fullValue: isUnchanged ? (cachedResource?.token === nextToken ? cachedResource.fullValue : null) : result.value,
-          };
-          cachedResourceAt = Date.now();
-          resourceDirty = false;
+          if (requestResourceGeneration === resourceGeneration) {
+            cachedResource = {
+              token: nextToken,
+              unchangedValue: {unchanged: true, revisionToken: nextToken},
+              fullValue: isUnchanged ? (cachedResource?.token === nextToken ? cachedResource.fullValue : null) : result.value,
+            };
+            cachedResourceAt = Date.now();
+            resourceDirty = false;
+          }
           return result.value;
         });
         inflightResourceSnapshot = entry;
@@ -393,6 +397,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
       case 'models.list':
         keys(args, ['apiurl', 'key']); return call('models.list', {baseUrl: text(args.apiurl, 2048, false), apiKey: text(args.key ?? '', 4096)});
       case 'draft.set': keys(args, ['text']); await call('chat.setDraft', {text: text(args.text)}); return null;
+      case 'chat.sendMessage': keys(args, ['text']); return Boolean(await call('chat.sendMessage', {text: text(args.text)}));
       case 'ui.popup': return call('ui.popup', keys(args, ['kind', 'title', 'message', 'defaultValue', 'confirmLabel', 'cancelLabel', 'multiline', 'customButtons']));
       case 'ui.notice': return call('ui.notify', keys(args, ['kind', 'title', 'message', 'durationMs', 'id']));
       case 'ui.clear': return call('ui.clearNotices', keys(args, ['id']));

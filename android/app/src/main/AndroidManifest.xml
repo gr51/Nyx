@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 语音输入（speech_to_text）录音。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- 私有 IP/localhost 模型服务需要 HTTP；远端地址由连接校验强制 HTTPS。 -->
+    <!-- 模型服务（含自建/中转/局域网接口）允许使用 HTTP。 -->
     <application
         android:label="Nyx"
         android:name="${applicationName}"

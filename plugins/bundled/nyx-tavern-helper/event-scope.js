@@ -83,10 +83,13 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
     try { return Promise.resolve(entry.listener(...args)).catch(reportError); }
     catch (error) { reportError(error); return Promise.resolve(); }
   };
-  const emit = async (type, args, wait) => {
-    validEvent(type);
+  const emit = async (type, args, wait, checkOwner = true) => {
+    if (checkOwner) validEvent(type);
+    else if (typeof type !== 'string' || !type || type.length > 512 || type.includes('\0')) fail('invalid');
     for (const entry of [...scope.events.get(type) ?? []]) {
-      check(); const result = invoke(type, entry, args); if (wait) await result;
+      if (checkOwner) check();
+      const result = invoke(type, entry, args);
+      if (wait) await result;
     }
   };
   const current = name => scope.globals.get(name)?.at(-1);
@@ -192,7 +195,7 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
     },
   };
   return {api,
-    emitHost(type, ...args) { return emit(type, args, true); },
+    emitHost(type, ...args) { return emit(type, args, true, false); },
     receiveHost(event, type, ...args) {
       check();
       if (event != null) {
@@ -201,7 +204,7 @@ ITEMIZED_PROMPTS_SAVED ITEMIZED_PROMPTS_DELETED`.split(/\s+/);
         scope.receipts.set(receipt, true);
         while (scope.receipts.size > 512) scope.receipts.delete(scope.receipts.keys().next().value);
       }
-      void emit(type, args, true);
+      void emit(type, args, true, false).catch(reportError);
     },
     dispose() {
       if (closed) return;

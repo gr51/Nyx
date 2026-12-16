@@ -91,6 +91,10 @@ internal class LocalPluginRuntime(
         return try {
             block()
         } catch (failure: Exception) {
+            val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (debuggable) {
+                Log.w("NyxPluginHost", "command failed (${resources?.scope?.optString("instanceId") ?: binding}): ${failure.javaClass.simpleName}: ${failure.message}")
+            }
             throw WebHostPigeonError((failure as? PluginStartFailure)?.code ?: "runtime_rejected",
                 "Plugin host rejected operation")
         }

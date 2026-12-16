@@ -1207,6 +1207,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           : null,
       onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
       openingControls: greetingControls,
+      pendingTurn: messageStream?.pendingTurn,
     );
     final contributionComposer = _nativePluginHost == null
         ? null

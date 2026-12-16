@@ -28,6 +28,7 @@ final class PluginScriptSandbox extends StatefulWidget {
     required this.isCurrent,
     this.conversationProjection,
     this.onlyFrameIndex,
+    this.onlyFrameId,
     this.conversationMessageIds = const {},
     this.conversationAssets,
     this.conversationScripts,
@@ -47,6 +48,7 @@ final class PluginScriptSandbox extends StatefulWidget {
   final bool Function() isCurrent;
   final SandboxProjection? conversationProjection;
   final int? onlyFrameIndex;
+  final String? onlyFrameId;
   final Map<String, String> conversationMessageIds;
   final SandboxAssets? conversationAssets;
   final SandboxBackgroundScriptSet? conversationScripts;
@@ -72,6 +74,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
   SandboxProjection? _staticOriginal;
   SandboxProjection? _staticRendered;
   int _epoch = 0;
+  int _hostStateRevision = 0;
   bool _visible = true;
   bool _failed = false;
   bool _ready = false;
@@ -120,11 +123,14 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       }
     });
     _contentChanges = registry.sandboxContentChanges.listen((_) {
-      if (mounted &&
-          identical(widget.registry, registry) &&
-          widget.staticMode &&
-          _current) {
+      if (!mounted || !identical(widget.registry, registry) || !_current) {
+        return;
+      }
+      if (widget.staticMode) {
         unawaited(_refreshStatic());
+      } else {
+        _hostStateRevision++;
+        unawaited(_surface?.syncScriptState());
       }
     });
   }
@@ -143,6 +149,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         oldWidget.protocol != widget.protocol ||
         oldWidget.staticMode != widget.staticMode ||
         oldWidget.onlyFrameIndex != widget.onlyFrameIndex ||
+        oldWidget.onlyFrameId != widget.onlyFrameId ||
         oldWidget.includeDocumentBackgroundScripts !=
             widget.includeDocumentBackgroundScripts ||
         !identical(oldWidget.document, widget.document) ||
@@ -254,6 +261,10 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         onOverscroll: _forwardOverscroll,
         buildBridgeScript: () => _bridge(document.bridgeScript),
         initialDataJson: document.initialDataJson,
+        readScriptState: () => {
+          'revision': _hostStateRevision,
+          'sessionId': widget.registry.sessionId,
+        },
         enabledScriptMethods: const {'sandbox.message'},
         backgroundScriptSet: SandboxBackgroundScriptSet([
           ...?widget.conversationScripts?.scripts,
@@ -397,13 +408,24 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
         forwardStaticClickHandlers: projection.forwardStaticClickHandlers,
         onlyFrameIndex: null,
       );
-      final renderedProjection = projection.onlyFrameIndex == null
+      final matchedStaticIndex = projection.onlyFrameId != null
+          ? allFrames.indexWhere(
+              (frame) => frame.messageId == projection.onlyFrameId,
+            )
+          : projection.onlyFrameIndex;
+      final renderedProjection = matchedStaticIndex == null
           ? rendered
+          : matchedStaticIndex < 0
+          ? SandboxProjection(
+              messages: const [],
+              renderDepth: rendered.renderDepth,
+              forwardStaticClickHandlers: rendered.forwardStaticClickHandlers,
+            )
           : SandboxProjection(
               messages: rendered.messages,
               renderDepth: rendered.renderDepth,
               forwardStaticClickHandlers: rendered.forwardStaticClickHandlers,
-              onlyFrameIndex: projection.onlyFrameIndex,
+              onlyFrameIndex: matchedStaticIndex,
             );
       // 立即检查帧数和整个投影预算，避免把部分成功的输出交给展示宿主。
       if (renderedProjection.frames.length != projection.frames.length) {
@@ -559,8 +581,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       if (projection == null || widget.conversationAssets == null) {
         throw const FormatException();
       }
-      if (!widget.staticMode && widget.onlyFrameIndex == null)
+      if (!widget.staticMode &&
+          widget.onlyFrameIndex == null &&
+          widget.onlyFrameId == null) {
         return projection;
+      }
       return SandboxProjection(
         messages: projection.messages,
         renderDepth: projection.renderDepth,
@@ -568,6 +593,7 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
             ? _connection?.handlesStaticClicks == true
             : projection.forwardStaticClickHandlers,
         onlyFrameIndex: widget.onlyFrameIndex,
+        onlyFrameId: widget.onlyFrameId,
       );
     }
     final html = detectFrontendDocument(document.html);

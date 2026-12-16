@@ -695,11 +695,12 @@ class SandboxSurface {
         if (!_ready || event.scope != _scope || !identical(host, _host)) {
           return null;
         }
-        unawaited(_sync());
-        unawaited(syncScriptState());
+        // 后台核心脚本需先于消息帧激活，避免消息帧挂载时因后台全局变量尚未就绪而超时。
         if (backgroundScriptSet != null) {
           unawaited(setBackgroundScriptsActive(_backgroundScriptsActiveWanted));
         }
+        unawaited(_sync());
+        unawaited(syncScriptState());
       } else if (value['state'] == 'failed') {
         _fail(
           _issue(

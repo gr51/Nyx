@@ -645,10 +645,11 @@ final class NyxPluginResourceSnapshot {
   NyxPluginResourceSnapshot({
     Iterable<Map<String, Object?>> worldbookEntries = const [],
     Map<String, Object?> regexState = const {},
-  }) : worldbookEntries = List.unmodifiable(worldbookEntries.map(_copyValue)),
-       regexState = Map.unmodifiable(
-         Map<String, Object?>.from(_copyValue(regexState) as Map),
-       );
+  }) : worldbookEntries = List.unmodifiable([
+         for (final entry in worldbookEntries)
+           _resourceMap(entry, maxBytes: null),
+       ]),
+       regexState = _resourceMap(regexState, maxBytes: null);
   final List<Map<String, Object?>> worldbookEntries;
   final Map<String, Object?> regexState;
 }

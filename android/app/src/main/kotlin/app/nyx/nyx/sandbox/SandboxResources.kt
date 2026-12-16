@@ -329,6 +329,7 @@ internal class SandboxResources(
         .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")
         .put("hostReadyPrompt", hostReadyPrompt)
         .put("backgroundStatusPrompt", if (backgroundRequested) backgroundStatusPrompt else "")
+        .put("hasBackgroundScripts", backgroundRequested && background.hasScripts)
         .put("frameReloadToken", if (scriptsEnabled) frameReloadToken else "")
 
         .put("frames", JSONArray().apply {

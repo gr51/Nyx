@@ -252,6 +252,7 @@ final class ChatNativePluginHost
     _cancelledSerial = model.cancelledGenerationEvent?.serial ?? 0;
     _regeneratedSerial = model.regeneratedReplyEvent?.serial ?? 0;
     _observedSessionRevision = model.currentSession!.revision;
+    _observedBusy = model.busy;
     _observedVariableContentRevision = model.variableContentRevision;
     _snapshotSelectedSwipes();
     model.addListener(_onChatChanged);
@@ -724,6 +725,7 @@ final class ChatNativePluginHost
   int _cancelledSerial = 0;
   int _regeneratedSerial = 0;
   int _observedSessionRevision = 0;
+  bool _observedBusy = false;
   int _observedVariableContentRevision = 0;
   ChatMessageStream? _observedSwipeStream;
   final _selectedSwipes = <String, ({int index, int count, String? turnId})>{};
@@ -971,6 +973,7 @@ final class ChatNativePluginHost
     if (!binding.isDocumentCurrent()) {
       throw const PluginStateException(PluginStateIssue.stale);
     }
+    eventBus.publish('buttons.pressed', sessionId, {'name': name});
   }
 
   void _checkPluginContext(NyxPluginHostContext plugin) {

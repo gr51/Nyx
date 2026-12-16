@@ -14,6 +14,7 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../view_models/chat_display_text.dart';
+import '../view_models/chat_message_stream_state.dart';
 import '../widgets/chat_dialogue_message.dart';
 import 'chat_message_actions.dart';
 
@@ -44,6 +45,7 @@ List<Widget> presentChatMessages({
   void Function(ChatMessagePart part, String? turnId)? onSelectToHere,
   void Function(ChatMessagePart part, String? turnId)? onToggleBatchSelect,
   Widget? openingControls,
+  ChatPendingTurnPreview? pendingTurn,
 }) {
   String shown(
     String Function(String sessionId) key,
@@ -447,5 +449,27 @@ List<Widget> presentChatMessages({
       ]
     else
       for (final entry in entries) ...presentEntry(entry),
+    if (pendingTurn != null) ...[
+      ChatDialogueMessage(
+        key: ValueKey('pending-user:${sessionId ?? ''}'),
+        body: pendingTurn.text,
+        images: pendingTurn.images,
+        isUser: true,
+        onCopy: onCopy == null || pendingTurn.text.trim().isEmpty
+            ? null
+            : () => onCopy(pendingTurn.text),
+      ),
+      ChatDialogueMessage(
+        key: ValueKey('pending-assistant:${sessionId ?? ''}'),
+        body: '',
+        isUser: false,
+        speaker: effectiveCharacterName,
+        portrait: character?.portraitPath == null
+            ? null
+            : localImageProvider(character!.portraitPath!),
+        isStreaming: true,
+        nonStreaming: actions?.model.activeReplyNonStreaming ?? false,
+      ),
+    ],
   ];
 }

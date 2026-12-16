@@ -342,8 +342,13 @@ final class NyxPluginRuntimeRegistry {
           'resources.changed',
           'variables.changed',
           'chat.swipe.changed',
+          'chat.message.accepted',
+          'chat.reply.completed',
+          'chat.reply.regenerated',
+          'chat.generation.cancelled',
           'chat.message.edited',
           'chat.message.deleted',
+          'buttons.pressed',
         }.contains(event.topic),
       )
       .map((_) {});

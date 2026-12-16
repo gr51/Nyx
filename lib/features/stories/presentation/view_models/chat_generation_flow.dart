@@ -48,8 +48,9 @@ final class _ChatGenerationFlow {
           ? target!.assistantText
           : '',
     );
-    model._attempt =
-        attempt; // Synchronous: no double taps before load/save awaits.
+    model._setAttempt(
+      attempt,
+    ); // Synchronous: no double taps before load/save awaits.
     model._dismissedRetryTurnBySession.remove(session.id);
     if (!attempt.isImpersonation && session.failure != null) {
       session.failure = null;
@@ -76,8 +77,7 @@ final class _ChatGenerationFlow {
   }) {
     final session = attempt.session;
     if (model._disposed ||
-        !identical(model._attempt, attempt) ||
-        !identical(model.currentSession, session) ||
+        !identical(model._attempts[session.id], attempt) ||
         session.draftRevision != attempt.draftRevision) {
       return false;
     }
@@ -111,8 +111,11 @@ final class _ChatGenerationFlow {
     model._notify();
   }
 
-  void _settleImpersonationDraft({bool persist = true}) {
-    final attempt = model._attempt;
+  void _settleImpersonationDraft({
+    bool persist = true,
+    ChatGenerationAttempt? target,
+  }) {
+    final attempt = target ?? model._attempt;
     if (attempt == null || !attempt.isImpersonation) return;
     model._impersonationPreviewTimer?.cancel();
     model._impersonationPreviewTimer = null;
@@ -135,7 +138,7 @@ final class _ChatGenerationFlow {
               attempt.session.turns.last.selectedReply !=
                   previous.selectedReply)) {
         // A rollback can also restore a different candidate under the same turn ID.
-        model._attempt = null;
+        model._clearAttempt(attempt);
         model._notify();
         return;
       }
@@ -185,7 +188,7 @@ final class _ChatGenerationFlow {
         ]);
         attempt.restoreDraft();
         attempt.rollbackAllocation();
-        model._attempt = null;
+        model._clearAttempt(attempt);
         model._notify();
         return;
       }
@@ -343,14 +346,22 @@ final class _ChatGenerationFlow {
           () => model._runner.run(
             attempt: attempt,
             isCurrent: () => model._current(attempt),
-            onDelta: model._scheduleStreamingNotify,
-            onReasoningDelta: model._scheduleStreamingNotify,
+            onDelta: () {
+              if (identical(model.currentSession, session)) {
+                model._scheduleStreamingNotify();
+              }
+            },
+            onReasoningDelta: () {
+              if (identical(model.currentSession, session)) {
+                model._scheduleStreamingNotify();
+              }
+            },
             onCandidateProgress: () => _publishImpersonationPreview(attempt),
             onComplete: () {
               if (!model._current(attempt)) return;
-              _settleImpersonationDraft();
+              _settleImpersonationDraft(target: attempt);
               if (!model._current(attempt)) return;
-              model._attempt = null;
+              model._clearAttempt(attempt);
               model._notify();
             },
             onFailure: (kind, status) => _fail(attempt, kind, status),
@@ -470,20 +481,31 @@ final class _ChatGenerationFlow {
           isCurrent: () => model._current(attempt),
           onDelta: () {
             model._changed(session);
-            model._scheduleStreamingNotify();
+            if (identical(model.currentSession, session)) {
+              model._scheduleStreamingNotify();
+            }
           },
-          onReasoningDelta: model._scheduleStreamingNotify,
+          onReasoningDelta: () {
+            if (identical(model.currentSession, session)) {
+              model._scheduleStreamingNotify();
+            }
+          },
           onComplete: () => _complete(attempt),
           onFailure: (kind, status) => _fail(attempt, kind, status),
           rewriteReply: attempt.rules.isEmpty
               ? null
-              : (text) => model._planner.reply(
-                  text,
-                  attempt.rules,
-                  macros: session.macros,
-                  handlesRegex: model.cardRuntimeHandlesRegex,
-                  regexRewrite: model.cardRuntimeRegexRewrite,
-                ),
+              : (text) {
+                  final isVisible = identical(model.currentSession, session);
+                  return model._planner.reply(
+                    text,
+                    attempt.rules,
+                    macros: session.macros,
+                    handlesRegex: isVisible && model.cardRuntimeHandlesRegex,
+                    regexRewrite: isVisible
+                        ? model.cardRuntimeRegexRewrite
+                        : null,
+                  );
+                },
         ),
       );
     } on ChatResourceCompileException catch (failure) {
@@ -526,7 +548,7 @@ final class _ChatGenerationFlow {
     attempt.restoreAfterBlockedSave();
     session.pendingGroupSpeaker = null;
     session.changed(DateTime.now().toUtc());
-    if (identical(model._attempt, attempt)) model._attempt = null;
+    model._clearAttempt(attempt);
     model._notify(); // Explicit retry-save only; never auto-generates or retries IO.
   }
 
@@ -539,8 +561,8 @@ final class _ChatGenerationFlow {
     if (!model._current(attempt)) return;
     if (attempt.isImpersonation) {
       attempt.session.failure = kind;
-      _settleImpersonationDraft();
-      model._attempt = null;
+      _settleImpersonationDraft(target: attempt);
+      model._clearAttempt(attempt);
       model._changed(attempt.session, immediate: true);
       model._notify();
       return;
@@ -634,13 +656,29 @@ final class _ChatGenerationFlow {
     if (!model._current(attempt)) return;
     attempt.discardEmptyRegeneration();
     attempt.session.pendingGroupSpeaker = null;
-    model._attempt = null;
+    model._clearAttempt(attempt);
     attempt.operation?.cancel();
     model._changed(attempt.session, immediate: true);
     model._notify();
   }
 
   void stop() => _stop(notify: true, persist: !model._writesFrozen);
+
+  void _stopAll({required bool notify, bool persist = true}) {
+    final active = List<ChatGenerationAttempt>.of(model._attempts.values);
+    if (active.isEmpty) {
+      _stop(notify: notify, persist: persist);
+      return;
+    }
+    model._groupSpeakers.cancelSelection();
+    model._cancelPluginGeneration();
+    model._cancelCardGeneration();
+    model._cancelRuleGeneration();
+    for (final attempt in active) {
+      _stopAttempt(attempt, persist: persist);
+    }
+    if (notify) model._notify();
+  }
 
   void _stop({required bool notify, bool persist = true}) {
     model._groupSpeakers.cancelSelection();
@@ -654,12 +692,16 @@ final class _ChatGenerationFlow {
       }
       return;
     }
-    _settleImpersonationDraft(persist: persist);
+    _stopAttempt(attempt, persist: persist);
+    if (notify) model._notify();
+  }
+
+  void _stopAttempt(ChatGenerationAttempt attempt, {required bool persist}) {
+    _settleImpersonationDraft(persist: persist, target: attempt);
     attempt.session.pendingGroupSpeaker = null;
-    model._attempt = null;
+    model._clearAttempt(attempt);
     if (attempt.isImpersonation) {
       attempt.operation?.cancel();
-      if (notify) model._notify();
       return;
     }
     attempt.updateReply(
@@ -691,7 +733,6 @@ final class _ChatGenerationFlow {
         );
       }
     }
-    if (notify) model._notify();
   }
 
   /// 代写独立组装纯对话上下文，不注入角色卡预设、世界书或插件脚本指令，

@@ -59,6 +59,46 @@ extension ChatPluginConversationWrites on ChatViewModel {
     return Map.unmodifiable(result);
   }
 
+  /// 生成期间仅允许非结构性的变量/元数据写入，且不得覆盖正在流式输出的助手消息。
+  bool _canCommitPluginConversationDuringGeneration(
+    ChatSession session,
+    Map<String, Object?> change,
+  ) {
+    if (_attempt == null || !canCommitCardResources) return false;
+    final activeAssistantId = _attempt?.turnId == null
+        ? null
+        : session.messageStream.turnLinks
+              .where((link) => link.state.id == _attempt!.turnId)
+              .firstOrNull
+              ?.assistantMessageId;
+    final type = change['type'];
+    if (type == 'variables.replace') {
+      if (change['scope'] == 'message' &&
+          activeAssistantId != null &&
+          change['messageId'] == activeAssistantId) {
+        return false;
+      }
+      return true;
+    }
+    if (type == 'messages.patch') {
+      final patches = change['patches'];
+      if (patches is! List || patches.isEmpty) return false;
+      for (final raw in patches) {
+        if (raw is! Map) return false;
+        if (activeAssistantId != null && raw['id'] == activeAssistantId) {
+          return false;
+        }
+        for (final key in raw.keys) {
+          if (key != 'id' && key != 'variables' && key != 'swipeInfo') {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   /// 批量消息只生成一份会话候选，不修改 live 对象，不逐条触发消息 SDK。
   Future<int> commitPluginConversation({
     required int expectedRevision,
@@ -71,12 +111,17 @@ extension ChatPluginConversationWrites on ChatViewModel {
     checkCurrent();
     final session = currentSession;
     final token = captureSettings();
+    final allowDuringGeneration =
+        session != null &&
+        _canCommitPluginConversationDuringGeneration(session, change);
     if (session == null ||
         token == null ||
-        !canEditMessages ||
-        _memorySummary != null ||
-        session.revision != expectedRevision) {
+        (!canEditMessages && !allowDuringGeneration) ||
+        _memorySummary != null) {
       throw StateError('stale');
+    }
+    if (session.revision != expectedRevision) {
+      throw StateError('conflict');
     }
     if (_catalog.repository is! ChatSessionGuardedWrite) {
       throw StateError('unavailable');
@@ -159,7 +204,7 @@ extension ChatPluginConversationWrites on ChatViewModel {
       return !_disposeStarted &&
           isSettingsCurrent(token) &&
           identical(currentSession, session) &&
-          !busy &&
+          (allowDuringGeneration || !busy) &&
           _memorySummary == null &&
           owns();
     }

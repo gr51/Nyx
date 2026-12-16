@@ -58,13 +58,16 @@ final class ChatCompletionJsonParser {
     if (role != null && role != 'assistant') {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
-    if (message['function_call'] != null ||
-        !allowToolCalls && message['tool_calls'] != null) {
+    final rawToolCalls = message['tool_calls'];
+    final hasToolCalls =
+        rawToolCalls != null && !(rawToolCalls is List && rawToolCalls.isEmpty);
+    if (_hasNonEmptyFunctionCall(message['function_call']) ||
+        !allowToolCalls && hasToolCalls) {
       throw const ChatFailure(ChatFailureKind.unsupportedResponse);
     }
     final calls = ChatToolCallAccumulator(maxBytes: maxContentBytes);
-    if (message['tool_calls'] != null) {
-      calls.add(message['tool_calls'], streaming: false);
+    if (hasToolCalls) {
+      calls.add(rawToolCalls, streaming: false);
     }
     final toolCalls = calls.finish();
 
@@ -94,7 +97,7 @@ final class ChatCompletionJsonParser {
 
     final finish = choice['finish_reason'];
     var reason = switch (finish) {
-      null => ChatFinishReason.stop,
+      null || '' => ChatFinishReason.stop,
       'stop' => ChatFinishReason.stop,
       'length' => ChatFinishReason.length,
       'content_filter' => ChatFinishReason.contentFilter,
@@ -116,7 +119,9 @@ final class ChatCompletionJsonParser {
       ChatCompleted(
         reason,
         toolCalls: toolCalls,
-        providerFinishReason: finish as String?,
+        providerFinishReason: finish is String && finish.isNotEmpty
+            ? finish
+            : null,
       ),
     ];
   }
@@ -125,5 +130,13 @@ final class ChatCompletionJsonParser {
     if (value == null) return null;
     if (value is String) return value;
     throw const ChatFailure(ChatFailureKind.invalidResponse);
+  }
+
+  static bool _hasNonEmptyFunctionCall(Object? value) {
+    if (value == null) return false;
+    if (value is Map) {
+      return value.values.any((v) => v != null && (v is! String || v.isNotEmpty));
+    }
+    return true;
   }
 }

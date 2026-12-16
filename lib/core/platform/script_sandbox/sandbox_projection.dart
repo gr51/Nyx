@@ -101,9 +101,11 @@ class SandboxProjection {
     this.renderDepth = compatibilityMobileMaxActiveFrames,
     this.forwardStaticClickHandlers = false,
     this.onlyFrameIndex,
+    this.onlyFrameId,
   }) : messages = List.unmodifiable(messages) {
     if (renderDepth < 0 ||
         (onlyFrameIndex != null && onlyFrameIndex! < 0) ||
+        (onlyFrameId != null && !isCompatibilityIdentifier(onlyFrameId!)) ||
         this.messages.map((message) => message.id).toSet().length !=
             this.messages.length) {
       throw const SandboxException(SandboxIssue.invalidInput);
@@ -121,6 +123,9 @@ class SandboxProjection {
   /// When set, expose only this frame from the projection. The source message
   /// and document order remain unchanged for frame identity and script checks.
   final int? onlyFrameIndex;
+
+  /// 按稳定帧 ID 选择单帧；当同消息内较早块被显示正则移除时，其余块身份不漂移。
+  final String? onlyFrameId;
   late final List<SandboxFrame> frames = _selectFrames();
   late final List<SandboxFrame> allFrames = _selectFrames(filter: false);
 
@@ -133,12 +138,23 @@ class SandboxProjection {
     for (final message in messages.skip(start)) {
       final documents =
           message.documents ?? detectFrontendDocuments(message.text);
+      final contentOccurrences = <String, int>{};
       for (var index = 0; index < documents.length; index++) {
         final document = documents[index];
-        // 首块沿用既有帧地址；其余地址按源消息和块序号派生，正文更新不改地址。
-        final id = index == 0
-            ? message.id
-            : 'block_${sha256.convert(utf8.encode('${message.id}:$index'))}';
+        // 按源消息 ID + 规范化文档内容哈希（含重复内容出现序号）派生稳定帧 ID，
+        // 避免前序块因 maxDepth 消失时后续图片/状态卡下标前移导致 iframe 重建。
+        final normalized = document
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n')
+            .trim();
+        final contentHash = sha256.convert(utf8.encode(normalized)).toString();
+        final occurrence = contentOccurrences.update(
+          contentHash,
+          (count) => count + 1,
+          ifAbsent: () => 0,
+        );
+        final id =
+            'block_${sha256.convert(utf8.encode('${message.id}:$occurrence:$contentHash'))}';
         if (!ids.add(id)) {
           throw const SandboxException(SandboxIssue.invalidInput);
         }
@@ -154,11 +170,21 @@ class SandboxProjection {
         );
       }
     }
-    final selected = !filter || onlyFrameIndex == null
-        ? frames
-        : onlyFrameIndex! < frames.length
-        ? [frames[onlyFrameIndex!]]
-        : const <SandboxFrame>[];
+    final List<SandboxFrame> selected;
+    if (!filter) {
+      selected = frames;
+    } else if (onlyFrameId != null) {
+      selected = [
+        for (final frame in frames)
+          if (frame.messageId == onlyFrameId) frame,
+      ];
+    } else if (onlyFrameIndex != null) {
+      selected = onlyFrameIndex! < frames.length
+          ? [frames[onlyFrameIndex!]]
+          : const <SandboxFrame>[];
+    } else {
+      selected = frames;
+    }
     return List.unmodifiable(selected);
   }
 
@@ -166,6 +192,7 @@ class SandboxProjection {
       renderDepth == other.renderDepth &&
       forwardStaticClickHandlers == other.forwardStaticClickHandlers &&
       onlyFrameIndex == other.onlyFrameIndex &&
+      onlyFrameId == other.onlyFrameId &&
       messages.length == other.messages.length &&
       List.generate(messages.length, (index) => index).every(
         (index) => _sameMessage(messages[index], other.messages[index]),
