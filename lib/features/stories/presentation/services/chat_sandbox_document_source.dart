@@ -4,9 +4,11 @@ import 'dart:convert';
 
 import 'package:nyx/core/diagnostics/nyx_perf_trace.dart';
 import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
+import 'package:nyx/core/platform/script_sandbox/sandbox_failure.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_projection.dart';
 import 'package:nyx/features/library/domain/services/character_expression_marker.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
@@ -69,7 +71,47 @@ bool chatMessageHasConversationSurfaceTriggers(
   );
 }
 
-/// 选择最新可见且未在生成的卡片文档，否则尝试开场白。
+typedef RenderableFrontendCardScan = ({
+  bool hasDocument,
+  List<({int start, int end})> interactiveSegments,
+});
+
+/// 与沙箱文档投影保持一致的轻量识别，供历史楼层按需加载状态栏按钮使用。
+RenderableFrontendCardScan scanRenderableFrontendCard(String displayedText) {
+  if (!displayedText.contains('<')) {
+    return (hasDocument: false, interactiveSegments: const []);
+  }
+  try {
+    final documents = detectFrontendDocuments(
+      displayedText,
+      extractFromMessage: true,
+    );
+    if (documents.isNotEmpty) {
+      return (hasDocument: true, interactiveSegments: const []);
+    }
+    final segments = <({int start, int end})>[];
+    var cursor = 0;
+    while (segments.length < 8) {
+      final segment = detectInteractiveFrontendSegment(
+        displayedText.substring(cursor),
+      );
+      if (segment == null) break;
+      segments.add((start: cursor + segment.start, end: cursor + segment.end));
+      cursor += segment.end;
+    }
+    return (
+      hasDocument: false,
+      interactiveSegments: segments.isEmpty
+          ? const []
+          : List.unmodifiable(segments),
+    );
+  } on SandboxException {
+    return (hasDocument: false, interactiveSegments: const []);
+  }
+}
+
+/// 选择最新可见且未在生成的卡片文档，否则尝试开场白；指定 [targetMessageKey]
+/// 时优先投影对应可见楼层（不可用或无文档时回退到默认最新楼层）。
 /// 当 [includeBackgroundDock] 为真且最新可见消息本身不含内嵌 HTML 文档时，
 /// 仍将后台脚本停靠区挂到该最新消息楼层。
 ChatSandboxDocumentProjection projectChatSandboxDocuments(
@@ -78,10 +120,16 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   bool includeBackgroundDock = false,
   RegExp? triggerPattern,
   Iterable<String>? triggerMarkers,
+  ChatMessageStream? streamOverride,
+  String? targetMessageKey,
 }) {
   final stopwatch = nyxPerfTraceEnabled ? (Stopwatch()..start()) : null;
-  final stream = session.messageStream;
-  final turnsById = {for (final turn in session.turns) turn.id: turn};
+  final stream = streamOverride ?? session.messageStream;
+  final entries = streamOverride == null
+      ? session.entries
+      : stream.projectEntries();
+  final turns = streamOverride == null ? session.turns : stream.projectTurns();
+  final turnsById = {for (final turn in turns) turn.id: turn};
   final sessionCache = _projectionCache.putIfAbsent(
     session.id,
     () => LinkedHashMap<String, _CachedCardProjection>(),
@@ -89,11 +137,29 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   while (_projectionCache.length > 4) {
     _projectionCache.remove(_projectionCache.keys.first);
   }
+
+  if (targetMessageKey != null) {
+    final targetProjection = _projectTargetMessage(
+      session,
+      stream,
+      entries,
+      turnsById,
+      sessionCache,
+      targetMessageKey: targetMessageKey,
+      display: display,
+      triggerPattern: triggerPattern,
+      triggerMarkers: triggerMarkers,
+    );
+    if (targetProjection != null) {
+      return _finishProjection(targetProjection, stopwatch, session);
+    }
+  }
+
   String? triggerText;
   String? latestDockKey;
   String? latestDockMessageId;
 
-  for (final entry in session.entries.reversed) {
+  for (final entry in entries.reversed) {
     final record = entry.record;
     if (record.role != ChatMessageRole.assistant || record.hidden) continue;
     final link = entry.turn;
@@ -126,72 +192,15 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
     latestDockMessageId ??= record.id;
 
     final sourceText = turn?.assistantText ?? record.mes;
-    final displayedText = _displayedCardText(
-      key,
-      sourceText,
-      display: display,
-      sessionId: session.id,
-    );
-    final cached = sessionCache[key];
-    if (cached != null &&
-        cached.messageId == record.id &&
-        cached.sourceText == sourceText &&
-        cached.displayedText == displayedText &&
-        cached.selection == selection &&
-        cached.messageIndex == index) {
-      sessionCache
-        ..remove(key)
-        ..[key] = cached;
-      if (cached.projection != null) {
-        return _finishProjection(
-          _withConversationTrigger(
-            cached.projection!,
-            _hasConversationTrigger(
-              triggerText,
-              triggerPattern,
-              triggerMarkers,
-            ),
-          ),
-          stopwatch,
-          session,
-        );
-      }
-      if (includeBackgroundDock) {
-        return _finishProjection(
-          _emptyAt(
-            key,
-            record.id,
-            _hasConversationTrigger(
-              triggerText,
-              triggerPattern,
-              triggerMarkers,
-            ),
-          ),
-          stopwatch,
-          session,
-        );
-      }
-      continue;
-    }
-
-    final projection = _projectDisplayedMessage(
-      key,
-      displayedText,
+    final projection = _projectOrCacheEntry(
+      session,
+      sessionCache,
+      key: key,
       messageId: record.id,
+      sourceText: sourceText,
       messageIndex: index,
       selection: selection,
-    );
-    _cacheProjection(
-      sessionCache,
-      key,
-      _CachedCardProjection(
-        messageId: record.id,
-        sourceText: sourceText,
-        displayedText: displayedText,
-        selection: selection,
-        messageIndex: index,
-        projection: projection,
-      ),
+      display: display,
     );
     if (projection != null) {
       return _finishProjection(
@@ -217,8 +226,8 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   }
 
   if (triggerText == null &&
-      session.openingVisibility == ChatMessageVisibility.visible) {
-    triggerText = session.openingText;
+      stream.openingVisibility == ChatMessageVisibility.visible) {
+    triggerText = _openingTextOf(session, stream);
   }
   final conversationSurfaceTriggered = _hasConversationTrigger(
     triggerText,
@@ -227,6 +236,7 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   );
   return _projectOpeningOrDock(
     session,
+    stream,
     sessionCache,
     display: display,
     stopwatch: stopwatch,
@@ -237,8 +247,137 @@ ChatSandboxDocumentProjection projectChatSandboxDocuments(
   );
 }
 
+ChatSandboxDocumentProjection? _projectTargetMessage(
+  ChatSession session,
+  ChatMessageStream stream,
+  List<ChatMessageStreamEntry> entries,
+  Map<String, ChatTurn> turnsById,
+  LinkedHashMap<String, _CachedCardProjection> sessionCache, {
+  required String targetMessageKey,
+  required ChatDisplayText? display,
+  required RegExp? triggerPattern,
+  required Iterable<String>? triggerMarkers,
+}) {
+  final conversationSurfaceTriggered = _hasConversationTrigger(
+    _latestConversationSurfaceText(session, stream, entries, turnsById),
+    triggerPattern,
+    triggerMarkers,
+  );
+  final openingKey = ChatDisplayText.openingKey(session.id);
+  if (targetMessageKey == openingKey) {
+    final messageId = stream.openingMessageId;
+    if (stream.openingVisibility != ChatMessageVisibility.visible ||
+        messageId == null) {
+      return null;
+    }
+    final projection = _projectOrCacheEntry(
+      session,
+      sessionCache,
+      key: openingKey,
+      messageId: messageId,
+      sourceText: _openingTextOf(session, stream),
+      messageIndex: stream.indexOfId(messageId),
+      selection: 0,
+      display: display,
+    );
+    return projection == null
+        ? null
+        : _withConversationTrigger(projection, conversationSurfaceTriggered);
+  }
+  for (final entry in entries) {
+    final record = entry.record;
+    if (record.role != ChatMessageRole.assistant || record.hidden) continue;
+    final link = entry.turn;
+    final key = link == null
+        ? ChatDisplayText.rowKey(session.id, record.id)
+        : ChatDisplayText.replyKey(session.id, link.state.id);
+    if (key != targetMessageKey) continue;
+    final turn = link == null ? null : turnsById[link.state.id];
+    final visibleTurn =
+        link == null ||
+        (turn != null &&
+            turn.assistantVisibility == ChatMessageVisibility.visible);
+    if (!visibleTurn ||
+        (turn != null &&
+            (turn.status == ChatTurnStatus.generating ||
+                turn.status == ChatTurnStatus.failed))) {
+      return null;
+    }
+    final index = stream.indexOfId(record.id);
+    final selection =
+        turn?.selectedReply ??
+        stream.messageAt(index)?.swipeId ??
+        record.swipeId;
+    final projection = _projectOrCacheEntry(
+      session,
+      sessionCache,
+      key: key,
+      messageId: record.id,
+      sourceText: turn?.assistantText ?? record.mes,
+      messageIndex: index,
+      selection: selection,
+      display: display,
+    );
+    return projection == null
+        ? null
+        : _withConversationTrigger(projection, conversationSurfaceTriggered);
+  }
+  return null;
+}
+
+ChatSandboxDocumentProjection? _projectOrCacheEntry(
+  ChatSession session,
+  LinkedHashMap<String, _CachedCardProjection> sessionCache, {
+  required String key,
+  required String messageId,
+  required String sourceText,
+  required int messageIndex,
+  required int selection,
+  required ChatDisplayText? display,
+}) {
+  final displayedText = _displayedCardText(
+    key,
+    sourceText,
+    display: display,
+    sessionId: session.id,
+  );
+  final cached = sessionCache[key];
+  if (cached != null &&
+      cached.messageId == messageId &&
+      cached.sourceText == sourceText &&
+      cached.displayedText == displayedText &&
+      cached.selection == selection &&
+      cached.messageIndex == messageIndex) {
+    sessionCache
+      ..remove(key)
+      ..[key] = cached;
+    return cached.projection;
+  }
+  final projection = _projectDisplayedMessage(
+    key,
+    displayedText,
+    messageId: messageId,
+    messageIndex: messageIndex,
+    selection: selection,
+  );
+  _cacheProjection(
+    sessionCache,
+    key,
+    _CachedCardProjection(
+      messageId: messageId,
+      sourceText: sourceText,
+      displayedText: displayedText,
+      selection: selection,
+      messageIndex: messageIndex,
+      projection: projection,
+    ),
+  );
+  return projection;
+}
+
 ChatSandboxDocumentProjection _projectOpeningOrDock(
   ChatSession session,
+  ChatMessageStream stream,
   LinkedHashMap<String, _CachedCardProjection> sessionCache, {
   required ChatDisplayText? display,
   required Stopwatch? stopwatch,
@@ -247,73 +386,26 @@ ChatSandboxDocumentProjection _projectOpeningOrDock(
   required String? latestDockMessageId,
   required bool includeBackgroundDock,
 }) {
-  final stream = session.messageStream;
   final key = ChatDisplayText.openingKey(session.id);
   final messageId = stream.openingMessageId;
-  if (session.openingVisibility == ChatMessageVisibility.visible &&
+  if (stream.openingVisibility == ChatMessageVisibility.visible &&
       messageId != null) {
-    final index = stream.indexOfId(messageId);
-    final sourceText = session.openingText;
-    final displayedText = _displayedCardText(
-      key,
-      sourceText,
+    final projection = _projectOrCacheEntry(
+      session,
+      sessionCache,
+      key: key,
+      messageId: messageId,
+      sourceText: _openingTextOf(session, stream),
+      messageIndex: stream.indexOfId(messageId),
+      selection: 0,
       display: display,
-      sessionId: session.id,
     );
-    final cached = sessionCache[key];
-    if (cached != null &&
-        cached.messageId == messageId &&
-        cached.sourceText == sourceText &&
-        cached.displayedText == displayedText &&
-        cached.selection == 0 &&
-        cached.messageIndex == index) {
-      sessionCache
-        ..remove(key)
-        ..[key] = cached;
-      if (cached.projection != null) {
-        return _finishProjection(
-          _withConversationTrigger(
-            cached.projection!,
-            conversationSurfaceTriggered,
-          ),
-          stopwatch,
-          session,
-        );
-      }
-      if (includeBackgroundDock) {
-        return _finishProjection(
-          _emptyAt(key, messageId, conversationSurfaceTriggered),
-          stopwatch,
-          session,
-        );
-      }
-    } else {
-      final projection = _projectDisplayedMessage(
-        key,
-        displayedText,
-        messageId: messageId,
-        messageIndex: index,
-        selection: 0,
+    if (projection != null) {
+      return _finishProjection(
+        _withConversationTrigger(projection, conversationSurfaceTriggered),
+        stopwatch,
+        session,
       );
-      _cacheProjection(
-        sessionCache,
-        key,
-        _CachedCardProjection(
-          messageId: messageId,
-          sourceText: sourceText,
-          displayedText: displayedText,
-          selection: 0,
-          messageIndex: index,
-          projection: projection,
-        ),
-      );
-      if (projection != null) {
-        return _finishProjection(
-          _withConversationTrigger(projection, conversationSurfaceTriggered),
-          stopwatch,
-          session,
-        );
-      }
     }
     if (includeBackgroundDock) {
       return _finishProjection(
@@ -514,16 +606,26 @@ final class _ProjectionPerf {
 }
 
 /// 触发标记取自消息流中最新可见助手消息的原文。
-String? latestConversationSurfaceText(ChatSession session) {
-  final turnsById = {for (final turn in session.turns) turn.id: turn};
-  return _latestConversationSurfaceText(session, turnsById);
+String? latestConversationSurfaceText(
+  ChatSession session, {
+  ChatMessageStream? streamOverride,
+}) {
+  final stream = streamOverride ?? session.messageStream;
+  final entries = streamOverride == null
+      ? session.entries
+      : stream.projectEntries();
+  final turns = streamOverride == null ? session.turns : stream.projectTurns();
+  final turnsById = {for (final turn in turns) turn.id: turn};
+  return _latestConversationSurfaceText(session, stream, entries, turnsById);
 }
 
 String? _latestConversationSurfaceText(
   ChatSession session,
+  ChatMessageStream stream,
+  List<ChatMessageStreamEntry> entries,
   Map<String, ChatTurn> turnsById,
 ) {
-  for (final entry in session.entries.reversed) {
+  for (final entry in entries.reversed) {
     final record = entry.record;
     if (record.role != ChatMessageRole.assistant || record.hidden) continue;
     final link = entry.turn;
@@ -536,7 +638,26 @@ String? _latestConversationSurfaceText(
     }
     return turn?.assistantText ?? record.mes;
   }
-  return session.openingVisibility == ChatMessageVisibility.visible
-      ? session.openingText
+  return stream.openingVisibility == ChatMessageVisibility.visible
+      ? _openingTextOf(session, stream)
       : null;
+}
+
+String _openingTextOf(ChatSession session, ChatMessageStream stream) {
+  if (identical(stream, session.messageStream)) return session.openingText;
+  if (stream.openingVisibility == ChatMessageVisibility.deleted) return '';
+  final id = stream.openingMessageId;
+  if (id == null) return '';
+  final record = stream.messageAt(stream.indexOfId(id));
+  if (record == null) return '';
+  final liveId = session.messageStream.openingMessageId;
+  final liveRecord = liveId == null
+      ? null
+      : session.messageStream.messageAt(session.messageStream.indexOfId(liveId));
+  if (liveRecord != null &&
+      liveRecord.id == record.id &&
+      liveRecord.mes == record.mes) {
+    return session.openingText;
+  }
+  return record.mes;
 }

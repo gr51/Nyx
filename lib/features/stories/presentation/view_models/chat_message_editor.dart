@@ -108,6 +108,7 @@ final class _ChatMessageEditor {
         if (index == session.turns.length - 1) session.failure = null;
       }
     }
+    model._clearDeferredPresentation(session.id);
     model._changed(session, immediate: true);
     model._notify();
     return true;
@@ -188,6 +189,7 @@ final class _ChatMessageEditor {
         ),
       );
     }
+    model._clearDeferredPresentation(session.id);
     model._changed(session);
     final saved = model._trackWrite(model._persistence.save(session));
     model._notify();
@@ -317,6 +319,7 @@ final class _ChatMessageEditor {
           session.restoredTurnId = null;
         }
       }
+      model._clearDeferredPresentation(session.id);
       session.changed(DateTime.now().toUtc());
       final saved = await model._trackWrite(model._persistence.save(session));
       if (saved) {
@@ -415,6 +418,7 @@ final class _ChatMessageEditor {
     // Selection is now the source of the generation banner, including an
     // error left by an empty alternative that was discarded after failing.
     session.failure = selected.failure;
+    model._clearDeferredPresentation(session.id);
     model._changed(session, immediate: true);
     model._notify();
     unawaited(
@@ -459,6 +463,7 @@ final class _ChatMessageEditor {
       part: 'reply',
       count: 1,
     );
+    model._clearDeferredPresentation(session.id);
     model._changed(session, immediate: true);
     model._notify();
     unawaited(

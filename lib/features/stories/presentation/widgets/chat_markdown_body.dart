@@ -9,6 +9,8 @@ import 'chat_markdown_ast.dart';
 import 'chat_markdown_document.dart';
 import 'chat_search_text.dart';
 import '../../data/services/chat_readable_preview.dart';
+import '../services/chat_sandbox_document_source.dart'
+    show RenderableFrontendCardScan, scanRenderableFrontendCard;
 import 'chat_compatibility_surface.dart';
 import 'chat_inline_card_scope.dart';
 
@@ -58,6 +60,30 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
   String? _inlineTextCached;
   String? _previewSource;
   ({String text, bool hasCard})? _previewCached;
+  String? _renderableScanSource;
+  RenderableFrontendCardScan? _renderableScanCached;
+
+  String _readableInlineText() {
+    if (identical(_inlineTextSource, widget.text) &&
+        _inlineTextCached != null) {
+      return _inlineTextCached!;
+    }
+    final readable = readableInlineCardText(widget.text);
+    _inlineTextSource = widget.text;
+    _inlineTextCached = readable;
+    return readable;
+  }
+
+  RenderableFrontendCardScan _renderableCardScan() {
+    if (identical(_renderableScanSource, widget.text) &&
+        _renderableScanCached != null) {
+      return _renderableScanCached!;
+    }
+    final scanned = scanRenderableFrontendCard(widget.text);
+    _renderableScanSource = widget.text;
+    _renderableScanCached = scanned;
+    return scanned;
+  }
 
   @override
   void didUpdateWidget(ChatMarkdownBody oldWidget) {
@@ -77,19 +103,14 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     var effectiveText = widget.text;
     if (!searching && !widget.isStreaming && widget.collapseHtmlCard) {
       final messageKey = widget.compatibilityMessageKey;
-      final inlineCard = messageKey == null
+      final scope = messageKey == null
           ? null
-          : ChatInlineCompatibilityScope.maybeOf(context)?.cardFor(messageKey);
+          : ChatInlineCompatibilityScope.maybeOf(context);
+      final inlineCard = messageKey == null ? null : scope?.cardFor(messageKey);
       if (inlineCard != null) {
-        final String readable;
-        if (identical(_inlineTextSource, widget.text) &&
-            _inlineTextCached != null) {
-          readable = _inlineTextCached!;
-        } else {
-          readable = readableInlineCardText(widget.text);
-          _inlineTextSource = widget.text;
-          _inlineTextCached = readable;
-        }
+        final readable = _readableInlineText();
+        final showHistoricalBanner =
+            messageKey != null && scope?.isHistoricalMessageFor(messageKey) == true;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -103,9 +124,94 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
                       useSemanticTones: widget.useSemanticTones,
                       detailsDepth: 0,
                     ),
+            if (showHistoricalBanner)
+              Padding(
+                padding: EdgeInsets.only(
+                  top: readable.isNotEmpty ? 8 : 0,
+                  bottom: 6,
+                ),
+                child: ChatHistoricalStatusBarBanner(
+                  onReturnToLatest: scope!.onReturnToLatest!,
+                ),
+              ),
             inlineCard,
           ],
         );
+      }
+      final canLoadOnDemand =
+          messageKey != null && scope?.canLoadMessageFor(messageKey) == true;
+      if (canLoadOnDemand && widget.text.contains('<')) {
+        final scan = _renderableCardScan();
+        if (scan.hasDocument) {
+          final readable = _readableInlineText();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (readable.isNotEmpty) ...[
+                match != null
+                    ? ChatSearchText(readable, style: widget.style)
+                    : ChatMarkdownBody._section(
+                        readable,
+                        style: widget.style,
+                        useSemanticTones: widget.useSemanticTones,
+                        detailsDepth: 0,
+                      ),
+                const SizedBox(height: 8),
+              ],
+              _LoadStatusBarCard(
+                key: ValueKey(('load-status-bar', messageKey)),
+                onTap: () => scope!.loadMessage(messageKey),
+              ),
+            ],
+          );
+        }
+        if (scan.interactiveSegments.isNotEmpty) {
+          final children = <Widget>[];
+          var cursor = 0;
+          for (final (index, segment) in scan.interactiveSegments.indexed) {
+            final start = segment.start.clamp(cursor, widget.text.length);
+            final end = segment.end.clamp(start, widget.text.length);
+            if (start > cursor) {
+              final textPart = widget.text.substring(cursor, start).trim();
+              if (textPart.isNotEmpty) {
+                children.add(
+                  match != null
+                      ? ChatSearchText(textPart, style: widget.style)
+                      : ChatMarkdownBody._section(
+                          textPart,
+                          style: widget.style,
+                          useSemanticTones: widget.useSemanticTones,
+                          detailsDepth: 0,
+                        ),
+                );
+              }
+            }
+            children.add(
+              _LoadStatusBarCard(
+                key: ValueKey(('load-status-bar', messageKey, index)),
+                onTap: () => scope!.loadMessage(messageKey),
+              ),
+            );
+            cursor = end;
+          }
+          if (cursor < widget.text.length) {
+            final tail = widget.text.substring(cursor).trim();
+            if (tail.isNotEmpty) {
+              children.add(
+                match != null
+                    ? ChatSearchText(tail, style: widget.style)
+                    : ChatMarkdownBody._section(
+                        tail,
+                        style: widget.style,
+                        useSemanticTones: widget.useSemanticTones,
+                        detailsDepth: 0,
+                      ),
+              );
+            }
+          }
+          if (children.isNotEmpty) return _column(children, nyx);
+        }
       }
       final ({String text, bool hasCard}) preview;
       if (identical(_previewSource, widget.text) && _previewCached != null) {
@@ -1104,6 +1210,105 @@ class _ReadingFoldCard extends StatelessWidget {
           border: Border.all(color: borderColor, width: borderWidth),
         ),
         child: Material(type: MaterialType.transparency, child: tile),
+      ),
+    );
+  }
+}
+
+class _LoadStatusBarCard extends StatelessWidget {
+  const _LoadStatusBarCard({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    final radius = BorderRadius.circular(12);
+    return Card(
+      margin: EdgeInsets.zero,
+      color: nyx.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: nyx.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.layers_outlined, size: 18, color: nyx.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  NyxStrings.tr(context, '点击加载状态栏', 'Tap to load status bar'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: nyx.text,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Icon(Icons.play_arrow_rounded, size: 18, color: nyx.accent),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 历史楼层按需加载状态栏时显示的轻量提示条，支持一键切回最新楼层状态栏。
+class ChatHistoricalStatusBarBanner extends StatelessWidget {
+  const ChatHistoricalStatusBarBanner({
+    super.key,
+    required this.onReturnToLatest,
+  });
+
+  final VoidCallback onReturnToLatest;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: nyx.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: nyx.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Row(
+          children: [
+            Icon(Icons.history_rounded, size: 15, color: nyx.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                NyxStrings.tr(context, '已加载该楼层状态栏', 'Viewing floor status bar'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
+              ),
+            ),
+            TextButton(
+              onPressed: onReturnToLatest,
+              style: TextButton.styleFrom(
+                foregroundColor: nyx.accent,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                NyxStrings.tr(context, '返回最新状态栏', 'Return to latest'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

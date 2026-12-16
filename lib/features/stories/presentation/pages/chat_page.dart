@@ -1027,7 +1027,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         !_pluginGateTimedOut &&
         session != null &&
         session.pluginGrants.any((grant) => !grant.isNativeCardGrant) &&
-        projectChatSandboxDocuments(session, display: _display).messageKey !=
+        projectChatSandboxDocuments(
+              session,
+              display: _display,
+              streamOverride: model.deferredPresentationStream(session.id),
+            ).messageKey !=
             null;
     final controller = _pluginExecutionController;
     Widget buildPool({required bool pluginLoading}) {
@@ -1057,6 +1061,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             segment: binding.segment,
             segments: binding.segments,
             loading: pluginLoading || binding.loading,
+            isHistoricalMessage: binding.isHistoricalMessage,
+            canLoadMessage: binding.canLoadMessage,
+            onLoadMessage: binding.onLoadMessage,
+            onReturnToLatest: binding.onReturnToLatest,
           )),
         ),
       );
@@ -1125,7 +1133,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 正文直接读取模型当前的不可变消息流；模型监听先于页面重建，避免流式增量等待 provider 下一轮重算。
     final messageStream = model == null
         ? conversationState?.messageStream
-        : ChatMessageStreamState.fromSession(model.currentSession);
+        : ChatMessageStreamState.fromSession(
+            model.currentSession,
+            streamOverride: model.deferredPresentationStream(
+              model.currentSession?.id,
+            ),
+          );
     final generationState = conversationState?.generationState;
     final header = ChatPageHeaderSection(
       character: character,
@@ -1401,6 +1414,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             card: slot.card,
                           ),
                       ],
+                      isHistoricalMessage: binding.isHistoricalMessage,
+                      canLoadMessage: binding.canLoadMessage,
+                      onLoadMessage: binding.onLoadMessage,
+                      onReturnToLatest: binding.onReturnToLatest,
                       child: transcript,
                     );
                   },

@@ -154,7 +154,11 @@ extension ChatSessionLifecycle on ChatViewModel {
       // while frozen so a short snapshot cannot leave disk-only sessions.
       final shouldSelect = select && _canAcknowledgeWrite(current);
       final imported = _catalog.accept(next, select: shouldSelect);
-      if (shouldSelect) _settingsEpoch++;
+      if (shouldSelect) {
+        _settingsEpoch++;
+        _clearDeferredPresentation(previous.id);
+        _clearDeferredPresentation(imported.id);
+      }
       _personas.apply([imported]);
       return true;
     } catch (_) {
@@ -183,6 +187,8 @@ extension ChatSessionLifecycle on ChatViewModel {
     }
     _settingsEpoch++;
     final previous = currentSession;
+    _clearDeferredPresentation(previous?.id);
+    _clearDeferredPresentation(next.id);
     // 切换会话不中止上一会话的生成，使其在后台继续完成并落盘；仅对非生成中会话执行切换保存。
     if (previous != null && !_attempts.containsKey(previous.id)) {
       unawaited(_saveStable(previous));
@@ -337,6 +343,7 @@ extension ChatSessionLifecycle on ChatViewModel {
   }) {
     _settingsEpoch++;
     final previous = currentSession;
+    _clearDeferredPresentation(previous?.id);
     if (previous != null && !_attempts.containsKey(previous.id)) {
       unawaited(_saveStable(previous));
     }

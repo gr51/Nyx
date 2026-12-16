@@ -51,14 +51,16 @@ final chatMessageStreamProvider = Provider.autoDispose
     .family<ChatMessageStreamState, ChatViewModel Function()>((ref, create) {
       final model = _watchChatChanges(ref, create);
       final pending = model.pendingSendPreview;
+      final session = model.currentSession;
       return ChatMessageStreamState.fromSession(
-        model.currentSession,
+        session,
         pendingTurn: pending == null
             ? null
             : ChatPendingTurnPreview(
                 text: pending.text,
                 images: pending.images,
               ),
+        streamOverride: model.deferredPresentationStream(session?.id),
       );
     });
 
@@ -72,8 +74,11 @@ final chatDisplayProjectionProvider = Provider.autoDispose
       // both would run the projection twice for each model notification.
       ref.watch(_chatChangesProvider(create));
       final model = ref.read(chatViewModelProvider(create));
-      final messages = ChatMessageStreamState.fromSession(model.currentSession);
       final session = model.currentSession;
+      final messages = ChatMessageStreamState.fromSession(
+        session,
+        streamOverride: model.deferredPresentationStream(session?.id),
+      );
       final ruleIds = session?.resources.regexRuleIds ?? const <String>[];
       return ChatDisplayProjectionState(
         messages: messages,

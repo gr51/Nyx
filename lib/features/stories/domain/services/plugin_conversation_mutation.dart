@@ -17,11 +17,16 @@ final class PluginConversationPlan {
     required this.stream,
     this.worldbookSettings,
     this.structural = false,
+    this.refresh,
   });
 
   final ChatMessageStream stream;
   final ChatWorldbookSettings? worldbookSettings;
   final bool structural;
+  final String? refresh;
+
+  bool get isMessageChange => refresh != null;
+  bool get suppressesUiRefresh => refresh == 'none';
 }
 
 abstract final class PluginConversationMutation {
@@ -143,6 +148,7 @@ abstract final class PluginConversationMutation {
     final type = string(change, 'type');
     final ChatMessageStream next;
     var structural = false;
+    String? refresh;
     switch (type) {
       case 'variables.replace':
         validateVariableChange(change);
@@ -181,7 +187,7 @@ abstract final class PluginConversationMutation {
         }
       case 'messages.patch':
         keys(change, const {'type', 'patches', 'refresh'});
-        _refresh(change);
+        refresh = _refresh(change);
         final patches = list(change['patches'], maxBatch);
         final targets = <String>{};
         final updates = <ChatMessageRecord>[];
@@ -210,7 +216,7 @@ abstract final class PluginConversationMutation {
         next = patched;
       case 'messages.create':
         keys(change, const {'type', 'messages', 'beforeId', 'refresh'});
-        _refresh(change);
+        refresh = _refresh(change);
         if (!change.containsKey('beforeId')) throw StateError('invalid');
         final at = _boundary(before, change['beforeId']);
         final drafts = list(change['messages'], maxBatch);
@@ -261,7 +267,7 @@ abstract final class PluginConversationMutation {
         structural = true;
       case 'messages.delete':
         keys(change, const {'type', 'ids', 'refresh'});
-        _refresh(change);
+        refresh = _refresh(change);
         final ids = list(change['ids'], ChatMessageStream.maxMessages);
         final selected = <String>{};
         final indices = <int>[];
@@ -273,7 +279,7 @@ abstract final class PluginConversationMutation {
         structural = true;
       case 'messages.rotate':
         keys(change, const {'type', 'beginId', 'middleId', 'endId', 'refresh'});
-        _refresh(change);
+        refresh = _refresh(change);
         if (!change.containsKey('beginId') ||
             !change.containsKey('middleId') ||
             !change.containsKey('endId')) {
@@ -343,7 +349,11 @@ abstract final class PluginConversationMutation {
         if (bytes > maxTextBytes) throw StateError('limit');
       }
     }
-    return PluginConversationPlan(stream: next, structural: structural);
+    return PluginConversationPlan(
+      stream: next,
+      structural: structural,
+      refresh: refresh,
+    );
   }
 
   static ChatMessageRecord _patch(
@@ -489,11 +499,14 @@ abstract final class PluginConversationMutation {
     ];
   }
 
-  static void _refresh(Map<String, Object?> change) {
-    if (change.containsKey('refresh') &&
-        !const {'none', 'affected', 'all'}.contains(change['refresh'])) {
+  static String _refresh(Map<String, Object?> change) {
+    if (!change.containsKey('refresh')) return 'affected';
+    final value = change['refresh'];
+    if (value is! String ||
+        !const {'none', 'affected', 'all'}.contains(value)) {
       throw StateError('invalid');
     }
+    return value;
   }
 
   static int _index(ChatMessageStream stream, String id) {

@@ -33,6 +33,10 @@ typedef ChatInlineCardBinding = ({
   ChatInlineCardSegment? segment,
   List<ChatInlineCardSlot> segments,
   bool loading,
+  bool isHistoricalMessage,
+  bool Function(String messageKey)? canLoadMessage,
+  void Function(String messageKey)? onLoadMessage,
+  VoidCallback? onReturnToLatest,
 });
 
 const ChatInlineCardBinding emptyChatInlineCardBinding = (
@@ -40,8 +44,12 @@ const ChatInlineCardBinding emptyChatInlineCardBinding = (
   messageKey: null,
   card: null,
   segment: null,
-  segments: const [],
+  segments: [],
   loading: false,
+  isHistoricalMessage: false,
+  canLoadMessage: null,
+  onLoadMessage: null,
+  onReturnToLatest: null,
 );
 
 /// 单张卡片的运行请求；具体协议由接管它的插件解释。

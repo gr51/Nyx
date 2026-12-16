@@ -33,6 +33,8 @@ abstract interface class ChatCardSessionHost {
   String get draft;
   int get completedReplySerial;
   String? get completedReplyTurnId;
+  ChatMessageStream? deferredPresentationStream(String? sessionId);
+  bool isSandboxProjectionHeld(String? sessionId);
 
   void addListener(void Function() listener);
   void removeListener(void Function() listener);

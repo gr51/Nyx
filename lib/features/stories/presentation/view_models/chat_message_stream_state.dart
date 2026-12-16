@@ -37,9 +37,40 @@ final class ChatMessageStreamState {
   ChatMessageStreamState.fromSession(
     ChatSession? session, {
     this.pendingTurn,
+    ChatMessageStream? streamOverride,
   }) : sessionId = session?.id,
-       _stream = session?.messageStream,
-       opening = session?.openingText ?? '';
+       _stream = streamOverride ?? session?.messageStream,
+       opening = _openingText(session, streamOverride);
+
+  static String _openingText(
+    ChatSession? session,
+    ChatMessageStream? streamOverride,
+  ) {
+    if (session == null) return '';
+    if (streamOverride == null ||
+        identical(streamOverride, session.messageStream)) {
+      return session.openingText;
+    }
+    if (streamOverride.openingVisibility == ChatMessageVisibility.deleted) {
+      return '';
+    }
+    final id = streamOverride.openingMessageId;
+    if (id == null) return '';
+    final record = streamOverride.messageAt(streamOverride.indexOfId(id));
+    if (record == null) return '';
+    final liveId = session.messageStream.openingMessageId;
+    final liveRecord = liveId == null
+        ? null
+        : session.messageStream.messageAt(
+            session.messageStream.indexOfId(liveId),
+          );
+    if (liveRecord != null &&
+        liveRecord.id == record.id &&
+        liveRecord.mes == record.mes) {
+      return session.openingText;
+    }
+    return record.mes;
+  }
 
   final String? sessionId;
   final String opening;

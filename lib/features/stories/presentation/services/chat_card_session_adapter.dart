@@ -57,6 +57,12 @@ final class ChatCardSessionAdapter implements ChatCardSessionHost {
   int get completedReplySerial => _chat.completedReplySerial;
   @override
   String? get completedReplyTurnId => _chat.completedReplyTurnId;
+  @override
+  ChatMessageStream? deferredPresentationStream(String? sessionId) =>
+      _chat.deferredPresentationStream(sessionId);
+  @override
+  bool isSandboxProjectionHeld(String? sessionId) =>
+      _chat.isSandboxProjectionHeld(sessionId);
 
   @override
   void addListener(void Function() listener) => _chat.addListener(listener);

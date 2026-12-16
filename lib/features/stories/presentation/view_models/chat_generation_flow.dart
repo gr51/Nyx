@@ -52,9 +52,12 @@ final class _ChatGenerationFlow {
       attempt,
     ); // Synchronous: no double taps before load/save awaits.
     model._dismissedRetryTurnBySession.remove(session.id);
-    if (!attempt.isImpersonation && session.failure != null) {
-      session.failure = null;
-      model._changed(session);
+    if (!attempt.isImpersonation) {
+      model._clearDeferredPresentation(session.id);
+      if (session.failure != null) {
+        session.failure = null;
+        model._changed(session);
+      }
     }
     if (attempt.mayClearDraft &&
         session.draftRevision == attempt.draftRevision) {
@@ -658,6 +661,9 @@ final class _ChatGenerationFlow {
     attempt.session.pendingGroupSpeaker = null;
     model._clearAttempt(attempt);
     attempt.operation?.cancel();
+    if (!attempt.isImpersonation) {
+      model._clearDeferredPresentation(attempt.session.id);
+    }
     model._changed(attempt.session, immediate: true);
     model._notify();
   }

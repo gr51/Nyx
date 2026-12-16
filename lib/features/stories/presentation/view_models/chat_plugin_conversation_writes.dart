@@ -229,6 +229,7 @@ extension ChatPluginConversationWrites on ChatViewModel {
         session.updatedAt = snapshot.updatedAt;
         session.savedRevision = snapshot.revision;
         session.saveFailed = false;
+        _recordDeferredPluginPresentation(session.id, before, plan);
         if (identical(currentSession, session)) _previewEpoch++;
       }
       if (saved) onCommitted(sessionRevision: snapshot.revision);

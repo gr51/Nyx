@@ -58,6 +58,10 @@ final class _ChatConversationSandboxState
   final _frameReady = <String, bool>{};
   final _sandboxKeys = <String, GlobalKey>{};
   final _sandboxFailedByFrame = <String, bool>{};
+  String? _projectedSessionId;
+  String? _selectedMessageKey;
+  String? _defaultMessageKey;
+  bool _hasComputedDefault = false;
   String? _frameStateMessageKey;
   bool _projectionRefreshScheduled = false;
   Future<SandboxAssets?>? _resources;
@@ -169,22 +173,119 @@ final class _ChatConversationSandboxState
     });
   }
 
-  bool _updateProjection() {
+  bool _canLoadMessage(String messageKey) {
+    if (!mounted || !widget.isCurrent()) return false;
+    return widget.inlineMessageFilter?.call(messageKey) ?? true;
+  }
+
+  void _requestLoadMessage(String messageKey) {
+    if (!_canLoadMessage(messageKey)) return;
+    if (_document?.messageKey == messageKey &&
+        (_document?.projection.frames.isNotEmpty ?? false)) {
+      return;
+    }
+    final requestingLatest =
+        _hasComputedDefault &&
+        _defaultMessageKey != null &&
+        messageKey == _defaultMessageKey;
+    _selectedMessageKey = requestingLatest ? null : messageKey;
+    var oversized = false;
+    final changed = _updateProjection(
+      ignoreHold: true,
+      onTargetOversized: () => oversized = true,
+    );
+    if (oversized && mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('该楼层状态栏文档超出限制')));
+    }
+    if (changed && mounted) setState(() {});
+  }
+
+  void _restoreLatestMessage() {
+    if (!mounted || !widget.isCurrent() || _selectedMessageKey == null) return;
+    _selectedMessageKey = null;
+    if (_updateProjection(ignoreHold: true) && mounted) setState(() {});
+  }
+
+  bool _updateProjection({
+    bool ignoreHold = false,
+    void Function()? onTargetOversized,
+  }) {
     final session = widget.request.chat.currentSession;
     if (!widget.isCurrent() || session == null) return false;
-    ChatSandboxDocumentProjection? next;
+    if (_projectedSessionId != session.id) {
+      _projectedSessionId = session.id;
+      _selectedMessageKey = null;
+      _defaultMessageKey = null;
+      _hasComputedDefault = false;
+    }
+    final streamOverride = widget.request.chat.deferredPresentationStream(
+      session.id,
+    );
+    final effectiveStream = streamOverride ?? session.messageStream;
+    final holdProjection =
+        !ignoreHold &&
+        _selectedMessageKey == null &&
+        widget.request.chat.isSandboxProjectionHeld(session.id) &&
+        _document?.messageKey != null &&
+        _document?.messageId != null &&
+        effectiveStream.indexOfId(_document!.messageId!) >= 0;
+    if (holdProjection) return false;
+
+    final includeBackgroundDock =
+        _authorized && widget.document.backgroundScripts.isNotEmpty;
+    ChatSandboxDocumentProjection? defaultProjection;
+    var defaultInvalid = false;
     try {
-      next = projectChatSandboxDocuments(
+      defaultProjection = projectChatSandboxDocuments(
         session,
         display: widget.request.display,
-        includeBackgroundDock:
-            _authorized && widget.document.backgroundScripts.isNotEmpty,
+        includeBackgroundDock: includeBackgroundDock,
+        streamOverride: streamOverride,
       );
     } on SandboxException {
       // 超限的文档保留聊天正文，并撤销上一投影的帧请求。
+      defaultInvalid = true;
+    }
+    final previousDefaultKey = _defaultMessageKey;
+    final nextDefaultKey = defaultProjection?.messageKey;
+    final defaultAdvanced =
+        _hasComputedDefault && previousDefaultKey != nextDefaultKey;
+    _defaultMessageKey = nextDefaultKey;
+    _hasComputedDefault = true;
+    if (defaultAdvanced && _selectedMessageKey != null) {
+      // 有新回复推进了默认最新楼层时，自动回到最新楼层。
+      _selectedMessageKey = null;
+    }
+
+    ChatSandboxDocumentProjection? next = defaultProjection;
+    var invalid = defaultInvalid;
+    if (_selectedMessageKey != null) {
+      if (_selectedMessageKey == nextDefaultKey) {
+        _selectedMessageKey = null;
+      } else {
+        try {
+          final targeted = projectChatSandboxDocuments(
+            session,
+            display: widget.request.display,
+            includeBackgroundDock: includeBackgroundDock,
+            streamOverride: streamOverride,
+            targetMessageKey: _selectedMessageKey,
+          );
+          if (targeted.messageKey == _selectedMessageKey) {
+            next = targeted;
+            invalid = false;
+          } else {
+            _selectedMessageKey = null;
+          }
+        } on SandboxException {
+          _selectedMessageKey = null;
+          onTargetOversized?.call();
+        }
+      }
     }
     final nextMessageKey = next?.messageKey;
-    final invalid = next == null;
     final changed =
         _invalidDocument != invalid ||
         _document?.messageKey != next?.messageKey ||
@@ -654,6 +755,11 @@ final class _ChatConversationSandboxState
             ));
           }
         }
+        final isHistoricalMessage =
+            _selectedMessageKey != null &&
+            messageKey == _selectedMessageKey &&
+            _selectedMessageKey != _defaultMessageKey;
+        final canLoadOnDemand = widget.isCurrent() && session != null;
         final binding = (
           sessionId: session?.id,
           messageKey: inline && (inlineAction != null || canMountInline)
@@ -667,8 +773,12 @@ final class _ChatConversationSandboxState
                         ? null
                         : _SandboxSlot(
                             key: ValueKey(messageKey),
-                            onMount: (owner, active) =>
-                                _slotChanged('single', messageKey, owner, active),
+                            onMount: (owner, active) => _slotChanged(
+                              'single',
+                              messageKey,
+                              owner,
+                              active,
+                            ),
                             child: mountedInline
                                 ? sandbox ?? const SizedBox.shrink()
                                 : const SizedBox(height: 1),
@@ -677,6 +787,10 @@ final class _ChatConversationSandboxState
           segment: segments.isEmpty ? null : segment,
           segments: List<ChatInlineCardSlot>.unmodifiable(slots),
           loading: needsInlineGate,
+          isHistoricalMessage: isHistoricalMessage,
+          canLoadMessage: canLoadOnDemand ? _canLoadMessage : null,
+          onLoadMessage: canLoadOnDemand ? _requestLoadMessage : null,
+          onReturnToLatest: isHistoricalMessage ? _restoreLatestMessage : null,
         );
         return Stack(
           fit: StackFit.passthrough,

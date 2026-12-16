@@ -200,7 +200,12 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         session.character.runtimeProtocolId != request.protocol) {
       return false;
     }
-    final text = latestConversationSurfaceText(session);
+    final text = latestConversationSurfaceText(
+      session,
+      streamOverride: widget.request.chat.deferredPresentationStream(
+        session.id,
+      ),
+    );
     if (text == null) return false;
     if (_surfaceTriggerText != text) {
       _surfaceTriggerCachedValue = chatMessageHasConversationSurfaceTriggers(
@@ -407,6 +412,10 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
                 card: slot.card,
               ),
           ],
+          isHistoricalMessage: binding.isHistoricalMessage,
+          canLoadMessage: binding.canLoadMessage,
+          onLoadMessage: binding.onLoadMessage,
+          onReturnToLatest: binding.onReturnToLatest,
           child: widget.request.fallback,
         );
     final content = _content;
@@ -446,6 +455,10 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         segment: null,
         segments: const [],
         loading: loading,
+        isHistoricalMessage: false,
+        canLoadMessage: null,
+        onLoadMessage: null,
+        onReturnToLatest: null,
       ));
     }
     bool isCurrent() => _current(generation, host, request, runtime, token);

@@ -846,6 +846,7 @@ final class ChatViewModel extends ChangeNotifier
       await _deleteSessionMemory(id);
     } finally {
       if (identical(currentSession, session)) _settingsEpoch++;
+      _clearDeferredPresentation(id);
       _catalog.remove(session);
       _persistence.finishDeletion(id);
       _notify();
@@ -2250,6 +2251,35 @@ final class ChatViewModel extends ChangeNotifier
       _branches.canForkMessage(target);
 
   final _reconcilingSessionRegexIds = <String>{};
+  final _deferredPresentationStreams = <String, ChatMessageStream>{};
+  final _sandboxProjectionHeldSessions = <String>{};
+
+  ChatMessageStream? deferredPresentationStream(String? sessionId) =>
+      sessionId == null ? null : _deferredPresentationStreams[sessionId];
+
+  bool isSandboxProjectionHeld(String? sessionId) =>
+      sessionId != null && _sandboxProjectionHeldSessions.contains(sessionId);
+
+  void _recordDeferredPluginPresentation(
+    String sessionId,
+    ChatMessageStream before,
+    PluginConversationPlan plan,
+  ) {
+    if (plan.suppressesUiRefresh) {
+      _deferredPresentationStreams.putIfAbsent(sessionId, () => before);
+      _sandboxProjectionHeldSessions.add(sessionId);
+      return;
+    }
+    if (plan.isMessageChange) {
+      _clearDeferredPresentation(sessionId);
+    }
+  }
+
+  void _clearDeferredPresentation(String? sessionId) {
+    if (sessionId == null) return;
+    _deferredPresentationStreams.remove(sessionId);
+    _sandboxProjectionHeldSessions.remove(sessionId);
+  }
 
 
   bool send(String text) {
@@ -2565,6 +2595,8 @@ final class ChatViewModel extends ChangeNotifier
       source.dispose();
     }
     _tableExtractionSources.clear();
+    _deferredPresentationStreams.clear();
+    _sandboxProjectionHeldSessions.clear();
     for (final cancel in _nativeRawOperations.toList()) {
       cancel();
     }

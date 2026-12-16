@@ -234,6 +234,7 @@ final class _ChatSessionSettingsController {
     if (session.opening == previous && session.openingIndex == previousIndex) {
       return true;
     }
+    model._clearDeferredPresentation(session.id);
     model._changed(session, immediate: true);
     model._notify();
     return true;

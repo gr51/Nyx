@@ -175,6 +175,7 @@ extension ChatCardScriptCommits on ChatViewModel {
       restoredTurnId: session.restoredTurnId,
       expectedRevision: expectedRevision,
       isCurrent: isCurrent,
+      clearDeferredPresentation: updates.isNotEmpty,
     );
   }
 
@@ -309,6 +310,7 @@ extension ChatCardScriptCommits on ChatViewModel {
       // Check the old frame through write admission. A successful structural
       // commit may itself move or delete that frame's source record.
       isCurrent: () => isCurrent() && matchesSource(session.messageStream),
+      clearDeferredPresentation: true,
     );
   }
 
@@ -385,6 +387,7 @@ extension ChatCardScriptCommits on ChatViewModel {
     ChatSamplingOverrides? samplingOverrides,
     bool allowAuxiliaryGeneration = false,
     bool allowActiveGeneration = false,
+    bool clearDeferredPresentation = false,
     void Function(int committedSessionRevision)? onCommitted,
   }) async {
     final candidate = ChatSession.fromSnapshot(session.snapshot());
@@ -446,6 +449,7 @@ extension ChatCardScriptCommits on ChatViewModel {
         session.updatedAt = snapshot.updatedAt;
         session.savedRevision = snapshot.revision;
         session.saveFailed = false;
+        if (clearDeferredPresentation) _clearDeferredPresentation(session.id);
         if (identical(currentSession, session)) _previewEpoch++;
       }
       // 已完成持久化时先传递真实修订，再让上层复核租约；取消只能拒绝确认，

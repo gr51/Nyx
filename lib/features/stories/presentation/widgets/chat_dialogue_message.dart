@@ -558,6 +558,13 @@ class ChatDialogueMessage extends StatelessWidget {
                         if (slots.isEmpty) return markdown(context, text);
                         final ordered = [...slots]
                           ..sort((left, right) => left.start - right.start);
+                        final showHistoricalBanner =
+                            compatibilityMessageKey != null &&
+                            scope?.isHistoricalMessageFor(
+                                  compatibilityMessageKey!,
+                                ) ==
+                                true;
+                        var addedBanner = false;
                         final children = <Widget>[];
                         var cursor = 0;
                         for (final slot in ordered) {
@@ -586,6 +593,14 @@ class ChatDialogueMessage extends StatelessWidget {
                                 ),
                               );
                             }
+                          }
+                          if (showHistoricalBanner && !addedBanner) {
+                            addedBanner = true;
+                            children.add(
+                              ChatHistoricalStatusBarBanner(
+                                onReturnToLatest: scope!.onReturnToLatest!,
+                              ),
+                            );
                           }
                           children.add(slot.card);
                           cursor = end;
