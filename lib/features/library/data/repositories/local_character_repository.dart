@@ -9,8 +9,8 @@ import 'dart:typed_data';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:nyx/features/trash/domain/models/trash_item.dart';
-import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
+import 'package:nyx/domain/models/trash_item.dart';
+import 'package:nyx/domain/repositories/trash_repository.dart';
 
 import '../../../memory/data/repositories/local_memory_repository.dart';
 import '../../../memory/data/repositories/sqlite_memory_vector_repository.dart';

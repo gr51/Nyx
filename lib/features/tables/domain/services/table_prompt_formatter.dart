@@ -1,8 +1,8 @@
 // 将启用的会话表格按配置装入系统提示或指定深度，并限制 UTF-8 字节数。
 import 'dart:convert';
 
+import 'package:nyx/domain/models/depth_note.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
-import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart';
 
 import '../models/table_row.dart';
 import '../models/table_schema.dart';

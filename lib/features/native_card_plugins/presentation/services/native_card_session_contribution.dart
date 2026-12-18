@@ -7,7 +7,7 @@ import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dar
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/presentation/services/chat_session_contribution.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_session_settings_token.dart';
 

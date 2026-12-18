@@ -4,7 +4,7 @@ part of 'nyx_declarative_extensions.dart';
 const _syntaxInputLimit = 512 * 1024;
 const _syntaxPayloadLimit = 256 * 1024;
 const _syntaxPatchLimit = 1024;
-const _syntaxRuleInputLimit = RuleImportDetector.maxInputLength;
+const _syntaxRuleInputLimit = ruleImportMaxInputLength;
 const _syntaxRuleDepthLimit = 64;
 const _syntaxRuleNodeLimit = _syntaxRuleInputLimit;
 const _unsafeSyntaxKeys = {'__proto__', 'prototype', 'constructor'};

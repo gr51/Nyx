@@ -53,8 +53,17 @@ final class LocalPluginSharedDocumentRepository {
       expectedRevision: expectedRevision, values: values);
     checkCurrent();
     if (next.replay) return {..._snapshot(row), 'replay': true};
-    if (index < 0 && rows.where((row) => row['pluginId'] == pluginId &&
-        row['namespace'] == namespace).length >= 64) throw StateError('limit');
+    if (index < 0 &&
+        rows
+                .where(
+                  (row) =>
+                      row['pluginId'] == pluginId &&
+                      row['namespace'] == namespace,
+                )
+                .length >=
+            64) {
+      throw StateError('limit');
+    }
     final saved = <String, Object?>{...row,
       'values': jsonDecode(jsonEncode(values)), 'metadata': next.metadata};
     if (index < 0) { rows.add(saved); } else { rows[index] = saved; }
@@ -84,14 +93,28 @@ final class LocalPluginSharedDocumentRepository {
     if (bytes == null) return [];
     if (bytes.length > maxBytes) throw StateError('limit');
     final root = decodeStrictJson(bytes, maxBytes: maxBytes, maxDepth: 40);
-    if (root is! Map<String, Object?> || root.length != 2 || root['version'] != 1 ||
-        root['documents'] is! List) throw const FormatException('Invalid shared documents');
+    if (root is! Map<String, Object?> ||
+        root.length != 2 ||
+        root['version'] != 1 ||
+        root['documents'] is! List) {
+      throw const FormatException('Invalid shared documents');
+    }
     final rows = <Map<String, Object?>>[], seen = <String>{};
     final counts = <String, int>{};
     for (final raw in root['documents']! as List) {
-      if (raw is! Map<String, Object?> || raw.keys.any((key) =>
-          !const {'pluginId', 'namespace', 'id', 'values', 'metadata'}.contains(key)) ||
-          raw['values'] is! Map<String, Object?>) throw const FormatException('Invalid shared document');
+      if (raw is! Map<String, Object?> ||
+          raw.keys.any(
+            (key) => !const {
+              'pluginId',
+              'namespace',
+              'id',
+              'values',
+              'metadata',
+            }.contains(key),
+          ) ||
+          raw['values'] is! Map<String, Object?>) {
+        throw const FormatException('Invalid shared document');
+      }
       for (final key in ['pluginId', 'namespace', 'id']) { _identity(raw[key]); }
       final group = jsonEncode([raw['pluginId'], raw['namespace']]);
       final count = (counts[group] ?? 0) + 1;
@@ -106,7 +129,11 @@ final class LocalPluginSharedDocumentRepository {
   }
 
   static void _identity(Object? value) {
-    if (value is! String || value.isEmpty || value.length > 128 ||
-        value.contains(RegExp(r'[\x00-\x1f\x7f]'))) throw StateError('invalid');
+    if (value is! String ||
+        value.isEmpty ||
+        value.length > 128 ||
+        value.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
+      throw StateError('invalid');
+    }
   }
 }

@@ -1,10 +1,6 @@
 // 在后台增量索引会话消息、摘要并执行记忆向量检索；embedding 不可用时静默跳过。
 import 'dart:async';
 
-import 'package:nyx/features/stories/domain/models/chat_message.dart';
-import 'package:nyx/features/stories/domain/models/chat_session.dart';
-import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
-
 import '../models/memory_vector_chunk.dart';
 import '../models/memory_vector_settings.dart';
 import '../repositories/memory_embedder.dart';
@@ -41,20 +37,22 @@ final class MemoryVectorIndexer {
 
   /// 在当前发送完成后 unawaited 调用；同一会话内串行，避免索引交错。
   void scheduleIndex(
-    ChatSession session, {
+    String sessionId,
+    List<MemorySource> messageSources, {
     List<String> summaries = const [],
     List<MemorySummarySource> summarySources = const [],
   }) {
-    if (_closed || _deleting.contains(session.id)) return;
-    final previous = _sessions[session.id] ?? Future<void>.value();
-    final snapshot = ChatSession.fromSnapshot(session.snapshot());
+    if (_closed || _deleting.contains(sessionId)) return;
+    final previous = _sessions[sessionId] ?? Future<void>.value();
+    final messageSnapshot = List<MemorySource>.of(messageSources);
     final summarySnapshot = List<String>.of(summaries);
     final summarySourceSnapshot = List<MemorySummarySource>.of(summarySources);
     final run = previous.then<void>((_) async {
-      if (_closed || _deleting.contains(session.id)) return;
+      if (_closed || _deleting.contains(sessionId)) return;
       try {
         await index(
-          snapshot,
+          sessionId,
+          messageSnapshot,
           summaries: summarySnapshot,
           summarySources: summarySourceSnapshot,
         );
@@ -64,34 +62,35 @@ final class MemoryVectorIndexer {
     });
     late final Future<void> tracked;
     tracked = run.whenComplete(() {
-      if (identical(_sessions[session.id], tracked)) {
-        _sessions.remove(session.id);
+      if (identical(_sessions[sessionId], tracked)) {
+        _sessions.remove(sessionId);
       }
     });
-    _sessions[session.id] = tracked;
+    _sessions[sessionId] = tracked;
   }
 
   Future<void> index(
-    ChatSession session, {
+    String sessionId,
+    List<MemorySource> messageSources, {
     List<String> summaries = const [],
     List<MemorySummarySource> summarySources = const [],
   }) async {
-    if (_closed || _deleting.contains(session.id)) return;
+    if (_closed || _deleting.contains(sessionId)) return;
     final encoder = await resolveEmbedder();
     if (_closed || encoder == null) return;
     final sources = _sources(
-      session,
+      messageSources,
       summaries,
       summarySources: summarySources,
     );
     final chunks = chunker.chunk(sources);
-    final state = await vectors.loadState(session.id);
+    final state = await vectors.loadState(sessionId);
     final sameModel =
         state?.model == encoder.model && state?.needsRebuild == false;
     final current = sameModel && state != null
         ? state
-        : await vectors.reset(session.id, model: encoder.model);
-    final hashes = await vectors.loadHashes(session.id);
+        : await vectors.reset(sessionId, model: encoder.model);
+    final hashes = await vectors.loadHashes(sessionId);
     final changed = [
       for (final chunk in chunks)
         if (hashes[chunk.id] != chunk.hash) chunk,
@@ -102,7 +101,7 @@ final class MemoryVectorIndexer {
       ]);
       if (_closed) return;
       if (raw.length != changed.length) {
-        await vectors.markStale(session.id);
+        await vectors.markStale(sessionId);
         return;
       }
       final records = <MemoryVectorRecord>[];
@@ -111,7 +110,7 @@ final class MemoryVectorIndexer {
         if (vector == null ||
             (current.dims > 0 && vector.length != current.dims) ||
             (records.isNotEmpty && vector.length != records.first.dims)) {
-          await vectors.markStale(session.id);
+          await vectors.markStale(sessionId);
           return;
         }
         records.add(
@@ -122,11 +121,11 @@ final class MemoryVectorIndexer {
           ),
         );
       }
-      await vectors.upsert(session.id, records);
+      await vectors.upsert(sessionId, records);
     }
     final active = {for (final chunk in chunks) chunk.id};
     await vectors.finish(
-      session.id,
+      sessionId,
       removed: hashes.keys.where((id) => !active.contains(id)).toSet(),
       epoch: current.epoch,
     );
@@ -179,7 +178,7 @@ final class MemoryVectorIndexer {
     required String query,
     required MemoryVectorSettings settings,
     required List<String> contextTexts,
-    ChatSession? currentSession,
+    List<MemorySource>? currentMessageSources,
     List<String> summaries = const [],
     List<MemorySummarySource> summarySources = const [],
     bool deferLimitToInjection = false,
@@ -187,8 +186,7 @@ final class MemoryVectorIndexer {
     if (_closed ||
         _deleting.contains(sessionId) ||
         !settings.isValid ||
-        !settings.enabled ||
-        (currentSession != null && currentSession.id != sessionId)) {
+        !settings.enabled) {
       return const [];
     }
     final encoder = await resolveEmbedder();
@@ -216,12 +214,12 @@ final class MemoryVectorIndexer {
       dims: state.dims,
     );
     // 删除、隐藏、编辑或切换候选后，旧派生记录不能在异步重建前泄漏回请求。
-    final active = currentSession == null
+    final active = currentMessageSources == null
         ? null
         : {
             for (final chunk in chunker.chunk(
               _sources(
-                currentSession,
+                currentMessageSources,
                 summaries,
                 summarySources: summarySources,
               ),
@@ -260,22 +258,11 @@ final class MemoryVectorIndexer {
   }
 
   static List<MemorySource> _sources(
-    ChatSession session,
+    List<MemorySource> messageSources,
     List<String> summaries, {
     List<MemorySummarySource> summarySources = const [],
   }) => [
-    for (final (index, message) in session.messageStream.messages.indexed)
-      if (!message.hidden && message.mes.trim().isNotEmpty)
-        MemorySource(
-          id: message.id,
-          kind: MemorySourceKind.message,
-          text: ReplyVariableProjection.stripDirectives(
-            message.mes,
-            sessionId: session.id,
-          ),
-          order: index,
-          speaker: message.role == ChatMessageRole.user ? '用户' : '角色',
-        ),
+    ...messageSources,
     for (final entry in summarySources)
       if (entry.id.isNotEmpty && entry.text.trim().isNotEmpty)
         MemorySource(

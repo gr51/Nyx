@@ -4,11 +4,10 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:nyx/core/tokenization/local_bpe_tokenizer.dart';
-import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
-
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/services/model_tokenizer_encodings.dart';
+import '../../domain/services/model_worldbook_tokenizer_provider.dart';
 import '../../domain/services/model_worldbook_tokenizers.dart';
 
 /// 构造即开始后台加载；词表就绪前明确返回空注册表，供调用方退回估算。

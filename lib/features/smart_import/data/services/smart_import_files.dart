@@ -5,6 +5,8 @@ import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/data/services/character_portrait_validator.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/smart_import/data/services/import_coordinator.dart';
+import 'package:nyx/features/smart_import/data/services/plugin_import_payload_decoder.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 
 import '../../domain/models/smart_import_detection.dart';
@@ -15,67 +17,76 @@ import 'smart_import_resource_preparer.dart';
 final class SmartImportFiles {
   const SmartImportFiles({this.importers});
 
-  /// 默认使用全局导入器目录；内置解析器无法识别时按优先级询问。
+  /// 默认使用全局导入器目录；Nyx 原生显式标识优先走原生，其余先按优先级询问插件。
   final NyxImporterRegistry? importers;
 
   Future<SmartImportPreview> inspect(LocalFile file) async {
-    SmartImportPreview preview;
-    try {
-      preview = await compute(_parse, file);
-    } on SmartImportException catch (error) {
-      if (error.issue == SmartImportIssue.unreadable ||
-          error.issue == SmartImportIssue.tooLarge) {
-        rethrow;
-      }
-      Object? importerFailure;
-      final resolved = await (importers ?? NyxImporterRegistry.instance)
-          .resolveWithLease(
-            file.name,
-            file.bytes,
-            accepts: (result) =>
-                result.character != null ||
-                result.resources.isNotEmpty ||
-                result.chat != null,
-            onError: (failure) => importerFailure ??= failure,
+    Future<SmartImportPreview> finishPreview(SmartImportPreview preview) async {
+      final draft = preview.characterDraft;
+      if (draft == null) return preview;
+      final prepared = await prepareCharacterImportPortrait(draft);
+      return identical(prepared, draft)
+          ? preview
+          : preview.withCharacterDraft(prepared);
+    }
+
+    return ImportCoordinator(importers: importers).dispatch(
+      fileName: file.name,
+      bytes: file.bytes,
+      parseNative: () async => finishPreview(await compute(_parseNative, file)),
+      accepts: (result) =>
+          result.character != null ||
+          result.catalog != null ||
+          result.chat != null,
+      onPluginHandled: (resolved) async {
+        final result = resolved.result;
+        final resources = decodePluginCatalogPayload(result.catalog);
+        final character = await decodePluginCharacterPayload(result.character);
+        if (result.chat != null && character == null && resources.isEmpty) {
+          return SmartImportPreview(
+            kind: SmartImportKind.chatHistory,
+            fileName: file.name,
+            importerIsCurrent: resolved.isCurrent,
           );
-      if (resolved == null) {
-        if (importerFailure case final CharacterImportException failure) {
-          throw failure;
         }
-        if (importerFailure case final PlatformException failure) {
-          if (failure.code == 'response_too_large' ||
-              failure.code == 'pending_limit') {
-            throw const SmartImportException(SmartImportIssue.tooLarge);
-          }
-          if (failure.code == 'callback_timeout') {
-            throw const SmartImportException(SmartImportIssue.unreadable);
-          }
+        if (character == null && resources.isEmpty) {
+          throw const SmartImportException(SmartImportIssue.unsupported);
         }
-        rethrow;
-      }
-      final result = resolved.result;
-      if (result.chat != null &&
-          result.character == null &&
-          result.resources.isEmpty) {
-        return SmartImportPreview(
-          kind: SmartImportKind.chatHistory,
-          fileName: file.name,
+        final preview = pluginImportPreview(
+          file.name,
+          resources,
+          character: character?.withImportLease(resolved.isCurrent),
           importerIsCurrent: resolved.isCurrent,
         );
-      }
-      preview = pluginImportPreview(
-        file.name,
-        result.resources,
-        character: result.character,
-        importerIsCurrent: resolved.isCurrent,
-      );
-    }
-    final draft = preview.characterDraft;
-    if (draft == null) return preview;
-    final prepared = await prepareCharacterImportPortrait(draft);
-    return identical(prepared, draft)
-        ? preview
-        : preview.withCharacterDraft(prepared);
+        return finishPreview(preview);
+      },
+      onPluginRejected: (_) => throw const SmartImportException(
+        SmartImportIssue.unreadable,
+      ),
+      onUnhandledFallback: (importerFailure) async {
+        try {
+          return await finishPreview(await compute(_parse, file));
+        } on SmartImportException catch (error) {
+          if (error.issue == SmartImportIssue.unreadable ||
+              error.issue == SmartImportIssue.tooLarge) {
+            rethrow;
+          }
+          if (importerFailure case final CharacterImportException failure) {
+            throw failure;
+          }
+          if (importerFailure case final PlatformException failure) {
+            if (failure.code == 'response_too_large' ||
+                failure.code == 'pending_limit') {
+              throw const SmartImportException(SmartImportIssue.tooLarge);
+            }
+            if (failure.code == 'callback_timeout') {
+              throw const SmartImportException(SmartImportIssue.unreadable);
+            }
+          }
+          rethrow;
+        }
+      },
+    );
   }
 
   Future<SmartImportPreview> prepareResources(
@@ -89,6 +100,9 @@ final class SmartImportFiles {
     return preview.withResources(drafts, current.revision);
   }
 }
+
+SmartImportPreview _parseNative(LocalFile file) =>
+    parseSmartImport(file.bytes, fileName: file.name, nativeOnly: true);
 
 SmartImportPreview _parse(LocalFile file) =>
     parseSmartImport(file.bytes, fileName: file.name, nativeOnly: false);

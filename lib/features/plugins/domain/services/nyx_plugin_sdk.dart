@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
-import 'package:nyx/features/stories/domain/models/variable_values.dart';
-import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/domain/models/variable_values.dart';
+import 'package:nyx/domain/models/tables/table_row.dart';
 
 import '../extensions/nyx_plugin_extensions.dart';
 import '../models/plugin_abi_v2.dart';

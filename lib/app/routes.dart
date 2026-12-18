@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/app_locale_controller.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
-import 'package:nyx/features/library/data/services/character_import_files.dart';
+import 'package:nyx/features/smart_import/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';

@@ -18,7 +18,7 @@ import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/services/chat_session_read_source.dart';
 
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 
 import '../services/chat_plugin_script_lease.dart';
 import '../services/chat_script_release.dart';
@@ -269,10 +269,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
         grant.id,
         grant.digest,
       );
-      if (phaseWatch != null)
+      if (phaseWatch != null) {
         nyxPerfTrace('plugin.$prepareId.readInstalledVersion', {
           'ms': phaseWatch.elapsedMilliseconds,
         });
+      }
       phaseWatch?.reset();
       if (!current()) return debug('stale_before_install');
       if (installation.manifest.id != grant.id ||
@@ -290,10 +291,11 @@ final class ChatPluginExecutionController extends ChangeNotifier {
       slot.name = manifest.name;
       slot.dependencies = installationDependencyIds(manifest.contributions);
       final files = await packages.readRuntimeFiles(grant.id, grant.digest);
-      if (phaseWatch != null)
+      if (phaseWatch != null) {
         nyxPerfTrace('plugin.$prepareId.readRuntimeFiles', {
           'ms': phaseWatch.elapsedMilliseconds,
         });
+      }
       phaseWatch?.reset();
       if (!current()) return debug('stale_after_files');
       final scope = PluginStateScope(
@@ -313,26 +315,29 @@ final class ChatPluginExecutionController extends ChangeNotifier {
           sessionId: token.sessionId,
           isCurrent: current,
         );
-        if (phaseWatch != null)
+        if (phaseWatch != null) {
           nyxPerfTrace('plugin.$prepareId.migrateBundledState', {
             'ms': phaseWatch.elapsedMilliseconds,
           });
+        }
         if (!current()) return;
       }
       phaseWatch?.reset();
       final state = grant.capabilities.contains('storage.local')
           ? await states.read(scope)
           : const <String, String>{};
-      if (phaseWatch != null)
+      if (phaseWatch != null) {
         nyxPerfTrace('plugin.$prepareId.readState', {
           'ms': phaseWatch.elapsedMilliseconds,
         });
+      }
       phaseWatch?.reset();
       if (!current()) return;
       final sdk = manifest.abiVersion == PluginApi.abiVersionV2;
       slot.script = sdk;
-      if (sdk && (host == null || !host.isCurrent))
+      if (sdk && (host == null || !host.isCurrent)) {
         return debug('host_missing');
+      }
       late final LocalPluginRuntime created;
       final script = sdk
           ? ChatPluginScriptLease(

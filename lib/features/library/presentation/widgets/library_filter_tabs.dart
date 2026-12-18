@@ -26,6 +26,7 @@ class LibraryFilterTabs extends StatelessWidget {
       LibraryFilter.all => s.text('类型', 'Type'),
       LibraryFilter.v3 => s.text('V3 角色卡', 'V3 Cards'),
       LibraryFilter.v2 => s.text('V2 角色卡', 'V2 Cards'),
+      LibraryFilter.v1 => s.text('V1 角色卡', 'V1 Cards'),
       LibraryFilter.lorebook => s.text('含世界书', 'With Lorebook'),
     };
     final options = <NyxSelectOption<LibraryFilter>>[
@@ -43,6 +44,11 @@ class LibraryFilterTabs extends StatelessWidget {
         value: LibraryFilter.v2,
         label: s.text('V2 角色卡', 'V2 Cards'),
         subtitle: s.text('仅显示 V2 规范角色卡', 'Only show V2 spec character cards'),
+      ),
+      NyxSelectOption(
+        value: LibraryFilter.v1,
+        label: s.text('V1 角色卡', 'V1 Cards'),
+        subtitle: s.text('仅显示 V1 规范角色卡', 'Only show V1 spec character cards'),
       ),
       NyxSelectOption(
         value: LibraryFilter.lorebook,

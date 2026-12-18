@@ -1,6 +1,8 @@
 // 组装对话历史、示例、角色指令和会话备注，将世界书作者注释条目固定在备注两侧。
 import 'dart:math' as math;
 
+import 'package:nyx/domain/models/depth_note.dart';
+export 'package:nyx/domain/models/depth_note.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
@@ -18,15 +20,7 @@ import '../models/chat_story_script.dart';
 import '../models/chat_turn.dart';
 import 'reply_variable_projection.dart';
 
-/// Where notes without an order of their own are sorted at a depth.
-const defaultNoteOrder = 100;
-
 final _exampleSeparator = RegExp('<START>', caseSensitive: false);
-
-/// A prompt that goes between the messages of the conversation. [depth]
-/// counts messages from the end, the current prompt included: 0 follows the
-/// prompt, 1 precedes it. [text] is final and not empty.
-typedef DepthNote = ({int depth, int order, PromptRole role, String text});
 
 /// 规范流按存储顺序保留独立 system/旁白行；旧调用方可继续提供 turns。
 /// 目标回合之前只纳入完整回复，隐藏/删除不发送，助手正文交给启用的插件剥离指令块。

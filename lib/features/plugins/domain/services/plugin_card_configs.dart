@@ -40,6 +40,15 @@ final class NativeCardPluginConfigs {
   Object? configFor(String sessionId, String pluginId) =>
       _bySession[sessionId]?[pluginId];
 
+  void clear() {
+    if (_bySession.isEmpty) return;
+    final sessions = _bySession.keys.toList(growable: false);
+    _bySession.clear();
+    for (final sessionId in sessions) {
+      _changes.add(sessionId);
+    }
+  }
+
   /// 只接受字符串键的映射，其余键忽略。
   static Map<String, Object?>? _readMap(Object? value) => value is Map
       ? {

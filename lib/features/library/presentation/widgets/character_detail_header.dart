@@ -54,9 +54,11 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
       (
         card.format == CharacterCardFormat.v3
             ? 'V3'
-            : card.format == CharacterCardFormat.nyxCard
-            ? 'NYX'
-            : 'V2',
+            : card.format == CharacterCardFormat.v2
+            ? 'V2'
+            : card.format == CharacterCardFormat.v1
+            ? 'V1'
+            : 'NYX',
         s.text('规范', 'SPEC'),
       ),
       (

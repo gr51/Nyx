@@ -1,40 +1,10 @@
 // 定义规则引擎的变量类型、字段约束、默认值及派生表达式求值。
+import 'package:nyx/domain/services/rule_import_interpreter.dart';
+export 'package:nyx/domain/services/rule_import_interpreter.dart'
+    show freezeRuleValue, freezeRuleValues, parseRuleNumber;
 
 /// 支持的规则变量值类型。
 enum VariableValueType { number, boolean, string, list, object }
-
-/// 分离并冻结规则使用的 JSON 值，防止调用方修改已返回的快照。
-Object? freezeRuleValue(Object? value, [int depth = 0]) {
-  if (depth > 64) throw const FormatException('规则值嵌套过深');
-  return switch (value) {
-    null || String() || bool() => value,
-    num value when value.isFinite => value,
-    List items => List<Object?>.unmodifiable(
-      items.map((item) => freezeRuleValue(item, depth + 1)),
-    ),
-    Map items => Map<String, Object?>.unmodifiable(
-      items.map((key, item) {
-        if (key is! String) {
-          throw const FormatException('规则对象的键必须是字符串');
-        }
-        return MapEntry(key, freezeRuleValue(item, depth + 1));
-      }),
-    ),
-    _ => throw const FormatException('规则值必须是有限的 JSON 值'),
-  };
-}
-
-Map<String, Object?> freezeRuleValues(Map<String, Object?> values) =>
-    freezeRuleValue(values) as Map<String, Object?>;
-
-num? parseRuleNumber(Object? value) {
-  final number = switch (value) {
-    num n => n,
-    String s => num.tryParse(s.trim()),
-    _ => null,
-  };
-  return number != null && number.isFinite ? number : null;
-}
 
 const _unchanged = Object();
 

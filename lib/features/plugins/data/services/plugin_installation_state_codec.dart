@@ -14,18 +14,6 @@ abstract final class PluginInstallationStateCodec {
   static const legacyOverridesFilename = 'builtin-plugin-overrides.json';
   static const legacyInstalledFilename = 'builtin-plugin-installed.json';
 
-  // 固定为旧原生目录已提供过的 ID；后续新增随包插件不进入历史卸载集合。
-  static const legacyBundledIds = <String>{
-    'nyx-tavern-format',
-    'nyx-tavern-helper',
-    'nyx-tavern-mvu',
-    'nyx_opening_selector',
-    'nyx_roster_selector',
-    'nyx_status_hud',
-    'nyx-phone',
-    'dynamic-story-events-native',
-  };
-
   static Set<String> decodeIds(Object? value) {
     if (value is! List ||
         value.any((id) => id is! String || !PluginManifestCodec.validId(id))) {

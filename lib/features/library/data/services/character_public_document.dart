@@ -106,6 +106,7 @@ Uint8List replaceCharacterPublicDocument(
 
 void _requirePublicCard(CharacterCard card) {
   if (card.format != CharacterCardFormat.nyxCard &&
+      card.format != CharacterCardFormat.v1 &&
       card.format != CharacterCardFormat.v2 &&
       card.format != CharacterCardFormat.v3) {
     throw const CharacterSaveException(CharacterSaveIssue.readOnly);

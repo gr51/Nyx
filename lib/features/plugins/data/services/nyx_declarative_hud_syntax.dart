@@ -102,7 +102,7 @@ final class _MacroHudSource implements NativeStatusHudSource {
         continue;
       }
       items.add(NyxCardStatusHudItem(key: path, label: label));
-      if (items.length >= NyxCardNativeBlueprint.maxStatusHudItems) break;
+      if (items.length >= maxStatusHudItems) break;
     }
     return items.isEmpty ? null : List.unmodifiable(items);
   }

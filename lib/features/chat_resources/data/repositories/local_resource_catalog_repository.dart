@@ -3,8 +3,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
-import 'package:nyx/features/trash/domain/models/trash_item.dart';
-import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
+import 'package:nyx/domain/models/trash_item.dart';
+import 'package:nyx/domain/repositories/trash_repository.dart';
 
 import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/regex_rule_options.dart';

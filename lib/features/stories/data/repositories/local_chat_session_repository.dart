@@ -2,8 +2,8 @@
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
-import 'package:nyx/features/trash/domain/models/trash_item.dart';
-import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
+import 'package:nyx/domain/models/trash_item.dart';
+import 'package:nyx/domain/repositories/trash_repository.dart';
 
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_snapshot.dart';

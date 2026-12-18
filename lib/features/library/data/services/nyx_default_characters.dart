@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
-import 'package:nyx/features/chat_resources/data/services/imported_character_resources.dart';
+import 'package:nyx/features/library/data/services/character_resource_adopter.dart';
+import 'package:nyx/features/library/data/services/imported_character_resources.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:path_provider/path_provider.dart';
 

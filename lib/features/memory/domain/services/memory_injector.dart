@@ -1,8 +1,7 @@
 // 将启用的长期记忆按固定优先、新近其次的顺序在 UTF-8 容量内截取为深度提示词备注。
 import 'dart:convert';
 
-import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart'
-    show DepthNote;
+import 'package:nyx/domain/models/depth_note.dart';
 
 import '../models/memory_entry.dart';
 import '../models/memory_settings.dart';

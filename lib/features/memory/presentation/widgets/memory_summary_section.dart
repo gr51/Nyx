@@ -1,9 +1,9 @@
 // 展示近期摘要的手动生成、取消、来源范围与可编辑预览，不自动提交结果。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/chat_generation_status.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
-import 'package:nyx/features/stories/presentation/widgets/chat_generation_status.dart';
 
 import '../../domain/models/memory_summary_draft.dart';
 import '../view_models/memory_settings_view_model.dart';

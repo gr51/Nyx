@@ -51,8 +51,7 @@ abstract final class ResourceBundleMapper {
       final nativeVersion = jsonInt(root, 'catalogVersion');
       if (jsonString(root, 'format') != format ||
           jsonInt(root, 'version') != version ||
-          nativeVersion < 6 ||
-          nativeVersion > ResourceCatalogMapper.version) {
+          nativeVersion != ResourceCatalogMapper.version) {
         throw const ResourceCatalogException(ResourceCatalogIssue.unsupported);
       }
       return ResourceCatalogMapper.decode(

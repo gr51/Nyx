@@ -11,7 +11,3 @@ CharacterImportDraft decodeNyxCharacterImport(
 }) => isCharacterArchive(bytes)
     ? decodeCharacterArchive(bytes, nativeOnly: nativeOnly)
     : decodeCharacterFile(bytes, nativeOnly: nativeOnly);
-
-/// 调试导入：允许直接按内建解码器解析酒馆 JSON/PNG 卡。
-CharacterImportDraft decodeDebugCharacterImport(Uint8List bytes) =>
-    decodeNyxCharacterImport(bytes, nativeOnly: false);

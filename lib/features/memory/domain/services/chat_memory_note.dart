@@ -1,6 +1,5 @@
 // 读取当前会话及可选角色的长期记忆与有效注入设置，无法使用时略过备注。
-import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart'
-    show DepthNote;
+import 'package:nyx/domain/models/depth_note.dart';
 
 import '../models/memory_entry.dart';
 import '../repositories/memory_repository.dart';

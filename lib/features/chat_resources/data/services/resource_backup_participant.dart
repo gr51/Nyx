@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
 import 'package:nyx/core/storage/backup_usage.dart';
 import 'package:nyx/core/storage/file_backup_participant.dart';
-import 'package:nyx/features/backup/domain/backup_failure.dart';
-import 'package:nyx/features/backup/domain/backup_section.dart';
+import 'package:nyx/core/storage/backup_failure.dart';
+import 'package:nyx/core/storage/backup_section.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';

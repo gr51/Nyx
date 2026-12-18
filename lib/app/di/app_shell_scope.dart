@@ -21,6 +21,10 @@ import 'package:flutter/foundation.dart' show Listenable;
 import 'app_memory_services.dart';
 
 import '../data/chat_persistence_owner.dart';
+import 'package:nyx/features/plugins/domain/extensions/native_status_hud_source.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 import '../theme/nyx_appearance_controller.dart';
 
 /// 启动与备份恢复走同一套装配；聊天页面仍持有各自的会话状态。
@@ -97,6 +101,10 @@ final class AppShellScope {
 
   Future<void> dispose() async {
     pluginImports.dispose();
+    NyxReplyVariableProjections.instance.clear();
+    ReplyVariableProjection.clear();
+    NativeStatusHudSources.instance.clear();
+    NativeCardPluginConfigs.instance.clear();
     // 新作用域加载失败时，注册表仍会收尾已接收的 I/O，但不能恢复这些缓存。
     for (final unregister in _unregisterWriters) {
       unregister();

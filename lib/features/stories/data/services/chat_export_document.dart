@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/core/import/json_format_probe.dart';
+
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_import_source.dart';
 import '../../domain/models/chat_message_record.dart';
@@ -9,10 +11,9 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_transfer_failure.dart';
 import '../../domain/models/chat_turn.dart';
-import 'legacy_chat_export_source.dart';
 
 abstract final class ChatExportDocument {
-  static const nativeFormat = 'nyx-chat';
+  static const nativeFormat = nyxChatExportFormat;
   static const maxNativeBytes = 8 * 1024 * 1024;
 
   static List<int> encode(
@@ -44,11 +45,7 @@ abstract final class ChatExportDocument {
           link.assistantMessageId,
       ],
     };
-    final legacySource = LegacyChatExportSource.header(snapshot);
-    final source = native ? null : legacySource;
-    final metadata =
-        source?['chat_metadata'] ??
-        ChatImportSource.publicData(stream.chatMetadata);
+    final metadata = ChatImportSource.publicData(stream.chatMetadata);
     final output = _ConversationBytes(
       maxBytes: native ? maxNativeBytes : 16 * 1024 * 1024,
     );
@@ -65,12 +62,7 @@ abstract final class ChatExportDocument {
               ?.name ??
           snapshot.character.name,
       'createdAt': snapshot.createdAt.toUtc().toIso8601String(),
-      'metadata': native
-          ? LegacyChatExportSource.publicData(
-              ChatImportSource.publicData(stream.chatMetadata),
-              archived: legacySource?['chat_metadata'] as Map<String, Object?>?,
-            )
-          : metadata,
+      'metadata': metadata,
       if (!native) ...{
         'metadataJson': jsonEncode(metadata),
         'provenance': ?ChatImportSource.read(stream.chatMetadata),
@@ -91,7 +83,6 @@ abstract final class ChatExportDocument {
               'assistantVisibility': link.state.assistantVisibility.name,
             },
       ],
-      if (source != null) 'source': LegacyChatExportSource.source(source),
       'messages': [
         for (final message in stream.messages)
           if (!deleted.contains(message.id))
@@ -113,11 +104,7 @@ abstract final class ChatExportDocument {
     required bool native,
     required bool isOpening,
   }) {
-    final legacySource = LegacyChatExportSource.message(message);
-    final source = native ? null : legacySource;
-    final extra = source == null
-        ? ChatImportSource.publicData(message.extra)
-        : source['extra'];
+    final extra = ChatImportSource.publicData(message.extra);
     final replies = {
       if (turn != null)
         for (final (index, reply) in turn.replies.indexed)
@@ -145,11 +132,7 @@ abstract final class ChatExportDocument {
       },
       'variables': message.variables,
       'swipeInfo': message.swipeInfo,
-      'extra': native
-          ? legacySource == null
-                ? ChatImportSource.publicData(message.extra)
-                : legacySource['extra'] ?? const <String, Object?>{}
-          : extra,
+      'extra': extra,
       if (!native) ...{
         'dataJson': jsonEncode({
           'variables': message.variables,
@@ -158,7 +141,6 @@ abstract final class ChatExportDocument {
         }),
         'provenance': ?ChatImportSource.read(message.extra),
       },
-      if (source != null) 'source': LegacyChatExportSource.source(source),
     };
   }
 }

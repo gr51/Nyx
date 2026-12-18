@@ -10,7 +10,9 @@ final class StPresetSource {
     this.characterId,
     this.bindingVersion = StPresetBindingVersion.normalOnly,
     Map<String, String?>? promptIdentifiers,
+    Iterable<({int index, String document})> regexCompanions = const [],
   }) : promptIds = List.unmodifiable(promptIds),
+       regexCompanions = List.unmodifiable(regexCompanions),
        promptIdentifiers = promptIdentifiers == null
            ? null
            : Map.unmodifiable(promptIdentifiers);
@@ -29,6 +31,9 @@ final class StPresetSource {
   final String? characterId;
   final StPresetBindingVersion bindingVersion;
 
+  /// Original preset regex entries in source order; only the format plugin parses them.
+  final List<({int index, String document})> regexCompanions;
+
   /// Complete bindings for normalized definitions, including deleted rows.
   /// A null map identifies the historical single-order representation.
   final Map<String, String?>? promptIdentifiers;
@@ -44,6 +49,7 @@ final class StPresetSource {
             for (final entry in promptIdentifiers!.entries)
               ids[entry.key] ?? entry.key: entry.value,
           },
+    regexCompanions: regexCompanions,
   );
 
   @override
@@ -52,6 +58,7 @@ final class StPresetSource {
       other.document == document &&
       other.characterId == characterId &&
       other.bindingVersion == bindingVersion &&
+      _sameRegexCompanions(other.regexCompanions, regexCompanions) &&
       _sameBindings(other.promptIdentifiers, promptIdentifiers) &&
       other.promptIds.length == promptIds.length &&
       Iterable.generate(promptIds.length)
@@ -62,6 +69,7 @@ final class StPresetSource {
     document,
     characterId,
     bindingVersion,
+    Object.hashAll(regexCompanions.map((item) => Object.hash(item.index, item.document))),
     promptIdentifiers == null
         ? null
         : Object.hashAllUnordered(
@@ -75,6 +83,16 @@ final class StPresetSource {
   @override
   String toString() => 'StPresetSource(<redacted>)';
 }
+
+bool _sameRegexCompanions(
+  List<({int index, String document})> a,
+  List<({int index, String document})> b,
+) =>
+    a.length == b.length &&
+    Iterable<int>.generate(a.length).every(
+      (index) => a[index].index == b[index].index &&
+          a[index].document == b[index].document,
+    );
 
 bool _sameBindings(Map<String, String?>? a, Map<String, String?>? b) =>
     a == null || b == null

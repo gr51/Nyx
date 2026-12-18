@@ -2,19 +2,10 @@
 import 'dart:convert';
 
 import 'package:nyx/core/storage/strict_json.dart';
-import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
+import 'package:nyx/domain/models/status_hud_item.dart';
+import 'package:nyx/domain/models/variable_values.dart';
+import 'package:nyx/domain/services/rule_import_interpreter.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/rules/domain/models/variable_schema.dart';
-import 'package:nyx/features/rules/domain/services/rule_import_detector.dart'
-    show RuleImportDetector;
-import 'package:nyx/features/stories/domain/models/chat_message.dart';
-import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
-import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
-import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart'
-    show MessageVariableProjector, MessageVariableView;
-import 'package:nyx/features/stories/domain/models/chat_reply.dart';
-import 'package:nyx/features/stories/domain/models/chat_turn.dart';
-import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 part 'nyx_declarative_patch_syntax.dart';
 part 'nyx_declarative_rule_syntax.dart';
@@ -84,7 +75,25 @@ abstract final class NyxDeclarativeExtensions {
     );
     return NyxReplyVariableProjection(
       id: _id(data),
-      create: () => _MergeProjector(pattern, syntax, key),
+      messageVariableKey: key,
+      preserveInvalidBase: syntax?.preserveInvalidBase == true,
+      usesRangeCodeUnits: syntax != null,
+      maxReplayTurns: maxReplayTurns,
+      maxReplayRanges: maxReplayRanges,
+      maxReplayBlocks: maxReplayBlocks,
+      maxReplayCodeUnits: maxReplayCodeUnits,
+      prepareBase: (value) => syntax == null
+          ? _frozen(value) as Map<String, Object?>
+          : _syntaxVariables(value),
+      applyRange: (variables, text, start, end, onBlocks) => _applyMergeRange(
+        pattern,
+        syntax,
+        variables,
+        text,
+        start,
+        end,
+        onBlocks,
+      ),
       stripDirectives: syntax == null
           ? pattern.strip
           : (text) => syntax.strip(pattern, text),
@@ -348,7 +357,7 @@ final class _BlockPattern {
     return output.toString();
   }
 
-  List<_Block> scanRange(String text, ReplyVariableReleaseRange range) {
+  List<_Block> scanRange(String text, ({int start, int end}) range) {
     if (text.length > inputLimit) {
       throw const FormatException('Input text limit exceeded');
     }
@@ -388,33 +397,6 @@ final class _BlockPattern {
   }
 }
 
-bool _validRange(String text, ReplyVariableReleaseRange range) =>
-    range.start >= 0 &&
-    range.end > range.start &&
-    range.end <= text.length &&
-    _codePointBoundary(text, range.start) &&
-    _codePointBoundary(text, range.end);
-
-bool _codePointBoundary(String text, int offset) =>
-    offset == 0 ||
-    offset == text.length ||
-    !(text.codeUnitAt(offset - 1) >= 0xd800 &&
-        text.codeUnitAt(offset - 1) <= 0xdbff &&
-        text.codeUnitAt(offset) >= 0xdc00 &&
-        text.codeUnitAt(offset) <= 0xdfff);
-
-bool _validRanges(ChatReply reply) {
-  if (reply.variableReleaseRanges.length > ChatReply.maxVariableReleaseRanges) {
-    return false;
-  }
-  var end = 0;
-  for (final range in reply.variableReleaseRanges) {
-    if (!_validRange(reply.text, range) || range.start < end) return false;
-    end = range.end;
-  }
-  return true;
-}
-
 Map<String, Object?> _merge(
   Map<String, Object?> base,
   Map<String, Object?> patch,
@@ -437,204 +419,48 @@ Map<String, Object?> _merge(
   return result;
 }
 
-final class _MergeProjector implements MessageVariableProjector {
-  const _MergeProjector(this.pattern, this.syntax, this.messageKey);
-  final _BlockPattern pattern;
-  final _PatchSyntax? syntax;
-  final String? messageKey;
-
-  @override
-  MessageVariableView? latestView(
-    ChatMessageStream stream,
-    List<ChatTurn> turns,
-  ) {
-    final key = messageKey;
-    if (key == null || stream.turnLinks.length != turns.length) return null;
-    final messages = stream.messages;
-    var target = -1;
-    for (var i = messages.length - 1; i >= 0; i--) {
-      final record = messages[i];
-      if (record.hidden || record.role != ChatMessageRole.assistant) continue;
-      final stored = record.variables[record.swipeId];
-      if (target < 0) {
-        if (record.isOpening || stored.containsKey(key)) return null;
-        target = i;
-        continue;
-      }
-      if (!stored.containsKey(key)) continue;
-      final seed = stored[key];
-      if (seed is! Map<String, Object?>) return null;
-      var next = seed;
-      // 独立消息只提供持久化状态。仅关联回合的选中候选有正文发布范围。
-      for (final (j, link) in stream.turnLinks.indexed) {
-        final index = stream.indexOfId(link.assistantMessageId);
-        if (index <= i || index > target || messages[index].hidden) continue;
-        final turn = turns[j];
-        final row = messages[index];
-        if (turn.assistantVisibility == ChatMessageVisibility.deleted ||
-            turn.assistantCandidateIds[turn.selectedReply] !=
-                row.candidateIds[row.swipeId]) {
-          continue;
-        }
-        final reply = turn.replies[turn.selectedReply];
-        if (!_validRanges(reply)) continue;
-        for (final range in reply.variableReleaseRanges) {
-          try {
-            next = _applyRange(next, reply.text, range);
-          } on FormatException {
-            // 片段失败时沿用上一份有效状态。
-          }
-        }
-      }
-      return (
-        target: target,
-        source: i,
-        key: key,
-        value: identical(next, seed) ? null : next,
-      );
-    }
-    return null;
+Map<String, Object?> _applyMergeRange(
+  _BlockPattern pattern,
+  _PatchSyntax? syntax,
+  Map<String, Object?> variables,
+  String text,
+  int start,
+  int end, [
+  void Function(int count)? onBlocks,
+]) {
+  var next = variables;
+  final active = syntax;
+  // 命令语法以已发布片段为解析单元，续写中其他未发布正文不影响旧片段。
+  final source = active == null ? text : text.substring(start, end);
+  if (active != null &&
+      (source.length > pattern.inputLimit ||
+          utf8.encode(source).length > pattern.inputLimit)) {
+    throw const FormatException('Input text limit exceeded');
   }
-
-  Map<String, Object?> _base(Map<String, Object?> value) => syntax == null
-      ? _frozen(value) as Map<String, Object?>
-      : _syntaxVariables(value);
-
-  Map<String, Object?> _applyRange(
-    Map<String, Object?> variables,
-    String text,
-    ReplyVariableReleaseRange range, [
-    void Function(int count)? onBlocks,
-  ]) {
-    var next = variables;
-    final active = syntax;
-    // 命令语法以已发布片段为解析单元，续写中其他未发布正文不影响旧片段。
-    final source = active == null
-        ? text
-        : text.substring(range.start, range.end);
-    if (active != null &&
-        (source.length > pattern.inputLimit ||
-            utf8.encode(source).length > pattern.inputLimit)) {
-      throw const FormatException('Input text limit exceeded');
-    }
-    final blocks = pattern.scanRange(
-      source,
-      active == null ? range : (start: 0, end: source.length),
-    );
-    onBlocks?.call(blocks.length);
-    final operations = <_SyntaxPatch>[];
-    for (final block in blocks) {
-      if (active != null) {
-        operations.addAll(active.parse(block.payload));
-        if (operations.length > _syntaxPatchLimit) {
-          throw const FormatException('Patch count limit exceeded');
-        }
-      } else {
-        final patch = _decode(block.payload);
-        if (patch is! Map<String, Object?>) {
-          throw const FormatException('Merge patch root must be an object');
-        }
-        next = _merge(next, patch);
-      }
-    }
+  final blocks = pattern.scanRange(
+    source,
+    active == null ? (start: start, end: end) : (start: 0, end: source.length),
+  );
+  onBlocks?.call(blocks.length);
+  final operations = <_SyntaxPatch>[];
+  for (final block in blocks) {
     if (active != null) {
-      return operations.isEmpty ? next : active.apply(next, operations);
-    }
-    return _frozen(next) as Map<String, Object?>;
-  }
-
-  @override
-  bool acceptsRelease({
-    required Map<String, Object?> variables,
-    required ChatTurn turn,
-    required ReplyVariableReleaseRange range,
-  }) {
-    final reply = turn.replies[turn.selectedReply];
-    if (turn.assistantVisibility == ChatMessageVisibility.deleted ||
-        reply.status != ChatTurnStatus.complete ||
-        !_validRanges(reply) ||
-        !_validRange(reply.text, range) ||
-        reply.variableReleaseRanges.length >=
-            ChatReply.maxVariableReleaseRanges ||
-        (reply.variableReleaseRanges.isNotEmpty &&
-            range.start < reply.variableReleaseRanges.last.end)) {
-      return false;
-    }
-    try {
-      _applyRange(_base(variables), reply.text, range);
-      return true;
-    } on FormatException {
-      return false;
-    }
-  }
-
-  @override
-  Map<String, Object?> project({
-    required Map<String, Object?> base,
-    required List<ChatTurn> turns,
-    int? endBefore,
-  }) {
-    final end = endBefore ?? turns.length;
-    if (end < 0 || end > turns.length) {
-      throw RangeError.range(end, 0, turns.length, 'endBefore');
-    }
-    final Map<String, Object?> detached;
-    try {
-      detached = _base(base);
-    } on FormatException {
-      if (syntax?.preserveInvalidBase == true) return base;
-      rethrow;
-    }
-    if (end > NyxDeclarativeExtensions.maxReplayTurns) {
-      throw StateError('Reply variable replay turn budget exceeded');
-    }
-    var units = 0;
-    var ranges = 0;
-    for (var index = 0; index < end; index++) {
-      final turn = turns[index];
-      if (turn.assistantVisibility == ChatMessageVisibility.deleted) continue;
-      final reply = turn.replies[turn.selectedReply];
-      if (!_validRanges(reply) || reply.variableReleaseRanges.isEmpty) continue;
-      units += syntax == null
-          ? reply.text.length
-          : reply.variableReleaseRanges.fold<int>(
-              0,
-              (sum, range) => sum + range.end - range.start,
-            );
-      ranges += reply.variableReleaseRanges.length;
-      if (units > NyxDeclarativeExtensions.maxReplayCodeUnits ||
-          ranges > NyxDeclarativeExtensions.maxReplayRanges) {
-        throw StateError('Reply variable replay input budget exceeded');
+      operations.addAll(active.parse(block.payload));
+      if (operations.length > _syntaxPatchLimit) {
+        throw const FormatException('Patch count limit exceeded');
       }
-    }
-    var next = detached;
-    var blocks = 0;
-    for (var index = 0; index < end; index++) {
-      final turn = turns[index];
-      if (turn.assistantVisibility == ChatMessageVisibility.deleted) continue;
-      final reply = turn.replies[turn.selectedReply];
-      if (!_validRanges(reply)) continue;
-      for (final range in reply.variableReleaseRanges) {
-        try {
-          next = _applyRange(
-            next,
-            reply.text,
-            range,
-            (count) => blocks += count,
-          );
-          if (blocks > NyxDeclarativeExtensions.maxReplayBlocks) {
-            throw StateError('Reply variable replay block budget exceeded');
-          }
-        } on FormatException {
-          if (blocks > NyxDeclarativeExtensions.maxReplayBlocks) {
-            throw StateError('Reply variable replay block budget exceeded');
-          }
-          // 无效片段不发布暂存补丁，后续有效片段仍按当前投影继续。
-        }
+    } else {
+      final patch = _decode(block.payload);
+      if (patch is! Map<String, Object?>) {
+        throw const FormatException('Merge patch root must be an object');
       }
+      next = _merge(next, patch);
     }
-    return next;
   }
+  if (active != null) {
+    return operations.isEmpty ? next : active.apply(next, operations);
+  }
+  return _frozen(next) as Map<String, Object?>;
 }
 
 final _declarationKey = RegExp(r'^[^\s.\[\]\x00]+(?:\.[^\s.\[\]\x00]+)*$');
@@ -800,7 +626,7 @@ final class _HudBudget {
   final keys = <String>{};
 
   void take(String key) {
-    if (++nodes > NyxCardNativeBlueprint.maxStatusHudItems || !keys.add(key)) {
+    if (++nodes > maxStatusHudItems || !keys.add(key)) {
       throw const FormatException('HUD count or key limit exceeded');
     }
   }

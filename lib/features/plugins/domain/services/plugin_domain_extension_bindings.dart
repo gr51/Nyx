@@ -1,12 +1,8 @@
 // 将已激活的公开插件扩展接到领域消费者，并按注册身份同步撤销，避免失败启动污染全局目录。
-import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
-import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
-import 'package:nyx/features/smart_import/domain/services/native_status_hud_source.dart';
-import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
-import 'package:nyx/features/stories/domain/models/chat_reply.dart';
-import 'package:nyx/features/stories/domain/models/chat_turn.dart';
-import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
+import 'package:nyx/domain/models/status_hud_item.dart';
+import 'package:nyx/domain/services/rule_import_interpreter.dart';
 
+import '../extensions/native_status_hud_source.dart';
 import '../extensions/nyx_plugin_extensions.dart';
 
 /// 只由会话注册表持有；插件本身不接触进程级登记表。
@@ -46,11 +42,11 @@ final class PluginDomainExtensionBindings {
       bool current() => registered && isCurrent();
       switch (value) {
         case NyxReplyVariableProjection():
-          _revoke[entry.key] = ReplyVariableProjection.install(
+          _revoke[entry.key] = NyxReplyVariableProjections.instance.register(
             owner: owner,
             sessionId: sessionId,
-            create: () => _LeasedProjector(value.create(), current),
-            strip: (text) => current() ? value.stripDirectives(text) : text,
+            projection: value,
+            isCurrent: current,
           );
         case RuleImportBlockInterpreter():
           RuleImportInterpreters.instance.register(owner, _LeasedInterpreter(value, current));
@@ -77,28 +73,6 @@ final class PluginDomainExtensionBindings {
   }
 }
 
-final class _LeasedProjector implements MessageVariableProjector {
-  const _LeasedProjector(this.delegate, this.current);
-  final ReplyVariableProjector delegate;
-  final bool Function() current;
-
-  @override
-  Map<String, Object?> project({required Map<String, Object?> base, required List<ChatTurn> turns, int? endBefore}) =>
-      current() ? delegate.project(base: base, turns: turns, endBefore: endBefore) : Map.unmodifiable(base);
-
-  @override
-  bool acceptsRelease({required Map<String, Object?> variables, required ChatTurn turn, required ReplyVariableReleaseRange range}) =>
-      current() && delegate.acceptsRelease(variables: variables, turn: turn, range: range);
-
-  @override
-  MessageVariableView? latestView(ChatMessageStream stream, List<ChatTurn> turns) {
-    final active = delegate;
-    return current() && active is MessageVariableProjector
-        ? active.latestView(stream, turns)
-        : null;
-  }
-}
-
 final class _LeasedInterpreter implements RuleImportBlockInterpreter {
   const _LeasedInterpreter(this.delegate, this.current);
   final RuleImportBlockInterpreter delegate;
@@ -108,10 +82,17 @@ final class _LeasedInterpreter implements RuleImportBlockInterpreter {
   @override
   bool ownsText(String text) => current() && delegate.ownsText(text);
   @override
-  RuleImportBlockResult interpret(String text) => current() ? delegate.interpret(text) : const RuleImportBlockResult();
+  RuleImportBlockResult interpret(String text) =>
+      current() ? delegate.interpret(text) : const RuleImportBlockResult();
   @override
-  RuleImportNodeResult interpretNode(Map node, {String? kind, String? label, String? content}) =>
-      current() ? delegate.interpretNode(node, kind: kind, label: label, content: content) : const RuleImportNodeResult();
+  RuleImportNodeResult interpretNode(
+    Map node, {
+    String? kind,
+    String? label,
+    String? content,
+  }) => current()
+      ? delegate.interpretNode(node, kind: kind, label: label, content: content)
+      : const RuleImportNodeResult();
 }
 
 final class _LeasedHudSource implements NativeStatusHudSource {
@@ -123,5 +104,6 @@ final class _LeasedHudSource implements NativeStatusHudSource {
   @override
   bool ownsReplacement(String text) => current() && delegate.ownsReplacement(text);
   @override
-  List<NyxCardStatusHudItem>? parse(String source) => current() ? delegate.parse(source) : null;
+  List<NyxCardStatusHudItem>? parse(String source) =>
+      current() ? delegate.parse(source) : null;
 }

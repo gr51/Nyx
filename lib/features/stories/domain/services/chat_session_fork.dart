@@ -5,9 +5,7 @@ import '../models/chat_message_stream.dart';
 import '../models/chat_message_visibility.dart';
 import '../models/chat_routing.dart';
 import '../models/chat_session_snapshot.dart';
-import '../models/chat_transfer_failure.dart';
 import '../models/chat_turn.dart';
-import 'st_chat_archive_identity.dart';
 
 bool canForkTail(
   ChatSessionSnapshot source,
@@ -91,35 +89,14 @@ ChatSessionSnapshot? forkChatSession(
       ),
   ];
   final timing = source.worldbookTiming;
-  final messageIds = <String, String>{};
-  final messageExtras = <String, Map<String, Object?>>{};
-  final Map<String, Object?>? headerArchive;
-  try {
-    for (final message in messages) {
-      final rebound = StChatArchiveIdentity.rebindMessage(
-        message.id,
-        message.extra,
-      );
-      // 重新绑定原文并保留候选迁移种子，分支窗口不覆盖归档中的源候选。
-      messageIds[message.id] = rebound?.id ?? nextId('msg');
-      messageExtras[message.id] = rebound?.extra ?? message.extra;
-    }
-    headerArchive = StChatArchiveIdentity.header(
-      source.id,
-      stream.chatMetadata,
-    );
-  } on ChatTransferFailure {
-    // 未通过源 ID 校验的导入归档不能被当作普通 extra 复制。
-    return null;
-  }
+  final messageIds = <String, String>{
+    for (final message in messages) message.id: nextId('msg'),
+  };
   final openingMessageId = messageIds[stream.openingMessageId];
   final copiedStream = ChatMessageStream(
     messages: [
       for (final message in messages)
-        message.copyWith(
-          id: messageIds[message.id]!,
-          extra: messageExtras[message.id]!,
-        ),
+        message.copyWith(id: messageIds[message.id]!),
     ],
     openingMessageId: openingMessageId,
     openingVisibility: openingMessageId == null
@@ -138,10 +115,7 @@ ChatSessionSnapshot? forkChatSession(
     characterVariables: stream.characterVariables,
   );
   return ChatSessionSnapshot(
-    // 会话头也须保持身份绑定，否则导出会将其私有归档当作普通元数据。
-    id: headerArchive == null
-        ? nextId('session')
-        : StChatArchiveIdentity.sessionId(headerArchive),
+    id: nextId('session'),
     character: source.character,
     opening: copiedStream.opening?.mes ?? '',
     openingVisibility: copiedStream.openingVisibility,

@@ -11,7 +11,7 @@ import 'package:nyx/features/model_settings/domain/models/model_connection_valid
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/plugins/domain/models/nyx_generation_options.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_generation_quota.dart';
-import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
+import '../../domain/repositories/plugin_model_generation_repository.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 

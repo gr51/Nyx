@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
 import 'character_card.dart';
+import 'character_import_metadata.dart';
 
 final class CharacterImportDraft {
   CharacterImportDraft({
@@ -15,11 +16,19 @@ final class CharacterImportDraft {
     this.portraitIsOptional = false,
     this.importerIsCurrent,
     List<CatalogResource> importedResources = const [],
+    CharacterImportResources? formatResources,
+    this.suggestions,
     Map<String, Uint8List> offlineAssets = const {},
     Map<String, List<int>> nativeScriptFiles = const {},
   }) : sourceDocument = sourceDocument.asUnmodifiableView(),
        portraitBytes = portraitBytes?.asUnmodifiableView(),
        importedResources = List.unmodifiable(importedResources),
+       formatResources = formatResources == null
+           ? null
+           : (
+               resources: List.unmodifiable(formatResources.resources),
+               issues: formatResources.issues,
+             ),
        offlineAssets = Map.unmodifiable({
          for (final asset in offlineAssets.entries)
            asset.key: asset.value.asUnmodifiableView(),
@@ -36,6 +45,9 @@ final class CharacterImportDraft {
   final bool portraitNeedsNormalization;
   final bool portraitIsOptional;
   final bool Function()? importerIsCurrent;
+  /// Resources decoded by the owning format plugin from the character document.
+  final CharacterImportResources? formatResources;
+  final CharacterImportSuggestions? suggestions;
   final List<CatalogResource> importedResources;
   final Map<String, Uint8List> offlineAssets;
   final Map<String, List<int>> nativeScriptFiles;
@@ -56,6 +68,8 @@ final class CharacterImportDraft {
         offlineAssets: offlineAssets,
         nativeScriptFiles: nativeScriptFiles,
         importerIsCurrent: isCurrent,
+        formatResources: formatResources,
+        suggestions: suggestions,
         importedResources: importedResources,
       );
 
@@ -70,6 +84,8 @@ final class CharacterImportDraft {
         offlineAssets: offlineAssets,
         nativeScriptFiles: nativeScriptFiles,
         importerIsCurrent: importerIsCurrent,
+        formatResources: formatResources,
+        suggestions: suggestions,
         importedResources: resources,
       );
 
@@ -81,6 +97,8 @@ final class CharacterImportDraft {
         offlineAssets: offlineAssets,
         nativeScriptFiles: nativeScriptFiles,
         importerIsCurrent: importerIsCurrent,
+        formatResources: formatResources,
+        suggestions: suggestions,
         importedResources: importedResources,
       );
 }

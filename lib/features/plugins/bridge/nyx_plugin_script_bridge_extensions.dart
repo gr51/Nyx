@@ -270,12 +270,6 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           id,
           _scriptProtocols(args),
           (request, data) {
-            if (kDebugMode) {
-              debugPrint(
-              'NyxImportTrace card callback callbackId=$callbackId '
-              'phase=${data['phase']}',
-            );
-            }
             return _callback(
               callbackId,
               data,
@@ -297,13 +291,6 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
           _scriptProtocols(args),
           (request, arguments) {
             final staticDocument = arguments['phase'] == 'staticDocument';
-            if (kDebugMode) {
-              debugPrint(
-              'NyxImportTrace sandbox callback callbackId=$callbackId '
-              'phase=${arguments['phase']} '
-              'method=${((arguments['message'] as Map?)?['params'] as Map?)?['message']?['method']}',
-            );
-            }
             return _callback(
               callbackId,
               {
@@ -362,12 +349,6 @@ extension _ScriptExtensionDispatch on NyxPluginScriptBridge {
     } on Object {
       if (callback != null) _callbacks.remove(callback);
       rethrow;
-    }
-    if (kDebugMode) {
-      debugPrint(
-      'NyxImportTrace registration bridge=${identityHashCode(this)} key=$key '
-      'callback=$callback',
-    );
     }
     _releaseRegistration(key);
     _registrations[key] = [?callback];
@@ -628,54 +609,63 @@ final class _ScriptImporter implements NyxImporter {
 
   @override
   Future<NyxImportResult?> tryImport(String fileName, List<int> bytes) async {
-    if (kDebugMode) debugPrint('NyxImportTrace callback $pluginId/$id input=${bytes.length}');
     final result = await callback({'fileName': fileName, 'bytes': bytes});
-    if (kDebugMode) {
-      debugPrint(
-      'NyxImportTrace callback $pluginId/$id result=${result?.runtimeType}',
-    );
-    }
     if (result == null) return null;
     final fields = _map(result);
+    final status = fields['status'];
+    if (status == 'unhandled') return null;
+    if (status == 'rejected' || fields['rejected'] == true) {
+      final reason = fields['reason'];
+      final kind = fields['kind'];
+      return NyxImportResult.rejected(
+        reason is String && reason.trim().isNotEmpty
+            ? reason.trim()
+            : 'invalid_format',
+        rejectedKind: kind is String && kind.trim().isNotEmpty
+            ? kind.trim()
+            : null,
+      );
+    }
     final catalog = fields['catalog'];
     final character = fields['character'];
+    final projection = fields['characterProjection'];
     final chat = fields['chat'];
-    // 大目录沿现有文档私有字节通道返回，不提高普通 JSON RPC 的帧限额。
-    final snapshot = catalog == null
+    if (character != null && projection != null) {
+      throw _failure('invalid_arguments');
+    }
+    // 大目录沿现有文档私有字节通道返回，不提高普通 JSON RPC 的帧限额；业务解码由导入协调层执行。
+    final catalogPayload = catalog == null
         ? null
-        : ResourceCatalogMapper.decode(
+        : NyxCatalogImportPayload(
             catalog is List
                 ? _scriptBytes(catalog)
                 : utf8.encode(jsonEncode(_map(catalog))),
           );
-    final characterBytes = character == null
+    final characterPayload = projection != null
+        ? NyxCharacterImportPayload.projection(
+            _map(projection),
+            inputBytes: bytes,
+          )
+        : character == null
         ? null
-        : character is Uint8List
-        ? character
-        : Uint8List.fromList(
-            character is List
+        : NyxCharacterImportPayload.document(
+            character is Uint8List
+                ? character
+                : character is List
                 ? _scriptBytes(character)
                 : utf8.encode(jsonEncode(_map(character))),
           );
     return NyxImportResult(
       chat: chat == null
           ? null
-          : await ChatImportDraftCodec.decode(
-              chat is List
+          : NyxChatImportPayload(
+              bytes: chat is List
                   ? _scriptBytes(chat)
                   : utf8.encode(jsonEncode(_map(chat))),
               pluginId: pluginId,
             ),
-      character: characterBytes == null
-          ? null
-          : await Isolate.run(
-              () => decodeNyxCharacterImport(characterBytes),
-              debugName: 'plugin-character-import',
-            ),
-      resources: [
-        if (snapshot != null)
-          for (final kind in ResourceKind.values) ...snapshot.resources(kind),
-      ],
+      character: characterPayload,
+      catalog: catalogPayload,
     );
   }
 }

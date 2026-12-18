@@ -14,7 +14,7 @@ import '../view_models/chat_display_text.dart';
 import '../view_models/chat_variable_view.dart';
 import 'chat_card_session_host.dart';
 
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 
 /// 多会话保活表面池传给子页面的实时卡片绑定。
 typedef ChatInlineCardSegment = ({

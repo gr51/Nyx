@@ -258,10 +258,11 @@ extension _ChatPagePluginHost on _ChatPageState {
     try {
       nyxPerfTrace('pluginHost.start.begin');
       await host.start();
-      if (startWatch != null)
+      if (startWatch != null) {
         nyxPerfTrace('pluginHost.start.complete', {
           'ms': startWatch.elapsedMilliseconds,
         });
+      }
       if (!current()) return;
       await _attachCardRuntime(host, session);
     } on Object catch (error) {
@@ -387,11 +388,12 @@ extension _ChatPagePluginHost on _ChatPageState {
     nyxPerfTrace('pluginHost.attachCardRuntime.begin');
     final request = chatCardRuntimeRequest(session);
     var missing = await host.attachCardRuntime(request);
-    if (attachWatch != null)
+    if (attachWatch != null) {
       nyxPerfTrace('pluginHost.attachCardRuntime.first', {
         'ms': attachWatch.elapsedMilliseconds,
         'missing': missing,
       });
+    }
     if (missing != null) {
       final activation = _pluginExecutionController?.pendingActivation(missing);
       if (activation != null) {
@@ -399,10 +401,11 @@ extension _ChatPagePluginHost on _ChatPageState {
             ? (Stopwatch()..start())
             : null;
         await activation;
-        if (activationWatch != null)
+        if (activationWatch != null) {
           nyxPerfTrace('pluginHost.attachCardRuntime.activationWait', {
             'ms': activationWatch.elapsedMilliseconds,
           });
+        }
         if (!mounted ||
             !identical(_nativePluginHost, host) ||
             !host.isCurrent) {
@@ -411,11 +414,12 @@ extension _ChatPagePluginHost on _ChatPageState {
         missing = await host.attachCardRuntime(request);
       }
     }
-    if (attachWatch != null)
+    if (attachWatch != null) {
       nyxPerfTrace('pluginHost.attachCardRuntime.complete', {
         'ms': attachWatch.elapsedMilliseconds,
         'missing': missing,
       });
+    }
     if (!mounted || !identical(_nativePluginHost, host) || !host.isCurrent) {
       return;
     }

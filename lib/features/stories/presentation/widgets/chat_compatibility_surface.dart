@@ -8,7 +8,7 @@ import '../../domain/models/variable_address.dart';
 import '../../domain/models/variable_snapshot.dart';
 import '../../domain/repositories/card_storage_repository.dart';
 import '../services/chat_card_session_host.dart';
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 import '../services/chat_card_surface_runtime.dart';
 import '../view_models/chat_display_text.dart';
 import '../view_models/chat_variable_view.dart';

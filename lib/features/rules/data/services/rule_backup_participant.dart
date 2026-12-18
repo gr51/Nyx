@@ -1,7 +1,7 @@
 // 校验原生规则包及变量模式，并以独立 SQLite 分区参与全量备份和回滚。
 import 'package:nyx/core/storage/sqlite_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
-import 'package:nyx/features/backup/domain/backup_section.dart';
+import 'package:nyx/core/storage/backup_section.dart';
 
 import '../mappers/rule_pack_codec.dart';
 import '../repositories/sqlite_rule_repository.dart';

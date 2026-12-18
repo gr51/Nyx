@@ -1,6 +1,6 @@
 // 将酒馆全部所有者顺序编译为共享提示词定义和原生顺序组，并保存原文绑定。
-import {isObject, label, text, bounded, finite, freshId, validId, unique} from './values.js';
-const slots = Object.freeze({main: 'main', worldInfoBefore: 'loreBefore', personaDescription: 'persona',
+import {importRegex} from './regex.js';
+import {isObject, label, text, bounded, finite, freshId, validId, unique} from './values.js';const slots = Object.freeze({main: 'main', worldInfoBefore: 'loreBefore', personaDescription: 'persona',
   charDescription: 'description', charPersonality: 'personality', scenario: 'scenario', worldInfoAfter: 'loreAfter',
   dialogueExamples: 'examples', chatHistory: 'history', jailbreak: 'postHistory'});
 const triggers = Object.freeze({normal: 'normal', regenerate: 'regenerate', continue: 'continueReply', impersonate: 'impersonate'});
@@ -131,6 +131,14 @@ export function importPreset(root, source, name) {
   }
   const prompts = [...compiled.values()];
   const {sample, extra} = sampling(root);
+  const companions = [];
+  if (Array.isArray(root.extensions?.regex_scripts)) {
+    for (const [index, script] of root.extensions.regex_scripts.entries()) {
+      if (index >= 256) break;
+      const rule = importRegex([script], `${name} 的正则`, {preserveEnabled: true})[0];
+      if (rule) companions.push({index, document: JSON.stringify(rule)});
+    }
+  }
   return {id: freshId('preset'), name: label(name, '导入的预设'), revision: 1, prompts, promptOrders,
     defaultPromptOrderId, selectedPromptOrderId: defaultPromptOrderId,
     sampling: sample, ...(Object.keys(extra).length ? {samplingExtra: extra} : {}),
@@ -140,5 +148,5 @@ export function importPreset(root, source, name) {
     newExampleChatPrompt: text(root.new_example_chat_prompt, '[Example Chat]'),
     squashSystemMessages: root.squash_system_messages === true,
     stSource: {document: source, promptIds: prompts.map(value => value.id), characterId: null,
-      bindingVersion: 'generationModes', promptIdentifiers}};
+      bindingVersion: 'generationModes', promptIdentifiers, regexCompanions: companions}};
 }

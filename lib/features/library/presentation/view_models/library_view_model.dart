@@ -8,7 +8,7 @@ import '../../domain/models/character_export.dart';
 import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 
-enum LibraryFilter { all, v3, v2, lorebook }
+enum LibraryFilter { all, v3, v2, v1, lorebook }
 
 enum LibrarySort { libraryOrder, name, favoritesFirst }
 
@@ -235,6 +235,7 @@ class LibraryViewModel extends ChangeNotifier {
     LibraryFilter.all => true,
     LibraryFilter.v3 => card.format == CharacterCardFormat.v3,
     LibraryFilter.v2 => card.format == CharacterCardFormat.v2,
+    LibraryFilter.v1 => card.format == CharacterCardFormat.v1,
     LibraryFilter.lorebook => card.hasLorebook,
   };
 

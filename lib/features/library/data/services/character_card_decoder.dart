@@ -21,16 +21,23 @@ CharacterImportDraft decodeCharacterFile(
   bool nativeOnly = false,
 }) {
   if (isPng(bytes)) {
-    if (nativeOnly) _unsupportedCard();
-    final metadata = inspectCharacterPng(bytes);
+    final metadata = readCharacterPngDocument(bytes);
     if (metadata == null) {
       throw const CharacterImportException(
         CharacterImportIssue.missingCardMetadata,
       );
     }
-    final document = _decodeMetadata(metadata);
+    final document = metadata;
+    final root = _jsonObject(document);
+    if (nativeOnly && root['format'] != nyxCardDocumentFormat) {
+      _unsupportedCard();
+    }
     return CharacterImportDraft(
-      card: decodeCharacterDocument(document, id: _idFor(bytes)),
+      card: decodeCharacterDocument(
+        document,
+        id: _idFor(bytes),
+        nativeOnly: nativeOnly,
+      ),
       sourceDocument: document,
       portraitBytes: bytes,
     );
@@ -102,6 +109,12 @@ bool _looksLikeJson(Uint8List bytes) {
     }
   }
   return false;
+}
+
+/// 读取 PNG 卡片正文；格式分发只查看信封，不映射兼容字段。
+Uint8List? readCharacterPngDocument(Uint8List bytes) {
+  final metadata = inspectCharacterPng(bytes);
+  return metadata == null ? null : _decodeMetadata(metadata);
 }
 
 Uint8List _decodeMetadata(Uint8List text) {
@@ -187,6 +200,12 @@ CharacterCardFormat? characterCardFormatForEnvelope({
           'nyx-backup' ||
           'tables@1':
         return null;
+      default:
+        return switch (spec) {
+          'chara_card_v3' => CharacterCardFormat.v3,
+          'chara_card_v2' => CharacterCardFormat.v2,
+          _ => null,
+        };
     }
   }
   return switch (spec) {

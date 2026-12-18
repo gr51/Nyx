@@ -1,7 +1,7 @@
 // 编辑默认上下文窗口草稿并通过现有模型配置控制器提交，失败时保留输入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
-import 'package:nyx/features/memory/presentation/widgets/context_budget_section.dart';
+import 'package:nyx/core/widgets/context_budget_section.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../view_models/model_settings_view_model.dart';

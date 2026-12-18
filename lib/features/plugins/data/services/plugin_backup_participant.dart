@@ -6,8 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
 import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/core/storage/strict_json.dart';
-import 'package:nyx/features/backup/domain/backup_section.dart';
-import 'package:nyx/features/backup/domain/backup_failure.dart';
+import 'package:nyx/core/storage/backup_section.dart';
+import 'package:nyx/core/storage/backup_failure.dart';
 
 import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../repositories/local_plugin_session_state_repository.dart';
@@ -133,10 +133,7 @@ final class PluginBackupParticipant extends FileBackupParticipant {
         '$_installationState/${PluginInstallationStateCodec.seedFilename}',
       ))
         '$_installationState/${PluginInstallationStateCodec.seedFilename}':
-            PluginInstallationStateCodec.encodeSeed({
-              ...PluginInstallationStateCodec.legacyBundledIds,
-              ...recoveredDigests.keys,
-            }),
+            PluginInstallationStateCodec.encodeSeed(recoveredDigests.keys),
       if (!files.containsKey(
         '$_installationState/${PluginInstallationStateCodec.overridesFilename}',
       ))

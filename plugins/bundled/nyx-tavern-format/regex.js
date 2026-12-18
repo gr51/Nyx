@@ -4,7 +4,7 @@ const placements = Object.freeze({1: 'userInput', 2: 'aiOutput', 3: 'slashComman
 function depth(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? bounded(value, 0, 9999) : null;
 }
-export function importRegex(root, fallback, {newId = freshId} = {}) {
+export function importRegex(root, fallback, {newId = freshId, preserveEnabled = false} = {}) {
   const result = [];
   for (const raw of Array.isArray(root) ? root : [root]) {
     if (!isObject(raw) || typeof raw.findRegex !== 'string' || !raw.findRegex.length || raw.findRegex.includes('\0')
@@ -22,7 +22,7 @@ export function importRegex(root, fallback, {newId = freshId} = {}) {
         : raw.scriptType === 2 || raw.scriptType === 'PRESET' ? 'preset' : 'unknown',
       scriptSource: {document: JSON.stringify(raw), fallbackName: label(null, fallback)},
       scope: display ? prompt ? 'displayAndPrompt' : 'display' : prompt ? 'prompt' : 'message',
-      enabled: false, runOnEdit: raw.runOnEdit === true, literalReplacement: false,
+      enabled: preserveEnabled ? raw.enabled !== false && raw.disabled !== true : raw.disabled !== true, runOnEdit: raw.runOnEdit === true, literalReplacement: false,
       macros: raw.substituteRegex === 1 || raw.substituteRegex === true ? 'raw' : raw.substituteRegex === 2 ? 'escaped' : 'none',
       minDepth: depth(raw.minDepth), maxDepth: depth(raw.maxDepth)});
   }

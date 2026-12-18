@@ -27,13 +27,13 @@ Object? characterAssetDeclarations(Map<String, dynamic> root) {
       decodeNyxCardObject(root) is NyxCardDocumentSuccess) {
     return root['assets'];
   }
-  final data = root['data'];
-  return switch (root['spec']) {
-    'chara_card_v2' || 'chara_card_v3' => data is Map<String, dynamic>
-        ? data['assets']
-        : null,
-    _ => root['assets'],
-  };
+  if (root['spec'] == 'chara_card_v2' ||
+      root['spec'] == 'chara_card_v3') {
+    final data = root['data'];
+    return data is Map<String, dynamic> ? data['assets'] : null;
+  }
+  if (root.containsKey('format')) return null;
+  return root['assets'];
 }
 
 String? characterOfflinePathForReference(String uri) {

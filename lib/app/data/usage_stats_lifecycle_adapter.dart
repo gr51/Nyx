@@ -7,7 +7,7 @@ import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/plugins/domain/models/nyx_generation_options.dart';
-import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/plugin_model_generation_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';

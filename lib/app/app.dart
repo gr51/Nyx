@@ -27,11 +27,13 @@ import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.
 import 'package:nyx/features/stories/presentation/widgets/chat_preferences_scope.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_send_key_scope.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
-import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
-    as quick_phrase_files;
-import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
-import 'package:nyx/features/chat_resources/data/services/imported_character_resources.dart';
-import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/library/data/services/character_resource_adopter.dart';
+import 'package:nyx/features/library/data/services/imported_character_resources.dart';
+import 'package:nyx/features/smart_import/data/services/character_import_files.dart';
+import 'package:nyx/features/smart_import/data/services/resource_import_files.dart'
+    as resource_import_files;
+import 'package:nyx/features/smart_import/data/services/resource_import_files.dart'
+    show ResourceImportFiles;
 import 'package:nyx/features/chat_resources/domain/services/native_preset_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
@@ -40,7 +42,6 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_export_
 import 'package:nyx/features/chat_resources/domain/services/preset_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/presentation/widgets/preset_compatibility_scope.dart';
-import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
@@ -125,7 +126,7 @@ class NyxApp extends StatefulWidget {
     this.resourceRepository,
     this.resourceExportRepository,
     this.resourceBackupService,
-    this.pickQuickPhraseImport = quick_phrase_files.pickQuickPhraseImport,
+    this.pickQuickPhraseImport = resource_import_files.pickQuickPhraseImport,
     this.resourceImportFiles = const ResourceImportFiles(),
     this.presetCompatibility = const NativePresetCompatibility(),
     this.regexMatcher,

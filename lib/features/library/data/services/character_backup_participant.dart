@@ -2,8 +2,8 @@
 import 'dart:io';
 
 import 'package:nyx/core/storage/file_backup_participant.dart';
-import 'package:nyx/features/backup/domain/backup_section.dart';
-import 'package:nyx/features/backup/domain/backup_failure.dart';
+import 'package:nyx/core/storage/backup_section.dart';
+import 'package:nyx/core/storage/backup_failure.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../repositories/local_character_repository.dart';
 import 'character_card_decoder.dart';

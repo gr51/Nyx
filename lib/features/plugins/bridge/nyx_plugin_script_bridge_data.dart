@@ -562,8 +562,8 @@ extension _ScriptData on NyxPluginScriptBridge {
           content = a.containsKey('preset')
               ? _map(a['preset'])
               : _decodeResourceContent(a, key: 'presetBytes');
-        } on ResourceCatalogException catch (error) {
-          if (error.issue == ResourceCatalogIssue.corrupt) {
+        } on PluginRpcError catch (error) {
+          if (error.pluginRpcErrorCode == 'invalid_state') {
             throw _failure('invalid_arguments');
           }
           rethrow;

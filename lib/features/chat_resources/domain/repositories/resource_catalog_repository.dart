@@ -1,6 +1,8 @@
 // 约定共享目录读写、修订冲突与变更通知的边界，不向调用方泄漏文档内容。
 import 'dart:async';
 
+import 'package:nyx/domain/models/plugin_rpc_error.dart';
+
 import '../models/prompt_generation_mode.dart';
 import '../models/resource_catalog_snapshot.dart';
 
@@ -14,9 +16,20 @@ enum ResourceCatalogIssue {
   conflict,
 }
 
-final class ResourceCatalogException implements Exception {
+final class ResourceCatalogException implements PluginRpcError {
   const ResourceCatalogException(this.issue);
   final ResourceCatalogIssue issue;
+
+  @override
+  String get pluginRpcErrorCode => switch (issue) {
+    ResourceCatalogIssue.conflict => 'resource_conflict',
+    ResourceCatalogIssue.invalid => 'invalid_arguments',
+    ResourceCatalogIssue.tooLarge => 'response_too_large',
+    ResourceCatalogIssue.unsupported => 'unsupported',
+    ResourceCatalogIssue.corrupt => 'invalid_state',
+    ResourceCatalogIssue.load ||
+    ResourceCatalogIssue.save => 'operation_failed',
+  };
 }
 
 typedef ResourceItemSummary = ({

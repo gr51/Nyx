@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
-import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/domain/models/chat_failure.dart';
 
 import '../../domain/models/memory_entry.dart';
 import '../../domain/models/memory_settings.dart';

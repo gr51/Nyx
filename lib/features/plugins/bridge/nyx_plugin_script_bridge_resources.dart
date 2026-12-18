@@ -324,12 +324,14 @@ List<Map<String, Object?>> _decodeResourceItems(Map<String, Object?> args) {
   }
   final Object? decoded;
   try {
-    decoded = ResourceCatalogMapper.decodeJson(bytes.cast<int>());
-  } on ResourceCatalogException catch (error) {
-    if (error.issue == ResourceCatalogIssue.corrupt) {
-      throw _failure('invalid_arguments');
-    }
-    rethrow;
+    decoded = decodeBoundedResourceJson(
+      utf8.decode(bytes.cast<int>()),
+      maxDepth: 8,
+    );
+  } on ResourceJsonLimit {
+    throw _failure('response_too_large');
+  } catch (_) {
+    throw _failure('invalid_arguments');
   }
   if (decoded is! List ||
       decoded.length > NyxPluginResourceCollectionPorts.maxItems) {

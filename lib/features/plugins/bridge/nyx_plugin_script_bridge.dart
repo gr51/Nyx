@@ -11,16 +11,10 @@ import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/bounded_raster_image.dart';
 import 'package:nyx/core/platform/script_sandbox/sandbox_script_lease.dart'
     show compatibilityScriptErrorCodes;
-import 'package:nyx/features/chat_resources/data/services/bounded_resource_json.dart';
-import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
-import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
-import 'package:nyx/features/library/data/services/nyx_character_import.dart';
-import 'package:nyx/features/library/domain/repositories/character_repository.dart';
-import 'package:nyx/features/personas/domain/repositories/persona_avatar_repository.dart';
-import 'package:nyx/features/stories/data/services/chat_import_draft_codec.dart';
-import 'package:nyx/features/tables/domain/models/table_batch.dart';
-import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/core/storage/bounded_resource_json.dart';
+import 'package:nyx/domain/models/plugin_rpc_error.dart';
+import 'package:nyx/domain/models/tables/table_batch.dart';
+import 'package:nyx/domain/models/tables/table_row.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/data/services/nyx_declarative_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
@@ -103,10 +97,6 @@ final class NyxPluginScriptBridge {
       final args = _json(arguments, input: true) as Map<String, Object?>;
       // 控制消息必须能在普通请求占满配额时完成回调和取消任务。
       if (operation == 'callbacks.complete') return _completeCallback(args);
-      if (operation == 'bytes.open') {
-        if (kDebugMode)
-          debugPrint('NyxImportTrace bytes.open length=${args['length']}');
-      }
       if (operation.startsWith('bytes.')) {
         final result = _json(_bytes.dispatch(operation, args));
         if (operation == 'bytes.read' && result is Map<String, Object?>) {
@@ -124,15 +114,6 @@ final class NyxPluginScriptBridge {
       }
       final leaseId = _nullableString(args, 'callbackLeaseId');
       final lease = leaseId == null ? null : _callbackCalls[leaseId];
-      if (kDebugMode && (operation == 'tasks.start' || leaseId != null)) {
-        if (kDebugMode) {
-          debugPrint(
-            'NyxImportTrace invoke op=$operation id=${args['id']} '
-            'target=${args['operation']} lease=$leaseId '
-            'present=${leaseId != null && _callbackCalls.containsKey(leaseId)}',
-          );
-        }
-      }
       bool current() {
         final bridge = _current;
         final present =
@@ -143,24 +124,6 @@ final class NyxPluginScriptBridge {
             leaseId == null ||
             (same && lease!.isRequestCurrent?.call() == true);
         final ok = bridge && present && same && leased;
-        if (!ok && kDebugMode) {
-          final trace = StackTrace.current
-              .toString()
-              .split('\n')
-              .take(7)
-              .join(' | ');
-          if (kDebugMode) {
-            debugPrint(
-              'NyxImportTrace current false bridge=${identityHashCode(this)} '
-              'op=$operation id=${args['id']} target=${args['operation']} '
-              'lease=$leaseId '
-              'bridgeCurrent=$bridge '
-              'present=$present same=$same leased=$leased '
-              'host=${_host.isCurrent} doc=${_documentIsCurrent?.call()} '
-              'trace=$trace',
-            );
-          }
-        }
         return ok;
       }
 
@@ -556,16 +519,8 @@ final class NyxPluginScriptBridge {
       isRequestCurrent: isRequestCurrent,
     );
     _callbackCalls[id] = pending;
-    if (kDebugMode) {
-      debugPrint(
-        'NyxImportTrace callback create bridge=${identityHashCode(this)} id=$id '
-        'callbackId=$callbackId revoked=${revoked != null} '
-        'scoped=${isRequestCurrent != null} task=${pending.task != null}',
-      );
-    }
     pending.timer = Timer(timeout, () {
       if (_callbackCalls.remove(id) == pending && !pending.result.isCompleted) {
-        if (kDebugMode) debugPrint('NyxImportTrace callback timeout id=$id');
         pending.result.completeError(_failure('callback_timeout'));
         _sendQuiet({'type': 'callback.cancel', 'id': id});
       }
@@ -574,12 +529,6 @@ final class NyxPluginScriptBridge {
       unawaited(
         revoked.then((_) {
           if (!identical(_callbackCalls[id], pending)) return;
-          if (kDebugMode) {
-            debugPrint(
-              'NyxImportTrace callback cancelled id=$id callbackId=$callbackId '
-              'done=${pending.result.isCompleted}',
-            );
-          }
           _callbackCalls.remove(id);
           pending.timer?.cancel();
           if (!pending.result.isCompleted) {
@@ -601,12 +550,6 @@ final class NyxPluginScriptBridge {
       }, isPending: () => identical(_callbackCalls[id], pending)).catchError((
         Object error,
       ) {
-        if (kDebugMode) {
-          debugPrint(
-            'NyxImportTrace callback send failed bridge=${identityHashCode(this)} '
-            'id=$id error=$error',
-          );
-        }
         if (_callbackCalls.remove(id) == pending &&
             !pending.result.isCompleted) {
           pending.timer?.cancel();
@@ -636,12 +579,7 @@ final class NyxPluginScriptBridge {
         });
       }
       pending.timer?.cancel();
-      if (_callbackCalls.remove(id) != null) {
-        if (kDebugMode)
-          debugPrint(
-            'NyxImportTrace callback finish bridge=${identityHashCode(this)} id=$id',
-          );
-      }
+      _callbackCalls.remove(id);
     }
   }
 
@@ -649,12 +587,6 @@ final class NyxPluginScriptBridge {
     _check();
     final id = _string(args, 'id');
     final ok = _boolean(args, 'ok');
-    if (kDebugMode) {
-      debugPrint(
-        'NyxImportTrace callback complete bridge=${identityHashCode(this)} '
-        'id=$id ok=$ok present=${_callbackCalls.containsKey(id)}',
-      );
-    }
     final pending = _callbackCalls.remove(id);
     if (pending == null) throw _failure('callback_revoked');
     pending.timer?.cancel();
@@ -669,10 +601,6 @@ final class NyxPluginScriptBridge {
         pending.result.completeError(_sanitize(error));
       }
     } else {
-      if (kDebugMode)
-        debugPrint(
-          'NyxImportTrace callback reply id=$id error=${args['error']}',
-        );
       // 插件业务错误码属于固定词表时按原身份结束，沙箱层据此执行冲突重试等语义。
       final raw = args['error'];
       final value = raw is Map ? raw['code'] : raw;
@@ -696,12 +624,6 @@ final class NyxPluginScriptBridge {
       _callbacks.remove(callback);
       for (final entry in _callbackCalls.entries.toList()) {
         if (entry.value.callbackId != callback) continue;
-        if (kDebugMode) {
-          debugPrint(
-            'NyxImportTrace callback release-registration id=${entry.key} '
-            'callback=$callback',
-          );
-        }
         _callbackCalls.remove(entry.key);
         entry.value.timer?.cancel();
         if (!entry.value.result.isCompleted) {
@@ -863,35 +785,9 @@ PlatformException _sanitize(Object error) {
       PluginFileIssue.unavailable => 'operation_failed',
     });
   }
-  if (error is ResourceCatalogException) {
-    return _failure(switch (error.issue) {
-      ResourceCatalogIssue.conflict => 'resource_conflict',
-      ResourceCatalogIssue.invalid => 'invalid_arguments',
-      ResourceCatalogIssue.tooLarge => 'response_too_large',
-      ResourceCatalogIssue.unsupported => 'unsupported',
-      ResourceCatalogIssue.corrupt => 'invalid_state',
-      ResourceCatalogIssue.load ||
-      ResourceCatalogIssue.save => 'operation_failed',
-    });
-  }
+  if (error is PluginRpcError) return _failure(error.pluginRpcErrorCode);
   if (error is InvalidRasterImage) return _failure('invalid_arguments');
   if (error is RasterImageTooLarge) return _failure('response_too_large');
-  if (error is PersonaAvatarException) {
-    return _failure(switch (error.issue) {
-      PersonaAvatarIssue.invalidImage => 'invalid_arguments',
-      PersonaAvatarIssue.tooLarge => 'response_too_large',
-      PersonaAvatarIssue.unavailable => 'unsupported',
-      PersonaAvatarIssue.storage => 'operation_failed',
-    });
-  }
-  if (error is CharacterSaveException) {
-    return _failure(switch (error.issue) {
-      CharacterSaveIssue.invalidDraft => 'invalid_arguments',
-      CharacterSaveIssue.readOnly => 'unsupported',
-      CharacterSaveIssue.conflict => 'resource_conflict',
-      CharacterSaveIssue.unavailable => 'operation_failed',
-    });
-  }
   if (error is PluginInteractionCancelled) return _failure('cancelled');
   if (error is NyxPluginRpcException && _safeCodes.contains(error.code)) {
     return _failure(error.code);

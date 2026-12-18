@@ -48,10 +48,10 @@ export async function activate({sdk}) {
     callback: ({fileName, bytes}) => {
       if (typeof fileName !== 'string' || !/\.jsonl$/i.test(fileName)) return null;
       try {
-        const chat = decodeChat(bytes);
-        return chat ? {chat} : null;
+        const result = decodeChat(bytes);
+        return result ? {chat: result} : {status: 'rejected', kind: 'chat', reason: 'invalid_chat_jsonl'};
       } catch (_) {
-        return null;
+        return {status: 'rejected', kind: 'chat', reason: 'invalid_chat_jsonl'};
       }
     },
   });
@@ -64,6 +64,9 @@ export async function activate({sdk}) {
         return result;
       } catch (error) {
         console.warn('[nyx-tavern-format] character import failed', error && error.message);
+        if (error && error.message === 'invalid_character_runtime') {
+          return {status: 'rejected', kind: 'character', reason: 'invalid_character_runtime'};
+        }
         return null;
       }
     },
@@ -75,7 +78,10 @@ export async function activate({sdk}) {
         const result = importResources(fileName, bytes);
         if (!result) return null;
         return {catalog: new TextEncoder().encode(JSON.stringify(result.catalog))};
-      } catch (_) {
+      } catch (error) {
+        if (error && error.message === 'invalid_preset_order') {
+          return {status: 'rejected', kind: 'resource', reason: 'invalid_preset_order'};
+        }
         return null;
       }
     },

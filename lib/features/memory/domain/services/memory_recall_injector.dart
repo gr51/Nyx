@@ -1,8 +1,7 @@
 // 从检索命中中排除已在上下文窗口的片段，按 token 预算拼成单个深度提示词备注。
+import 'package:nyx/domain/models/depth_note.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/text_token_counter.dart';
-import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart'
-    show DepthNote;
 
 import '../models/memory_vector_chunk.dart';
 import '../models/memory_vector_settings.dart';

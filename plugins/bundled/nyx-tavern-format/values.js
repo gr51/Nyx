@@ -40,6 +40,6 @@ export function decodeJson(bytes) {
   return {value, source: document};
 }
 export function catalog() {
-  return {version: 12, revision: 1, defaultPresetId: null, defaultWorldbookIds: [],
+  return {version: 1, revision: 1, defaultPresetId: null, defaultWorldbookIds: [],
     characterWorldbookBindings: {}, presets: [], worldbooks: [], regexRules: [], quickPhrases: []};
 }

@@ -1,6 +1,8 @@
 // 定义角色文档、托管素材、原生脚本、恢复与整理信息的数据契约。
 import 'dart:typed_data';
 
+import 'package:nyx/domain/models/plugin_rpc_error.dart';
+
 import '../models/character_card.dart';
 import '../models/character_export.dart';
 import '../models/character_import_draft.dart';
@@ -180,7 +182,15 @@ typedef SavedCharacter = ({CharacterCard card, bool added});
 
 enum CharacterSaveIssue { invalidDraft, readOnly, conflict, unavailable }
 
-final class CharacterSaveException implements Exception {
+final class CharacterSaveException implements PluginRpcError {
   const CharacterSaveException(this.issue);
   final CharacterSaveIssue issue;
+
+  @override
+  String get pluginRpcErrorCode => switch (issue) {
+    CharacterSaveIssue.invalidDraft => 'invalid_arguments',
+    CharacterSaveIssue.readOnly => 'unsupported',
+    CharacterSaveIssue.conflict => 'resource_conflict',
+    CharacterSaveIssue.unavailable => 'operation_failed',
+  };
 }

@@ -2,8 +2,6 @@
 import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/models/worldbook_compatibility.dart';
 import 'catalog_json.dart';
-import 'st_worldbook_importer.dart'
-    show projectStWorldbookEntry, stWorldbookGenerationFilter;
 import 'worldbook_json.dart';
 
 abstract final class WorldbookCompatibilityMapper {
@@ -68,22 +66,7 @@ abstract final class WorldbookCompatibilityMapper {
     final document = jsonOptional<String>(map, 'document');
     final raw = document == null ? null : readWorldbookDocument(document);
     final character = _decodeCharacterFilter(map['characterFilter'], raw);
-    var outletName = jsonString(map, 'outletName');
-    if (!exactOutlet && raw != null) {
-      // Older v10 normalized identifiers while outlet execution was disabled.
-      // Recover only the untouched projection, never an explicitly edited name.
-      final wrapper = raw['extensions'];
-      final fromCard = !raw.containsKey('key');
-      final outletField = fromCard ? 'outlet_name' : 'outletName';
-      final original = raw['outletName'] ??
-          (wrapper is Map<String, dynamic>
-              ? wrapper[outletField] ?? wrapper['outlet_name'] ?? wrapper['outletName']
-              : null);
-      final oldProjection = projectStWorldbookEntry(raw, 'migration').compatibility.outletName;
-      if (outletName == oldProjection) {
-        outletName = original is String ? original : '';
-      }
-    }
+    final outletName = jsonString(map, 'outletName');
     final sources = jsonStrings(map, 'matchSources', max: WorldbookMatchSource.values.length);
     if (sources.toSet().length != sources.length ||
         sources.any((name) => !WorldbookMatchSource.values.any((s) => s.name == name))) {
@@ -91,10 +74,6 @@ abstract final class WorldbookCompatibilityMapper {
     }
     final storedRestriction = jsonBool(map, 'generationTypeFilter');
     final storedTriggers = jsonStrings(map, 'triggers');
-    // 旧版本可能把非列表的条件记为无限制；原字段仍在归档里。
-    final generation = raw == null
-        ? (restricted: storedRestriction, names: storedTriggers)
-        : stWorldbookGenerationFilter(raw);
     return WorldbookEntryCompatibility(
       document: document,
       sourceKey: jsonOptional<String>(map, 'sourceKey'),
@@ -111,8 +90,8 @@ abstract final class WorldbookCompatibilityMapper {
       useGroupScoring: jsonBool(map, 'useGroupScoring'),
       characterFilter: character.blocked,
       characterFilterRule: character.rule,
-      generationTypeFilter: generation.restricted,
-      triggers: generation.names,
+      generationTypeFilter: storedRestriction,
+      triggers: storedTriggers,
       outletName: outletName,
     );
   }

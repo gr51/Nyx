@@ -20,7 +20,7 @@ import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
 import '../../domain/services/memory_vector_indexer.dart';
 import '../view_models/memory_settings_view_model.dart';
-import '../widgets/context_budget_section.dart';
+import 'package:nyx/core/widgets/context_budget_section.dart';
 import '../widgets/long_term_memory_section.dart';
 import '../widgets/memory_auto_summary_controls.dart';
 import '../widgets/memory_auto_summary_section.dart';

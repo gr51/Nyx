@@ -4,8 +4,7 @@ import 'dart:isolate';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
-import 'package:nyx/features/smart_import/data/services/smart_import_json_probe.dart';
+import 'package:nyx/features/smart_import/data/services/import_coordinator.dart';
 
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_session_failure.dart';
@@ -42,28 +41,37 @@ final class LocalChatTransferRepository
         maxBytes: ChatImportDraftCodec.maxFileBytes,
       );
       if (file == null) return null;
-      if (probeSmartJson(file.bytes).format ==
-          ChatExportDocument.nativeFormat) {
-        final draft = await ChatImportDraftCodec.decodeNative(file.bytes);
-        final snapshot = await draft.materialize(character, now());
-        return (snapshot: snapshot, isCurrent: () => true);
-      }
-      final resolved = await NyxImporterRegistry.instance.resolveWithLease(
-        file.name,
-        file.bytes,
+      return await const ImportCoordinator().dispatch<ChatImportSelection>(
+        fileName: file.name,
+        bytes: file.bytes,
+        parseNative: () async {
+          if (detectNyxNativeMarker(file.bytes) !=
+              NyxNativeImportMarker.chatExport) {
+            throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+          }
+          final draft = await ChatImportDraftCodec.decodeNative(file.bytes);
+          final snapshot = await draft.materialize(character, now());
+          return (snapshot: snapshot, isCurrent: () => true);
+        },
         accepts: (result) => result.chat != null,
+        acceptsRejection: (_, _, kind) => kind == null || kind == 'chat',
+        onPluginHandled: (resolved) async {
+          final payload = resolved.result.chat!;
+          final draft = await ChatImportDraftCodec.decode(
+            payload.bytes,
+            pluginId: payload.pluginId,
+          );
+          final snapshot = await draft.materialize(character, now());
+          if (!resolved.isCurrent()) {
+            throw const ChatTransferFailure(ChatTransferIssue.stale);
+          }
+          return (snapshot: snapshot, isCurrent: resolved.isCurrent);
+        },
+        onPluginRejected: (_) =>
+            throw const ChatTransferFailure(ChatTransferIssue.malformed),
+        onUnhandledFallback: (_) =>
+            throw const ChatTransferFailure(ChatTransferIssue.unsupported),
       );
-      if (resolved == null) {
-        throw const ChatTransferFailure(ChatTransferIssue.unsupported);
-      }
-      final snapshot = await resolved.result.chat!.materialize(
-        character,
-        now(),
-      );
-      if (!resolved.isCurrent()) {
-        throw const ChatTransferFailure(ChatTransferIssue.stale);
-      }
-      return (snapshot: snapshot, isCurrent: resolved.isCurrent);
     } on ChatTransferFailure {
       rethrow;
     } on LocalDocumentTooLarge {

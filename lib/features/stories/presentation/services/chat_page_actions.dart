@@ -7,7 +7,7 @@ import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/services/chat_session_stats.dart';
 
 import '../widgets/chat_session_stats_dialog.dart';
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 
 /// 页面只传当前快照与回调，确认和展示流程集中在服务内。
 class ChatPageActions {

@@ -6,7 +6,7 @@ import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 
 import '../../domain/models/chat_session.dart';
 import '../view_models/chat_view_model.dart';
-import 'package:nyx/features/plugins/host/chat_native_plugin_host.dart';
+import 'package:nyx/features/stories/presentation/plugin_host/chat_native_plugin_host.dart';
 
 /// 应用组合根选择实现；每个聊天模型只创建一个功能所有者。
 typedef ChatSessionContributionFactory = ChatSessionContribution Function(

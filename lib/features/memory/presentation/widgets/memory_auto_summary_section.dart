@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
-import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/domain/models/chat_failure.dart';
 
 import '../../domain/models/memory_summary_draft.dart';
 import 'memory_auto_summary_controls.dart';

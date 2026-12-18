@@ -1,4 +1,6 @@
 // 严格映射预设的原文绑定、上下文预算、采样参数与生成触发条件。
+import 'dart:convert';
+
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -10,7 +12,6 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/st_preset_source.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'catalog_json.dart';
-import 'st_preset_migration.dart';
 
 abstract final class PresetMapper {
   static const _keys = {
@@ -86,6 +87,11 @@ abstract final class PresetMapper {
                 'bindingVersion': source.bindingVersion.name,
               if (source.promptIdentifiers != null)
                 'promptIdentifiers': source.promptIdentifiers,
+              if (source.regexCompanions.isNotEmpty)
+                'regexCompanions': [
+                  for (final item in source.regexCompanions)
+                    {'index': item.index, 'document': item.document},
+                ],
             },
     };
   }
@@ -150,7 +156,7 @@ abstract final class PresetMapper {
         (!hasOrders || preset.promptOrders.isEmpty)) {
       throw const FormatException();
     }
-    return migrateStPresetOrders(preset);
+    return preset;
   }
 
   static PresetPromptOrder _order(Object? value) {
@@ -180,12 +186,15 @@ abstract final class PresetMapper {
         value is Map<String, dynamic> && value.containsKey('bindingVersion');
     final hasIdentifiers =
         value is Map<String, dynamic> && value.containsKey('promptIdentifiers');
+    final hasRegexCompanions =
+        value is Map<String, dynamic> && value.containsKey('regexCompanions');
     final map = jsonObject(value, {
       'document',
       'promptIds',
       'characterId',
       if (hasBindingVersion) 'bindingVersion',
       if (hasIdentifiers) 'promptIdentifiers',
+      if (hasRegexCompanions) 'regexCompanions',
     });
     final source = StPresetSource(
       document: jsonString(map, 'document'),
@@ -202,9 +211,33 @@ abstract final class PresetMapper {
       promptIdentifiers: hasIdentifiers
           ? _identifiers(map['promptIdentifiers'])
           : null,
+      regexCompanions: hasRegexCompanions
+          ? _regexCompanions(map['regexCompanions'])
+          : const [],
     );
     validateSource(source);
     return source;
+  }
+
+  static List<({int index, String document})> _regexCompanions(Object? value) {
+    if (value is! List || value.length > 256) throw const FormatException();
+    final result = <({int index, String document})>[];
+    final indexes = <int>{};
+    for (final item in value) {
+      if (item is! Map<String, dynamic> ||
+          item.keys.any((key) => key != 'index' && key != 'document') ||
+          item['index'] is! int ||
+          (item['index'] as int) < 0 ||
+          (item['index'] as int) >= 256 ||
+          item['document'] is! String ||
+          (item['document'] as String).isEmpty ||
+          !indexes.add(item['index'] as int)) {
+        throw const FormatException();
+      }
+      result.add((index: item['index'] as int, document: item['document'] as String));
+    }
+    result.sort((a, b) => a.index.compareTo(b.index));
+    return List.unmodifiable(result);
   }
 
   static Map<String, String?> _identifiers(Object? value) {
@@ -222,6 +255,17 @@ abstract final class PresetMapper {
     if (source.document.isEmpty ||
         source.promptIds.toSet().length != source.promptIds.length ||
         source.promptIds.any((id) => !ResourceCatalogLimits.validId(id)) ||
+        source.regexCompanions.length > 256 ||
+        source.regexCompanions.any(
+          (item) => item.index < 0 || item.index >= 256 || item.document.isEmpty,
+        ) ||
+        source.regexCompanions.map((item) => item.index).toSet().length !=
+            source.regexCompanions.length ||
+        source.regexCompanions.fold<int>(
+              0,
+              (sum, item) => sum + utf8.encode(item.document).length,
+            ) >
+            2 * 1024 * 1024 ||
         (source.promptIdentifiers?.keys.any(
               (id) => !ResourceCatalogLimits.validId(id),
             ) ??

@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/storage/sqlite_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
-import 'package:nyx/features/backup/domain/backup_section.dart';
+import 'package:nyx/core/storage/backup_section.dart';
 
 import '../../domain/services/table_exchange_codec.dart';
 import '../repositories/sqlite_table_repository.dart';

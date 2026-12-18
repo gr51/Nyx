@@ -109,10 +109,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     final registry = widget.registry;
     _changes = widget.registry.changes.listen((_) {
       if (!mounted || !identical(widget.registry, registry)) return;
-      if (kDebugMode)
+      if (kDebugMode) {
         debugPrint(
           '[NyxPluginSandbox] registry change current=${widget.isCurrent()} conn=${_connection?.isCurrent}',
         );
+      }
       if (!widget.isCurrent()) {
         if (_connection != null || _surface != null || _staticBatch != null) {
           _release();
@@ -192,10 +193,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
     _readySettleTimer?.cancel();
     _readySettleTimer = null;
     if (_connection == null && _surface == null && _staticBatch == null) return;
-    if (kDebugMode)
+    if (kDebugMode) {
       debugPrint(
         '[NyxPluginSandbox] release epoch=$_epoch surface=${_surface != null}',
       );
+    }
     _epoch++;
     _cancelStaticBatch();
     _connection?.close();
@@ -213,10 +215,11 @@ final class _PluginScriptSandboxState extends State<PluginScriptSandbox>
       'static': widget.staticMode,
       'visible': _visible,
     });
-    if (kDebugMode)
+    if (kDebugMode) {
       debugPrint(
         '[NyxPluginSandbox] prepare visible=$_visible current=${widget.isCurrent()} static=${widget.staticMode}',
       );
+    }
     _release();
     _setFailed(false);
     _setReady(false);
@@ -698,10 +701,11 @@ $source
     }
     try {
       if (!widget.staticMode) await connection.attach();
-      if (attachWatch != null)
+      if (attachWatch != null) {
         nyxPerfTrace('cardSandbox.attach.connection', {
           'ms': attachWatch.elapsedMilliseconds,
         });
+      }
       attachWatch?.reset();
       if (!mounted ||
           epoch != _epoch ||
@@ -711,11 +715,12 @@ $source
         return;
       }
       final accepted = await surface.attachHost(host);
-      if (attachWatch != null)
+      if (attachWatch != null) {
         nyxPerfTrace('cardSandbox.attach.host', {
           'ms': attachWatch.elapsedMilliseconds,
           'accepted': accepted,
         });
+      }
       if (!mounted || epoch != _epoch || !identical(_surface, surface)) return;
       if (!accepted) setState(() => _setFailed(true));
     } on Object {

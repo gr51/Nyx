@@ -8,10 +8,8 @@ import 'package:path_provider/path_provider.dart';
 
 class AppLocaleController extends ValueNotifier<AppLanguage> {
   AppLocaleController({
-    Future<Directory> Function() documentsDirectory =
-        getApplicationDocumentsDirectory,
-  }) : _documentsDirectory = documentsDirectory,
-       super(defaultAppLanguage) {
+    this._documentsDirectory = getApplicationDocumentsDirectory,
+  }) : super(defaultAppLanguage) {
     ready = _load();
   }
 

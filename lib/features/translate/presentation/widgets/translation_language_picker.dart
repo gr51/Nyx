@@ -1,6 +1,6 @@
 // 弹出翻译目标语言选择，默认项跟随上次选择或系统语言区域，并给出翻译失败的提示文案。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/domain/models/chat_failure.dart';
 
 import '../../domain/models/translation_language.dart';
 
