@@ -630,8 +630,29 @@ final class _ScriptImporter implements NyxImporter {
     final character = fields['character'];
     final projection = fields['characterProjection'];
     final chat = fields['chat'];
+    final rawNotice = fields['notice'];
     if (character != null && projection != null) {
       throw _failure('invalid_arguments');
+    }
+    NyxImportNotice? notice;
+    if (rawNotice != null) {
+      final noticeMap = _map(rawNotice);
+      final label = _scriptLabel(noticeMap, 'label', max: 120);
+      final message = _string(noticeMap, 'message').trim();
+      if (message.isEmpty ||
+          message.length > 1000 ||
+          message.contains('\u0000')) {
+        throw _failure('invalid_arguments');
+      }
+      notice = NyxImportNotice(
+        label: label,
+        message: message,
+        requiresCompatibilityMode: _boolean(
+          noticeMap,
+          'requiresCompatibilityMode',
+          false,
+        ),
+      );
     }
     // 大目录沿现有文档私有字节通道返回，不提高普通 JSON RPC 的帧限额；业务解码由导入协调层执行。
     final catalogPayload = catalog == null
@@ -666,6 +687,7 @@ final class _ScriptImporter implements NyxImporter {
             ),
       character: characterPayload,
       catalog: catalogPayload,
+      notice: notice,
     );
   }
 }

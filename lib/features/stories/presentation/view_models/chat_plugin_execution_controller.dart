@@ -511,7 +511,6 @@ final class ChatPluginExecutionController extends ChangeNotifier {
   bool _readyDependency(String id) {
     final slot = _slots[id];
     return slot == null ||
-        _nativeHost?.plugins.any((p) => p.release.manifest.id == id) == true ||
         slot.runtime?.state.value == PluginRuntimeState.ready;
   }
 

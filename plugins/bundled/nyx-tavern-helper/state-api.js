@@ -335,7 +335,8 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
     if (!matchesScope(pin, current()) || JSON.stringify(readVariables(selected)) !== JSON.stringify(before)) fail('conflict');
     if (JSON.stringify(before) === JSON.stringify(safe) && (!extensionBaselines.has(key) || writes.some(item => item.pin?.key === key))) return clone(safe);
     const revision = snapshot.scopeRevisions?.[key];
-    const owned = ['preset', 'script', 'extension'].includes(selected.scope);
+    const owned = ['preset', 'script', 'extension'].includes(selected.scope) ||
+      (selected.scope === 'character' && pin.owner != null);
     enqueue({type: 'variables.replace', ...selected, values: safe,
       ...(revision === undefined ? {} : {expectedScopeRevision: revision}),
       ...(owned ? {expectedScopeOwner: pin.owner} : {}),

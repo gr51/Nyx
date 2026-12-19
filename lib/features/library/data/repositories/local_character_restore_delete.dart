@@ -162,7 +162,7 @@ extension _LocalCharacterRestoreDelete on LocalCharacterRepository {
     final restoredPortrait =
         portrait ??
         (LocalCharacterRepository._importId.stringMatch(card.id) == card.id
-            ? decodeCharacterFile(snapshot).portraitBytes
+            ? decodeEmbeddedCharacterPortrait(snapshot)
             : null);
     final root = await _root();
     final staging = await root.createTemp('.restore-');

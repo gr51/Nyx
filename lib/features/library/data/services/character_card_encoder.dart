@@ -266,16 +266,10 @@ void _removeLocalCardFields(Map<String, dynamic> fields) {
   ]) {
     fields.remove(key);
   }
-  // 角色变量的修订和回执是本地状态；tavern_helper.variables 是卡片数据。
+  // 角色变量的修订和回执是本地状态；作者扩展字段由对应插件自行管理。
   if (fields['extensions'] case final Map<String, dynamic> extensions) {
     extensions.remove('fav');
     extensions.remove('nyx_character_variables');
-    final dsh = extensions['dsh_tavern'];
-    final stage = dsh is Map<String, dynamic> ? dsh['stage'] : null;
-    if (stage is Map<String, dynamic>) {
-      stage.remove('skinChoice');
-      stage.remove('switches');
-    }
   }
 }
 

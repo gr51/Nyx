@@ -532,7 +532,7 @@ class _RuleStaticImportDialogState extends State<_RuleStaticImportDialog> {
           children: [
             _fields.field(
               'source',
-              s.text('JSON、YAML initvar、世界书或酒馆元数据', 'JSON, YAML initvar, Worldbook, or Tavern metadata'),
+              s.text('JSON、YAML initvar、世界书或插件元数据', 'JSON, YAML initvar, Worldbook, or plugin metadata'),
               lines: 8,
             ),
             Text(

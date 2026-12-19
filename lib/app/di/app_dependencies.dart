@@ -24,7 +24,6 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/memory/data/repositories/local_memory_repository.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
-import 'package:nyx/app/di/app_plugin_composition.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -197,7 +196,6 @@ final class AppDependencies {
         const UnsupportedChatWorldbookTokenizerProvider(),
   }) {
     final ownedRegex = regex == null ? IsolateRegexMatcher() : null;
-    final composition = AppPluginComposition();
     final ownedPlugins =
         plugins ??
         LocalPluginPackageRepository(
@@ -271,7 +269,6 @@ final class AppDependencies {
     final repositories = createRepositories();
     return AppDependencies._(
       reloadApplication: reloadApplication,
-      pluginComposition: composition,
       backup: backup ?? LocalBackupRepository(),
       tokenizerProvider: tokenizerProvider,
       repositories: repositories,
@@ -285,7 +282,6 @@ final class AppDependencies {
 
   AppDependencies._({
     required Future<void> Function() reloadApplication,
-    required this.pluginComposition,
     required BackupRepository backup,
     required this._repositories,
     required this._createRepositories,
@@ -315,7 +311,6 @@ final class AppDependencies {
   final AppRepositoryGeneration Function({bool replacement})
   _createRepositories;
   final ChatWorldbookTokenizerProvider tokenizerProvider;
-  final AppPluginComposition pluginComposition;
   final List<AppRepositoryGeneration> _retiredRepositories = [];
   final List<void Function()> _unregisterWriters = [];
   final Map<AppRepositoryGeneration, List<void Function()>>

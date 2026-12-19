@@ -41,68 +41,18 @@ abstract interface class MessageVariableProjector
   );
 }
 
-/// 每个会话各自的投影实例，插件以闭包形式提供。
-typedef ReplyVariableProjectorFactory = ReplyVariableProjector Function();
-
-typedef _ProjectionOwner = ({
-  String sessionId,
-  Object registration,
-  ReplyVariableProjectorFactory create,
-  ReplyDirectiveStripper strip,
-});
-
-/// 进程级挂载点：优先读取直接安装项，其次读取插件登记表中的声明式投影。
+/// 进程级挂载点：统一从插件扩展登记表读取当前会话的声明式回复变量投影。
 final class ReplyVariableProjection {
   ReplyVariableProjection._();
 
-  static final _owners = <String, _ProjectionOwner>{};
-  static var _generation = 0;
+  static int get generation => NyxReplyVariableProjections.instance.generation;
 
-  static void Function() install({
-    required String owner,
-    required String sessionId,
-    required ReplyVariableProjectorFactory create,
-    required ReplyDirectiveStripper strip,
-  }) {
-    final registration = Object();
-    _owners.remove(owner);
-    _owners[owner] = (
-      sessionId: sessionId,
-      registration: registration,
-      create: create,
-      strip: strip,
-    );
-    _generation++;
-    return () {
-      if (!identical(_owners[owner]?.registration, registration)) return;
-      uninstall(owner);
-    };
-  }
-
-  static void uninstall(String owner) {
-    if (_owners.remove(owner) == null) return;
-    _generation++;
-  }
-
-  static void clear() {
-    if (_owners.isEmpty) return;
-    _owners.clear();
-    _generation++;
-  }
-
-  static int get generation =>
-      _generation + NyxReplyVariableProjections.instance.generation;
-
-  static bool get isInstalled =>
-      _owners.isNotEmpty || NyxReplyVariableProjections.instance.isNotEmpty;
+  static bool get isInstalled => NyxReplyVariableProjections.instance.isNotEmpty;
 
   static bool isInstalledFor(String sessionId) =>
-      _ownerFor(sessionId) != null ||
       NyxReplyVariableProjections.instance.activeFor(sessionId) != null;
 
   static ReplyVariableProjector? createProjector({required String sessionId}) {
-    final local = _ownerFor(sessionId);
-    if (local != null) return local.create();
     final registered = NyxReplyVariableProjections.instance.activeFor(sessionId);
     if (registered == null) return null;
     return _DeclarativeMessageVariableProjector(
@@ -113,20 +63,9 @@ final class ReplyVariableProjection {
 
   static String stripDirectives(String text, {String? sessionId}) {
     if (sessionId == null) return text;
-    final local = _ownerFor(sessionId);
-    if (local != null) return local.strip(text);
     final registered = NyxReplyVariableProjections.instance.activeFor(sessionId);
     if (registered == null || !registered.isCurrent()) return text;
     return registered.projection.stripDirectives(text);
-  }
-
-  static _ProjectionOwner? _ownerFor(String sessionId) {
-    if (sessionId.isEmpty) return null;
-    _ProjectionOwner? active;
-    for (final owner in _owners.values) {
-      if (owner.sessionId == sessionId) active = owner;
-    }
-    return active;
   }
 }
 

@@ -150,7 +150,7 @@ final class ResourceCatalogEdit {
       switch (value) {
         case Preset():
           size +=
-              (value.stSource?.document.length ?? 0) +
+              (value.sourceArchive?.document.length ?? 0) +
               value.newChatPrompt.length +
               value.newExampleChatPrompt.length;
           for (final prompt in value.prompts) {

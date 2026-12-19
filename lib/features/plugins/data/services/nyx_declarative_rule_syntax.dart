@@ -35,11 +35,20 @@ final class _SyntaxRuleInterpreter implements RuleImportBlockInterpreter {
     required this.objectOperations,
     required this.objectFeature,
     required this.corruptedTreeFeature,
+    required this.scriptKeys,
+    required this.helperKeys,
+    required this.dynamicIdentifiers,
     required this.ignoreCase,
   });
 
   @override
   final String id;
+  @override
+  final Set<String> scriptKeys;
+  @override
+  final Set<String> helperKeys;
+  @override
+  final Set<String> dynamicIdentifiers;
   final List<_RuleSyntaxBlock> blocks;
   final _CommandSyntax? commands;
   final String commandFeature;
@@ -68,6 +77,9 @@ final class _SyntaxRuleInterpreter implements RuleImportBlockInterpreter {
       'objectOperations',
       'objectFeature',
       'corruptedTreeFeature',
+      'scriptKeys',
+      'helperKeys',
+      'dynamicIdentifiers',
       'ignoreCase',
     });
     final rawBlocks = data['blocks'] ?? const [];
@@ -138,6 +150,15 @@ final class _SyntaxRuleInterpreter implements RuleImportBlockInterpreter {
       objectFeature:
           _optionalString(data, 'objectFeature', 128) ?? 'initial_object',
       corruptedTreeFeature: _optionalString(data, 'corruptedTreeFeature', 128),
+      scriptKeys: Set.unmodifiable(
+        _syntaxStringList(data['scriptKeys'], 16, 128),
+      ),
+      helperKeys: Set.unmodifiable(
+        _syntaxStringList(data['helperKeys'], 16, 128),
+      ),
+      dynamicIdentifiers: Set.unmodifiable(
+        _syntaxStringList(data['dynamicIdentifiers'], 16, 128),
+      ),
       ignoreCase: _boolean(data, 'ignoreCase'),
     );
   }

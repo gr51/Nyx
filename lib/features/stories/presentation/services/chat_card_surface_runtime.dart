@@ -1,5 +1,6 @@
 // 定义卡片展示插件与聊天页面之间的视图、会话端口及保活池契约。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
@@ -144,11 +145,6 @@ abstract interface class ChatCardSurfaceRuntime {
   Widget buildPool(ChatCardSurfacePoolRequest request);
 }
 
-/// 原生插件在卡运行时注册中提供 Flutter 卡片与会话池。
-abstract interface class ChatNativeCardRuntime implements NyxCardRuntime {
-  ChatCardSurfaceRuntime get cardSurface;
-}
-
 NyxCardRuntimeRequest chatCardRuntimeRequest(ChatSession session) {
   const prefix = 'requires:';
   final character = session.character;
@@ -177,13 +173,13 @@ bool hasActiveCardSurfaceRuntime(
   final character = session.character;
   final hasCustomSurface =
       character.hasEmbeddedScripts ||
-      character.declaredRuntimeProtocol != null ||
+      character.runtimeProtocolId != CharacterCard.nativeRuntimeProtocol ||
       character.tags.any((tag) => tag.startsWith('requires:'));
   if (!hasCustomSurface) return false;
   final runtime = host.registry
       .cardRuntimeFor(chatCardRuntimeRequest(session))
       ?.runtime;
-  return runtime is NyxCardRuntimeSurface || runtime is ChatNativeCardRuntime;
+  return runtime is NyxCardRuntimeSurface;
 }
 
 /// 仅按声明的协议匹配，未知协议不转交给无关插件。

@@ -34,7 +34,7 @@ Uint8List editCharacterDocument(CharacterCard draft, {
   final native = isNyxCardDocument(raw);
   final prompt = draft.depthPrompt;
   final data = characterDocumentFields(raw);
-  final mirrorTavernRoot = !native && !identical(raw, data);
+  final mirrorEnvelopeRoot = !native && !identical(raw, data);
   final previous = baseline == null ? null : _fields(baseline);
   final draftFields = _fields(draft);
   final editableFields = native ? nyxCardNarrativeFields(draftFields) : draftFields;
@@ -44,15 +44,15 @@ Uint8List editCharacterDocument(CharacterCard draft, {
       continue;
     }
     data[entry.key] = entry.value;
-    // 酒馆 V2/V3 卡的旧格式镜像只同步已经存在的字段。
-    if (mirrorTavernRoot && raw.containsKey(entry.key)) {
+    // 外层信封的旧格式根镜像只同步已经存在的字段。
+    if (mirrorEnvelopeRoot && raw.containsKey(entry.key)) {
       raw[entry.key] = entry.value;
     }
     if (!native && entry.key == 'creator_notes') {
       if (data.containsKey('creatorcomment')) {
         data['creatorcomment'] = entry.value;
       }
-      if (mirrorTavernRoot && raw.containsKey('creatorcomment')) {
+      if (mirrorEnvelopeRoot && raw.containsKey('creatorcomment')) {
         raw['creatorcomment'] = entry.value;
       }
     }

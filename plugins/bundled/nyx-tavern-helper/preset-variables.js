@@ -61,7 +61,7 @@ const ownerId = identity => text(`${identity.scope}:preset:${identity.id}`, 512,
 const sameSelection = (left, right) => left == null || right == null ? left == null && right == null
   : sameIdentity(presetIdentity(left), presetIdentity(right)) && left.content.revision === right.content.revision;
 function sourceDocument(document) {
-  const source = document.content.stSource;
+  const source = document.content.sourceArchive ?? document.content.stSource;
   if (source == null) return null;
   const raw = object(source).document;
   if (typeof raw !== 'string' || !raw) fail('unavailable');
@@ -126,7 +126,8 @@ function replaceScope(document, scope, values, metadata) {
     extensions.tavern_helper = next;
   } else extensions.tavern_helper = {...(helper == null ? {} : object(helper)), variables: values};
   extensions[metadataKey] = metadata;
-  content.stSource.document = writePresetJson(scope.source, {...source, extensions});
+  const archive = content.sourceArchive ?? content.stSource;
+  archive.document = writePresetJson(scope.source, {...source, extensions});
   return content;
 }
 function snapshotSession(snapshot) {

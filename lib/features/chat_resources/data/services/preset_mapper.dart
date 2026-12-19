@@ -6,10 +6,10 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/preset_prompt_order.dart';
+import '../../domain/models/preset_source_archive.dart';
 import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
-import '../../domain/models/st_preset_source.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'catalog_json.dart';
 
@@ -26,7 +26,7 @@ abstract final class PresetMapper {
   };
 
   static Map<String, Object?> encode(Preset preset) {
-    final source = preset.stSource;
+    final source = preset.sourceArchive;
     validateSource(source);
     return {
       'id': preset.id,
@@ -77,13 +77,14 @@ abstract final class PresetMapper {
       'newChatPrompt': preset.newChatPrompt,
       'newExampleChatPrompt': preset.newExampleChatPrompt,
       'squashSystemMessages': preset.squashSystemMessages,
-      'stSource': source == null
+      'sourceArchive': source == null
           ? null
           : {
               'document': source.document,
               'promptIds': source.promptIds,
               'characterId': source.characterId,
-              if (source.bindingVersion != StPresetBindingVersion.normalOnly)
+              if (source.bindingVersion !=
+                  PresetSourceBindingVersion.normalOnly)
                 'bindingVersion': source.bindingVersion.name,
               if (source.promptIdentifiers != null)
                 'promptIdentifiers': source.promptIdentifiers,
@@ -101,10 +102,14 @@ abstract final class PresetMapper {
         value is Map<String, dynamic> && value.containsKey('samplingExtra');
     final hasOrders =
         value is Map<String, dynamic> && value.containsKey('promptOrders');
+    final sourceKey =
+        value is Map<String, dynamic> && value.containsKey('sourceArchive')
+        ? 'sourceArchive'
+        : 'stSource';
     final map = jsonObject(value, {
       ..._keys,
       'contextTokens',
-      'stSource',
+      sourceKey,
       if (hasExtra) 'samplingExtra',
       if (hasOrders) ...{
         'promptOrders',
@@ -150,9 +155,9 @@ abstract final class PresetMapper {
       newChatPrompt: jsonString(map, 'newChatPrompt'),
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
       squashSystemMessages: jsonBool(map, 'squashSystemMessages'),
-      stSource: _source(map['stSource']),
+      sourceArchive: _source(map[sourceKey]),
     );
-    if (preset.stSource?.promptIdentifiers != null &&
+    if (preset.sourceArchive?.promptIdentifiers != null &&
         (!hasOrders || preset.promptOrders.isEmpty)) {
       throw const FormatException();
     }
@@ -178,7 +183,7 @@ abstract final class PresetMapper {
     );
   }
 
-  static StPresetSource? _source(Object? value) {
+  static PresetSourceArchive? _source(Object? value) {
     if (value == null) {
       return null;
     }
@@ -196,7 +201,7 @@ abstract final class PresetMapper {
       if (hasIdentifiers) 'promptIdentifiers',
       if (hasRegexCompanions) 'regexCompanions',
     });
-    final source = StPresetSource(
+    final source = PresetSourceArchive(
       document: jsonString(map, 'document'),
       promptIds: jsonList(map, 'promptIds').map((value) {
         if (value is! String) {
@@ -206,8 +211,8 @@ abstract final class PresetMapper {
       }).toList(),
       characterId: jsonOptional<String>(map, 'characterId'),
       bindingVersion: hasBindingVersion
-          ? jsonEnum(StPresetBindingVersion.values, map, 'bindingVersion')
-          : StPresetBindingVersion.normalOnly,
+          ? jsonEnum(PresetSourceBindingVersion.values, map, 'bindingVersion')
+          : PresetSourceBindingVersion.normalOnly,
       promptIdentifiers: hasIdentifiers
           ? _identifiers(map['promptIdentifiers'])
           : null,
@@ -248,7 +253,7 @@ abstract final class PresetMapper {
     return value.cast<String, String?>();
   }
 
-  static void validateSource(StPresetSource? source) {
+  static void validateSource(PresetSourceArchive? source) {
     if (source == null) {
       return;
     }
@@ -272,7 +277,8 @@ abstract final class PresetMapper {
             false) ||
         (source.characterId != null &&
             (source.characterId!.isEmpty ||
-                source.characterId!.length > StPresetSource.maxCharacterId))) {
+                source.characterId!.length >
+                    PresetSourceArchive.maxCharacterId))) {
       throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
     }
   }

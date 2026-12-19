@@ -78,12 +78,14 @@ function projectCharacter(root, fields) {
   }
   const embedded = requiresTavernRuntime(fields);
   let runtimeProtocol = embedded ? 'tavernCompatibility' : 'nyxNative';
+  let declaredRuntimeProtocol = null;
   if (has(root, 'runtime')) {
     const protocol = root.runtime?.protocol;
     if (typeof protocol !== 'string' || protocol.length > 128 || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(protocol)) {
       throw new Error('invalid_character_runtime');
     }
     runtimeProtocol = protocol;
+    declaredRuntimeProtocol = protocol;
   }
   return {name: fields.name.trim(), description: optionalText(fields.description),
     openingMessage: optionalText(fields.first_mes), personality: optionalText(fields.personality),
@@ -93,7 +95,7 @@ function projectCharacter(root, fields) {
     creator: displayLabel(fields.creator), characterVersion: displayLabel(fields.character_version),
     tags: Array.isArray(fields.tags) ? fields.tags.filter(value => typeof value === 'string').map(value => value.trim()).filter(Boolean) : [],
     hasLorebook: Array.isArray(fields.character_book?.entries) && fields.character_book.entries.length > 0,
-    hasEmbeddedScripts: embedded, runtimeProtocol, expressionSprites};
+    hasEmbeddedScripts: embedded, runtimeProtocol, declaredRuntimeProtocol, expressionSprites};
 }
 
 function characterResources(card) {

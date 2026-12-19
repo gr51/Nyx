@@ -53,7 +53,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   var _tab = _PresetEditorTab.prompts;
   PresetCompatibility get _compatibility =>
       PresetCompatibilityScope.of(context);
-  late final Preset _initial = widget.preset?.stSource == null
+  late final Preset _initial = widget.preset?.sourceArchive == null
       ? widget.preset ?? newPresetDraft(id: newOpaqueId())
       : _compatibility.prepareEditorDraft(widget.preset!);
   late Preset _source = _initial;

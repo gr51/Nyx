@@ -515,6 +515,12 @@ final class _DeclarationInterpreter implements RuleImportBlockInterpreter {
   );
   @override
   final String id;
+  @override
+  Set<String> get scriptKeys => const {};
+  @override
+  Set<String> get helperKeys => const {};
+  @override
+  Set<String> get dynamicIdentifiers => const {};
   final _BlockPattern? pattern;
   final String? nodeKind;
   final List<String> nodePath;

@@ -90,6 +90,12 @@ CharacterImportDraft decodePluginCharacterImport(
   if (protocol is! String || !CharacterCard.isValidRuntimeProtocol(protocol)) {
     _invalid();
   }
+  final declaredProtocol = cardDto['declaredRuntimeProtocol'];
+  if (declaredProtocol != null &&
+      (declaredProtocol is! String ||
+          !CharacterCard.isValidRuntimeProtocol(declaredProtocol))) {
+    _invalid();
+  }
   for (final key in ['hasLorebook', 'hasEmbeddedScripts']) {
     if (cardDto[key] is! bool) _invalid();
   }
@@ -113,10 +119,8 @@ CharacterImportDraft decodePluginCharacterImport(
     source: TestCharacterSource.imported,
     hasLorebook: cardDto['hasLorebook'] as bool,
     hasEmbeddedScripts: cardDto['hasEmbeddedScripts'] as bool,
-    runtimeProtocol: protocol == 'tavernCompatibility'
-        ? CharacterCardRuntimeProtocol.tavernCompatibility
-        : CharacterCardRuntimeProtocol.nyxNative,
-    declaredRuntimeProtocol: protocol,
+    runtimeProtocol: protocol,
+    declaredRuntimeProtocol: declaredProtocol as String?,
     expressionSprites: Map.unmodifiable(sprites),
   );
 

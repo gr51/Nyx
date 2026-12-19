@@ -159,7 +159,7 @@ class _ResourceImportPreviewDialogState
                           );
                         }
                         if (value is Preset &&
-                            (value.stSource != null ||
+                            (value.sourceArchive != null ||
                                 value.promptOrders.isNotEmpty)) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,

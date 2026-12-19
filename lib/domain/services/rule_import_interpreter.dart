@@ -89,9 +89,18 @@ final class RuleImportNodeResult {
   final List<String> warnings;
 }
 
-/// 外部导入解释器：核心不识别具体标签，只合并插件给出的变量声明。
+/// 外部导入解释器：核心不识别具体标签，只合并插件给出的变量声明与元数据提示。
 abstract interface class RuleImportBlockInterpreter {
   String get id;
+
+  /// 插件声明的脚本列表容器键（静态识别为脚本元数据，不执行）。
+  Set<String> get scriptKeys;
+
+  /// 插件声明的助手扩展容器键（列表/字符串视为脚本，对象进入 helper 节点）。
+  Set<String> get helperKeys;
+
+  /// 插件声明的动态运行期全局标识符（出现时标记为不可自动迁移的动态脚本）。
+  Set<String> get dynamicIdentifiers;
 
   /// [text] 是否包含本插件负责的指令，供核心跳过通用世界书条目草稿。
   bool ownsText(String text);

@@ -91,7 +91,7 @@ Future<void> adoptPresetCompanionRegexScripts(
 }) async {
   final adopter = PresetCompanionAdopter(catalog);
   for (final preset in presets) {
-    final companions = preset.stSource?.regexCompanions;
+    final companions = preset.sourceArchive?.regexCompanions;
     if (companions == null || companions.isEmpty) continue;
     try {
       await adopter.adoptRegexScripts(

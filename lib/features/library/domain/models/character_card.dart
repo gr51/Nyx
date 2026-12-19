@@ -4,11 +4,12 @@ import 'character_expression.dart';
 
 enum CharacterCardFormat { builtIn, v1, v2, v3, nyxCard }
 
-enum CharacterCardRuntimeProtocol { nyxNative, tavernCompatibility }
-
 enum TestCharacterSource { builtIn, imported, test }
 
 class CharacterCard {
+  static const nativeRuntimeProtocol = 'nyxNative';
+  static const externalCardProtocol = 'externalCardCompatibility';
+
   const CharacterCard({
     required this.id,
     required this.name,
@@ -30,7 +31,7 @@ class CharacterCard {
     this.creator = '',
     this.characterVersion = '',
     this.hasEmbeddedScripts = false,
-    this.runtimeProtocol = CharacterCardRuntimeProtocol.nyxNative,
+    this.runtimeProtocol = nativeRuntimeProtocol,
     this.declaredRuntimeProtocol,
     this.expressionSprites = const {},
   });
@@ -64,11 +65,11 @@ class CharacterCard {
   /// 导入时检测到的脚本元数据；不包含可执行内容。
   final bool hasEmbeddedScripts;
 
-  /// 显式脚本协议路由；HTML/脚本存在本身不隐式授予酒馆协议。
-  final CharacterCardRuntimeProtocol runtimeProtocol;
+  /// 显式脚本协议路由；HTML/脚本存在本身不隐式授予原生卡第三方协议。
+  final String runtimeProtocol;
   final String? declaredRuntimeProtocol;
 
-  String get runtimeProtocolId => declaredRuntimeProtocol ?? runtimeProtocol.name;
+  String get runtimeProtocolId => declaredRuntimeProtocol ?? runtimeProtocol;
 
   static bool isValidRuntimeProtocol(String value) =>
       value.length <= 128 && _runtimeProtocolPattern.stringMatch(value) == value;

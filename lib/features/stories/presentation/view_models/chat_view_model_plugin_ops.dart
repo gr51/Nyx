@@ -375,31 +375,6 @@ extension ChatViewModelPluginOps on ChatViewModel {
     onDelta: onDelta,
   );
 
-  /// 受信任的原生插件入口与脚本生成共用保存屏障、配额及可取消生成管线。
-  /// 调用方提供真实发布身份，授权和当前渲染租约必须同时有效。
-  ChatPluginGenerationOperation? startNativePluginGeneration({
-    required NyxPluginRelease release,
-    required PluginGenerationAuthorization authorization,
-    required ChatSessionSettingsToken token,
-    required int expectedRevision,
-    required String input,
-    int? maxChatHistory,
-    required bool Function() isRendererCurrent,
-  }) {
-    if (authorization.scope.pluginId != release.manifest.id ||
-        authorization.scope.digest != release.digest) {
-      return null;
-    }
-    return _startPluginGeneration(
-      authorization: authorization,
-      token: token,
-      expectedRevision: expectedRevision,
-      input: input,
-      maxChatHistory: maxChatHistory,
-      isRendererCurrent: isRendererCurrent,
-    );
-  }
-
   /// 保留旧表格调用入口；新原生插件使用带发布身份的通用入口。
   ChatPluginGenerationOperation? startBuiltinTableGeneration({
     required PluginGenerationAuthorization authorization,

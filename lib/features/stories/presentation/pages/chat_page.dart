@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,8 +37,6 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/plugins/public/nyx_plugin_public.dart'
-    show NyxPluginConversationScopePorts;
 import 'package:nyx/features/plugins/domain/services/plugin_network_transport.dart';
 import 'package:nyx/features/plugins/presentation/services/flutter_plugin_interaction_service.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
@@ -69,7 +67,6 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
 
 import '../../domain/repositories/global_variable_repository.dart';
-import '../view_models/chat_variable_view.dart';
 import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -127,12 +124,6 @@ part 'chat_page_visual_studio.dart';
 part 'chat_page_plugin_host.dart';
 part 'chat_page_composer_actions.dart';
 
-/// 当前会话变量 owner 提供的快照和消息显示 key 对应的真实 swipe 地址。
-/// 尚未绑定当前会话时返回 null；变量变更由宿主触发页面重建。
-typedef ReadChatCompatibilityVariables = ChatCompatibilityVariables? Function(
-  ChatSession session,
-);
-
 /// Chat presentation and overlays; the app owns all destination navigation.
 class ChatPage extends StatefulWidget {
   const ChatPage({
@@ -179,15 +170,12 @@ class ChatPage extends StatefulWidget {
     this.transcriptExporter,
     this.resourceRepository,
     this.regexMatcher,
-    this.readCompatibilityVariables,
     this.personaRepository,
     this.memoryRepository,
     this.memoryVectors,
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.pluginNetworkTransport,
-    this.nativePlugins,
-    this.conversationScopeOwnerFactory,
     this.sessionContributionFactory,
     this.registerBackupWriter,
     this.tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
@@ -247,7 +235,6 @@ class ChatPage extends StatefulWidget {
   final ReadableTranscriptExporter? transcriptExporter;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
-  final ReadChatCompatibilityVariables? readCompatibilityVariables;
 
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
@@ -256,14 +243,6 @@ class ChatPage extends StatefulWidget {
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
   final PluginNetworkTransport? pluginNetworkTransport;
-
-  /// 由应用所有者按会话提供已授权的原生入口；返回稳定的注册对象。
-  final List<ChatNativePluginRegistration> Function(String sessionId)?
-  nativePlugins;
-
-  /// 应用通过公开资源端口为每个宿主装配独立变量 owner，不在聊天层解释兼容正文。
-  final NyxPluginConversationScopePorts Function(ChatNativePluginHost host)?
-  conversationScopeOwnerFactory;
 
   /// 应用选择会话功能所有者，页面只协调它的生命周期及通用投影。
   final ChatSessionContributionFactory? sessionContributionFactory;
@@ -565,9 +544,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         oldWidget.pluginStateRepository != widget.pluginStateRepository ||
         oldWidget.pluginPackageRepository != widget.pluginPackageRepository ||
         oldWidget.pluginNetworkTransport != widget.pluginNetworkTransport ||
-        oldWidget.tableRepository != widget.tableRepository ||
-        oldWidget.conversationScopeOwnerFactory !=
-            widget.conversationScopeOwnerFactory;
+        oldWidget.tableRepository != widget.tableRepository;
     if (oldWidget.sessionContributionFactory !=
         widget.sessionContributionFactory) {
       _disposeSessionContribution();
@@ -582,9 +559,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _nativePluginHost = null;
       _sdkCardSurfaceRuntime.updateHost(null);
       _syncPluginExecutionController();
-    } else if (oldWidget.nativePlugins != widget.nativePlugins) {
-      // 父级重建会产生新的闭包；由实际注册列表比较决定是否替换宿主。
-      _syncNativePluginHost();
     }
     final character = widget.initialCharacter;
     if (character != null && oldWidget.initialCharacter?.id != character.id) {
@@ -1002,15 +976,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       if (selected is NyxCardRuntimeSurface) {
         runtimes.add(_sdkCardSurfaceRuntime);
-      } else if (selected is ChatNativeCardRuntime) {
-        runtimes.add(selected.cardSurface);
-      } else if (resolution == null) {
-        // Some native extensions also render content for plain cards.
-        for (final item in registry.cardRuntimes) {
-          if (item.value case ChatNativeCardRuntime(:final cardSurface)) {
-            runtimes.add(cardSurface);
-          }
-        }
       }
     }
     final sessionId = session?.id;
@@ -1051,7 +1016,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         storageRepository: widget.cardStorageRepository,
         modelConnectionRepository: widget.connectionRepository,
         readVariables: (session, keys) =>
-            widget.readCompatibilityVariables?.call(session) ??
             model.readCompatibilityVariables(session, keys),
         builder: (_, binding) => KeyedSubtree(
           key: _conversationKey,

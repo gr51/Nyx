@@ -416,8 +416,10 @@ abstract final class ChatSessionMapper {
     'format': value.format.name,
     'hasLorebook': value.hasLorebook,
     if (value.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
-    if (value.runtimeProtocolId != CharacterCardRuntimeProtocol.nyxNative.name)
+    if (value.runtimeProtocolId != CharacterCard.nativeRuntimeProtocol)
       'runtimeProtocol': value.runtimeProtocolId,
+    if (value.declaredRuntimeProtocol != null)
+      'declaredRuntimeProtocol': value.declaredRuntimeProtocol,
     'systemPrompt': value.systemPrompt,
     'postHistoryInstructions': value.postHistoryInstructions,
     'messageExample': value.messageExample,
@@ -503,12 +505,16 @@ abstract final class ChatSessionMapper {
         value.containsKey('hasEmbeddedScripts');
     final hasRuntimeProtocol =
         value is Map<String, Object?> && value.containsKey('runtimeProtocol');
+    final hasDeclaredRuntimeProtocol =
+        value is Map<String, Object?> &&
+        value.containsKey('declaredRuntimeProtocol');
     final hasExpressions =
         value is Map<String, Object?> && value.containsKey('expressionSprites');
     final fields = _object(value, {
       ..._characterKeys,
       if (hasScriptFlag) 'hasEmbeddedScripts',
       if (hasRuntimeProtocol) 'runtimeProtocol',
+      if (hasDeclaredRuntimeProtocol) 'declaredRuntimeProtocol',
       if (hasExpressions) 'expressionSprites',
     });
     final tags = fields['tags'];
@@ -537,13 +543,21 @@ abstract final class ChatSessionMapper {
       }
     }
     String prompt(String key) => _text(fields, key, maxCharacterText);
+    final format = _enum(CharacterCardFormat.values, fields['format']);
     final protocol = hasRuntimeProtocol
         ? _text(fields, 'runtimeProtocol', 128, nonempty: true)
-        : CharacterCardRuntimeProtocol.nyxNative.name;
+        : CharacterCard.nativeRuntimeProtocol;
     if (!CharacterCard.isValidRuntimeProtocol(protocol)) _invalid();
-    final builtInProtocol = CharacterCardRuntimeProtocol.values
-        .where((value) => value.name == protocol)
-        .firstOrNull;
+    final declaredProtocol = hasDeclaredRuntimeProtocol
+        ? _text(fields, 'declaredRuntimeProtocol', 128, nonempty: true)
+        : (format == CharacterCardFormat.nyxCard &&
+                  protocol != CharacterCard.nativeRuntimeProtocol
+              ? protocol
+              : null);
+    if (declaredProtocol != null &&
+        !CharacterCard.isValidRuntimeProtocol(declaredProtocol)) {
+      _invalid();
+    }
     return CharacterCard(
       id: _text(fields, 'id', null, nonempty: true),
       name: _text(fields, 'name', maxCharacterText, nonempty: true),
@@ -552,14 +566,14 @@ abstract final class ChatSessionMapper {
       scenario: _text(fields, 'scenario', maxCharacterText),
       openingMessage: _text(fields, 'openingMessage', maxCharacterText),
       tags: List<String>.unmodifiable(tags.cast<String>()),
-      format: _enum(CharacterCardFormat.values, fields['format']),
+      format: format,
       source: TestCharacterSource.builtIn,
       hasLorebook: fields['hasLorebook'] as bool,
       hasEmbeddedScripts: hasScriptFlag
           ? fields['hasEmbeddedScripts'] as bool
           : false,
-      runtimeProtocol: builtInProtocol ?? CharacterCardRuntimeProtocol.nyxNative,
-      declaredRuntimeProtocol: builtInProtocol == null ? protocol : null,
+      runtimeProtocol: protocol,
+      declaredRuntimeProtocol: declaredProtocol,
       systemPrompt: prompt('systemPrompt'),
       postHistoryInstructions: prompt('postHistoryInstructions'),
       messageExample: prompt('messageExample'),

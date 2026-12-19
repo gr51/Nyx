@@ -163,23 +163,6 @@ final class RegexRewriter {
     return result;
   }
 
-  /// Forwarding alias for [formatRegexedString].
-  Future<String> formatAsTavernRegexedString(
-    String text,
-    List<RegexRule> rules, {
-    required RegexPlacement source,
-    required RegexDestination destination,
-    num? depth,
-    MacroContext? macros,
-  }) => formatRegexedString(
-    text,
-    rules,
-    source: source,
-    destination: destination,
-    depth: depth,
-    macros: macros,
-  );
-
   /// One text through [rules]; see [rewrite].
   Future<String> rewriteOne(
     String text,

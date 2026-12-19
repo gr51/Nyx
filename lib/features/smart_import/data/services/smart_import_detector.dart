@@ -1,5 +1,4 @@
 // 按字节签名和 Nyx 原生显式 format 标记识别文件；兼容格式交由已注册导入前插件处理。
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:nyx/core/import/json_format_probe.dart';
@@ -15,8 +14,8 @@ import 'package:nyx/features/model_settings/data/services/model_configuration_ex
 import '../../domain/models/smart_import_detection.dart';
 import 'smart_import_json_probe.dart';
 
-/// 优先级：PNG/ZIP → 原生 format →（非 nativeOnly 时）单文件脚本引导；
-/// 其余兼容格式由导入协调器先交已注册插件解析，宿主不再嗅探酒馆格式字段。
+/// 优先级：PNG/ZIP → 原生 format；
+/// 其余兼容格式由导入协调器先交已注册插件解析，宿主不再嗅探第三方格式字段。
 SmartImportDetection detectSmartImport(
   Uint8List bytes, {
   bool nativeOnly = false,
@@ -111,24 +110,6 @@ SmartImportDetection detectSmartImport(
       throw const SmartImportException(SmartImportIssue.tooLarge);
     }
     if (kind != SmartImportKind.unknown) return SmartImportDetection(kind);
-  }
-  if (nativeOnly || markers.hasFormat || markers.hasSpec) {
-    return const SmartImportDetection(
-      SmartImportKind.unknown,
-      unknownReason: SmartImportUnknownReason.unrecognized,
-    );
-  }
-  final Object? root;
-  try {
-    root = jsonDecode(utf8.decode(clean));
-  } on FormatException {
-    throw const SmartImportException(SmartImportIssue.unreadable);
-  }
-  if (root is Map &&
-      root['type'] == 'script' &&
-      root['name'] is String &&
-      root['content'] is String) {
-    return const SmartImportDetection(SmartImportKind.tavernHelperScript);
   }
   return const SmartImportDetection(
     SmartImportKind.unknown,

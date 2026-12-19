@@ -7,6 +7,5 @@ export '../domain/models/plugin_abi_v2.dart';
 export '../domain/models/plugin_capability.dart';
 export '../domain/models/plugin_package.dart';
 export '../domain/models/plugin_version.dart';
-export '../domain/services/builtin_native_plugin_catalog.dart';
 export '../domain/services/nyx_plugin_sdk.dart';
 export '../domain/services/plugin_network_transport.dart';

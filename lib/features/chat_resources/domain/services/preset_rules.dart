@@ -1,8 +1,8 @@
 // 提供新建预设的标准条目与检查预设结构的规则，供编辑、导入和存储共用。
 import '../models/preset_prompt.dart';
+import '../models/preset_source_archive.dart';
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
-import '../models/st_preset_source.dart';
 
 const defaultNewChatPrompt = '[开始新的对话]';
 const defaultNewExampleChatPrompt = '[示例对话]';
@@ -46,14 +46,15 @@ enum PresetProblem { invalid, tooLarge }
 /// Finds what keeps [preset] from being stored or sent, or null when it is
 /// sound. The name and identity of the preset itself are checked elsewhere.
 PresetProblem? checkPreset(Preset preset) {
-  final source = preset.stSource;
+  final source = preset.sourceArchive;
   if (source != null) {
     if (source.document.isEmpty ||
         source.promptIds.toSet().length != source.promptIds.length ||
         source.promptIds.any((id) => !ResourceCatalogLimits.validId(id)) ||
         (source.characterId != null &&
             (source.characterId!.isEmpty ||
-                source.characterId!.length > StPresetSource.maxCharacterId))) {
+                source.characterId!.length >
+                    PresetSourceArchive.maxCharacterId))) {
       return PresetProblem.invalid;
     }
     final bindings = source.promptIdentifiers;
@@ -98,7 +99,7 @@ PresetProblem? checkPreset(Preset preset) {
         !owners.add(group.ownerId) ||
         (group.ownerId != null &&
             (group.ownerId!.isEmpty ||
-                group.ownerId!.length > StPresetSource.maxCharacterId ||
+                group.ownerId!.length > PresetSourceArchive.maxCharacterId ||
                 group.ownerId!.contains('\u0000')))) {
       return PresetProblem.invalid;
     }

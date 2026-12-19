@@ -43,7 +43,8 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
   }
 
   void _updateModel() {
-    if (widget.preset.stSource == null && widget.preset.promptOrders.isEmpty) {
+    if (widget.preset.sourceArchive == null &&
+        widget.preset.promptOrders.isEmpty) {
       _model?.dispose();
       _model = null;
       return;

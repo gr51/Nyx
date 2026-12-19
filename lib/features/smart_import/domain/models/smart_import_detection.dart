@@ -8,7 +8,7 @@ enum SmartImportKind {
   resourceBundle,
   chatHistory,
   plugin,
-  tavernHelperScript,
+  notice,
   modelConfiguration,
   unknown,
 }
@@ -26,7 +26,7 @@ final class SmartImportDetection {
     SmartImportKind.worldbook || SmartImportKind.regex ||
     SmartImportKind.quickPhrase || SmartImportKind.resourceBundle => true,
     SmartImportKind.chatHistory || SmartImportKind.plugin ||
-    SmartImportKind.tavernHelperScript ||
+    SmartImportKind.notice ||
     SmartImportKind.modelConfiguration || SmartImportKind.unknown => false,
   };
 }

@@ -49,6 +49,9 @@ export const ruleInterpreter = Object.freeze({
     objectOperations: {$set: 'set', set: 'set', $add: 'add', $increment: 'add', '$增量': 'add'},
     objectFeature: 'initvar_object',
     corruptedTreeFeature: 'mvu_corrupted_tree',
+    scriptKeys: ['tavern_helper_scripts', 'TavernHelper_scripts'],
+    helperKeys: ['tavern_helper'],
+    dynamicIdentifiers: ['SillyTavern'],
     ignoreCase: true,
   },
 });

@@ -234,7 +234,7 @@ function sourceProjection(root, source) {
 }
 export function presetDto(document) {
   if (!document) fail('unavailable');
-  const raw = object(document.content), source = raw.stSource;
+  const raw = object(document.content), source = raw.sourceArchive ?? raw.stSource;
   const root = source ? parse(source.document) : null;
   const projection = source ? sourceProjection(root, source) : null;
   const settings = {};
@@ -301,9 +301,10 @@ export function presetInput(dto, original) {
     if (Object.keys(dto).some(key => !['id', 'name'].includes(key))) fail('invalid');
     return own(dto, 'name') ? {name: label(dto.name)} : {};
   }
-  const root = original?.stSource ? parse(original.stSource.document) : {prompts: [], prompt_order: []};
+  const source = original?.sourceArchive ?? original?.stSource;
+  const root = source ? parse(source.document) : {prompts: [], prompt_order: []};
   const old = new Map(root.prompts.filter(value => typeof value?.identifier === 'string').map(value => [value.identifier, value]));
-  const source = original?.stSource, previousProjection = source ? sourceProjection(root, source) : null;
+  const previousProjection = source ? sourceProjection(root, source) : null;
   const sourceIdentifier = prompt => previousProjection?.identifiers.get(prompt.id) ?? prompt.id;
   const active = list(input.prompts, 256), unused = list(input.prompts_unused ?? [], 256), ids = new Set();
   const activeSourceIds = active.map(prompt => sourceIdentifier(prompt));
@@ -377,9 +378,13 @@ export function presetInput(dto, original) {
   Object.assign(preserved, patch);
   if (own(dto, 'name')) preserved.name = label(dto.name);
   if (source) {
-    preserved.stSource = {document: JSON.stringify(root), ...temporarySource, promptIds: prompts.map(prompt => prompt.id)};
-    sourceProjection(root, preserved.stSource);
-  } else delete preserved.stSource;
+    preserved.sourceArchive = {document: JSON.stringify(root), ...temporarySource, promptIds: prompts.map(prompt => prompt.id)};
+    delete preserved.stSource;
+    sourceProjection(root, preserved.sourceArchive);
+  } else {
+    delete preserved.sourceArchive;
+    delete preserved.stSource;
+  }
   return preserved;
 }
 

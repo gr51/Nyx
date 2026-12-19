@@ -220,7 +220,7 @@ abstract final class ResourceCatalogMapper {
     _label(resource.name, ResourceCatalogLimits.name);
     switch (resource) {
       case Preset():
-        PresetMapper.validateSource(resource.stSource);
+        PresetMapper.validateSource(resource.sourceArchive);
         switch (checkPreset(resource)) {
           case PresetProblem.invalid:
             _fail(ResourceCatalogIssue.invalid);

@@ -80,6 +80,13 @@ final class _LeasedInterpreter implements RuleImportBlockInterpreter {
   @override
   String get id => delegate.id;
   @override
+  Set<String> get scriptKeys => current() ? delegate.scriptKeys : const {};
+  @override
+  Set<String> get helperKeys => current() ? delegate.helperKeys : const {};
+  @override
+  Set<String> get dynamicIdentifiers =>
+      current() ? delegate.dynamicIdentifiers : const {};
+  @override
   bool ownsText(String text) => current() && delegate.ownsText(text);
   @override
   RuleImportBlockResult interpret(String text) =>

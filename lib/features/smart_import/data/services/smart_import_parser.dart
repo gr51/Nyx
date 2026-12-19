@@ -35,10 +35,8 @@ SmartImportPreview parseSmartImport(
     case SmartImportKind.chatHistory:
     case SmartImportKind.plugin:
     case SmartImportKind.modelConfiguration:
+    case SmartImportKind.notice:
       return SmartImportPreview(kind: kind, fileName: displayName);
-    case SmartImportKind.tavernHelperScript:
-      return SmartImportPreview(kind: kind, fileName: displayName,
-          requiresCompatibilityMode: true);
     case SmartImportKind.character:
       final CharacterImportDraft draft;
       try {

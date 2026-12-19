@@ -3,9 +3,9 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import 'preset_prompt.dart';
 import 'preset_prompt_order.dart';
+import 'preset_source_archive.dart';
 import 'regex_rule_options.dart';
 import 'regex_script_source.dart';
-import 'st_preset_source.dart';
 import 'worldbook_entry.dart';
 import 'worldbook_compatibility.dart';
 
@@ -42,7 +42,7 @@ final class Preset extends CatalogResource {
     this.newChatPrompt = '',
     this.newExampleChatPrompt = '',
     this.squashSystemMessages = false,
-    this.stSource,
+    this.sourceArchive,
     super.revision,
   }) : prompts = List.unmodifiable(prompts),
        promptOrders = List.unmodifiable(promptOrders),
@@ -74,8 +74,8 @@ final class Preset extends CatalogResource {
   /// Joins neighbouring system prompts into one message.
   final bool squashSystemMessages;
 
-  /// Original ST source and stable bindings; null for native/legacy presets.
-  final StPresetSource? stSource;
+  /// Original imported source archive and stable bindings; null for native/legacy presets.
+  final PresetSourceArchive? sourceArchive;
 
   @override
   ResourceKind get kind => ResourceKind.preset;
@@ -95,7 +95,7 @@ final class Preset extends CatalogResource {
     String? newChatPrompt,
     String? newExampleChatPrompt,
     bool? squashSystemMessages,
-    StPresetSource? stSource,
+    PresetSourceArchive? sourceArchive,
     int? revision,
   }) => Preset(
     id: id,
@@ -118,7 +118,7 @@ final class Preset extends CatalogResource {
     newChatPrompt: newChatPrompt ?? this.newChatPrompt,
     newExampleChatPrompt: newExampleChatPrompt ?? this.newExampleChatPrompt,
     squashSystemMessages: squashSystemMessages ?? this.squashSystemMessages,
-    stSource: stSource ?? this.stSource,
+    sourceArchive: sourceArchive ?? this.sourceArchive,
     revision: revision ?? this.revision,
   );
 
@@ -133,7 +133,7 @@ final class Preset extends CatalogResource {
         other.newChatPrompt != newChatPrompt ||
         other.newExampleChatPrompt != newExampleChatPrompt ||
         other.squashSystemMessages != squashSystemMessages ||
-        other.stSource != stSource ||
+        other.sourceArchive != sourceArchive ||
         other.defaultPromptOrderId != defaultPromptOrderId ||
         other.selectedPromptOrderId != selectedPromptOrderId ||
         other.promptOrders.length != promptOrders.length ||
@@ -161,7 +161,7 @@ final class Preset extends CatalogResource {
     newChatPrompt,
     newExampleChatPrompt,
     squashSystemMessages,
-    stSource,
+    sourceArchive,
     defaultPromptOrderId,
     selectedPromptOrderId,
     Object.hashAll(promptOrders),

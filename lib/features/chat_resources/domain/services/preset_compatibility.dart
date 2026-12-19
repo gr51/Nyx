@@ -1,19 +1,19 @@
 // 约定预设草稿升级、角色顺序投影、兼容诊断与原文回写校验，不解释归档格式。
+import '../models/preset_source_archive.dart';
 import '../models/resource_catalog_snapshot.dart';
-import '../models/st_preset_source.dart';
 
 /// 一次兼容检查的脱离存储结果；顺序所有者只是外部不透明标识。
 final class PresetCompatibilityDetails {
   PresetCompatibilityDetails({
     required this.preset,
     required List<String> orderOwners,
-    required List<StPresetUnsupported> diagnostics,
+    required List<PresetCompatibilityDiagnostic> diagnostics,
   }) : orderOwners = List.unmodifiable(orderOwners),
        diagnostics = List.unmodifiable(diagnostics);
 
   final Preset preset;
   final List<String> orderOwners;
-  final List<StPresetUnsupported> diagnostics;
+  final List<PresetCompatibilityDiagnostic> diagnostics;
 }
 
 /// 格式实现负责解析及合并；调用不会保存目录或改动会话。

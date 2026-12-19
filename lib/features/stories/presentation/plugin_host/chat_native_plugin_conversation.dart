@@ -108,26 +108,13 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
       }
 
       try {
-        final isolatedOwner = conversationScopes;
         Future<Map<String, NyxPluginConversationScopeSnapshot>>
         collect() async {
           final shared = await model.capturePluginConversationScopes(
             checkCurrent: check,
           );
           check();
-          final isolated = isolatedOwner == null
-              ? <String, NyxPluginConversationScopeSnapshot>{}
-              : await isolatedOwner.readConversationScopes(access);
-          check();
-          if (isolated.length > 64) throw StateError('limit');
-          for (final key in isolated.keys) {
-            if (!RegExp(
-              r'^(?:preset|(?:script|extension):[^\x00-\x1f\x7f]{1,128})$',
-            ).hasMatch(key)) {
-              throw StateError('invalid');
-            }
-          }
-          return {...shared, ...isolated};
+          return shared;
         }
 
         final first = await collect();
@@ -440,26 +427,7 @@ extension ChatNativePluginConversation on ChatNativePluginHost {
           } else if (scope == 'preset' ||
               scope.startsWith('script:') ||
               scope.startsWith('extension:')) {
-            final owner = conversationScopes;
-            if (owner == null) throw StateError('unavailable');
-            final expectedScopeRevision = frozen['expectedScopeRevision'];
-            if (expectedScopeRevision == null) throw StateError('conflict');
-            await owner.commitConversationScope(
-              access,
-              scope: frozen['scope']! as String,
-              scopeId: frozen['scopeId'] as String?,
-              expectedRevision: PluginConversationMutation.revision(
-                expectedScopeRevision,
-              ),
-              operationId: operationId,
-              requestDigest: digest,
-              values: VariableValues(
-                PluginConversationMutation.object(frozen['values']),
-              ).entries,
-              checkCurrent: checkTarget,
-              onCommitted: didCommit,
-            );
-            checkTarget();
+            throw StateError('unavailable');
           } else {
             await model.commitPluginConversation(
               expectedRevision: expectedRevision,

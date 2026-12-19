@@ -34,6 +34,31 @@ export function importResources(fileName, bytes) {
   return {catalog: output};
 }
 
+const helperScriptNotice = Object.freeze({
+  label: '酒馆助手 (JSR) 脚本',
+  message:
+    '这是酒馆助手 (JSR) 脚本（如数据库本体、TSE、MieMie-Hub），不会在导入时自动执行外部代码。\n' +
+    '可按需在「原生规则与变量」页面静态分析并提取变量草案，' +
+    '或启用酒馆助手兼容插件后按需运行。',
+  requiresCompatibilityMode: true,
+});
+
+function detectHelperScriptNotice(bytes) {
+  try {
+    const {value} = decodeJson(bytes);
+    if (!isObject(value) || Object.prototype.hasOwnProperty.call(value, 'format') ||
+        Object.prototype.hasOwnProperty.call(value, 'spec')) {
+      return null;
+    }
+    if (value.type === 'script' && typeof value.name === 'string' && typeof value.content === 'string') {
+      return {notice: helperScriptNotice};
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
 export async function activate({sdk}) {
   // 会话脚本宿主可能不授予应用导入能力；拒绝时跳过该导入器，不让整个包加载失败。
   const register = async value => {
@@ -85,5 +110,9 @@ export async function activate({sdk}) {
         return null;
       }
     },
+  });
+  await register({
+    id: 'st-helper-script', label: '酒馆助手脚本提示', priority: -10,
+    callback: ({bytes}) => detectHelperScriptNotice(bytes),
   });
 }

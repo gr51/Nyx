@@ -127,7 +127,8 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
         live(); if (shared.fault) throw shared.fault;
         if (!matchesScope(pin, shared.snapshot) || params.expectedRevision > shared.snapshot.revision) fail('conflict');
         const change = clone(params.change), variable = change.type === 'variables.replace';
-        const scoped = variable && ['preset', 'script', 'extension'].includes(change.scope);
+        const scoped = variable && (['preset', 'script', 'extension'].includes(change.scope) ||
+          (change.scope === 'character' && pin.owner != null));
         if ((scoped && change.expectedScopeOwner !== pin.owner) || (variable && change.scope === 'preset' &&
             change.expectedPresetCatalogRevision !== shared.snapshot.presetCatalogRevision)) fail('conflict');
         if (variable) {

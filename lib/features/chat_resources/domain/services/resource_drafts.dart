@@ -48,11 +48,11 @@ Preset _duplicatePreset(Preset source, String id, String name) {
   for (final prompt in source.prompts) {
     ids[prompt.id] = newOpaqueId();
   }
-  for (final oldId in source.stSource?.promptIds ?? const <String>[]) {
+  for (final oldId in source.sourceArchive?.promptIds ?? const <String>[]) {
     ids.putIfAbsent(oldId, newOpaqueId);
   }
   for (final oldId
-      in source.stSource?.promptIdentifiers?.keys ?? const <String>[]) {
+      in source.sourceArchive?.promptIdentifiers?.keys ?? const <String>[]) {
     ids.putIfAbsent(oldId, newOpaqueId);
   }
   for (final group in source.promptOrders) {
@@ -74,7 +74,7 @@ Preset _duplicatePreset(Preset source, String id, String name) {
     newChatPrompt: source.newChatPrompt,
     newExampleChatPrompt: source.newExampleChatPrompt,
     squashSystemMessages: source.squashSystemMessages,
-    stSource: source.stSource?.remapIds(ids),
+    sourceArchive: source.sourceArchive?.remapIds(ids),
   );
 }
 

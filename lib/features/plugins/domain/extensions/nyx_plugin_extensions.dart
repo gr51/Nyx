@@ -198,12 +198,26 @@ final class NyxCatalogImportPayload {
   final Uint8List bytes;
 }
 
+/// 插件导入器识别出不支持直接导入但需向用户说明的文件类型时返回的提示信息。
+final class NyxImportNotice {
+  const NyxImportNotice({
+    required this.label,
+    required this.message,
+    this.requiresCompatibilityMode = false,
+  });
+
+  final String label;
+  final String message;
+  final bool requiresCompatibilityMode;
+}
+
 /// 导入结果承载纯载荷，由各业务导入协调入口按需解码并确认保存。
 final class NyxImportResult {
   const NyxImportResult({
     this.character,
     this.chat,
     this.catalog,
+    this.notice,
     this.rejectedReason,
     this.rejectedKind,
   });
@@ -211,11 +225,13 @@ final class NyxImportResult {
   const NyxImportResult.rejected(this.rejectedReason, {this.rejectedKind})
     : character = null,
       chat = null,
-      catalog = null;
+      catalog = null,
+      notice = null;
 
   final NyxCharacterImportPayload? character;
   final NyxChatImportPayload? chat;
   final NyxCatalogImportPayload? catalog;
+  final NyxImportNotice? notice;
 
   /// 非空表示插件已识别为己方格式但内容损坏，应停止继续分发并报告拒绝原因。
   final String? rejectedReason;
@@ -226,7 +242,11 @@ final class NyxImportResult {
   bool get isRejected => rejectedReason != null && rejectedReason!.isNotEmpty;
 
   bool get isEmpty =>
-      !isRejected && character == null && chat == null && catalog == null;
+      !isRejected &&
+      character == null &&
+      chat == null &&
+      catalog == null &&
+      notice == null;
 }
 
 /// 统一的三态分发结果：已处理、已识别但拒绝、未处理。

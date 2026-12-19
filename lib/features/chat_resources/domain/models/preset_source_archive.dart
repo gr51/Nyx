@@ -1,14 +1,14 @@
-// 保存预设原文与版本化的提示词身份绑定，供数据层重建编辑基线。
-/// The recipe used when assigning [StPresetSource.promptIds], not the catalog
+// 保存预设原文归档与版本化的提示词身份绑定，供数据层重建编辑基线。
+/// The recipe used when assigning [PresetSourceArchive.promptIds], not the catalog
 /// format. The original recipe omitted prompts whose triggers excluded send.
-enum StPresetBindingVersion { normalOnly, generationModes }
+enum PresetSourceBindingVersion { normalOnly, generationModes }
 
-final class StPresetSource {
-  StPresetSource({
+final class PresetSourceArchive {
+  PresetSourceArchive({
     required this.document,
     required List<String> promptIds,
     this.characterId,
-    this.bindingVersion = StPresetBindingVersion.normalOnly,
+    this.bindingVersion = PresetSourceBindingVersion.normalOnly,
     Map<String, String?>? promptIdentifiers,
     Iterable<({int index, String document})> regexCompanions = const [],
   }) : promptIds = List.unmodifiable(promptIds),
@@ -29,7 +29,7 @@ final class StPresetSource {
 
   /// Null selects the shared order, never the first unrelated character.
   final String? characterId;
-  final StPresetBindingVersion bindingVersion;
+  final PresetSourceBindingVersion bindingVersion;
 
   /// Original preset regex entries in source order; only the format plugin parses them.
   final List<({int index, String document})> regexCompanions;
@@ -38,7 +38,7 @@ final class StPresetSource {
   /// A null map identifies the historical single-order representation.
   final Map<String, String?>? promptIdentifiers;
 
-  StPresetSource remapIds(Map<String, String> ids) => StPresetSource(
+  PresetSourceArchive remapIds(Map<String, String> ids) => PresetSourceArchive(
     document: document,
     promptIds: [for (final id in promptIds) ids[id] ?? id],
     characterId: characterId,
@@ -54,7 +54,7 @@ final class StPresetSource {
 
   @override
   bool operator ==(Object other) =>
-      other is StPresetSource &&
+      other is PresetSourceArchive &&
       other.document == document &&
       other.characterId == characterId &&
       other.bindingVersion == bindingVersion &&
@@ -69,7 +69,9 @@ final class StPresetSource {
     document,
     characterId,
     bindingVersion,
-    Object.hashAll(regexCompanions.map((item) => Object.hash(item.index, item.document))),
+    Object.hashAll(
+      regexCompanions.map((item) => Object.hash(item.index, item.document)),
+    ),
     promptIdentifiers == null
         ? null
         : Object.hashAllUnordered(
@@ -81,7 +83,7 @@ final class StPresetSource {
   );
 
   @override
-  String toString() => 'StPresetSource(<redacted>)';
+  String toString() => 'PresetSourceArchive(<redacted>)';
 }
 
 bool _sameRegexCompanions(
@@ -90,7 +92,8 @@ bool _sameRegexCompanions(
 ) =>
     a.length == b.length &&
     Iterable<int>.generate(a.length).every(
-      (index) => a[index].index == b[index].index &&
+      (index) =>
+          a[index].index == b[index].index &&
           a[index].document == b[index].document,
     );
 
@@ -104,13 +107,17 @@ bool _sameBindings(Map<String, String?>? a, Map<String, String?>? b) =>
 
 /// Static diagnostics use fixed field names and array positions only. They
 /// never contain identifiers, prompt text, URLs or arbitrary external keys.
-final class StPresetUnsupported {
-  const StPresetUnsupported(this.field, {this.promptIndex, this.orderIndex});
+final class PresetCompatibilityDiagnostic {
+  const PresetCompatibilityDiagnostic(
+    this.field, {
+    this.promptIndex,
+    this.orderIndex,
+  });
 
   final String field;
   final int? promptIndex;
   final int? orderIndex;
 
   @override
-  String toString() => 'StPresetUnsupported(<redacted>)';
+  String toString() => 'PresetCompatibilityDiagnostic(<redacted>)';
 }

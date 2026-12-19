@@ -57,7 +57,6 @@ import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dar
 import 'package:nyx/features/plugins/domain/models/plugin_version.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/plugins/domain/services/builtin_native_plugin_catalog.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_prompt_injection_ledger.dart';
@@ -197,19 +196,12 @@ final class ChatNativePluginHost
     this.regexMatcher,
     this.scriptPorts,
     this.sharedDocuments = const LocalPluginSharedDocumentRepository(),
-    NyxPluginConversationScopePorts? conversationScopes,
-    NyxPluginConversationScopePorts Function(ChatNativePluginHost host)?
-    conversationScopeOwnerFactory,
     PluginFileRepository? userFiles,
     DownloadPluginPackage? packageDownload,
-    List<ChatNativePluginRegistration> plugins = const [],
-    bool includeBuiltinCatalog = false,
-    BuiltinNativePluginCatalog? builtinCatalog,
     PluginNetworkTransport? networkTransport,
     this.interactionService,
     PersonaAvatarStore? personaAvatars,
-  }) : plugins = List.unmodifiable(plugins),
-       _personaAvatars = personaAvatars ?? const PersonaAvatarStore(),
+  }) : _personaAvatars = personaAvatars ?? const PersonaAvatarStore(),
        _userFiles = userFiles ?? LocalPluginFileRepository.instance,
        _states = states,
        _packageDownload = packageDownload ?? downloadPluginPackage,
@@ -219,20 +211,6 @@ final class ChatNativePluginHost
     if (_session == null || model.sessionId != sessionId) {
       throw StateError('原生插件需要真实的当前会话');
     }
-    final registrations = [
-      if (includeBuiltinCatalog)
-        ...builtinRegistrations(catalog: builtinCatalog),
-      ...plugins,
-    ];
-    for (final registration in registrations) {
-      final id = registration.release.manifest.id;
-      if (_registrations.containsKey(id)) {
-        throw ArgumentError('原生插件 ID 重复：$id');
-      }
-      _registrations[id] = registration;
-    }
-    this.conversationScopes =
-        conversationScopes ?? conversationScopeOwnerFactory?.call(this);
     registry = NyxPluginRuntimeRegistry(
       sessionId: sessionId,
       eventBus: eventBus,
@@ -273,24 +251,6 @@ final class ChatNativePluginHost
     _sharedDocumentChanges = sharedDocuments.changes.listen((_) {
       if (isCurrent) eventBus.publish('variables.changed', sessionId, const {});
     });
-  }
-
-  /// 从应用注入的目录构造入口；没有目录时返回空集合，不隐式加载具体插件。
-  /// 显式传给 plugins 时关闭自动登记，保留稳定 release 与目录校验入口。
-  /// [enabledIds] 为空值时取注入目录的全部条目。
-  static List<ChatNativePluginRegistration> builtinRegistrations({
-    BuiltinNativePluginCatalog? catalog,
-    Set<String>? enabledIds,
-  }) {
-    final builtins = catalog ?? BuiltinNativePluginCatalog();
-    return List.unmodifiable([
-      for (final entry in builtins.entries)
-        if (enabledIds == null || enabledIds.contains(entry.id))
-          ChatNativePluginRegistration(
-            release: entry.release,
-            start: builtins.startPlugin,
-          ),
-    ]);
   }
 
   static const maxDraftLength = 100000;
@@ -577,17 +537,13 @@ final class ChatNativePluginHost
     );
   }
 
-  /// 可选的隔离变量 owner；不把缺失的 preset/script/extension 作用域伪装成 chat。
-  late final NyxPluginConversationScopePorts? conversationScopes;
   Object? _cardPluginConfigs;
-  final List<ChatNativePluginRegistration> plugins;
   final TableRepository? Function() _tables;
   final BuildContext Function() _context;
   final bool Function() _isCurrent;
   final Object? _session;
   final eventBus = NyxEventBus();
   late final NyxPluginRuntimeRegistry registry;
-  final _registrations = <String, ChatNativePluginRegistration>{};
   final _scriptRegistrations = <String, ChatNativePluginRegistration>{};
   final _scriptBindings = <String, ChatNativePluginScriptBinding>{};
   final _scriptContexts = <String, NyxPluginHostContext>{};
@@ -712,7 +668,7 @@ final class ChatNativePluginHost
   });
 
   ChatNativePluginRegistration? _registrationFor(String id) =>
-      _scriptRegistrations[id] ?? _registrations[id];
+      _scriptRegistrations[id];
 
   Future<void> _reconcileRegistrations() {
     final queuedAt = nyxPerfTraceEnabled
@@ -740,7 +696,6 @@ final class ChatNativePluginHost
   }
 
   List<NyxPluginRelease> _runnableRegistrations() => runnableReleases([
-    ..._registrations.values.map((item) => item.release),
     for (final binding in _scriptBindings.values)
       if (binding.isDocumentCurrent()) binding.release,
   ]);
@@ -751,9 +706,7 @@ final class ChatNativePluginHost
   /// 在文档开始运行前登记全部已启用脚本，依赖不受首个 SDK 调用顺序影响。
   void registerScript(ChatNativePluginScriptBinding binding) {
     final id = binding.release.manifest.id;
-    if (!isCurrent ||
-        !binding.isDocumentCurrent() ||
-        _registrations.containsKey(id)) {
+    if (!isCurrent || !binding.isDocumentCurrent()) {
       throw StateError('脚本宿主不可用或插件 ID 已被占用');
     }
     if (identical(_scriptBindings[id]?.owner, binding.owner) &&

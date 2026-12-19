@@ -1,4 +1,4 @@
-// 静态识别酒馆变量、声明式更新、正则与脚本元数据，不执行导入内容。
+// 静态识别变量、声明式更新、正则与脚本元数据，不执行导入内容。
 import 'dart:convert';
 
 import 'package:nyx/domain/services/rule_import_interpreter.dart';
@@ -76,15 +76,11 @@ Object? _decode(String text) {
 final class _ImportDraft {
   static final _dynamic = RegExp(
     r'\b(?:(eval|Function|fetch|setTimeout|setInterval|import|require)\s*\(|'
-    r'(XMLHttpRequest|WebSocket|SillyTavern)\b|(window|document)\s*\.)',
+    r'(XMLHttpRequest|WebSocket)\b|(window|document)\s*\.)',
   );
   static final _simplePath = RegExp(r'^[^\s.\[\]\x00]+(?:\.[^\s.\[\]\x00]+)*$');
   static const _regexKeys = {'regex', 'regexScripts', 'regex_scripts'};
-  static const _scriptKeys = {
-    'scripts',
-    'tavern_helper_scripts',
-    'TavernHelper_scripts',
-  };
+  static const _baseScriptKeys = {'scripts'};
   static const _limit = 256;
 
   final fields = <String, VariableFieldSchema>{};
@@ -92,6 +88,28 @@ final class _ImportDraft {
   final warnings = <String>{};
   final features = <String>{};
   final _scanned = <String>{};
+
+  late final Set<String> _scriptKeys = {
+    ..._baseScriptKeys,
+    for (final interpreter in RuleImportInterpreters.instance.interpreters)
+      ...interpreter.scriptKeys,
+  };
+  late final Set<String> _helperKeys = {
+    for (final interpreter in RuleImportInterpreters.instance.interpreters)
+      ...interpreter.helperKeys,
+  };
+  late final RegExp? _pluginDynamic = () {
+    final ids = <String>{
+      for (final interpreter in RuleImportInterpreters.instance.interpreters)
+        ...interpreter.dynamicIdentifiers,
+    };
+    if (ids.isEmpty) return null;
+    final escaped = ids.map(RegExp.escape).join('|');
+    return RegExp('\\b(?:$escaped)\\b');
+  }();
+
+  bool _hasDynamicApi(String text) =>
+      _dynamic.hasMatch(text) || (_pluginDynamic?.hasMatch(text) ?? false);
 
   void warn(String message) {
     if (warnings.length < 40) {
@@ -125,7 +143,7 @@ final class _ImportDraft {
     final name = _label(node);
     final content = node['content'] ?? node['code'] ?? node['script'];
     if (kind == 'regex' || node.containsKey('findRegex')) {
-      features.add('st_regex');
+      features.add('regex_scripts');
       if (!node.containsKey('findRegex') &&
           node.values.any((value) => value is Map || value is List)) {
         for (final value in node.values) {
@@ -145,7 +163,7 @@ final class _ImportDraft {
       } else {
         warn('有正则条目缺少 findRegex，已跳过。');
       }
-      warn('酒馆正则的替换、作用范围和 HTML 渲染无法转换为规则动作，请在正则功能中单独配置。');
+      warn('正则的替换、作用范围和 HTML 渲染无法转换为规则动作，请在正则功能中单独配置。');
       return;
     }
     if (kind == 'script' ||
@@ -207,12 +225,12 @@ final class _ImportDraft {
       final value = entry.value;
       if (key == 'entries') continue;
       if (_regexKeys.contains(key) && (value is Map || value is List)) {
-        features.add('st_regex');
+        features.add('regex_scripts');
         inspectChild(value, 'regex');
       } else if (_scriptKeys.contains(key)) {
         features.add('script_metadata');
         inspectChild(value, 'script');
-      } else if (key == 'tavern_helper') {
+      } else if (_helperKeys.contains(key)) {
         features.add('script_metadata');
         if (value is List || value is String) {
           inspectChild(value, 'script');
@@ -248,7 +266,7 @@ final class _ImportDraft {
   void _loreDraft(Map node, String? name, String content) {
     if (content.trim().isEmpty ||
         _ownsText(content) ||
-        _dynamic.hasMatch(content) ||
+        _hasDynamicApi(content) ||
         content.contains('<%') ||
         content.toLowerCase().contains('<script')) {
       return;
@@ -320,7 +338,7 @@ final class _ImportDraft {
         warn(message);
       }
     }
-    if (_dynamic.hasMatch(remaining)) {
+    if (_hasDynamicApi(remaining)) {
       features.add('non_translatable_js');
       warn('检测到动态 JS、网络或页面 API，无法自动迁移。');
     }

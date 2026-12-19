@@ -18,7 +18,7 @@ import 'png_character_metadata.dart';
 
 CharacterImportDraft decodeCharacterFile(
   Uint8List bytes, {
-  bool nativeOnly = false,
+  bool nativeOnly = true,
 }) {
   if (isPng(bytes)) {
     final metadata = readCharacterPngDocument(bytes);
@@ -272,15 +272,14 @@ CharacterCard _mapCard(
   final entries = book is Map<String, dynamic> ? book['entries'] : null;
   final greetings = _greetings(fields['alternate_greetings']);
   final extensions = native ? null : fields['extensions'];
-  final requiresTavernCompatibility =
-      declaredRuntime == CharacterCardRuntimeProtocol.tavernCompatibility.name ||
-      (!native &&
-          (_requiresTavernCompatibility(extensions) ||
-              _hasEmbeddedScripts(
-                extensions,
-                opening: opening,
-                greetings: greetings,
-              )));
+  final embeddedScripts = native
+      ? declaredRuntime != null &&
+          declaredRuntime != CharacterCard.nativeRuntimeProtocol
+      : _hasEmbeddedScripts(extensions, opening: opening, greetings: greetings);
+  final runtimeProtocol = declaredRuntime ??
+      (embeddedScripts
+          ? CharacterCard.externalCardProtocol
+          : CharacterCard.nativeRuntimeProtocol);
   return CharacterCard(
     id: id,
     name: name,
@@ -293,13 +292,8 @@ CharacterCard _mapCard(
     messageExample: example,
     alternateGreetings: greetings,
     depthPrompt: _depthPrompt(native ? fields : extensions),
-    hasEmbeddedScripts: native
-        ? declaredRuntime != null &&
-            declaredRuntime != CharacterCardRuntimeProtocol.nyxNative.name
-        : _hasEmbeddedScripts(extensions, opening: opening, greetings: greetings),
-    runtimeProtocol: requiresTavernCompatibility
-        ? CharacterCardRuntimeProtocol.tavernCompatibility
-        : CharacterCardRuntimeProtocol.nyxNative,
+    hasEmbeddedScripts: embeddedScripts,
+    runtimeProtocol: runtimeProtocol,
     declaredRuntimeProtocol: declaredRuntime,
     creatorNotes: creatorNotes,
     creator: _label(fields['creator']),
@@ -333,27 +327,6 @@ bool _hasEmbeddedScripts(
     hasFrontendMarkup(opening) ||
     greetings.any(hasFrontendMarkup) ||
     hasCompatibilityExtensions(value);
-
-bool _requiresTavernCompatibility(Object? extensions) {
-  if (extensions is! Map) return false;
-  if (hasCompatibilityExtensions(extensions)) {
-    return true;
-  }
-  final regexScripts = extensions['regex_scripts'];
-  if (regexScripts is List &&
-      regexScripts.any((script) =>
-          script is Map &&
-          script['replaceString'] is String &&
-          _tavernApiCall.hasMatch(script['replaceString'] as String))) {
-    return true;
-  }
-  return false;
-}
-
-final _tavernApiCall = RegExp(
-  r'\b(?:TavernHelper|SillyTavern)\s*(?:\.|\[)|\b(?:getChatMessages|setChatMessages|createChatMessages|deleteChatMessages|rotateChatMessages|getVariables|getAllVariables|replaceVariables|insertOrAssignVariables|updateVariablesWith|injectPrompts|uninjectPrompts|generateRaw|generate|stopGenerationById|eventOn|eventOnce|eventEmit|eventMakeFirst|eventMakeLast|triggerSlash|getWorldbook|replaceWorldbook|updateWorldbookWith|getLorebookEntries|getWorldbookNames)\s*\(',
-  caseSensitive: false,
-);
 
 String _text(Map<String, dynamic> fields, String key) {
   final value = fields[key];
@@ -422,6 +395,13 @@ CharacterDepthPrompt? _depthPrompt(Object? extensions) {
       _ => PromptRole.system,
     },
   );
+}
+
+Uint8List? decodeEmbeddedCharacterPortrait(Uint8List documentBytes) {
+  if (!_looksLikeJson(documentBytes)) return null;
+  final root = _jsonObject(documentBytes);
+  final (_, fields) = _cardFields(root);
+  return _embeddedPortrait(fields['avatar']);
 }
 
 Uint8List? _embeddedPortrait(Object? avatar) {

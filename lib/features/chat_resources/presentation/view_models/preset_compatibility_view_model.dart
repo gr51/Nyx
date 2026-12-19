@@ -17,7 +17,7 @@ String? validatePresetArchiveEdits(
   } on ResourceExportException catch (error) {
     return error.issue == ResourceExportIssue.tooLarge
         ? '预设超出文件限制，请减少提示词或缩短正文。'
-        : '改动与酒馆原文冲突。请撤销冲突的恢复、删除或排序操作后重试。';
+        : '改动与原始预设文档冲突。请撤销冲突的恢复、删除或排序操作后重试。';
   }
 }
 
@@ -45,7 +45,7 @@ final class PresetCompatibilityViewModel extends ChangeNotifier {
   List<String> get messages => _messages;
   String? get error => _error;
   String? get orderLabel => _orderLabel;
-  bool get imported => _preset?.stSource != null;
+  bool get imported => _preset?.sourceArchive != null;
   int get selectedOrder => _owners.indexOf(
     _preset?.selectedPromptOrderId ?? _preset?.defaultPromptOrderId,
   );
@@ -83,8 +83,8 @@ final class PresetCompatibilityViewModel extends ChangeNotifier {
           issue: ResourceExportIssue.tooLarge,
         ) => '预设超出限制，请精简原文件后重新导入。',
         ResourceExportException() when currentCharacter =>
-          '此预设的编辑与酒馆原文冲突。请改选预设，或在工坊修正。',
-        ResourceExportException() => '当前编辑无法写回酒馆原文；可放弃冲突的修改。',
+          '此预设的编辑与原始预设文档冲突。请改选预设，或在工坊修正。',
+        ResourceExportException() => '当前编辑无法写回原始预设文档；可放弃冲突的修改。',
         _ => '无法读取预设兼容信息，请重新导入原文件。',
       };
     }

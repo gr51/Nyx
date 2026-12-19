@@ -151,6 +151,7 @@ final class LocalCharacterRepository
         final raw = await varSidecar.readAsString();
         final parsed = jsonDecode(raw);
         if (parsed is Map &&
+            parsed['schema'] == 2 &&
             parsed['size'] == stat.size &&
             parsed['modifiedMicros'] == stat.modified.microsecondsSinceEpoch &&
             parsed['generation'] is String &&
@@ -202,6 +203,7 @@ final class LocalCharacterRepository
       final tmp = File.fromUri(directory.uri.resolve('.card-vars.tmp'));
       await tmp.writeAsString(
         jsonEncode({
+          'schema': 2,
           'size': stat.size,
           'modifiedMicros': stat.modified.microsecondsSinceEpoch,
           'generation': decoded.generation,

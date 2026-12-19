@@ -168,7 +168,6 @@ extension _ChatNativePluginInteractions on ChatNativePluginHost {
       );
       lease.authorization = authorization;
       lease.requireCurrent();
-      final release = _registrations[access.pluginId]?.release;
       final grant = model.currentSession!.pluginGrants
           .where(
             (grant) =>
@@ -176,17 +175,7 @@ extension _ChatNativePluginInteractions on ChatNativePluginHost {
           )
           .firstOrNull;
       lease.started = true;
-      final operation = release != null
-          ? model.startNativePluginGeneration(
-              release: release,
-              authorization: authorization,
-              token: lease.token,
-              expectedRevision: lease.revision,
-              input: prompt,
-              maxChatHistory: maxChatHistory,
-              isRendererCurrent: () => authorization.isCurrent,
-            )
-          : grant == null
+      final operation = grant == null
           ? null
           : model.startPluginGeneration(
               authorization: authorization,

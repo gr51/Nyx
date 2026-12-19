@@ -14,9 +14,10 @@ import 'character_document_fields.dart';
 
 final class CharacterVariableDocument {
   CharacterVariableDocument._(this.characterId, this._raw, this._extensions,
-      this._settings, this._metadata, this.values, this.revision,
+      this._metadata, this.values, this.revision,
       this.generation, this.receipts);
 
+  static const variablesKey = 'nyx_variables';
   static const metadataKey = 'nyx_character_variables';
   static const maxReceipts = 256;
   static final _digestPattern = RegExp(r'^[a-f0-9]{64}$');
@@ -25,7 +26,6 @@ final class CharacterVariableDocument {
   final String characterId;
   final Map<String, dynamic> _raw;
   final Map<String, dynamic> _extensions;
-  final Map<String, dynamic> _settings;
   final Map<String, dynamic> _metadata;
   final VariableValues values;
   final int revision;
@@ -38,16 +38,13 @@ final class CharacterVariableDocument {
     final raw = decoded;
     final fields = characterDocumentFields(raw);
     final extensions = _optionalMap(fields, 'extensions');
-    final settings = _settingsMap(extensions['tavern_helper']);
-    final rawValues = extensions.containsKey('tavern_helper')
-        ? settings['variables']
-        : extensions['TavernHelper_characterScriptVariables'];
+    final rawValues = extensions[variablesKey];
     final values = VariableValues(rawValues == null
         ? const {} : _map(rawValues));
     final metadata = _optionalMap(extensions, metadataKey);
     if (metadata.isEmpty) {
       return CharacterVariableDocument._(characterId, raw, extensions,
-          settings, metadata, values, 0, '00000000000000000000000000000000', const []);
+          metadata, values, 0, '00000000000000000000000000000000', const []);
     }
     if (metadata['version'] is! int || metadata['version'] != 1 ||
         metadata['ownerId'] != characterId) {
@@ -87,7 +84,7 @@ final class CharacterVariableDocument {
         VariableAddress.character(characterId), values)) {
       _invalid();
     }
-    return CharacterVariableDocument._(characterId, raw, extensions, settings,
+    return CharacterVariableDocument._(characterId, raw, extensions,
         metadata, values, revision, generation, List.unmodifiable(receipts));
   }
 
@@ -111,8 +108,7 @@ final class CharacterVariableDocument {
     if (revision >= VariableSnapshot.maxRevision) {
       throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
     }
-    _settings['variables'] = operation.values.entries;
-    _extensions['tavern_helper'] = _settings;
+    _extensions[variablesKey] = operation.values.entries;
     _extensions[metadataKey] = {
       ..._metadata,
       'version': 1,
@@ -188,23 +184,6 @@ final class CharacterVariableDocument {
   static Map<String, dynamic> _map(Object? raw) {
     if (raw is! Map<String, dynamic>) _invalid();
     return raw;
-  }
-
-  // Tavern Helper also exports settings as key/value pairs. Normalize only
-  // this known representation; never discard an unrecognized settings value.
-  static Map<String, dynamic> _settingsMap(Object? raw) {
-    if (raw == null) return <String, dynamic>{};
-    if (raw is! List) return _map(raw);
-    final result = <String, dynamic>{};
-    for (final pair in raw) {
-      if (pair is! List || pair.length != 2 || pair.first is! String) {
-        _invalid();
-      }
-      final key = pair.first as String;
-      if (result.containsKey(key)) _invalid();
-      result[key] = pair.last;
-    }
-    return result;
   }
 
   static Map<String, dynamic> _optionalMap(

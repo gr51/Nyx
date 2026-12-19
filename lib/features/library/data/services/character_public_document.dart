@@ -133,39 +133,14 @@ Map<String, dynamic> _extensions(Map<String, dynamic> fields) {
   return raw;
 }
 
-/// 与变量文档解码器保持相同的 Tavern Helper 设置与旧变量槽位选择规则。
-/// 不改动表时不额外限制旧卡的变量树；变更时由现有 VariableValues 校验。
+/// 与原生角色变量文档解码器保持相同的槽位选择规则；不涉及任何第三方插件扩展键。
 ({bool valid, Object? value}) _variables(Map<String, dynamic> document) {
   final rawExtensions = _fields(document)['extensions'];
   if (rawExtensions != null && rawExtensions is! Map<String, dynamic>) {
     return (valid: false, value: rawExtensions);
   }
   final extensions = rawExtensions as Map<String, dynamic>? ?? const {};
-  Object? raw;
-  if (!extensions.containsKey('tavern_helper')) {
-    raw = extensions['TavernHelper_characterScriptVariables'];
-  } else {
-    final settings = extensions['tavern_helper'];
-    if (settings == null) {
-      raw = null;
-    } else if (settings is Map<String, dynamic>) {
-      raw = settings['variables'];
-    } else if (settings is List) {
-      final normalized = <String, Object?>{};
-      for (final pair in settings) {
-        if (pair is! List ||
-            pair.length != 2 ||
-            pair.first is! String ||
-            normalized.containsKey(pair.first)) {
-          return (valid: false, value: settings);
-        }
-        normalized[pair.first as String] = pair.last;
-      }
-      raw = normalized['variables'];
-    } else {
-      return (valid: false, value: settings);
-    }
-  }
+  final raw = extensions[CharacterVariableDocument.variablesKey];
   if (raw == null) return (valid: true, value: <String, dynamic>{});
   return (valid: raw is Map<String, dynamic>, value: raw);
 }

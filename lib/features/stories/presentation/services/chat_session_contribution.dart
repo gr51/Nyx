@@ -33,9 +33,6 @@ final class ChatSessionContributionContext {
 abstract class ChatSessionContribution extends ChangeNotifier {
   void synchronize();
 
-  /// 应用合并注册对象时按 release manifest 的实际 ID 处理冲突。
-  List<ChatNativePluginRegistration> get registrations => const [];
-
   Future<RulePack?> readRules(ChatSession session) async => null;
 
   Future<NyxCardPreferences?> readPreferences(ChatSession session) async =>

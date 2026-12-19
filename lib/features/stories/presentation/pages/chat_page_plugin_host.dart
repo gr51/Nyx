@@ -133,7 +133,6 @@ extension _ChatPagePluginHost on _ChatPageState {
   ChatNativePluginHost? _syncNativePluginHost({
     bool forceRecreate = false,
     ChatSession? expectedSession,
-    List<ChatNativePluginRegistration>? pluginSnapshot,
     int rehostAttempt = 0,
   }) {
     if (_rebuildingNativePluginHost) return _nativePluginHost;
@@ -146,16 +145,12 @@ extension _ChatPagePluginHost on _ChatPageState {
     if (expectedSession != null && !identical(session, expectedSession)) {
       return null;
     }
-    if (model != null && pluginSnapshot == null) {
+    if (model != null) {
       _sessionContribution?.synchronize();
     }
     nyxPerfTrace('pluginHost.sync', {
       'sessionId': sessionId,
       'ready': _ready,
-      'registrations':
-          pluginSnapshot?.length ??
-          _sessionContribution?.registrations.length ??
-          0,
     });
     if (model == null ||
         sessionId == null ||
@@ -170,22 +165,10 @@ extension _ChatPagePluginHost on _ChatPageState {
       _syncPluginExecutionController();
       return null;
     }
-    final plugins =
-        pluginSnapshot ??
-        <ChatNativePluginRegistration>[
-          ...?widget.nativePlugins?.call(sessionId),
-          ...?_sessionContribution?.registrations,
-        ];
-    final byId = <String, ChatNativePluginRegistration>{
-      for (final registration in plugins)
-        registration.release.manifest.id: registration,
-    };
-    final hostPlugins = pluginSnapshot ?? byId.values.toList(growable: false);
     if (!forceRecreate &&
         old != null &&
         old.sessionId == sessionId &&
-        old.isCurrent &&
-        listEquals(old.plugins, hostPlugins)) {
+        old.isCurrent) {
       _sdkCardSurfaceRuntime.updateHost(old);
       _syncPluginExecutionController();
       return old;
@@ -213,10 +196,8 @@ extension _ChatPagePluginHost on _ChatPageState {
         connections: widget.connectionRepository!,
         display: _display,
         regexMatcher: widget.regexMatcher,
-        plugins: hostPlugins,
         networkTransport: widget.pluginNetworkTransport,
         interactionService: _pluginInteractions,
-        conversationScopeOwnerFactory: widget.conversationScopeOwnerFactory,
         isCurrent: () =>
             mounted && identical(_nativePluginHost, host) && _ready,
       );
@@ -296,7 +277,6 @@ extension _ChatPagePluginHost on _ChatPageState {
         replacement = _syncNativePluginHost(
           forceRecreate: true,
           expectedSession: session,
-          pluginSnapshot: host.plugins,
           rehostAttempt: rehostAttempt + 1,
         );
       } on Object catch (rehostError) {

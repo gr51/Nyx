@@ -18,29 +18,6 @@ abstract interface class NyxPluginConversationRevisionPorts {
   int readConversationRevision(NyxPluginAccess access);
 }
 
-/// 可选的隔离变量所有者；键只允许 `preset`、`script:<id>` 和 `extension:<id>`。
-/// 缺少的键表示该 owner 不提供此作用域，不能借用 chat 表或临时空表。
-abstract interface class NyxPluginConversationScopePorts {
-  Future<Map<String, NyxPluginConversationScopeSnapshot>>
-  readConversationScopes(NyxPluginAccess access);
-
-  /// owner 必须将 values、修订和操作回执原子持久化，在真实发布点调用
-  /// checkCurrent，并按插件 ID、包摘要及 operationId 拒绝不同 payload 重放。
-  /// 真实发布并同步内存后调用 onCommitted；若同时修改会话，传回实际会话修订，
-  /// 以便提交后仍锁定该修订。独立 owner 不传 sessionRevision，重放也须确认回执。
-  Future<void> commitConversationScope(
-    NyxPluginAccess access, {
-    required String scope,
-    required String? scopeId,
-    required int expectedRevision,
-    required String operationId,
-    required String requestDigest,
-    required Map<String, Object?> values,
-    required void Function() checkCurrent,
-    required void Function({int? sessionRevision}) onCommitted,
-  });
-}
-
 final class NyxPluginConversationScopeSnapshot {
   NyxPluginConversationScopeSnapshot({
     required this.revision,

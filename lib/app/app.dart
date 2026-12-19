@@ -881,46 +881,37 @@ class _NyxHome extends ConsumerWidget {
     AppDependencies dependencies,
   ) => PersonaAvatarScope(
     repository: personaAvatars,
-    child: ListenableBuilder(
-      listenable: shell.pluginChanges,
-      builder: (context, _) {
-        final plugins = dependencies.pluginComposition.forEnabled(
-          shell.plugins.enabledBuiltinIds,
-        );
-        return ChatPage(
-          initialCharacter: shell.onboarding.selectedCharacter,
-          connectionRepository: connections,
-          generationRepository: generation,
-          sessionRepository: dependencies.sessions,
-          tableRepository: shell.chatPersistence.tables,
-          ruleRepository: shell.chatPersistence.rules,
-          cardStorageRepository: shell.chatPersistence.cardStorage,
-          globalVariableRepository: globalVariables,
-          historyRepository: dependencies.history,
-          bookmarkRepository: bookmarks,
-          transferRepository: transfer,
-          transcriptExporter: transcriptExporter,
-          characterRepository: dependencies.characters,
-          resourceRepository: dependencies.resources,
-          regexMatcher: dependencies.regex,
-          personaRepository: personas,
-          memoryRepository: dependencies.memory,
-          memoryVectors: shell.memoryVectors.indexer,
-          pluginPackageRepository: dependencies.plugins,
-          pluginStateRepository: dependencies.pluginStates,
-          nativePlugins: (_) => plugins.registrations,
-          sessionContributionFactory: NativeCardSessionContribution.new,
-          pluginNetworkTransport: const HttpPluginNetworkTransport(),
-          registerBackupWriter: dependencies.backupLifecycle.register,
-          tokenizerProvider: dependencies.tokenizerProvider,
-          onOpenCharacters: () =>
-              Navigator.of(context)
-                  .pushNamed<CharacterCard>(NyxRoutes.characters),
-          onOpenStudio: () => _go(context, NyxRoutes.studio),
-          appearanceDefaults: shell.appearance.value,
-          onOpenImport: onImport,
-        );
-      },
+    child: ChatPage(
+      initialCharacter: shell.onboarding.selectedCharacter,
+      connectionRepository: connections,
+      generationRepository: generation,
+      sessionRepository: dependencies.sessions,
+      tableRepository: shell.chatPersistence.tables,
+      ruleRepository: shell.chatPersistence.rules,
+      cardStorageRepository: shell.chatPersistence.cardStorage,
+      globalVariableRepository: globalVariables,
+      historyRepository: dependencies.history,
+      bookmarkRepository: bookmarks,
+      transferRepository: transfer,
+      transcriptExporter: transcriptExporter,
+      characterRepository: dependencies.characters,
+      resourceRepository: dependencies.resources,
+      regexMatcher: dependencies.regex,
+      personaRepository: personas,
+      memoryRepository: dependencies.memory,
+      memoryVectors: shell.memoryVectors.indexer,
+      pluginPackageRepository: dependencies.plugins,
+      pluginStateRepository: dependencies.pluginStates,
+      sessionContributionFactory: NativeCardSessionContribution.new,
+      pluginNetworkTransport: const HttpPluginNetworkTransport(),
+      registerBackupWriter: dependencies.backupLifecycle.register,
+      tokenizerProvider: dependencies.tokenizerProvider,
+      onOpenCharacters: () =>
+          Navigator.of(context)
+              .pushNamed<CharacterCard>(NyxRoutes.characters),
+      onOpenStudio: () => _go(context, NyxRoutes.studio),
+      appearanceDefaults: shell.appearance.value,
+      onOpenImport: onImport,
     ),
   );
 }

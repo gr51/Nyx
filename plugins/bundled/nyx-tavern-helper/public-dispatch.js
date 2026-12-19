@@ -147,6 +147,7 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
     value.revision,
     value.eventCursor,
     value.presetCatalogRevision,
+    value.scopeRevisions?.character ?? '',
     value.context?.sessionId,
     value.context?.characterId,
     value.context?.composer?.draftRevision,
@@ -315,7 +316,8 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         else invalidateStateCache();
         let receipt;
         if (change.type === 'variables.replace' && change.scope === 'preset') receipt = await presetVariables.commit(context, args);
-        else if (change.type === 'variables.replace' && ['script', 'extension'].includes(change.scope)) receipt = await scopedVariables.commit(context, args);
+        else if (change.type === 'variables.replace' && (['script', 'extension'].includes(change.scope) ||
+            (change.scope === 'character' && change.expectedScopeOwner != null))) receipt = await scopedVariables.commit(context, args);
         else {
           let expectedRevision = integer(args.expectedRevision);
           const operationId = text(args.operationId, 128, false);

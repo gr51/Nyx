@@ -147,6 +147,6 @@ export function importPreset(root, source, name) {
     newChatPrompt: text(root.new_chat_prompt, '[Start a new Chat]'),
     newExampleChatPrompt: text(root.new_example_chat_prompt, '[Example Chat]'),
     squashSystemMessages: root.squash_system_messages === true,
-    stSource: {document: source, promptIds: prompts.map(value => value.id), characterId: null,
+    sourceArchive: {document: source, promptIds: prompts.map(value => value.id), characterId: null,
       bindingVersion: 'generationModes', promptIdentifiers, regexCompanions: companions}};
 }

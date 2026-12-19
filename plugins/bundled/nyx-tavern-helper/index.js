@@ -13,7 +13,7 @@ console.log('[nyx-plugin] module loaded');
 globalThis.addEventListener?.('error', event => console.error('[nyx-plugin] uncaught', event.message));
 globalThis.addEventListener?.('unhandledrejection', event => console.error('[nyx-plugin] rejection', event.reason));
 
-const protocols = Object.freeze(['tavernCompatibility']);
+const protocols = Object.freeze(['tavernCompatibility', 'externalCardCompatibility']);
 
 export async function activate({sdk: nyx, root}) {
   const registrations = [];

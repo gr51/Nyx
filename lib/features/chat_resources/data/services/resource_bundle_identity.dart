@@ -19,9 +19,9 @@ List<CatalogResource> freshBundleDrafts(
         reserved.add(resource.id);
         if (resource is Preset) {
           reserved.addAll(resource.prompts.map((prompt) => prompt.id));
-          reserved.addAll(resource.stSource?.promptIds ?? const <String>[]);
+          reserved.addAll(resource.sourceArchive?.promptIds ?? const <String>[]);
           reserved.addAll(
-            resource.stSource?.promptIdentifiers?.keys ?? const <String>[],
+            resource.sourceArchive?.promptIdentifiers?.keys ?? const <String>[],
           );
           reserved.addAll(resource.promptOrders.map((order) => order.id));
         }
@@ -66,7 +66,7 @@ List<CatalogResource> freshBundleDrafts(
           ids[oldId] = newId;
           child['id'] = newId;
         }
-        final source = resource['stSource'];
+        final source = resource['sourceArchive'] ?? resource['stSource'];
         if (key == 'presets') {
           if (source is Map<String, dynamic>) {
             source['promptIds'] = [

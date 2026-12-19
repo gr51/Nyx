@@ -37,11 +37,23 @@ final class SmartImportFiles {
       accepts: (result) =>
           result.character != null ||
           result.catalog != null ||
-          result.chat != null,
+          result.chat != null ||
+          result.notice != null,
       onPluginHandled: (resolved) async {
         final result = resolved.result;
         final resources = decodePluginCatalogPayload(result.catalog);
         final character = await decodePluginCharacterPayload(result.character);
+        if (result.notice case final notice?
+            when character == null && resources.isEmpty && result.chat == null) {
+          return SmartImportPreview(
+            kind: SmartImportKind.notice,
+            fileName: file.name,
+            noticeLabel: notice.label,
+            noticeMessage: notice.message,
+            requiresCompatibilityMode: notice.requiresCompatibilityMode,
+            importerIsCurrent: resolved.isCurrent,
+          );
+        }
         if (result.chat != null && character == null && resources.isEmpty) {
           return SmartImportPreview(
             kind: SmartImportKind.chatHistory,

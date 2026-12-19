@@ -190,9 +190,7 @@ final class _ChatPromptInputLoader {
           writeTakeoverDebug(name: 'nyx-injection-debug.json', {
             'sessionId': session.id,
             'injected': nativeInjections.length,
-            'worldbookInjections': nativeInjections
-                .where((item) => item.key.startsWith('tavern-worldbook:'))
-                .length,
+            'injectionKeys': [for (final item in nativeInjections) item.key],
             'promptFragments': nativePrompts.length,
             'samples': nativePrompts,
             'activePlugins': model._debugActivePlugins?.call() ?? const [],

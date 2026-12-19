@@ -51,6 +51,8 @@ final class SmartImportPreview {
     this.bundle,
     this.expectedRevision,
     this.requiresCompatibilityMode = false,
+    this.noticeLabel,
+    this.noticeMessage,
     this.importerIsCurrent,
   }) : items = List.unmodifiable(items),
        resources = List.unmodifiable(resources);
@@ -69,6 +71,8 @@ final class SmartImportPreview {
   final int? expectedRevision;
   /// 静态建议；导入不会因此开启脚本执行或改变会话模式。
   final bool requiresCompatibilityMode;
+  final String? noticeLabel;
+  final String? noticeMessage;
   final bool Function()? importerIsCurrent;
 
   bool get canImport => SmartImportDetection(kind).canImport &&
@@ -87,6 +91,8 @@ final class SmartImportPreview {
         bundle: bundle,
         expectedRevision: expectedRevision,
         requiresCompatibilityMode: requiresCompatibilityMode,
+        noticeLabel: noticeLabel,
+        noticeMessage: noticeMessage,
         importerIsCurrent: importerIsCurrent,
       );
 
@@ -102,6 +108,8 @@ final class SmartImportPreview {
         resources: drafts,
         expectedRevision: revision,
         requiresCompatibilityMode: requiresCompatibilityMode,
+        noticeLabel: noticeLabel,
+        noticeMessage: noticeMessage,
         importerIsCurrent: importerIsCurrent,
       );
 
