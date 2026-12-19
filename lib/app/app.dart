@@ -550,6 +550,7 @@ class _NyxAppState extends State<NyxApp> {
         result: result,
         onRetry: _showImportPreview,
         onView: () => _viewImported(result),
+        s: NyxStrings.of(context),
       ),
     );
   }
@@ -624,21 +625,32 @@ class _NyxAppState extends State<NyxApp> {
       ),
       enableDrag: false,
     );
-    if (saved != null && mounted && (messenger?.mounted ?? false)) {
-      final outcome = saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中';
+    if (saved != null &&
+        mounted &&
+        context.mounted &&
+        (messenger?.mounted ?? false)) {
+      final s = NyxStrings.of(context);
+      final outcome = saved.added
+          ? s.text('已导入 ${saved.card.name}', 'Imported ${saved.card.name}')
+          : s.text('角色卡已在角色库中', 'Character card is already in the library');
       final lost = [
-        if (worldbookLost) '世界书',
-        if (regexLost) '正则',
-        if (catalogResourcesLost) '附带资源',
+        if (worldbookLost) s.text('世界书', 'Worldbook'),
+        if (regexLost) s.text('正则', 'Regex'),
+        if (catalogResourcesLost) s.text('附带资源', 'Attached resources'),
       ];
       messenger!.showSnackBar(
         SnackBar(
           content: Text(
-            lost.isNotEmpty ? '$outcome，${lost.join('、')}未能完整导入' : outcome,
+            lost.isNotEmpty
+                ? s.text(
+                    '$outcome，${lost.join('、')}未能完整导入',
+                    '$outcome. Could not fully import: ${lost.join(', ')}',
+                  )
+                : outcome,
           ),
           action: lost.isNotEmpty
               ? SnackBarAction(
-                  label: '重新导入',
+                  label: s.text('重新导入', 'Import again'),
                   onPressed: () {
                     _showCharacterImport();
                   },
@@ -663,7 +675,7 @@ class _NyxAppState extends State<NyxApp> {
         useSafeArea: true,
         enableDrag: enableDrag,
         showDragHandle: enableDrag,
-        barrierLabel: '关闭导入预览',
+        barrierLabel: NyxStrings.tr(context, '关闭导入预览', 'Close import preview'),
         constraints: const BoxConstraints(maxWidth: 560),
         sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
         builder: (context) => child,

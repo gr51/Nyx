@@ -135,21 +135,21 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
             _trigger,
             RuleTriggerEvent.values,
             (value) => setState(() => _trigger = value),
-            itemLabel: (event) => switch (event) {
-              RuleTriggerEvent.beforeSend =>
-                s.text('beforeSend · 发送前', 'beforeSend · Before Send'),
-              RuleTriggerEvent.afterReply =>
-                s.text('afterReply · 回复后', 'afterReply · After Reply'),
-              RuleTriggerEvent.messageEdited =>
-                s.text('messageEdited · 消息编辑', 'messageEdited · Message Edited'),
-              RuleTriggerEvent.messageDeleted =>
-                s.text('messageDeleted · 消息删除', 'messageDeleted · Message Deleted'),
-              RuleTriggerEvent.swipeChanged =>
-                s.text('swipeChanged · Swipe 切换', 'swipeChanged · Swipe Changed'),
-              RuleTriggerEvent.variableChanged =>
-                s.text('variableChanged · 变量变化', 'variableChanged · Variable Changed'),
-            },
-          ),
+                itemLabel: (event) => switch (event) {
+                  RuleTriggerEvent.beforeSend =>
+                    s.text('beforeSend · 发送前', 'beforeSend · Before Send'),
+                  RuleTriggerEvent.afterReply =>
+                    s.text('afterReply · 回复后', 'afterReply · After Reply'),
+                  RuleTriggerEvent.messageEdited =>
+                    s.text('messageEdited · 消息编辑', 'messageEdited · Message Edited'),
+                  RuleTriggerEvent.messageDeleted =>
+                    s.text('messageDeleted · 消息删除', 'messageDeleted · Message Deleted'),
+                  RuleTriggerEvent.swipeChanged =>
+                    s.text('swipeChanged · Swipe 切换', 'swipeChanged · Swipe Changed'),
+                  RuleTriggerEvent.variableChanged =>
+                    s.text('variableChanged · 变量变化', 'variableChanged · Variable Changed'),
+                },
+              ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(s.text('启用', 'Enabled')),

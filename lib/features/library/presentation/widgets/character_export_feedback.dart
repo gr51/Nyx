@@ -1,41 +1,40 @@
 // 将角色卡导出失败映射为简短提示，不展示平台异常或私有路径。
-import 'package:flutter/widgets.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../domain/models/character_export.dart';
 
 String characterExportFailureMessage(
-  CharacterExportIssue issue, {
-  BuildContext? context,
-}) {
-  final isEn = context != null && NyxStrings.of(context).isEnglish;
+  CharacterExportIssue issue, [
+  NyxStrings? s,
+]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
   return switch (issue) {
     CharacterExportIssue.unsupportedSource =>
-      isEn ? 'Import this character card before exporting' : '请先导入这张角色卡再导出',
+      tr('请先导入这张角色卡再导出', 'Import this character card before exporting'),
     CharacterExportIssue.unsupportedFormat =>
-      isEn ? 'Cannot export in the selected format' : '无法导出为所选格式',
+      tr('无法导出为所选格式', 'Cannot export in the selected format'),
     CharacterExportIssue.missingSource =>
-      isEn ? 'Original character card is missing. Please re-import' : '原始角色卡已丢失，请重新导入',
+      tr('原始角色卡已丢失，请重新导入', 'Original character card is missing. Please re-import'),
     CharacterExportIssue.unreadableSource =>
-      isEn ? 'Could not read the original character card. Please retry' : '无法读取原始角色卡，请重试',
+      tr('无法读取原始角色卡，请重试', 'Could not read the original character card. Please retry'),
     CharacterExportIssue.invalidCard =>
-      isEn ? 'Original character card is invalid. Please re-import' : '原始角色卡无效，请重新导入',
+      tr('原始角色卡无效，请重新导入', 'Original character card is invalid. Please re-import'),
     CharacterExportIssue.missingPortrait =>
-      isEn ? 'No local PNG portrait available to export' : '没有可导出的本地 PNG 头像',
+      tr('没有可导出的本地 PNG 头像', 'No local PNG portrait available to export'),
     CharacterExportIssue.unreadablePortrait =>
-      isEn ? 'Could not read the local PNG portrait' : '无法读取本地 PNG 头像',
+      tr('无法读取本地 PNG 头像', 'Could not read the local PNG portrait'),
     CharacterExportIssue.invalidPortrait =>
-      isEn ? 'Local PNG portrait is invalid' : '本地 PNG 头像无效',
+      tr('本地 PNG 头像无效', 'Local PNG portrait is invalid'),
     CharacterExportIssue.unsupportedResources =>
-      isEn ? 'Character card references assets that cannot be packaged' : '角色卡引用了无法打包的素材',
+      tr('角色卡引用了无法打包的素材', 'Character card references assets that cannot be packaged'),
     CharacterExportIssue.tooLarge =>
-      isEn ? 'Character card is too large to export' : '角色卡过大，无法导出',
+      tr('角色卡过大，无法导出', 'Character card is too large to export'),
     CharacterExportIssue.unavailable =>
-      isEn ? 'File saving is unavailable. Please retry' : '文件保存不可用，请重试',
+      tr('文件保存不可用，请重试', 'File saving is unavailable. Please retry'),
     CharacterExportIssue.busy =>
-      isEn ? 'Please finish the current file save first' : '请先完成当前文件保存',
+      tr('请先完成当前文件保存', 'Please finish the current file save first'),
     CharacterExportIssue.saveFailed =>
-      isEn ? 'Could not save character card. Please retry in another location' : '无法保存角色卡，请重试并选择其他位置',
+      tr('无法保存角色卡，请重试并选择其他位置', 'Could not save character card. Please retry in another location'),
   };
 }
 

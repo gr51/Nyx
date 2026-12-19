@@ -62,7 +62,7 @@ class CanvasControlPanel extends StatelessWidget {
             for (final background in AppearanceBackground.values)
               NyxSegment(
                 value: background,
-                label: background.labelFor(context),
+                label: background.labelFor(NyxStrings.of(context)),
               ),
           ],
           selected: context.nyx.background,

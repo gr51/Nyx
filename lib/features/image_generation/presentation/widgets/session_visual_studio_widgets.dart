@@ -24,15 +24,26 @@ class _PortraitActionSheet extends StatefulWidget {
 class _PortraitActionSheetState extends State<_PortraitActionSheet> {
   late final TextEditingController _promptController;
 
+  bool _promptInitialized = false;
+
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_promptInitialized) return;
     final m = widget.member;
+    final s = NyxStrings.of(context);
     _promptController = TextEditingController(
       text: m.appearancePrompt.trim().isNotEmpty
-          ? '${m.name}，${m.appearancePrompt.trim()}'
-          : '角色 ${m.name} 的全身立绘定妆照',
+          ? s.text(
+              '${m.name}，${m.appearancePrompt.trim()}',
+              '${m.name}, ${m.appearancePrompt.trim()}',
+            )
+          : s.text(
+              '角色 ${m.name} 的全身立绘定妆照',
+              'Full-body character portrait of ${m.name}',
+            ),
     );
+    _promptInitialized = true;
   }
 
   @override
@@ -416,7 +427,7 @@ class _CastMemberCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            member.role.label,
+                            visualCastRoleLabel(member.role, context),
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: nyx.accent,
                             ),
@@ -531,12 +542,12 @@ class _TaskStatusCard extends StatelessWidget {
                               ? NyxStrings.tr(
                                   context,
                                   '排队等待生图…',
-                                  'Queued for generation…',
+                                  'Queued for image generation…',
                                 )
                               : NyxStrings.tr(
                                   context,
                                   '正在后台并行生图…',
-                                  'Generating in background…',
+                                  'Generating images in the background…',
                                 )),
                     style: theme.textTheme.bodySmall,
                   ),
@@ -728,6 +739,12 @@ class _GalleryImageCard extends StatelessWidget {
   }
 }
 
+String visualCastRoleLabel(VisualCastRole role, BuildContext context) => switch (role) {
+  VisualCastRole.protagonist => NyxStrings.tr(context, '主角（我）', 'Protagonist (Me)'),
+  VisualCastRole.character => NyxStrings.tr(context, '主角色', 'Main Character'),
+  VisualCastRole.npc => NyxStrings.tr(context, '出场角色 / NPC', 'Cast Member / NPC'),
+};
+
 final class _CastMemberDraft {
   const _CastMemberDraft({
     required this.name,
@@ -801,7 +818,10 @@ class _CastMemberDialogState extends State<_CastMemberDialog> {
               decoration: InputDecoration(labelText: s.text('身份', 'Role')),
               items: [
                 for (final r in VisualCastRole.values)
-                  DropdownMenuItem(value: r, child: Text(r.label)),
+                  DropdownMenuItem(
+                    value: r,
+                    child: Text(visualCastRoleLabel(r, context)),
+                  ),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _role = v);

@@ -38,7 +38,12 @@ class RegexRulePreview extends StatefulWidget {
 
 class _RegexRulePreviewState extends State<RegexRulePreview> {
   /// Stand-ins for the names a conversation would supply.
-  static final _macros = MacroContext(charName: '角色', userName: '用户');
+  late final MacroContext _macros = _previewMacros(NyxStrings.of(context));
+
+  MacroContext _previewMacros(NyxStrings strings) => MacroContext(
+    charName: strings.text('角色', 'Character'),
+    userName: strings.text('用户', 'User'),
+  );
 
   final _sample = TextEditingController();
   final _depth = TextEditingController(text: '0');

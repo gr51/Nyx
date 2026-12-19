@@ -9,6 +9,22 @@ import '../models/table_batch.dart';
 import '../models/table_row.dart';
 import '../models/table_schema.dart';
 
+typedef TableExtractionResult = ({
+  Iterable<TableBatchOp> operations,
+  String? sourceMessageId,
+  int? sourceSwipeIndex,
+  String? sourceCandidateId,
+  int? sourceSessionRevision,
+});
+
+/// 提取器生成候选操作；提交由审阅流程负责。
+typedef TableExtractor = Future<TableExtractionResult?> Function(
+  TableDocument snapshot,
+);
+
+/// 候选索引为空表示消息内容被编辑或删除。
+typedef TableSourceChange = ({String messageId, int? activeSwipeIndex});
+
 final class TableExtractionService {
   const TableExtractionService();
 

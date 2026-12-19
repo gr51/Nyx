@@ -1,10 +1,12 @@
 // 组装按内容识别的单文件导入流程，预览确认后返回结果，保存期间阻止关闭。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
 import '../view_models/smart_import_view_model.dart';
+import 'smart_import_feedback.dart';
 import 'smart_import_header.dart';
 import 'smart_import_layout.dart';
 import 'smart_import_result_preview.dart';
@@ -47,6 +49,7 @@ class SmartImportSheet extends StatelessWidget {
     builder: (context, _) {
       final preview = viewModel.preview;
       final busy = viewModel.busy;
+      final s = NyxStrings.of(context);
       return PopScope<SmartImportResult>(
         canPop: !busy,
         child: SmartImportLayout(
@@ -58,7 +61,7 @@ class SmartImportSheet extends StatelessWidget {
             children: [
               TextButton(
                 onPressed: busy ? null : () => _close(context),
-                child: const Text('取消'),
+                child: Text(s.cancel),
               ),
               if (preview == null || preview.canImport)
                 FilledButton(
@@ -66,7 +69,7 @@ class SmartImportSheet extends StatelessWidget {
                   onPressed: busy || preview?.canImport != true
                       ? null
                       : () => _confirm(context),
-                  child: const Text('确认导入'),
+                  child: Text(s.text('确认导入', 'Import')),
                 )
               else if (onOpenDedicated != null &&
                   (preview.kind == SmartImportKind.plugin ||
@@ -80,15 +83,20 @@ class SmartImportSheet extends StatelessWidget {
                           onOpenDedicated!(preview.kind);
                         },
                   child: Text(
-                    preview.kind == SmartImportKind.plugin ? '前往插件' : '前往模型配置',
+                    preview.kind == SmartImportKind.plugin
+                        ? s.text('前往插件', 'Go to Plugins')
+                        : s.text('前往模型配置', 'Go to Model Configuration'),
                   ),
                 ),
             ],
           ),
           children: [
             SmartImportHeader(
-              title: '智能导入',
-              formats: '角色卡、预设、世界书、正则、快捷短语与资源包',
+              title: s.text('智能导入', 'Smart Import'),
+              formats: s.text(
+                '角色卡、预设、世界书、正则、快捷短语与资源包',
+                'Character cards, presets, worldbooks, regex, quick phrases, and resource bundles',
+              ),
               onClose: busy ? null : () => _close(context),
             ),
             const SizedBox(height: 20),
@@ -98,20 +106,22 @@ class SmartImportSheet extends StatelessWidget {
                 key: const Key('smart-import-pick'),
                 onPressed: busy ? null : viewModel.pick,
                 icon: const Icon(Icons.file_open_outlined),
-                label: Text(preview == null ? '选择文件' : '重新选择'),
+                label: Text(preview == null
+                    ? s.text('选择文件', 'Choose File')
+                    : s.text('重新选择', 'Choose Another File')),
               ),
             ),
             if (busy) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(
                 semanticsLabel: viewModel.phase == SmartImportPhase.saving
-                    ? '导入中'
-                    : '读取文件',
+                    ? s.text('导入中', 'Importing')
+                    : s.text('读取文件', 'Reading file'),
               ),
             ],
             if (viewModel.error case final error?) ...[
               const SizedBox(height: 16),
-              NyxStatusBanner(message: error),
+              NyxStatusBanner(message: smartImportErrorLabel(error, s)),
             ],
             if (preview != null) ...[
               const SizedBox(height: 20),

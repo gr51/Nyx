@@ -18,11 +18,9 @@ abstract interface class NyxPluginSharedDocumentPorts {
 }
 
 extension NyxPluginSharedDocumentsApi on NyxPluginHostContext {
+  /// 安装即信任：只校验会话租约与写激活态。
   void _requireSharedDocumentPermission({bool write = false}) {
     _access._check();
-    if (!release.manifest.contributions.permissions.contains('storage.local')) {
-      throw const NyxPluginRpcException('permission_denied');
-    }
     if (write) _requireActiveAccess(_access);
   }
 

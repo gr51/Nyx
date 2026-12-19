@@ -174,7 +174,7 @@ class _ChatPluginSettingsSheetState extends State<_ChatPluginSettingsSheet> {
                           ),
                         ),
                         Text(
-                          '插件选项',
+                          NyxStrings.tr(context, '插件选项', 'Plugin options'),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: context.nyx.muted,
                           ),
@@ -190,9 +190,16 @@ class _ChatPluginSettingsSheetState extends State<_ChatPluginSettingsSheet> {
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return NyxNoticeBanner(
-                      message: '未能读取插件设置',
+                      message: NyxStrings.tr(
+                        context,
+                        '未能读取插件设置',
+                        'Could not load plugin settings',
+                      ),
                       actions: [
-                        TextButton(onPressed: _reload, child: const Text('重试')),
+                        TextButton(
+                          onPressed: _reload,
+                          child: Text(NyxStrings.of(context).retry),
+                        ),
                       ],
                     );
                   }

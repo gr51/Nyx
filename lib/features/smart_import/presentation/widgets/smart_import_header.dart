@@ -1,5 +1,6 @@
 // 展示导入弹层标题、支持格式摘要与关闭按钮。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 /// Presentational header for the smart-import sheet.
 class SmartImportHeader extends StatelessWidget {
@@ -18,6 +19,7 @@ class SmartImportHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,7 +51,7 @@ class SmartImportHeader extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         IconButton(
-          tooltip: '关闭导入预览',
+          tooltip: s.text('关闭导入预览', 'Close import preview'),
           onPressed: onClose,
           style: IconButton.styleFrom(
             minimumSize: const Size(48, 48),

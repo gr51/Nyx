@@ -11,22 +11,10 @@ import '../../domain/models/table_row.dart';
 import '../../domain/models/table_schema.dart';
 import '../../domain/repositories/table_repository.dart';
 import '../../domain/services/table_exchange_codec.dart';
+import '../../domain/services/table_extraction_service.dart';
 
-typedef TableExtractionResult = ({
-  Iterable<TableBatchOp> operations,
-  String? sourceMessageId,
-  int? sourceSwipeIndex,
-  String? sourceCandidateId,
-  int? sourceSessionRevision,
-});
-
-/// 提取器生成候选操作；提交由审阅流程负责。
-typedef TableExtractor = Future<TableExtractionResult?> Function(
-  TableDocument snapshot,
-);
-
-/// 候选索引为空表示消息内容被编辑或删除。
-typedef TableSourceChange = ({String messageId, int? activeSwipeIndex});
+export '../../domain/services/table_extraction_service.dart'
+    show TableExtractionResult, TableExtractor, TableSourceChange;
 
 final class TablesViewModel extends ChangeNotifier {
   TablesViewModel(

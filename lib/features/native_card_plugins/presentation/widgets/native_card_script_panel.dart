@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_script_blueprint.dart';
@@ -361,7 +362,13 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
             }
             return TextButton(
               onPressed: () => setState(_restart),
-              child: const Text('原生卡后台脚本未能运行，重试'),
+              child: Text(
+                NyxStrings.tr(
+                  context,
+                  '原生卡后台脚本未能运行，重试',
+                  'Native card background script failed to run. Retry.',
+                ),
+              ),
             );
           },
         );
@@ -374,9 +381,21 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
         runtime: runtime,
         height: targetHeight,
         compact: true,
-        loadingLabel: '正在加载卡片界面',
-        failedLabel: '卡片界面未能运行',
-        unreadyLabel: '卡片界面尚未就绪',
+        loadingLabel: NyxStrings.tr(
+          context,
+          '正在加载卡片界面',
+          'Loading card interface',
+        ),
+        failedLabel: NyxStrings.tr(
+          context,
+          '卡片界面未能运行',
+          'Card interface failed to run',
+        ),
+        unreadyLabel: NyxStrings.tr(
+          context,
+          '卡片界面尚未就绪',
+          'Card interface is not ready yet',
+        ),
       );
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
@@ -416,7 +435,11 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                             const SizedBox(width: 7),
                             Expanded(
                               child: Text(
-                                '${widget.name} · 卡片脚本',
+                                '${widget.name} · ${NyxStrings.tr(
+                                  context,
+                                  '卡片脚本',
+                                  'Card script',
+                                )}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.labelMedium?.copyWith(
@@ -443,7 +466,13 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                     ),
                   ),
                   IconButton(
-                    tooltip: _fullscreen ? '退出全屏' : '展开全屏',
+                    tooltip: _fullscreen
+                        ? NyxStrings.tr(context, '退出全屏', 'Exit full screen')
+                        : NyxStrings.tr(
+                            context,
+                            '展开全屏',
+                            'Expand to full screen',
+                          ),
                     visualDensity: VisualDensity.compact,
                     iconSize: 17,
                     onPressed: () => setState(() {
@@ -460,7 +489,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭卡片脚本',
+                    tooltip: NyxStrings.tr(context, '关闭卡片脚本', 'Close card script'),
                     visualDensity: VisualDensity.compact,
                     iconSize: 17,
                     onPressed: _pauseScript,
@@ -528,7 +557,11 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${widget.name} · 卡片脚本已关闭',
+                  '${widget.name} · ${NyxStrings.tr(
+                    context,
+                    '卡片脚本已关闭',
+                    'Card script is off',
+                  )}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -543,7 +576,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
                 onPressed: _resumeScript,
-                child: const Text('启用'),
+                child: Text(NyxStrings.tr(context, '启用', 'Enable')),
               ),
             ],
           ),
@@ -553,7 +586,13 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
     if (!_failed) return const SizedBox.shrink();
     return TextButton(
       onPressed: () => setState(_restart),
-      child: const Text('原生卡脚本未能载入，重试'),
+      child: Text(
+        NyxStrings.tr(
+          context,
+          '原生卡脚本未能载入，重试',
+          'Native card script failed to load. Retry.',
+        ),
+      ),
     );
   }
 }

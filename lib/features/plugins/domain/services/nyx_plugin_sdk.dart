@@ -140,11 +140,7 @@ final class NyxPluginHostContext {
     personas = NyxPluginPersonas._(access, ports);
     characters = NyxPluginCharacters._(access, ports);
     models = NyxPluginModels._(access, ports);
-    display = NyxPluginDisplay._(
-      access,
-      ports,
-      release.manifest.contributions.permissions,
-    );
+    display = NyxPluginDisplay._(access, ports);
     scripts = NyxPluginScripts._(access, ports);
     commands = NyxPluginCommands._(
       access,
@@ -271,10 +267,6 @@ final class NyxPluginHostContext {
       'display.message': _ports is NyxPluginDisplayPorts,
       'display.format':
           _ports is NyxPluginDisplayOperationPorts &&
-          release.manifest.contributions.permissions.containsAll(const {
-            'chat.read',
-            'variables.read',
-          }) &&
           (_ports as NyxPluginDisplayOperationPorts).displayFormattingAvailable,
       'display.refresh':
           _ports is NyxPluginDisplayOperationPorts &&

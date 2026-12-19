@@ -391,11 +391,15 @@ String describeUsageDay(DailyUsageCounters usage, {NyxStrings? strings}) {
       usage.input.unknownCount,
       usage.output.unknownCount,
     );
-    return '$head${usage.requestCount} requests, ${usage.successCount} succeeded. '
+    final requests = usage.requestCount == 1 ? 'request' : 'requests';
+    final missingRequests = missing == 1
+        ? 'request did not report usage'
+        : 'requests did not report usage';
+    return '$head${usage.requestCount} $requests, ${usage.successCount} succeeded. '
         'Tokens: input ${amount(usage.input)}, '
         'output ${amount(usage.output)}, '
         'total ${amount(usage.total)}.'
-        '${missing > 0 ? ' $missing requests have unknown usage.' : ''}';
+        '${missing > 0 ? ' $missing $missingRequests.' : ''}';
   }
   final head = '${day.year} 年 ${day.month} 月 ${day.day} 日。';
   if (usage.requestCount == 0) return '$head无请求。';

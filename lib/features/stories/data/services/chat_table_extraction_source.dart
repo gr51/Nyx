@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:nyx/features/tables/domain/models/table_approval.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
-import 'package:nyx/features/tables/presentation/view_models/tables_view_model.dart';
 
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_record.dart';

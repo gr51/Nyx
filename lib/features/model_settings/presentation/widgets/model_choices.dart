@@ -40,13 +40,14 @@ List<ModelChoice<ModelReference>> configuredModels(
 ];
 
 List<ModelChoice<ModelTarget>> configuredTargets(
-  ModelConfiguration configuration,
-) => [
+  ModelConfiguration configuration, [
+  NyxStrings? s,
+]) => [
   for (final group in configuration.groups)
     ModelChoice(
       value: RoutingModelTarget(group.id),
       label: group.name,
-      source: '路由组',
+      source: s?.text('路由组', 'Routing Group') ?? '路由组',
       keyValue: 'route-target:${group.id}',
       isGroup: true,
     ),

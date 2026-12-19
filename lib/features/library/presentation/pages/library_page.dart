@@ -223,7 +223,7 @@ class _LibraryPageState extends State<LibraryPage> {
           characterExportCanChangeFormat(error.issue);
       showNyxNotice(
         context,
-        characterExportFailureMessage(error.issue, context: context),
+        characterExportFailureMessage(error.issue, s),
         actionLabel: changeFormat
             ? s.text('更换格式', 'Change Format')
             : s.retry,

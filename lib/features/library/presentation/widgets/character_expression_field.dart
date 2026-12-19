@@ -46,12 +46,45 @@ String characterExpressionName(
   BuildContext? context,
 }) {
   if (context != null && NyxStrings.of(context).isEnglish) {
+    final english = _characterExpressionEnglishNames[expression];
+    if (english != null) return english;
     return expression.isEmpty
         ? expression
         : '${expression[0].toUpperCase()}${expression.substring(1)}';
   }
   return characterExpressionNames[expression] ?? expression;
 }
+
+const _characterExpressionEnglishNames = {
+  'admiration': 'Admiration',
+  'amusement': 'Amusement',
+  'anger': 'Anger',
+  'annoyance': 'Annoyance',
+  'approval': 'Approval',
+  'caring': 'Caring',
+  'confusion': 'Confusion',
+  'curiosity': 'Curiosity',
+  'desire': 'Desire',
+  'disappointment': 'Disappointment',
+  'disapproval': 'Disapproval',
+  'disgust': 'Disgust',
+  'embarrassment': 'Embarrassment',
+  'excitement': 'Excitement',
+  'fear': 'Fear',
+  'gratitude': 'Gratitude',
+  'grief': 'Grief',
+  'joy': 'Joy',
+  'love': 'Love',
+  'nervousness': 'Nervousness',
+  'neutral': 'Neutral',
+  'optimism': 'Optimism',
+  'pride': 'Pride',
+  'realization': 'Realization',
+  'relief': 'Relief',
+  'remorse': 'Remorse',
+  'sadness': 'Sadness',
+  'surprise': 'Surprise',
+};
 
 class CharacterExpressionField extends StatelessWidget {
   const CharacterExpressionField({

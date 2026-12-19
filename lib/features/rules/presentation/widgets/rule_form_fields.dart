@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+
 class RuleFormFields {
   RuleFormFields();
 
@@ -85,7 +86,9 @@ class RuleFormFields {
       throw FormatException(
         strings?.text(
               '$label必须是${nonNegative ? '非负' : ''}整数',
-              '$label must be a ${nonNegative ? 'non-negative ' : ''}integer',
+              nonNegative
+                  ? '$label must be a non-negative integer'
+                  : '$label must be an integer',
             ) ??
             '$label必须是${nonNegative ? '非负' : ''}整数',
       );

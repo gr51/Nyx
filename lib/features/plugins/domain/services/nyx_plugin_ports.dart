@@ -408,11 +408,9 @@ final class NyxPluginModels {
 }
 
 final class NyxPluginDisplay {
-  NyxPluginDisplay._(this._access, this._ports, Iterable<String> permissions)
-    : _permissions = Set.unmodifiable(permissions);
+  NyxPluginDisplay._(this._access, this._ports);
   final NyxPluginAccess _access;
   final NyxPluginHostPorts _ports;
-  final Set<String> _permissions;
   Future<Map<String, Object?>> message(int index) {
     final owner = _ports is NyxPluginDisplayPorts
         ? _ports as NyxPluginDisplayPorts

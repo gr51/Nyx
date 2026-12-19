@@ -5,7 +5,7 @@ import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxVariableScope;
-import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
+import 'chat_card_generation_host.dart';
 import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';

@@ -103,9 +103,10 @@ String presetPromptSummary(PresetPrompt prompt, [NyxStrings? s]) {
 
 String presetSummary(Preset preset, [NyxStrings? s]) {
   final enabled = preset.prompts.where((prompt) => prompt.enabled).length;
+  final promptWord = preset.prompts.length == 1 ? 'prompt' : 'prompts';
   return s?.text(
         '启用 $enabled / ${preset.prompts.length} 条提示词',
-        '$enabled / ${preset.prompts.length} prompts enabled',
+        '$enabled / ${preset.prompts.length} $promptWord enabled',
       ) ??
       '启用 $enabled / ${preset.prompts.length} 条提示词';
 }

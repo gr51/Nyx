@@ -29,7 +29,7 @@ extension NyxPluginDisplayOperations on NyxPluginDisplay {
     return ports as NyxPluginDisplayOperationPorts;
   }
 
-  /// 返回正则与宏处理后的正文；会话宏含角色及人设文本，需要 chat.read 和 variables.read。
+  /// 返回正则与宏处理后的正文（安装即信任，仅校验会话租约）。
   Future<String> format(
     String text, {
     String source = 'ai_output',
@@ -38,10 +38,6 @@ extension NyxPluginDisplayOperations on NyxPluginDisplay {
     String? characterName,
   }) async {
     _access.checkCurrent();
-    if (!_permissions.contains('chat.read') ||
-        !_permissions.contains('variables.read')) {
-      throw const NyxPluginRpcException('permission_denied');
-    }
     if (!const {
           'user_input',
           'ai_output',

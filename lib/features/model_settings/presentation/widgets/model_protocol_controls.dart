@@ -7,9 +7,8 @@ import '../../domain/models/model_protocol.dart';
 import '../../domain/models/provider_presets.dart';
 import '../view_models/model_provider_view_model.dart';
 
-String protocolDisplayName(ModelProtocol protocol, [BuildContext? context]) {
-  String tr(String zh, String en) =>
-      context == null ? zh : NyxStrings.tr(context, zh, en);
+String protocolDisplayName(ModelProtocol protocol, [NyxStrings? s]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
   return switch (protocol) {
     ModelProtocol.openAiChat => tr('OpenAI 兼容', 'OpenAI Compatible'),
     ModelProtocol.anthropicMessages => 'Anthropic',
@@ -17,9 +16,8 @@ String protocolDisplayName(ModelProtocol protocol, [BuildContext? context]) {
   };
 }
 
-String thinkingModeDisplayName(ThinkingMode mode, [BuildContext? context]) {
-  String tr(String zh, String en) =>
-      context == null ? zh : NyxStrings.tr(context, zh, en);
+String thinkingModeDisplayName(ThinkingMode mode, [NyxStrings? s]) {
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
   return switch (mode) {
     ThinkingMode.auto => tr('自动', 'Auto'),
     ThinkingMode.enabled => tr('开启', 'On'),
@@ -29,10 +27,9 @@ String thinkingModeDisplayName(ThinkingMode mode, [BuildContext? context]) {
 
 String reasoningEffortDisplayName(
   ReasoningEffort effort, [
-  BuildContext? context,
+  NyxStrings? s,
 ]) {
-  String tr(String zh, String en) =>
-      context == null ? zh : NyxStrings.tr(context, zh, en);
+  String tr(String zh, String en) => s?.text(zh, en) ?? zh;
   return switch (effort) {
     ReasoningEffort.auto => tr('默认', 'Default'),
     ReasoningEffort.low => tr('低', 'Low'),
@@ -123,7 +120,7 @@ class ModelProtocolSelector extends StatelessWidget {
             for (final protocol in ModelProtocol.values)
               NyxSegment<ModelProtocol>(
                 value: protocol,
-                label: protocolDisplayName(protocol, context),
+                label: protocolDisplayName(protocol, NyxStrings.of(context)),
               ),
           ],
           selected: viewModel.protocol,
@@ -136,10 +133,9 @@ class ModelProtocolSelector extends StatelessWidget {
 
 String defaultUserAgentDisplayName(
   DefaultUserAgent ua, [
-  BuildContext? context,
+  NyxStrings? s,
 ]) => switch (ua) {
-  DefaultUserAgent.browser =>
-    context == null ? '浏览器' : NyxStrings.tr(context, '浏览器', 'Browser'),
+  DefaultUserAgent.browser => s?.text('浏览器', 'Browser') ?? '浏览器',
   DefaultUserAgent.codex => 'Codex',
   DefaultUserAgent.claude => 'Claude',
   DefaultUserAgent.agy => 'Agy',
@@ -231,7 +227,7 @@ class ModelDefaultUserAgentSelector extends StatelessWidget {
             for (final item in DefaultUserAgent.values)
               NyxOptionChip(
                 key: Key('provider-default-ua-${item.name}'),
-                label: defaultUserAgentDisplayName(item, context),
+                label: defaultUserAgentDisplayName(item, s),
                 selected: ua == item,
                 compact: true,
                 onTap: viewModel.saving
@@ -280,7 +276,7 @@ class ModelThinkingControls extends StatelessWidget {
             for (final mode in ThinkingMode.values)
               NyxSegment<ThinkingMode>(
                 value: mode,
-                label: thinkingModeDisplayName(mode, context),
+                label: thinkingModeDisplayName(mode, NyxStrings.of(context)),
               ),
           ],
           selected: viewModel.thinkingMode,
@@ -299,7 +295,7 @@ class ModelThinkingControls extends StatelessWidget {
             for (final effort in ReasoningEffort.values)
               NyxSegment<ReasoningEffort>(
                 value: effort,
-                label: reasoningEffortDisplayName(effort, context),
+                label: reasoningEffortDisplayName(effort, NyxStrings.of(context)),
               ),
           ],
           selected: viewModel.reasoningEffort,

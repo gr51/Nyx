@@ -9,7 +9,7 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxVariableScope;
-import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
+import 'chat_card_generation_host.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';

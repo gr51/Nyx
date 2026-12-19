@@ -147,7 +147,7 @@ class ChatPage extends StatefulWidget {
     this.onSelectTheme,
     this.onLayoutChanged,
     this.onReadingSizeChanged,
-    this.title = '对话',
+    this.title,
     this.characterName,
     this.initialCharacter,
     this.messages = const [],
@@ -208,7 +208,7 @@ class ChatPage extends StatefulWidget {
   final ValueChanged<NyxTheme>? onSelectTheme;
   final ValueChanged<NyxLayoutMode>? onLayoutChanged;
   final ValueChanged<double>? onReadingSizeChanged;
-  final String title;
+  final String? title;
   final String? characterName;
   final CharacterCard? initialCharacter;
 
@@ -1093,6 +1093,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 false,
           );
     final sessionTitle = _sessionTitle;
+    final fallbackTitle =
+        widget.title ?? NyxStrings.of(context).conversationsTitle;
     final conversationState = _conversationState;
     final permissions = conversationState?.permissions;
     // 正文直接读取模型当前的不可变消息流；模型监听先于页面重建，避免流式增量等待 provider 下一轮重算。
@@ -1109,7 +1111,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       character: character,
       characterName: widget.characterName,
       sessionTitle: sessionTitle,
-      fallbackTitle: widget.title,
+      fallbackTitle: fallbackTitle,
       group: model?.currentSession?.group,
       groupSpeakerName: model?.currentSession?.groupSpeaker?.name,
       diagnosticCount: _sessionContribution?.diagnosticCount ?? 0,

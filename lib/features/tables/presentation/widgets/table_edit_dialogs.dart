@@ -45,6 +45,95 @@ String _typeLabel(TableColumnType type, NyxStrings s) => switch (type) {
   TableColumnType.boolean => s.text('布尔值', 'Boolean'),
 };
 
+String _presetLabel(TableSchema preset, NyxStrings s) => s.text(
+  preset.name,
+  switch (preset.id) {
+    'characters' => 'Character Profiles & Affection',
+    'inventory' => 'Inventory & Equipment',
+    'relationships' => 'Relationships',
+    'quests' => 'Quests & Goals',
+    'factions' => 'Factions',
+    'timeline' => 'Story Timeline',
+    'events' => 'Story Events',
+    _ => preset.name,
+  },
+);
+
+String _tableEditorError(String message, NyxStrings s) {
+  if (!s.isEnglish) return message;
+  if (message.startsWith('会话表格数据损坏')) return 'Session table data is corrupted';
+  if (message.startsWith('无法读取会话表格')) return 'Unable to read session tables';
+  if (message.startsWith('无法保存会话表格')) return 'Unable to save session tables';
+  if (message.startsWith('会话表格总大小')) {
+    return 'The total size of session tables cannot exceed 1 MiB';
+  }
+  if (message.startsWith('行 ID 已存在或内容已修改')) {
+    return 'The row ID already exists or its contents have changed';
+  }
+  if (message.startsWith('表格已变更')) {
+    return 'The table has changed. Reopen it to continue editing.';
+  }
+  if (message.startsWith('来源、会话或授权已变更')) {
+    return 'The source, chat, or approval has changed. Extract again and review the draft.';
+  }
+  if (message.startsWith('表格提交内容已变更')) {
+    return 'The table content has changed since submission and cannot be safely undone';
+  }
+  if (message.startsWith('表格已在提交后变更')) {
+    return 'The table changed after submission and cannot be safely undone';
+  }
+  if (message.startsWith('没有可撤销的表格提交')) {
+    return 'There is no table submission to undo';
+  }
+  if (message.startsWith('导入的表 ID 重复或已存在')) {
+    return 'Imported table IDs are duplicated or already exist; no tables were imported';
+  }
+  if (message.startsWith('行 ID 重复：')) {
+    return 'Duplicate row ID: ${message.substring('行 ID 重复：'.length)}';
+  }
+  if (message.startsWith('表 ID 已存在')) return 'Table ID already exists';
+  if (message.startsWith('列 ID 重复：')) {
+    return 'Duplicate column ID: ${message.substring('列 ID 重复：'.length)}';
+  }
+  if (message.startsWith('列不存在：')) {
+    return 'Column not found: ${message.substring('列不存在：'.length)}';
+  }
+  if (message.startsWith('“') && message.endsWith('”不能为空')) {
+    return '${message.substring(1, message.length - '”不能为空'.length)} cannot be empty';
+  }
+  if (message.startsWith('“') && message.endsWith('”的值与列类型不符')) {
+    return 'The value for ${message.substring(1, message.length - '”的值与列类型不符'.length)} does not match the column type';
+  }
+  if (message.startsWith('“') && message.endsWith('”的值必须唯一')) {
+    return '${message.substring(1, message.length - '”的值必须唯一'.length)} must be unique';
+  }
+  return switch (message) {
+    '表 ID 或修订号无效' => 'Invalid table ID or revision',
+    '修订号无效' => 'Invalid revision',
+    '没有要更新的列' => 'No columns to update',
+    '导入的表格必须来自同一会话' => 'Imported tables must belong to the same chat',
+    '每张表须有 1 至 64 列' => 'Each table must have 1 to 64 columns',
+    '表 ID 无效' => 'Invalid table ID',
+    '列 ID 无效' => 'Invalid column ID',
+    '列名 无效' => 'Invalid column name',
+    '表名 无效' => 'Invalid table name',
+    '主键列不存在' => 'Primary key column not found',
+    '提示词模板、深度或字节预算无效' =>
+      'Prompt template, depth, or byte budget is invalid',
+    '表格数据格式无效' => 'Invalid table data format',
+    '无法读取表格撤销回执' => 'Unable to read the table undo receipt',
+    '无法更新表格撤销回执' => 'Unable to update the table undo receipt',
+    '撤销回执已变更' => 'The undo receipt has changed',
+    '表格撤销回执损坏' => 'The table undo receipt is corrupted',
+    '无法保存表格' => 'Unable to save table',
+    '无法新建表格' => 'Unable to create table',
+    '无法保存这行数据' => 'Unable to save this row',
+    '行不存在' => 'Row not found',
+    '表不存在' => 'Table not found',
+    _ => message,
+  };
+}
+
 class _CreateTableDialog extends StatefulWidget {
   const _CreateTableDialog({required this.model});
 
@@ -60,11 +149,23 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
   final _promptTemplate = TextEditingController(
     text: '{{tableName}}\n{{rows}}',
   );
-  final _columns = [_NewColumn(name: '内容')];
+  late List<_NewColumn> _columns;
+  bool _columnsInitialized = false;
   String? _primaryKey;
   String? _error;
   bool _showSettings = false;
   bool _saving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_columnsInitialized) {
+      _columns = [
+        _NewColumn(name: NyxStrings.of(context).text('内容', 'Content')),
+      ];
+      _columnsInitialized = true;
+    }
+  }
 
   @override
   void dispose() {
@@ -139,7 +240,8 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
     try {
       schema.validate();
     } on FormatException catch (error) {
-      setState(() => _error = error.message);
+      final s = NyxStrings.of(context);
+      setState(() => _error = _tableEditorError(error.message, s));
       return;
     }
     setState(() {
@@ -153,8 +255,11 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
     } else {
       setState(() {
         _saving = false;
-        _error = widget.model.actionError ??
-            NyxStrings.tr(context, '无法新建表格', 'Unable to create table');
+        _error = _tableEditorError(
+          widget.model.actionError ??
+              NyxStrings.tr(context, '无法新建表格', 'Unable to create table'),
+          NyxStrings.of(context),
+        );
       });
     }
   }
@@ -186,7 +291,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                 children: [
                   for (final preset in TablePresetSchemas.all)
                     ActionChip(
-                      label: Text(preset.name),
+                      label: Text(_presetLabel(preset, s)),
                       visualDensity: VisualDensity.standard,
                       materialTapTargetSize: MaterialTapTargetSize.padded,
                       onPressed: _saving ? null : () => _applyPreset(preset),
@@ -349,7 +454,9 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                   ),
                 ),
               ],
-              _DialogError(_error),
+              _DialogError(
+                _error == null ? null : _tableEditorError(_error!, s),
+              ),
             ],
             ),
           ),
@@ -436,6 +543,7 @@ class _TableRowEditorState extends State<_TableRowEditor> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final cells = <String, Object?>{};
     try {
       for (final input in _inputs) {
@@ -444,7 +552,8 @@ class _TableRowEditorState extends State<_TableRowEditor> {
         cells[input.column.id] = value;
       }
     } on FormatException catch (error) {
-      setState(() => _error = error.message);
+      final s = NyxStrings.of(context);
+      setState(() => _error = _tableEditorError(error.message, s));
       return;
     }
     setState(() {
@@ -466,8 +575,11 @@ class _TableRowEditorState extends State<_TableRowEditor> {
     } else {
       setState(() {
         _saving = false;
-        _error = widget.model.actionError ??
-            NyxStrings.tr(context, '无法保存这行数据', 'Unable to save this row');
+        _error = _tableEditorError(
+          widget.model.actionError ??
+              NyxStrings.tr(context, '无法保存这行数据', 'Unable to save this row'),
+          NyxStrings.of(context),
+        );
       });
     }
   }
@@ -560,7 +672,9 @@ class _TableRowEditorState extends State<_TableRowEditor> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: _field(input, s),
                   ),
-                _DialogError(_error),
+                _DialogError(
+                  _error == null ? null : _tableEditorError(_error!, s),
+                ),
               ],
             ),
           ),

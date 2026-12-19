@@ -228,7 +228,7 @@ class _PurposeTargetSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
-    final choices = configuredTargets(configuration);
+    final choices = configuredTargets(configuration, NyxStrings.of(context));
     final maxHeight = MediaQuery.sizeOf(context).height * 0.65;
     void pop(ModelTarget? target) =>
         Navigator.of(context).pop(_PurposeChoice(target));

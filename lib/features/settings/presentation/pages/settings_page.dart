@@ -113,7 +113,7 @@ class SettingsPage extends StatelessWidget {
                   s.settingsLanguageSystemDesc,
                 ),
                 (AppLanguage.zh, '简体中文', 'Simplified Chinese'),
-                (AppLanguage.en, 'English', '英语'),
+                (AppLanguage.en, 'English', s.text('英语', 'English')),
               ])
                 ListTile(
                   key: Key('settings-language-${option.$1.name}'),
@@ -580,8 +580,12 @@ class SettingsPage extends StatelessWidget {
                               Icons.bug_report_outlined,
                               color: colors.onSurfaceVariant,
                             ),
-                            title: const Text('崩溃与诊断日志'),
-                            subtitle: const Text('查看或导出本机异常记录'),
+                            title: Text(
+                              s.text('崩溃与诊断日志', 'Crash & Diagnostic Logs'),
+                            ),
+                            subtitle: Text(
+                              s.text('查看或导出本机异常记录', 'View or export local error logs'),
+                            ),
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: openCrashLogs,
                           ),

@@ -1,5 +1,6 @@
 // 展示导入来源与支持格式说明，或承载调用方提供的文件选择按钮。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 class SmartImportSource extends StatelessWidget {
   const SmartImportSource({
@@ -17,6 +18,7 @@ class SmartImportSource extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
 
     if (action case final button?) {
       return Align(alignment: AlignmentDirectional.centerStart, child: button);
@@ -51,7 +53,10 @@ class SmartImportSource extends StatelessWidget {
             ),
           const SizedBox(height: 6),
           Text(
-            '文件选择器尚未接入，此处不会选择文件。',
+            s.text(
+              '文件选择器尚未接入，此处不会选择文件。',
+              'The file picker is not connected. No file can be selected here.',
+            ),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,

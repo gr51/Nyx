@@ -131,7 +131,7 @@ class _DeleteDialogState extends State<_DeleteDialog> {
     final tokens = context.nyx;
     final s = NyxStrings.of(context);
     final choices = widget.affectsCurrent
-        ? configuredTargets(widget.remaining)
+        ? configuredTargets(widget.remaining, s)
         : const <ModelChoice<ModelTarget>>[];
     return AlertDialog(
       title: Text(widget.title),

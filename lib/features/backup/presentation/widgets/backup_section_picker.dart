@@ -97,10 +97,9 @@ class BackupSectionPicker extends StatelessWidget {
     }
     final theme = Theme.of(context);
     return Text(
-      s.text(
-        '${entry.entryCount} 项，${backupByteLabel(entry.byteCount)}',
-        '${entry.entryCount} items, ${backupByteLabel(entry.byteCount)}',
-      ),
+      s.isEnglish
+          ? '${entry.entryCount} ${entry.entryCount == 1 ? 'item' : 'items'}, ${backupByteLabel(entry.byteCount)}'
+          : '${entry.entryCount} 项，${backupByteLabel(entry.byteCount)}',
       style: theme.textTheme.bodySmall?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),

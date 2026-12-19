@@ -10,15 +10,9 @@ final class _PluginConversationState {
 }
 
 extension ChatNativePluginConversation on ChatNativePluginHost {
+  /// 安装即信任：只校验会话租约，[permission] 保留为调用点标注。
   void _conversationRequire(NyxPluginAccess access, String permission) {
     _require(access, permission);
-    final registration = _registrationFor(access.pluginId);
-    if (registration == null ||
-        !registration.release.manifest.contributions.permissions.contains(
-          permission,
-        )) {
-      throw const NyxPluginRpcException('permission_denied');
-    }
   }
 
   _PluginConversationState _conversationState(NyxPluginAccess access) {

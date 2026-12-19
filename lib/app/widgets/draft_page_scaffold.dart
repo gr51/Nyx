@@ -1,5 +1,6 @@
 // 为编辑草稿的页面提供统一骨架：保存按钮、保存中禁用、失败原因，以及有修改时的离开确认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/confirm_discard.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
@@ -15,7 +16,7 @@ class DraftPageScaffold extends StatelessWidget {
     required this.hasChanges,
     required this.onSave,
     required this.body,
-    this.saveLabel = '保存',
+    this.saveLabel,
     this.saveEnabled = true,
     this.busy = false,
     this.error,
@@ -30,7 +31,7 @@ class DraftPageScaffold extends StatelessWidget {
   final bool Function() hasChanges;
   final VoidCallback onSave;
   final Widget body;
-  final String saveLabel;
+  final String? saveLabel;
 
   /// 仅控制保存按钮是否可用，草稿仍可编辑并按修改状态处理返回。
   final bool saveEnabled;
@@ -66,7 +67,7 @@ class DraftPageScaffold extends StatelessWidget {
       actions: [
         ...actions,
         NyxAppBarPrimaryAction(
-          label: saveLabel,
+          label: saveLabel ?? NyxStrings.of(context).save,
           onPressed: busy || !saveEnabled ? null : onSave,
         ),
       ],

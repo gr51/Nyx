@@ -40,11 +40,9 @@ abstract interface class NyxPluginConversationHistoryPorts {
 }
 
 extension NyxPluginConversationApi on NyxPluginHostContext {
+  /// 安装即信任：只校验会话租约，[permission] 保留为调用点标注。
   void _requireConversationPermission(String permission) {
     _access._check();
-    if (!release.manifest.contributions.permissions.contains(permission)) {
-      throw const NyxPluginRpcException('permission_denied');
-    }
   }
 
   NyxPluginConversationPorts get _conversationOwner =>

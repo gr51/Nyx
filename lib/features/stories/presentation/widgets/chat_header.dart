@@ -353,7 +353,7 @@ class _HeaderGeneratingBar extends StatelessWidget {
       );
     }
     return LinearProgressIndicator(
-      semanticsLabel: '正在生成回复',
+      semanticsLabel: NyxStrings.tr(context, '正在生成回复', 'Generating reply'),
       minHeight: 1.5,
       backgroundColor: color.withValues(alpha: 0.12),
       color: color.withValues(alpha: 0.85),

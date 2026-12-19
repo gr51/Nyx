@@ -182,7 +182,8 @@ String worldbookSummary(Worldbook book, [NyxStrings? s]) {
       .length;
   if (s?.isEnglish == true) {
     final suffix = unsupported == 0 ? '' : ' ($unsupported inactive)';
-    return '$enabled / ${book.entries.length} entries enabled$suffix';
+    final entryWord = book.entries.length == 1 ? 'entry' : 'entries';
+    return '$enabled / ${book.entries.length} $entryWord enabled$suffix';
   }
   return '启用 $enabled / ${book.entries.length} 个词条'
       '${unsupported == 0 ? '' : '，其中 $unsupported 个暂不参与生成'}';

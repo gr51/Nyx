@@ -1,6 +1,7 @@
 // 在业务外壳挂载前等待备份恢复，统一使用浅色启动底色并独立显示恢复进度与重试入口。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 class StartupRecoveryGate extends StatefulWidget {
@@ -67,6 +68,12 @@ class _RecoveryScreen extends StatelessWidget {
       title: 'Nyx',
       debugShowCheckedModeBanner: false,
       theme: dark ? ThemeData.dark() : ThemeData.light(),
+      supportedLocales: NyxStrings.supportedLocales,
+      localeResolutionCallback: NyxStrings.resolveLocale,
+      localizationsDelegates: const [
+        NyxStrings.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       home: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlay,
         child: Scaffold(
@@ -94,8 +101,12 @@ class _RecoveryScreen extends StatelessWidget {
                         minimum: const EdgeInsets.all(24),
                         child: Semantics(
                           liveRegion: true,
-                          child: const Text(
-                            '正在检查备份恢复状态',
+                          child: Text(
+                            NyxStrings.tr(
+                              context,
+                              '正在检查备份恢复状态',
+                              'Checking backup recovery status',
+                            ),
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -112,15 +123,19 @@ class _RecoveryScreen extends StatelessWidget {
                         children: [
                           Semantics(
                             liveRegion: true,
-                            child: const Text(
-                              '无法完成备份恢复',
+                            child: Text(
+                              NyxStrings.tr(
+                                context,
+                                '无法完成备份恢复',
+                                'Could not complete backup recovery',
+                              ),
                               textAlign: TextAlign.center,
                             ),
                           ),
                           const SizedBox(height: 16),
                           FilledButton(
                             onPressed: onRetry,
-                            child: const Text('重试'),
+                            child: Text(NyxStrings.of(context).retry),
                           ),
                         ],
                       ),

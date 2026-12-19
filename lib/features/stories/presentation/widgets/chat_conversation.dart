@@ -496,11 +496,13 @@ class _ChatConversationState extends State<ChatConversation> {
   }
 
   void _openBacklog() {
+    final s = NyxStrings.of(context);
     showGalgameBacklog(
       context,
       [
         for (final turn in widget.messages.whereType<ChatDialogueMessage>())
-          (speaker: turn.speakerLabel, text: turn.textAt(_replyIndex(turn))),
+          (speaker: turn.speakerLabelFor(s),
+           text: turn.textAt(_replyIndex(turn), s)),
       ],
       onEdit: [
         for (final turn in widget.messages.whereType<ChatDialogueMessage>())
@@ -548,11 +550,12 @@ class _ChatConversationState extends State<ChatConversation> {
 
   // 整段朗读按显示顺序取每条消息当前所选版本。
   List<ChatSpeechItem> _speechItems() {
+    final s = NyxStrings.of(context);
     final macros = ChatMessageSourceScope.read(context)?.readSession()?.macros;
     return [
       for (final message in widget.messages.whereType<ChatDialogueMessage>())
         ?(message.replyControls == null
-                ? message.withReply(_replyIndex(message)) as ChatDialogueMessage
+                ? message.withReply(_replyIndex(message), s) as ChatDialogueMessage
                 : message)
             .speechItem(macros),
     ];
@@ -895,6 +898,7 @@ class _ChatConversationState extends State<ChatConversation> {
         ImageProvider? expressionSprite,
         NyxPluginStageScene? stageOverride,
       ) {
+        final s = NyxStrings.of(context);
         final sessionId = imageScope?.sessionId;
         final visualState = (imageScope != null && sessionId != null)
             ? imageScope.scheduler.stateOf(sessionId)
@@ -929,15 +933,15 @@ class _ChatConversationState extends State<ChatConversation> {
                     () => _immersiveHeaderVisible = !_immersiveHeaderVisible,
                   )
                 : null,
-            speaker: turn.speakerLabel,
+            speaker: turn.speakerLabelFor(s),
             speakerAvatar: turn.isUser
                 ? PersonaAvatar(
-                    name: turn.speakerLabel,
+                    name: turn.speakerLabelFor(s),
                     size: 40,
                     avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
                   )
                 : CharacterPortrait(
-                    name: turn.speakerLabel,
+                    name: turn.speakerLabelFor(s),
                     image: turn.portrait,
                     width: 40,
                     height: 40,
@@ -945,7 +949,7 @@ class _ChatConversationState extends State<ChatConversation> {
                     canOpen: false,
                     showZoomIcon: false,
                   ),
-            text: turn.textAt(index),
+            text: turn.textAt(index, s),
             compatibilityMessageKey: turn.compatibilityMessageKey,
             pluginContext: turn.buildPluginContext(context),
             isUser: turn.isUser,
@@ -1019,10 +1023,11 @@ class _ChatConversationState extends State<ChatConversation> {
         },
       );
     } else {
+      final s = NyxStrings.of(context);
       final messages = [
         for (final message in widget.messages)
           if (message is ChatDialogueMessage && message.replyControls == null)
-            message.withReply(_replyIndex(message))
+            message.withReply(_replyIndex(message), s)
           else
             message,
       ];

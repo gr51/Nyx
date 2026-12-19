@@ -1,5 +1,6 @@
 // 连接单条消息可见性操作、隐藏撤销和删除确认，不持有页面状态。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import 'package:nyx/features/translate/domain/models/translation_language.dart';
@@ -19,42 +20,57 @@ final class ChatMessageActions {
 
   void change(ChatMessageTarget target, ChatMessageVisibility value) {
     if (!context.mounted) return;
+    final s = NyxStrings.of(context);
     if (!model.setMessageVisibility(target, value)) {
-      showNyxNotice(context, '消息已变化，请重新操作', isError: true);
+      showNyxNotice(
+        context,
+        s.text('消息已变化，请重新操作', 'Message changed. Please try again.'),
+        isError: true,
+      );
       return;
     }
     if (value != ChatMessageVisibility.hidden) return;
     final undo = model.captureMessage(target.part, target.turn?.id);
     showNyxNotice(
       context,
-      '消息已隐藏，不再发送给模型',
-      actionLabel: undo == null ? null : '撤销',
+      s.text('消息已隐藏，不再发送给模型', 'Message hidden and will no longer be sent to the model.'),
+      actionLabel: undo == null ? null : s.text('撤销', 'Undo'),
       onAction: undo == null ? null : () => change(undo, target.visibility),
     );
   }
 
   Future<void> fork(ChatMessageTarget target) async {
     if (!context.mounted || !model.canForkMessage(target)) return;
+    final s = NyxStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('创建分支？'),
-        content: const Text('复制当前对话及会话设置，原对话保持不变。草稿和插件授权不复制，不会自动发送。'),
+        title: Text(s.text('创建分支？', 'Create branch?')),
+        content: Text(
+          s.text(
+            '复制当前对话及会话设置，原对话保持不变。草稿和插件授权不复制，不会自动发送。',
+            'Duplicate the current chat and session settings without changing the original. Drafts and plugin grants are not copied, and nothing will be sent automatically.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('创建分支'),
+            child: Text(s.text('创建分支', 'Create Branch')),
           ),
         ],
       ),
     );
     if (confirmed != true || !context.mounted) return;
     if (!await model.forkMessage(target) && context.mounted) {
-      showNyxNotice(context, '分支未创建或会话已变化，请重试。', isError: true);
+      showNyxNotice(
+        context,
+        s.text('分支未创建或会话已变化，请重试。', 'Branch was not created or the session changed. Please retry.'),
+        isError: true,
+      );
     }
   }
 
@@ -80,20 +96,23 @@ final class ChatMessageActions {
 
   Future<void> regenerate(ChatMessageTarget target) async {
     if (!context.mounted) return;
+    final s = NyxStrings.of(context);
     if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeRegenerate) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('重新生成回复？'),
-          content: const Text('将基于当前上下文重新生成一条新回复。'),
+          title: Text(s.text('重新生成回复？', 'Regenerate reply?')),
+          content: Text(
+            s.text('将基于当前上下文重新生成一条新回复。', 'Generate a new reply based on the current context.'),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('重新生成'),
+              child: Text(s.text('重新生成', 'Regenerate')),
             ),
           ],
         ),
@@ -111,15 +130,22 @@ final class ChatMessageActions {
   /// 收集本轮临时重写意见并重新生成最新一条回复，原版本保留为候选。
   Future<void> regenerateWithGuidance(ChatMessageTarget target) async {
     if (!context.mounted) return;
+    final s = NyxStrings.of(context);
     final controller = TextEditingController();
-    const presets = ['更精炼紧凑', '增加心理描写', '放慢剧情节奏', '加强情绪张力'];
+    final presets = [
+      s.text('更精炼紧凑', 'More concise and tight'),
+      s.text('增加心理描写', 'More inner thoughts'),
+      s.text('放慢剧情节奏', 'Slower story pacing'),
+      s.text('加强情绪张力', 'Stronger emotional tension'),
+    ];
+    final separator = s.isEnglish ? '; ' : '；';
     String? guidance;
     try {
       guidance = await showDialog<String>(
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, setState) => AlertDialog(
-            title: const Text('带意见重写'),
+            title: Text(s.text('带意见重写', 'Rewrite with Guidance')),
             scrollable: true,
             content: SizedBox(
               width: 420,
@@ -134,9 +160,12 @@ final class ChatMessageActions {
                     maxLines: 6,
                     maxLength: ChatGenerationAttempt.maxGuidanceLength,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      hintText: '输入本轮修改要求，例如：保留事件经过，减少旁白，增加对白细节',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      hintText: s.text(
+                        '输入本轮修改要求，例如：保留事件经过，减少旁白，增加对白细节',
+                        'Describe how to revise this reply, e.g. keep the events, reduce narration, add more dialogue detail',
+                      ),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -151,7 +180,7 @@ final class ChatMessageActions {
                             final alreadyAdded = current.contains(preset);
                             final candidate = current.isEmpty
                                 ? preset
-                                : '$current；$preset';
+                                : '$current$separator$preset';
                             final fits =
                                 candidate.length <=
                                 ChatGenerationAttempt.maxGuidanceLength;
@@ -178,13 +207,13 @@ final class ChatMessageActions {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
+                child: Text(s.cancel),
               ),
               FilledButton(
                 onPressed: controller.text.trim().isEmpty
                     ? null
                     : () => Navigator.pop(context, controller.text.trim()),
-                child: const Text('重写'),
+                child: Text(s.text('重写', 'Rewrite')),
               ),
             ],
           ),
@@ -214,20 +243,21 @@ final class ChatMessageActions {
 
   Future<void> deleteReply(ChatMessageTarget target) async {
     if (!context.mounted || !model.canDeleteReply(target)) return;
+    final s = NyxStrings.of(context);
     if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeDelete) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('删除当前版本？'),
-          content: const Text('其他回复版本会保留。'),
+          title: Text(s.text('删除当前版本？', 'Delete this version?')),
+          content: Text(s.text('其他回复版本会保留。', 'Other reply versions will be kept.')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
+              child: Text(s.delete),
             ),
           ],
         ),
@@ -246,7 +276,11 @@ final class ChatMessageActions {
       return;
     }
     if (_translating) {
-      showNyxNotice(context, '正在翻译，请稍候', isError: true);
+      showNyxNotice(
+        context,
+        NyxStrings.tr(context, '正在翻译，请稍候', 'Translation in progress. Please wait.'),
+        isError: true,
+      );
       return;
     }
     final language = await pickTranslationLanguage(context);
@@ -261,16 +295,21 @@ final class ChatMessageActions {
     List<String> ids,
     TranslationLanguage language,
   ) async {
+    final s = NyxStrings.of(context);
     final started = model.translateMessages(ids, language);
     if (started == null) {
-      showNyxNotice(context, '没有可翻译的内容，或当前会话暂时无法编辑', isError: true);
+      showNyxNotice(
+        context,
+        s.text('没有可翻译的内容，或当前会话暂时无法编辑', 'Nothing to translate, or the current session cannot be edited right now.'),
+        isError: true,
+      );
       return;
     }
     _translating = true;
     showNyxNotice(
       context,
-      '正在翻译为${language.label}…',
-      actionLabel: '取消',
+      s.text('正在翻译为${language.label}…', 'Translating to ${language.label}…'),
+      actionLabel: s.cancel,
       onAction: started.job.cancel,
       duration: const Duration(seconds: 6),
     );
@@ -278,7 +317,10 @@ final class ChatMessageActions {
       final inserted = await started.done;
       if (!context.mounted || started.job.isCancelled) return;
       if (inserted) {
-        showNyxNotice(context, '译文已插入原消息之后');
+        showNyxNotice(
+          context,
+          s.text('译文已插入原消息之后', 'Translation inserted after the original message.'),
+        );
       } else {
         _messageChanged();
       }
@@ -286,38 +328,51 @@ final class ChatMessageActions {
       if (context.mounted) {
         showNyxNotice(
           context,
-          translationFailureText(failure.kind),
+          translationFailureText(failure.kind, NyxStrings.of(context)),
           isError: true,
         );
       }
     } catch (_) {
       if (context.mounted) {
-        showNyxNotice(context, '翻译失败，请重试', isError: true);
+        showNyxNotice(
+          context,
+          s.text('翻译失败，请重试', 'Translation failed. Please retry.'),
+          isError: true,
+        );
       }
     } finally {
       _translating = false;
     }
   }
 
-  void _messageChanged() =>
-      showNyxNotice(context, '消息已变化，请重新操作', isError: true);
+  void _messageChanged() => showNyxNotice(
+    context,
+    NyxStrings.tr(context, '消息已变化，请重新操作', 'Message changed. Please try again.'),
+    isError: true,
+  );
 
   Future<void> delete(ChatMessageTarget target) async {
     if (!context.mounted || !model.isMessageCurrent(target)) return;
+    final s = NyxStrings.of(context);
     if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeDelete) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('删除这条消息？'),
-          content: const Text('仅删除这条消息，删除后无法恢复，也不再发送给模型。'),
+          title: Text(s.text('删除这条消息？', 'Delete this message?')),
+          content: Text(
+            s.text(
+              '仅删除这条消息，删除后无法恢复，也不再发送给模型。',
+              'Only this message will be deleted. It cannot be restored and will no longer be sent to the model.',
+            ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
+              child: Text(s.delete),
             ),
           ],
         ),

@@ -13,6 +13,21 @@ import 'option_field.dart';
 import 'worldbook_entry_draft.dart';
 import 'worldbook_labels.dart';
 
+String? _localizedKeyProblem(String? problem, NyxStrings? s) {
+  if (problem == null || s == null || !s.isEnglish) return problem;
+  return switch (problem) {
+    '最多 ${ResourceCatalogLimits.keys} 个关键词' =>
+      'Use no more than ${ResourceCatalogLimits.keys} keywords',
+    '每个关键词最多 ${ResourceCatalogLimits.keyLength} 个字符，不能包含控制字符' =>
+      'Each keyword must be at most ${ResourceCatalogLimits.keyLength} characters and contain no control characters',
+    '最多 ${ResourceCatalogLimits.keys} 项' =>
+      'Use no more than ${ResourceCatalogLimits.keys} items',
+    '每项最多 ${ResourceCatalogLimits.keyLength} 个字符，不能包含控制字符' =>
+      'Each item must be at most ${ResourceCatalogLimits.keyLength} characters and contain no control characters',
+    _ => problem,
+  };
+}
+
 /// Whether an entry activates always or by keys, and those keys.
 class WorldbookTriggerFields extends StatelessWidget {
   const WorldbookTriggerFields({super.key, required this.draft});
@@ -25,7 +40,7 @@ class WorldbookTriggerFields extends StatelessWidget {
       return s?.text('请填写至少一个关键词', 'Please enter at least one keyword') ??
           '请填写至少一个关键词';
     }
-    return worldbookKeysProblem(keys);
+    return _localizedKeyProblem(worldbookKeysProblem(keys), s);
   }
 
   @override
@@ -161,7 +176,10 @@ class _CharacterFilterFields extends StatelessWidget {
             ),
             validator: (value) {
               final names = worldbookFilterSelectorsFromText(value ?? '');
-              return worldbookFilterSelectorsProblem(names) ??
+              return _localizedKeyProblem(
+                    worldbookFilterSelectorsProblem(names),
+                    s,
+                  ) ??
                   (names.isEmpty &&
                           worldbookFilterSelectorsFromText(draft.filterTags.text).isEmpty
                       ? s.text('请填写角色名称或标签', 'Please enter character names or tags')
@@ -185,8 +203,11 @@ class _CharacterFilterFields extends StatelessWidget {
               errorMaxLines: 2,
               alignLabelWithHint: true,
             ),
-            validator: (value) => worldbookFilterSelectorsProblem(
-              worldbookFilterSelectorsFromText(value ?? ''),
+            validator: (value) => _localizedKeyProblem(
+              worldbookFilterSelectorsProblem(
+                worldbookFilterSelectorsFromText(value ?? ''),
+              ),
+              s,
             ),
           ),
         ],
@@ -243,7 +264,7 @@ class WorldbookPlacementFields extends StatelessWidget {
               child: Text(
                 s.text(
                   '需启用作者注释；跟随其深度和身份。',
-                  "Requires Author's Note to be enabled; follows its depth and role.",
+                  "Enable Author's Note to use this position; it follows its depth and role.",
                 ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

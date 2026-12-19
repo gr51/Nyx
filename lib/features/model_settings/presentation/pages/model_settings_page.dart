@@ -422,7 +422,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
   Widget _targets(NyxStrings s) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final choices = configuredTargets(_model.configuration);
+    final choices = configuredTargets(_model.configuration, s);
     final visible = choices
         .where((choice) => choice.matches(_search.text))
         .toList();

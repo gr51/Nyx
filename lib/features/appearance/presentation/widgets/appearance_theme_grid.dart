@@ -1,6 +1,7 @@
 // 以带有微型画布与气泡缩略图的视觉卡片展示四种主题预设，并用边框与勾选反馈当前选择。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 /// The same four theme choices in the conversation drawer and appearance page.
 class AppearanceThemeGrid extends StatelessWidget {
@@ -109,7 +110,7 @@ class _ThemeSwatch extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    preset.name,
+                    preset.labelFor(NyxStrings.of(context)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(

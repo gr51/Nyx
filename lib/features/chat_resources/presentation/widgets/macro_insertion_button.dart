@@ -13,6 +13,15 @@ typedef _MacroCategory = ({
   List<({String token, String zh, String en})> items,
 });
 
+String _englishMacroToken(String token) => switch (token) {
+  '{{reverse::文字}}' => '{{reverse::text}}',
+  '{{comment::备注}}' => '{{comment::note}}',
+  '{{//备注}}' => '{{//note}}',
+  '{{random::选项一::选项二}}' => '{{random::option1::option2}}',
+  '{{pick::选项一::选项二}}' => '{{pick::option1::option2}}',
+  _ => token,
+};
+
 const _macroCategories = <_MacroCategory>[
   (
     id: 'name',
@@ -262,7 +271,9 @@ class _MacroPickerState extends State<_MacroPicker> {
                     for (final item in activeCategory.items)
                       ListTile(
                         title: Text(
-                          item.token,
+                          s.isEnglish
+                              ? _englishMacroToken(item.token)
+                              : item.token,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium?.copyWith(
@@ -276,7 +287,12 @@ class _MacroPickerState extends State<_MacroPicker> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onTap: () => Navigator.pop(context, item.token),
+                        onTap: () => Navigator.pop(
+                          context,
+                          s.isEnglish
+                              ? _englishMacroToken(item.token)
+                              : item.token,
+                        ),
                       ),
                   ],
                 ),

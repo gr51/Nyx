@@ -1,5 +1,6 @@
 // 展示尚无解析文件时的导入预览空状态与操作提示。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 /// Truthful preview: no file means no parsed result to display.
 class SmartImportPreview extends StatelessWidget {
@@ -11,6 +12,7 @@ class SmartImportPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final s = NyxStrings.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -18,7 +20,7 @@ class SmartImportPreview extends StatelessWidget {
         Semantics(
           header: true,
           child: Text(
-            '导入预览',
+            s.text('导入预览', 'Import Preview'),
             style: theme.textTheme.titleSmall?.copyWith(
               color: colors.onSurface,
               fontWeight: FontWeight.w600,
@@ -46,7 +48,7 @@ class SmartImportPreview extends StatelessWidget {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  '尚未选择文件',
+                  s.text('尚未选择文件', 'No file selected'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     color: colors.onSurface,

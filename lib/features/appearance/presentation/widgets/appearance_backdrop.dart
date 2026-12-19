@@ -11,19 +11,13 @@ import 'background_image_builder.dart';
 import 'background_image_scope.dart';
 
 extension AppearanceBackgroundPresentation on AppearanceBackground {
-  String get label => switch (this) {
-    AppearanceBackground.plain => '纯色无图',
-    AppearanceBackground.mist => '靛青夜雾',
-    AppearanceBackground.paper => '宣纸肌理',
+  String get label => labelFor();
+
+  String labelFor([NyxStrings? s]) => switch (this) {
+    AppearanceBackground.plain => s?.text('纯色无图', 'Solid') ?? '纯色无图',
+    AppearanceBackground.mist => s?.text('靛青夜雾', 'Indigo Mist') ?? '靛青夜雾',
+    AppearanceBackground.paper => s?.text('宣纸肌理', 'Paper Texture') ?? '宣纸肌理',
   };
-  String labelFor(BuildContext context) {
-    final s = NyxStrings.of(context);
-    return switch (this) {
-      AppearanceBackground.plain => s.text('纯色无图', 'Solid'),
-      AppearanceBackground.mist => s.text('靛青夜雾', 'Indigo Mist'),
-      AppearanceBackground.paper => s.text('宣纸肌理', 'Paper Texture'),
-    };
-  }
   Gradient? get gradient => switch (this) {
     AppearanceBackground.plain => null,
     AppearanceBackground.mist => const LinearGradient(

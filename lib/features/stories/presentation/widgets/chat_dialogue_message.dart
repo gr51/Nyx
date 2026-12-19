@@ -162,9 +162,14 @@ class ChatDialogueMessage extends StatelessWidget {
   final bool nonStreaming;
   final bool hasInlineCardSlot;
 
-  String get speakerLabel {
+  String get speakerLabel => speakerLabelFor();
+
+  String speakerLabelFor([NyxStrings? s]) {
     final name = speaker?.trim();
-    return name == null || name.isEmpty ? (isUser ? '你' : '角色') : name;
+    if (name != null && name.isNotEmpty) return name;
+    return isUser
+        ? (s?.text('你', 'You') ?? '你')
+        : (s?.text('角色', 'Character') ?? '角色');
   }
 
   int get replyCount =>
@@ -177,10 +182,10 @@ class ChatDialogueMessage extends StatelessWidget {
           streaming: isStreaming,
         );
 
-  String textAt(int replyIndex) => isHidden
-      ? '消息已隐藏'
+  String textAt(int replyIndex, [NyxStrings? s]) => isHidden
+      ? (s?.text('消息已隐藏', 'Message hidden') ?? '消息已隐藏')
       : isFolded
-      ? '消息已折叠'
+      ? (s?.text('消息已折叠', 'Message folded') ?? '消息已折叠')
       : replyControls != null || replyIndex == 0
       ? visibleText
       : stripCharacterExpressionMarkers(
@@ -193,11 +198,12 @@ class ChatDialogueMessage extends StatelessWidget {
       ? onFold
       : null;
 
-  Widget withReply(int replyIndex) => replyControls != null || replyIndex == 0
+  Widget withReply(int replyIndex, [NyxStrings? s]) =>
+      replyControls != null || replyIndex == 0
       ? this
       : ChatDialogueMessage(
           key: key,
-          body: textAt(replyIndex),
+          body: textAt(replyIndex, s),
           images: images,
           isUser: isUser,
           sourceMessageId: sourceMessageId,
@@ -766,7 +772,7 @@ class ChatDialogueMessage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 5,
                       children: [
-                        _speaker(theme, nyx),
+                        _speaker(theme, nyx, s),
                         interactiveContent,
                         if (greetingBar != null ||
                             pager != null ||
@@ -803,7 +809,7 @@ class ChatDialogueMessage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        Flexible(child: _speaker(theme, nyx)),
+                        Flexible(child: _speaker(theme, nyx, s)),
                       ],
                     ),
                     interactiveContent,
@@ -845,12 +851,12 @@ class ChatDialogueMessage extends StatelessWidget {
         : BorderRadius.circular(customRadius);
     final avatar = isUser
         ? PersonaAvatar(
-            name: speakerLabel,
+            name: speakerLabelFor(s),
             size: 26,
             avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
           )
         : CharacterPortrait(
-            name: speakerLabel,
+            name: speakerLabelFor(s),
             image: portrait,
             width: 26,
             height: 26,
@@ -945,7 +951,7 @@ class ChatDialogueMessage extends StatelessWidget {
                   spacing: 8,
                   children: [
                     if (nyx.showAvatar && !atEnd) avatar,
-                    if (hasSpeakerName) _speaker(theme, nyx),
+                    if (hasSpeakerName) _speaker(theme, nyx, s),
                     if (nyx.showAvatar && atEnd) avatar,
                   ],
                 ),
@@ -983,8 +989,8 @@ class ChatDialogueMessage extends StatelessWidget {
     );
   }
 
-  Widget _speaker(ThemeData theme, NyxTheme nyx) => Text(
-    speakerLabel,
+  Widget _speaker(ThemeData theme, NyxTheme nyx, NyxStrings s) => Text(
+    speakerLabelFor(s),
     style: theme.textTheme.labelSmall?.copyWith(
       color: nyx.muted,
       fontWeight: FontWeight.w600,

@@ -162,7 +162,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                   ? s.text('暂无请求', 'No requests')
                   : s.text(
                       '成功率 ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
-                      'Success ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
+                      'Success rate ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
                     ),
             ),
           ),
@@ -328,7 +328,9 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
         Text(
           s.text(
             '$missing 次请求的 Token 用量由服务端未上报',
-            '$missing requests had no token usage reported by the server',
+            missing == 1
+                ? 'Token usage was not reported by the server for 1 request'
+                : 'Token usage was not reported by the server for $missing requests',
           ),
           style: muted,
         ),
@@ -338,7 +340,9 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
         Text(
           s.text(
             '另有 ${report.untaggedCount} 次历史请求未区分用途，计入「全部用途」',
-            '${report.untaggedCount} earlier requests had no purpose tag and are counted under "All Uses"',
+            report.untaggedCount == 1
+                ? '1 earlier request had no purpose tag and is counted under "All Uses"'
+                : '${report.untaggedCount} earlier requests had no purpose tag and are counted under "All Uses"',
           ),
           style: muted,
         ),

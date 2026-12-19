@@ -2,6 +2,7 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 
 import '../../core/theme/nyx_theme_tokens.dart';
 import '../../features/appearance/domain/models/appearance_defaults.dart';
@@ -188,6 +189,17 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     quoteColor: Color(0xFFC2DCF5),
     emColor: Color(0xFF91A7BD),
   );
+
+  String labelFor([NyxStrings? s]) => switch (presetId) {
+    NyxThemePresetId.paperInk =>
+      s?.text('晨雾青瓷', 'Morning Mist Celadon') ?? '晨雾青瓷',
+    NyxThemePresetId.darkStar =>
+      s?.text('深潭青瓷', 'Deep Pool Celadon') ?? '深潭青瓷',
+    NyxThemePresetId.parchment =>
+      s?.text('旧纸典藏', 'Vintage Parchment') ?? '旧纸典藏',
+    NyxThemePresetId.indigoMist =>
+      s?.text('靛青薄雾', 'Indigo Mist') ?? '靛青薄雾',
+  };
 
   static const allPresets = [paperInk, darkStar, parchment, indigoMist];
 
