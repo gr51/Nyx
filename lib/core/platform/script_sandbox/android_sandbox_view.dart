@@ -137,6 +137,22 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
     super.dispose();
   }
 
+  static const _baseRecognizers = <Factory<OneSequenceGestureRecognizer>>{
+    Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
+    Factory<HorizontalDragGestureRecognizer>(
+      HorizontalDragGestureRecognizer.new,
+    ),
+  };
+  static const _scrollRecognizers = <Factory<OneSequenceGestureRecognizer>>{
+    Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
+    Factory<HorizontalDragGestureRecognizer>(
+      HorizontalDragGestureRecognizer.new,
+    ),
+    // 帧内存在滚动容器时由卡文档接管全部指针序列；只声明拖动识别器会让
+    // 原生滚动收到缺少按下阶段的事件而无法滚动。
+    Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+  };
+
   @override
   Widget build(BuildContext context) => PlatformViewLink(
     viewType: sandboxSurfaceViewType,
@@ -144,16 +160,9 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
       valueListenable: _interactiveScroll,
       builder: (context, interactiveScroll, _) => AndroidViewSurface(
         controller: controller as AndroidViewController,
-        gestureRecognizers: {
-          Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-          Factory<HorizontalDragGestureRecognizer>(
-            () => HorizontalDragGestureRecognizer(),
-          ),
-          // 帧内存在滚动容器时由卡文档接管全部指针序列；只声明拖动识别器会让
-          // 原生滚动收到缺少按下阶段的事件而无法滚动。
-          if (interactiveScroll)
-            Factory<EagerGestureRecognizer>(() => EagerGestureRecognizer()),
-        },
+        gestureRecognizers: interactiveScroll
+            ? _scrollRecognizers
+            : _baseRecognizers,
         hitTestBehavior: PlatformViewHitTestBehavior.opaque,
       ),
     ),

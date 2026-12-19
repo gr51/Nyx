@@ -1,6 +1,24 @@
 // 解释酒馆 Slash 的常用子集：变量在失败时回滚，消息整批写入，未实现命令明确报错。
-export function createSlashApi({api, fail}) {
+export function createSlashApi({api, fail, sendMessage}) {
   const injected = [];
+  const splitPipes = text => {
+    const parts = [];
+    let current = '';
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '\\' && text[i + 1] === '|') {
+        current += '|';
+        i++;
+      } else if (ch === '|') {
+        parts.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    parts.push(current);
+    return parts;
+  };
   const namedMessage = argument => {
     const match = /^name=(?:"([^"]*)"|'([^']*)'|([^\s"']+))(?:\s+([\s\S]*))?$/.exec(argument);
     if (!match) fail('invalid');
@@ -20,7 +38,7 @@ export function createSlashApi({api, fail}) {
     const messages = [];
     let pipe = '';
     try {
-      for (const part of raw.split('|')) {
+      for (const part of splitPipes(raw)) {
         const command = part.trim();
         if (!command) continue;
         if (!command.startsWith('/')) fail('unsupported');
@@ -91,6 +109,13 @@ export function createSlashApi({api, fail}) {
           continue;
         }
         if (name === 'trigger') {
+          // 常见酒馆开场/选项组合 `/send <正文> | /trigger`：直接走宿主原生发送，一步写入用户消息并流式生成。
+          if (typeof sendMessage === 'function' && messages.length === 1 && messages[0].role === 'user' && !messages[0].is_hidden) {
+            const pending = messages.splice(0)[0];
+            await sendMessage(pending.message);
+            pipe = '';
+            continue;
+          }
           if (messages.length) await api.createChatMessages(messages.splice(0));
           const generated = await api.generate({});
           pipe = typeof generated === 'string' ? generated : '';

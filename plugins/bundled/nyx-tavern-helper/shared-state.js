@@ -160,6 +160,10 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
               throw error;
             }
             accept(next, variable && change.scope === 'preset');
+            if (variable && change.expectedScopeRevision === expectedRevision &&
+                !['preset', 'character', 'script', 'extension'].includes(change.scope)) {
+              change.expectedScopeRevision = next.revision;
+            }
             expectedRevision = next.revision;
           }
         }
@@ -182,7 +186,8 @@ export function createSharedStateClient({seed, request, check, fail, clone}) {
         return {...receipt, revision: effective.revision, snapshot: clone(effective)};
       });
       shared.tail = result.catch(error => {
-        if (error?.code !== 'conflict' && matchesScope(pin, shared.snapshot)) shared.fault = error;
+        const transient = error?.code === 'conflict' || error?.code === 'invalid_state' || error?.code === 'stale';
+        if (!transient && matchesScope(pin, shared.snapshot)) shared.fault = error;
       });
       return result;
     },

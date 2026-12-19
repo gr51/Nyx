@@ -4,6 +4,7 @@ package app.nyx.nyx.sandbox
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import java.util.concurrent.atomic.AtomicLong
@@ -11,9 +12,32 @@ import java.util.concurrent.atomic.AtomicLong
 internal class SandboxViewContainer(context: Context) : FrameLayout(context) {
     var lifecycleChanged: (() -> Unit)? = null
     private var attached = false
+    private var touchSequenceActive = false
     @Volatile var visibleForRendering = false
         private set
     private var wasForegroundForScripts = false
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val action = ev.actionMasked
+        // Flutter PlatformView 手势识别器在切态或手势竞争撤回时，偶发漏发 ACTION_UP/CANCEL，
+        // 导致 Chromium 残留一只未抬起的触点（后续点击出现 touches=2、不再合成 click）。
+        // 在新 ACTION_DOWN 到达但上一序列未闭合时先补发 ACTION_CANCEL 重置 WebView 触摸状态机。
+        if (action == MotionEvent.ACTION_DOWN && touchSequenceActive) {
+            val cancel = MotionEvent.obtain(ev)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            touchSequenceActive = false
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        touchSequenceActive = when (action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_POINTER_UP -> true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+            else -> touchSequenceActive
+        }
+        return handled
+    }
     val foregroundForScripts: Boolean
         get() {
             // 纯后台面没有可见区域，前台资格仍须来自真实 Activity 窗口焦点。

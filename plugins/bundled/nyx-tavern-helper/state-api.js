@@ -152,7 +152,8 @@ export function createStateApi({seed, request, check, fail, clone, publish}) {
     });
     tail = result.catch(error => {
       const previous = state;
-      if (error?.code === 'conflict' || !matchesScope(pin, committed)) {
+      const transient = error?.code === 'conflict' || error?.code === 'invalid_state' || error?.code === 'stale';
+      if (transient || !matchesScope(pin, committed)) {
         const index = writes.indexOf(item); if (index >= 0) writes.splice(index, 1);
       } else { fault = error; writes.length = 0; }
       rebuild(); emit(previous, state);

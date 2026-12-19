@@ -484,11 +484,17 @@ internal fun compatibilityScriptPrelude(
       'WebSocket','Worker','SharedWorker','open','PaymentRequest','PresentationRequest']) {
     try { Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false}); } catch (_) {}
   }
+  const nonBottomFixed = new WeakSet();
+  let fixedBottomAnchor = null;
   const repositionOverlays = () => {
     if (!document.body || typeof document.querySelectorAll !== 'function') return;
     const vw = window.innerWidth || document.documentElement.clientWidth || 360;
-    const vh = Math.max(240, Math.min(maxViewport, lastViewport || window.innerHeight || 600));
+    const winH = window.innerHeight || 0;
+    const vh = Math.max(240, Math.min(maxViewport, lastViewport || winH || 600));
+    const effH = winH || vh;
     let hasFixedBottom = false;
+    let matchedBottomEl = null;
+    let matchedBottom = 0;
     const place = (el, key, value, priority = 'important') => {
       if (el.style.getPropertyValue(key) !== value || el.style.getPropertyPriority?.(key) !== priority) {
         el.style.setProperty(key, value, priority);
@@ -510,28 +516,56 @@ internal fun compatibilityScriptPrelude(
         const w = el.offsetWidth || Math.min(460, vw - 24);
         const h = Math.min(el.offsetHeight || maxH, maxH);
         place(el, 'left', Math.max(8, Math.floor((vw - w) / 2)) + 'px');
-        place(el, 'top', Math.max(12, Math.floor((Math.min(window.innerHeight || vh, vh) - h) / 2)) + 'px');
+        place(el, 'top', Math.max(12, Math.floor((Math.min(winH || vh, vh) - h) / 2)) + 'px');
+      }
+    }
+    // 验证上一轮触发 padding-bottom 的元素是否随视口底边下移；未下移说明它是 top 定位浮层，
+    // 永久忽略以避免加减 72px 导致的高度自激振荡。
+    if (fixedBottomAnchor) {
+      const a = fixedBottomAnchor;
+      if (!a.el.isConnected) {
+        fixedBottomAnchor = null;
+      } else if (effH >= a.winH + 40) {
+        const b = a.el.getBoundingClientRect();
+        if (b.bottom - a.bottom < 20) {
+          nonBottomFixed.add(a.el);
+          fixedBottomAnchor = null;
+        } else {
+          a.bottom = b.bottom;
+          a.winH = effH;
+        }
       }
     }
     if (document.body.children && typeof window.getComputedStyle === 'function') {
       for (const el of document.body.children) {
+        if (nonBottomFixed.has(el)) continue;
         const cs = window.getComputedStyle(el);
-        if (cs.position === 'fixed' && cs.display !== 'none' && cs.visibility !== 'hidden') {
-          const bounds = el.getBoundingClientRect();
-          const inset = (window.innerHeight || vh) - bounds.bottom;
-          // 保留距底 0..180px 的底部悬浮栏兼容，同时通过 bounds.top > inset 排除靠顶锚定的
-          // fixed 提示条，避免其在短视口下因增删 padding-bottom 产生高度自激振荡。
-          if (bounds.height > 0 && bounds.height <= 120 && inset >= -1 && inset <= 180 && bounds.top > inset) {
-            hasFixedBottom = true;
-            break;
-          }
+        if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' ||
+            cs.pointerEvents === 'none' || parseFloat(cs.opacity) <= 0.01) continue;
+        // 显式按 top 定位且未锚定 bottom 的浮层（如选项提示气泡/toast）不是底部悬浮栏。
+        const inlineTop = el.style?.top;
+        const inlineBottom = el.style?.bottom;
+        if (inlineTop && inlineTop !== 'auto' && (!inlineBottom || inlineBottom === 'auto')) continue;
+        const bounds = el.getBoundingClientRect();
+        const inset = effH - bounds.bottom;
+        if (bounds.height > 0 && bounds.height <= 120 && inset >= -1 && inset <= 120 && bounds.top > inset) {
+          hasFixedBottom = true;
+          matchedBottomEl = el;
+          matchedBottom = bounds.bottom;
+          break;
         }
       }
     }
     if (hasFixedBottom) {
+      if (!fixedBottomAnchor || fixedBottomAnchor.el !== matchedBottomEl) {
+        fixedBottomAnchor = {el: matchedBottomEl, bottom: matchedBottom, winH: effH};
+      }
       place(document.body, 'padding-bottom', '72px', '');
-    } else if (document.body.style && document.body.style.paddingBottom === '72px') {
-      document.body.style.removeProperty('padding-bottom');
+    } else {
+      fixedBottomAnchor = null;
+      if (document.body.style && document.body.style.paddingBottom === '72px') {
+        document.body.style.removeProperty('padding-bottom');
+      }
     }
   };
   const measure = () => {
@@ -647,7 +681,8 @@ internal fun compatibilityScriptPrelude(
       for (const element of document.querySelectorAll('*')) {
         const computed = getComputedStyle(element), bounds = element.getBoundingClientRect();
         if (computed.display === 'none' || computed.visibility === 'hidden' || bounds.width <= 0 || bounds.height <= 0) continue;
-        if (/(auto|scroll)/.test(computed.overflowY) && element.scrollHeight > element.clientHeight + 2) {
+        // 仅当真正存在可滚动内容时开启内滚，避免动画/重排瞬间的 2~4px 抖动频繁切换 PlatformView 手势识别器。
+        if (/(auto|scroll)/.test(computed.overflowY) && element.scrollHeight > element.clientHeight + 8) {
           interactiveScroll = true; break;
         }
       }

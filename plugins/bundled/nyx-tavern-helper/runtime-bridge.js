@@ -200,7 +200,14 @@ function installRuntime(seed, factories, version) {
   const api = {...author.api, ...state.api, ...resources.api, ...scripts.api, ...local.api};
   const generation = factories.generation({check, fail, clone, request, readSnapshot: state.readSnapshot, flush, api, author});
   Object.assign(api, generation.api);
-  Object.assign(api, factories.slash({api, fail}));
+  Object.assign(api, factories.slash({
+    api,
+    fail,
+    sendMessage: async text => {
+      check();
+      await request('chat.sendMessage', {text: String(text ?? '')});
+    },
+  }));
   const messageId = () => {
     check(); const index = window.__nyxCardMessageIndex;
     if (!Number.isSafeInteger(index) || index < 0) fail('not_found');

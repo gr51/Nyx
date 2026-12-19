@@ -321,20 +321,26 @@ export function createPublicDispatcher(isLive, {onScriptsChanged} = {}) {
         else {
           let expectedRevision = integer(args.expectedRevision);
           const operationId = text(args.operationId, 128, false);
-          const changeBytes = documentBytes(change);
+          let payloadChange = change;
           let lastError;
           for (let attempt = 0; attempt < 5; attempt++) {
             try {
+              const changeBytes = documentBytes(payloadChange);
               receipt = object(await document('conversation.commit', {expectedRevision, operationId, changeBytes}));
               lastError = null;
               break;
             } catch (error) {
               lastError = error;
               // 会话资源写入（例如后台脚本更新世界书）会推进 session.revision，但不改变消息或变量本身。
-              // 若底层仅因 session.revision 漂移报 invalid_state/conflict，拉取最新快照重试。
+              // 若底层仅因 session.revision 漂移报 invalid_state/conflict，拉取最新快照重试；
+              // 同时把非独立所有者作用域（chat/message）的 expectedScopeRevision 同步到最新 revision。
               if ((error?.code !== 'invalid_state' && error?.code !== 'conflict') || attempt >= 4) throw error;
               const latest = await context.document('conversation.snapshot');
               if (!Number.isSafeInteger(latest?.revision) || latest.revision === expectedRevision) throw error;
+              if (payloadChange.type === 'variables.replace' && payloadChange.expectedScopeRevision === expectedRevision &&
+                  !['preset', 'character', 'script', 'extension'].includes(payloadChange.scope)) {
+                payloadChange = {...payloadChange, expectedScopeRevision: latest.revision};
+              }
               expectedRevision = latest.revision;
             }
           }
