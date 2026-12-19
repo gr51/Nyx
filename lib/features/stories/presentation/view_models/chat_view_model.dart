@@ -36,6 +36,7 @@ import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/services/table_prompt_formatter.dart';
 import 'package:nyx/features/library/data/services/native_character_resources.dart';
+import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -419,6 +420,12 @@ final class ChatViewModel extends ChangeNotifier
     ChatSamplingOverrides value, {
     required ChatSamplingOverrides expected,
   }) => _settings.setSamplingOverrides(token, value, expected: expected);
+
+  ThinkingMode? get thinkingModeOverride =>
+      currentSession?.thinkingModeOverride;
+
+  bool setThinkingModeOverride(ThinkingMode? value) =>
+      _settings.setThinkingModeOverride(value);
 
   bool setWorldbookSettings(
     ChatSessionSettingsToken token,

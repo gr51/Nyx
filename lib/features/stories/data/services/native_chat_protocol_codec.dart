@@ -55,6 +55,38 @@ abstract final class NativeChatProtocolCodec {
     };
   }
 
+  /// 为 OpenAI 兼容协议生成思考模式与推理强度请求字段；已由 [ModelConnection.extraBody] 指定的键不再重复写入。
+  static Map<String, Object?> openAiThinkingFields(ModelConnection connection) {
+    final fields = <String, Object?>{};
+    final extra = connection.extraBody;
+    if (connection.reasoningEffort != ReasoningEffort.auto &&
+        !extra.containsKey('reasoning_effort')) {
+      fields['reasoning_effort'] = connection.reasoningEffort.name;
+    }
+    if (connection.thinkingMode != ThinkingMode.auto) {
+      final host = Uri.tryParse(connection.baseUrl)?.host.toLowerCase() ?? '';
+      final model = connection.modelId.toLowerCase();
+      if (host.contains('dashscope') || model.contains('qwen')) {
+        if (!extra.containsKey('enable_thinking')) {
+          fields['enable_thinking'] =
+              connection.thinkingMode == ThinkingMode.enabled;
+        }
+      } else if (host == 'api.openai.com') {
+        if (connection.thinkingMode == ThinkingMode.disabled &&
+            !fields.containsKey('reasoning_effort') &&
+            !extra.containsKey('reasoning_effort')) {
+          fields['reasoning_effort'] = 'none';
+        }
+      } else if (!extra.containsKey('thinking')) {
+        fields['thinking'] = {'type': connection.thinkingMode.name};
+      }
+    }
+    return fields;
+  }
+
+  static bool _isGemini25Model(String modelId) =>
+      modelId.toLowerCase().contains('gemini-2.5');
+
   static List<int> encode({
     required ModelConnection connection,
     required List<ChatMessage> messages,
@@ -84,12 +116,7 @@ abstract final class NativeChatProtocolCodec {
           maxTokens,
           maxField: 'max_tokens',
         );
-        if (connection.reasoningEffort != ReasoningEffort.auto) {
-          body['reasoning_effort'] = connection.reasoningEffort.name;
-        }
-        if (connection.thinkingMode != ThinkingMode.auto) {
-          body['thinking'] = {'type': connection.thinkingMode.name};
-        }
+        body.addAll(openAiThinkingFields(connection));
       case ModelProtocol.anthropicMessages:
         body.addAll({
           'model': connection.modelId,
@@ -104,9 +131,10 @@ abstract final class NativeChatProtocolCodec {
           maxTokens,
           maxField: 'max_tokens',
         );
-        if (connection.thinkingMode != ThinkingMode.disabled &&
-            (connection.thinkingMode == ThinkingMode.enabled ||
-                connection.reasoningEffort != ReasoningEffort.auto)) {
+        if (connection.thinkingMode == ThinkingMode.disabled) {
+          body['thinking'] = const {'type': 'disabled'};
+        } else if (connection.thinkingMode == ThinkingMode.enabled ||
+            connection.reasoningEffort != ReasoningEffort.auto) {
           final budget = connection.reasoningEffort == ReasoningEffort.auto
               ? 4096
               : _budget(connection.reasoningEffort);
@@ -142,20 +170,41 @@ abstract final class NativeChatProtocolCodec {
           generation['stopSequences'] = stop;
         }
         if (sampling.seed != null) generation['seed'] = sampling.seed;
-        final thinking = connection.thinkingMode == ThinkingMode.disabled
-            ? 'MINIMAL'
-            : switch (connection.reasoningEffort) {
-                ReasoningEffort.auto => null,
-                ReasoningEffort.low => 'LOW',
-                ReasoningEffort.medium => 'MEDIUM',
-                ReasoningEffort.high || ReasoningEffort.max => 'HIGH',
-              };
-        if (thinking != null ||
-            connection.thinkingMode == ThinkingMode.disabled) {
-          generation['thinkingConfig'] = {
-            'thinkingLevel': thinking ?? 'HIGH',
-            'includeThoughts': connection.thinkingMode != ThinkingMode.disabled,
-          };
+        if (_isGemini25Model(connection.modelId)) {
+          // Gemini 2.5 系列使用 thinkingBudget（0 关闭，-1 动态思考），不支持 thinkingLevel。
+          if (connection.thinkingMode == ThinkingMode.disabled) {
+            generation['thinkingConfig'] = const {
+              'thinkingBudget': 0,
+              'includeThoughts': false,
+            };
+          } else if (connection.thinkingMode == ThinkingMode.enabled ||
+              connection.reasoningEffort != ReasoningEffort.auto) {
+            final budget = connection.reasoningEffort == ReasoningEffort.auto
+                ? -1
+                : _budget(connection.reasoningEffort);
+            generation['thinkingConfig'] = {
+              'thinkingBudget': budget,
+              'includeThoughts': true,
+            };
+          }
+        } else {
+          // Gemini 3+ 使用 thinkingLevel；不能与 thinkingBudget 混用。
+          final level = connection.thinkingMode == ThinkingMode.disabled
+              ? 'MINIMAL'
+              : switch (connection.reasoningEffort) {
+                  ReasoningEffort.auto => null,
+                  ReasoningEffort.low => 'LOW',
+                  ReasoningEffort.medium => 'MEDIUM',
+                  ReasoningEffort.high || ReasoningEffort.max => 'HIGH',
+                };
+          if (level != null ||
+              connection.thinkingMode != ThinkingMode.auto) {
+            generation['thinkingConfig'] = {
+              'thinkingLevel': ?level,
+              'includeThoughts':
+                  connection.thinkingMode != ThinkingMode.disabled,
+            };
+          }
         }
         if (generation.isNotEmpty) body['generationConfig'] = generation;
     }

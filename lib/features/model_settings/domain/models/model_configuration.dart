@@ -1,5 +1,6 @@
 // 表示供应商、路由组、当前目标与按用途连接的不可变配置快照，读取摘要不推进路由。
 import 'model_connection.dart';
+import 'model_protocol.dart';
 import 'model_provider.dart';
 import 'model_reference.dart';
 import 'model_routing_group.dart';
@@ -58,6 +59,13 @@ final class ModelConfiguration {
 
   ModelConfiguration withContextTokens(int? value) =>
       _copy(contextTokens: () => value);
+
+  /// 生成覆盖全部供应商思考模式的只读配置视图，不修改持久化配置。
+  ModelConfiguration withThinkingMode(ThinkingMode value) => _copy(
+    providers: [
+      for (final provider in providers) provider.withThinkingMode(value),
+    ],
+  );
 
   ModelConfiguration _copy({
     int? revision,

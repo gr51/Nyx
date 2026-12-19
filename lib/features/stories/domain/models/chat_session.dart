@@ -9,6 +9,7 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart'
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
+import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
@@ -49,6 +50,7 @@ final class ChatSession {
     required this.id,
     required DateTime now,
     this.modelTarget,
+    this.thinkingModeOverride,
     this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
@@ -72,6 +74,7 @@ final class ChatSession {
       autoSummary = snapshot.autoSummary,
       compaction = snapshot.compaction,
       modelTarget = snapshot.modelTarget,
+      thinkingModeOverride = snapshot.thinkingModeOverride,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
       resources = snapshot.resources,
@@ -103,6 +106,9 @@ final class ChatSession {
   final DateTime createdAt;
   DateTime updatedAt;
   ModelTarget? modelTarget;
+
+  /// 会话级思考模式覆盖；null 表示沿用当前模型供应商配置。
+  ThinkingMode? thinkingModeOverride;
 
   /// This conversation's own persona choice; null follows the default.
   String? personaId;
@@ -841,6 +847,7 @@ final class ChatSession {
     autoSummary: autoSummary,
     compaction: compaction,
     modelTarget: modelTarget,
+    thinkingModeOverride: thinkingModeOverride,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
     resources: resources,

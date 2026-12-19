@@ -539,13 +539,10 @@ final class _HttpChatGeneration implements ChatGeneration {
         !connection.extraBody.containsKey('stream_options')) {
       sink.add(utf8.encode(',"stream_options":{"include_usage":true}'));
     }
-    if (connection.reasoningEffort != ReasoningEffort.auto) {
-      sink.add(utf8.encode(',"reasoning_effort":'));
-      json(connection.reasoningEffort.name);
-    }
-    if (connection.thinkingMode != ThinkingMode.auto) {
-      sink.add(utf8.encode(',"thinking":'));
-      json({'type': connection.thinkingMode.name});
+    for (final MapEntry(:key, :value)
+        in NativeChatProtocolCodec.openAiThinkingFields(connection).entries) {
+      sink.add(utf8.encode(',"$key":'));
+      json(value);
     }
     // Only what was chosen is sent; everything else is the provider's default.
     for (final MapEntry(:key, :value) in <String, num?>{

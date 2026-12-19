@@ -146,6 +146,16 @@ final class _ChatSessionSettingsController {
     }
   }
 
+  bool setThinkingModeOverride(ThinkingMode? value) {
+    final session = model.currentSession;
+    if (session == null || !model.canChangeModel) return false;
+    if (session.thinkingModeOverride == value) return true;
+    session.thinkingModeOverride = value;
+    model._changed(session, immediate: true);
+    model._notify();
+    return true;
+  }
+
   bool setWorldbookSettings(
     ChatSessionSettingsToken token,
     ChatWorldbookSettings value,

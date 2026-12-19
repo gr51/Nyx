@@ -75,18 +75,25 @@ final class ChatModelSelectionViewModel extends ChangeNotifier {
     required ChatSession session,
     ModelTarget? target,
     ChatTurnRouting? retry,
-  }) => ChatRouteAllocation.prepare(
-    configuration: configuration.select(
-      _resolveEffectiveTarget(
-        configuration,
-        explicit: target,
-        sessionTarget: session.modelTarget,
+  }) {
+    final effectiveConfiguration =
+        switch (session.thinkingModeOverride) {
+          final mode? => configuration.withThinkingMode(mode),
+          null => configuration,
+        };
+    return ChatRouteAllocation.prepare(
+      configuration: effectiveConfiguration.select(
+        _resolveEffectiveTarget(
+          effectiveConfiguration,
+          explicit: target,
+          sessionTarget: session.modelTarget,
+        ),
       ),
-    ),
-    cursors: session.routingCursors,
-    retry: retry,
-    tokenizerProvider: _tokenizerProvider,
-  );
+      cursors: session.routingCursors,
+      retry: retry,
+      tokenizerProvider: _tokenizerProvider,
+    );
+  }
 
   /// 按显式目标 -> 会话目标 -> 全局目标的顺序解析；仅三者均未指定时回退到首个可用模型/路由组。
   /// 若显式/会话/全局目标指向已删除或不可用的条目，保留原目标以便交由规划器报错，不静默回退。
