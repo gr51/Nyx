@@ -7,6 +7,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 import 'package:nyx/features/model_settings/data/services/model_catalog_client.dart';
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/model_settings/domain/models/model_provider.dart';

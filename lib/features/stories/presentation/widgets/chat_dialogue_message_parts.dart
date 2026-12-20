@@ -148,7 +148,7 @@ class _QuickIconAction extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 34, height: 30),
+    constraints: const BoxConstraints.tightFor(width: 40, height: 36),
     padding: EdgeInsets.zero,
     visualDensity: VisualDensity.compact,
     style: IconButton.styleFrom(
@@ -156,7 +156,7 @@ class _QuickIconAction extends StatelessWidget {
       foregroundColor: color.withValues(alpha: 0.72),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
-    icon: Icon(icon, size: 15),
+    icon: Icon(icon, size: 16),
   );
 }
 

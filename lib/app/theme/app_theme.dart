@@ -296,6 +296,14 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       titleTextStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500),
       subtitleTextStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
     ),
+    expansionTileTheme: ExpansionTileThemeData(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      iconColor: nyx.muted,
+      collapsedIconColor: nyx.muted,
+      textColor: nyx.text,
+      collapsedTextColor: nyx.text,
+    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: nyx.surface,
       elevation: 0,

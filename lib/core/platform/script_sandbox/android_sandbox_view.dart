@@ -43,6 +43,8 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   late final ValueNotifier<bool> _interactiveScroll = ValueNotifier(
     widget.interactiveScroll,
   );
+  final Set<int> _activePointers = <int>{};
+  bool? _pendingInteractiveScroll;
   Timer? _boundsTimer;
   Rect? _lastBounds;
   WebHostInstance? _lastBoundsInstance;
@@ -60,8 +62,29 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   void didUpdateWidget(AndroidSandboxView oldWidget) {
     super.didUpdateWidget(oldWidget);
     // PlatformViewLink 只创建一次表面，识别器更新要经平台视图自身的通道下发。
+    // 手指仍在屏幕上时延后切换 gestureRecognizers，避免手势序列中途被销毁导致 WebView 丢 ACTION_UP。
     if (oldWidget.interactiveScroll != widget.interactiveScroll) {
-      _interactiveScroll.value = widget.interactiveScroll;
+      if (_activePointers.isEmpty) {
+        _pendingInteractiveScroll = null;
+        _interactiveScroll.value = widget.interactiveScroll;
+      } else {
+        _pendingInteractiveScroll = widget.interactiveScroll;
+      }
+    }
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _activePointers.add(event.pointer);
+  }
+
+  void _onPointerEnd(int pointer) {
+    _activePointers.remove(pointer);
+    if (_activePointers.isEmpty && _pendingInteractiveScroll != null) {
+      final next = _pendingInteractiveScroll!;
+      _pendingInteractiveScroll = null;
+      if (_interactiveScroll.value != next) {
+        _interactiveScroll.value = next;
+      }
     }
   }
 
@@ -154,39 +177,45 @@ class _AndroidSandboxViewState extends State<AndroidSandboxView> {
   };
 
   @override
-  Widget build(BuildContext context) => PlatformViewLink(
-    viewType: sandboxSurfaceViewType,
-    surfaceFactory: (context, controller) => ValueListenableBuilder<bool>(
-      valueListenable: _interactiveScroll,
-      builder: (context, interactiveScroll, _) => AndroidViewSurface(
-        controller: controller as AndroidViewController,
-        gestureRecognizers: interactiveScroll
-            ? _scrollRecognizers
-            : _baseRecognizers,
-        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: _onPointerDown,
+    onPointerUp: (event) => _onPointerEnd(event.pointer),
+    onPointerCancel: (event) => _onPointerEnd(event.pointer),
+    child: PlatformViewLink(
+      viewType: sandboxSurfaceViewType,
+      surfaceFactory: (context, controller) => ValueListenableBuilder<bool>(
+        valueListenable: _interactiveScroll,
+        builder: (context, interactiveScroll, _) => AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          gestureRecognizers: interactiveScroll
+              ? _scrollRecognizers
+              : _baseRecognizers,
+          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        ),
       ),
+      onCreatePlatformView: (params) {
+        final controller =
+            PlatformViewsService.initExpensiveAndroidView(
+                id: params.id,
+                viewType: sandboxSurfaceViewType,
+                layoutDirection: TextDirection.ltr,
+                creationParamsCodec: const StandardMessageCodec(),
+                onFocus: () => params.onFocusChanged(true),
+              )
+              ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+              ..addOnPlatformViewCreatedListener((id) {
+                if (context.mounted) {
+                  final host = AndroidSandboxWebHost(id);
+                  _host = host;
+                  _lastBounds = null;
+                  widget.onHostCreated(host);
+                }
+              })
+              ..create();
+        return controller;
+      },
     ),
-    onCreatePlatformView: (params) {
-      final controller =
-          PlatformViewsService.initExpensiveAndroidView(
-              id: params.id,
-              viewType: sandboxSurfaceViewType,
-              layoutDirection: TextDirection.ltr,
-              creationParamsCodec: const StandardMessageCodec(),
-              onFocus: () => params.onFocusChanged(true),
-            )
-            ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-            ..addOnPlatformViewCreatedListener((id) {
-              if (context.mounted) {
-                final host = AndroidSandboxWebHost(id);
-                _host = host;
-                _lastBounds = null;
-                widget.onHostCreated(host);
-              }
-            })
-            ..create();
-      return controller;
-    },
   );
 }
 

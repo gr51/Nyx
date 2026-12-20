@@ -3,8 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
-import 'package:nyx/core/widgets/nyx_segmented_control.dart';
-import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 
 class CurrentSessionDrawer extends StatelessWidget {
   const CurrentSessionDrawer({
@@ -42,8 +40,6 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.followsDefaultPersona = true,
     this.modelLabel,
     this.followsGlobalModel = true,
-    this.thinkingModeOverride,
-    this.onThinkingModeChanged,
     this.hasSession = true,
     this.canChangeModel = true,
     this.canUsePlugins = true,
@@ -96,8 +92,6 @@ class CurrentSessionDrawer extends StatelessWidget {
   final bool followsDefaultPersona;
   final String? modelLabel;
   final bool followsGlobalModel;
-  final ThinkingMode? thinkingModeOverride;
-  final ValueChanged<ThinkingMode?>? onThinkingModeChanged;
   final bool hasSession;
   final bool canChangeModel;
   final bool canUsePlugins;
@@ -365,69 +359,6 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  if (hasSession && onThinkingModeChanged != null) ...[
-                    _DrawerCardGroup(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.psychology_outlined,
-                                    size: 18,
-                                    color: nyx.muted,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      s.text('模型思考', 'Model thinking'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                            color: nyx.text,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              NyxSegmentedControl<ThinkingMode?>(
-                                key: const Key('current-session-thinking-mode'),
-                                compact: true,
-                                segments: [
-                                  NyxSegment<ThinkingMode?>(
-                                    value: null,
-                                    label: s.text('跟随模型', 'Model'),
-                                  ),
-                                  NyxSegment<ThinkingMode?>(
-                                    value: ThinkingMode.enabled,
-                                    label: s.text('开启', 'On'),
-                                  ),
-                                  NyxSegment<ThinkingMode?>(
-                                    value: ThinkingMode.disabled,
-                                    label: s.text('关闭', 'Off'),
-                                  ),
-                                ],
-                                selected:
-                                    thinkingModeOverride == ThinkingMode.auto
-                                    ? null
-                                    : thinkingModeOverride,
-                                onChanged: canChangeModel
-                                    ? onThinkingModeChanged
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                  ],
                   _DrawerCardGroup(
                     children: [
                       if (onOpenPersona case final open?)

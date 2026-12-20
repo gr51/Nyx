@@ -7,7 +7,6 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/library/domain/models/character_expression.dart';
 import 'package:nyx/features/library/data/services/character_offline_assets.dart';
-import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_image_attachment.dart';
@@ -139,8 +138,6 @@ abstract final class ChatSessionMapper {
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
       'pluginGenerationMode': value.pluginGenerationMode.storageValue,
       'modelTarget': ChatSessionTargetMapper.encode(value.modelTarget),
-      if (value.thinkingModeOverride case final mode?)
-        'thinkingModeOverride': mode.name,
       'appearance': ChatAppearanceMapper.encode(value.appearanceOverrides),
       'id': value.id,
       'revision': value.revision,
@@ -213,7 +210,6 @@ abstract final class ChatSessionMapper {
     }
     final root = _object(value, {
       ..._rootKeys,
-      if (value.containsKey('thinkingModeOverride')) 'thinkingModeOverride',
       if (value.containsKey('pluginGenerationMode')) 'pluginGenerationMode',
       if (value.containsKey(ChatAutoSummaryMapper.key))
         ChatAutoSummaryMapper.key,
@@ -222,6 +218,8 @@ abstract final class ChatSessionMapper {
         ChatStoryScriptMapper.key,
       if (value.containsKey(ChatCompactionMapper.key))
         ChatCompactionMapper.key,
+      // 兼容忽略已下线的会话级思考覆盖字段，读取后不丢对话，下次保存时自动省略。
+      if (value.containsKey('thinkingModeOverride')) 'thinkingModeOverride',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -308,9 +306,6 @@ abstract final class ChatSessionMapper {
       revision: revision,
       personaId: personaId as String?,
       modelTarget: ChatSessionTargetMapper.read(root['modelTarget']),
-      thinkingModeOverride: root.containsKey('thinkingModeOverride')
-          ? _enum(ThinkingMode.values, root['thinkingModeOverride'])
-          : null,
       appearanceOverrides: ChatAppearanceMapper.read(root['appearance']),
       resources: ChatResourceMapper.readSelection(root['resources']),
       worldbookTiming: ChatWorldbookTimingMapper.decode(

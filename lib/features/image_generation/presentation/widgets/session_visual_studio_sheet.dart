@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/image_generation_protocol.dart';
 import '../../domain/models/session_visual_cast.dart';
@@ -30,17 +31,20 @@ Future<void> showSessionVisualStudioSheet({
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (context) => SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.86,
-      child: _SessionVisualStudioSheet(
-        scheduler: scheduler,
-        sessionId: sessionId,
-        storyContextText: storyContextText,
-        onOpenImageSettings: onOpenImageSettings,
-        onUseCastAsSessionPersona: onUseCastAsSessionPersona,
-        messageKey: messageKey,
-        initialSceneText: initialSceneText,
-        initialTab: initialTab,
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.86,
+        child: _SessionVisualStudioSheet(
+          scheduler: scheduler,
+          sessionId: sessionId,
+          storyContextText: storyContextText,
+          onOpenImageSettings: onOpenImageSettings,
+          onUseCastAsSessionPersona: onUseCastAsSessionPersona,
+          messageKey: messageKey,
+          initialSceneText: initialSceneText,
+          initialTab: initialTab,
+        ),
       ),
     ),
   );

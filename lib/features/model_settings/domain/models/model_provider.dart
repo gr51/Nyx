@@ -59,26 +59,6 @@ final class ModelProvider {
 
   bool isStreaming(String modelId) => modelStreaming[modelId] ?? streaming;
 
-  ModelProvider withThinkingMode(ThinkingMode value) => thinkingMode == value
-      ? this
-      : ModelProvider(
-          id: id,
-          name: name,
-          baseUrl: baseUrl,
-          apiKey: apiKey,
-          modelIds: modelIds,
-          headers: headers,
-          extraBody: extraBody,
-          protocol: protocol,
-          reasoningEffort: reasoningEffort,
-          thinkingMode: value,
-          defaultUserAgent: defaultUserAgent,
-          streaming: streaming,
-          modelStreaming: modelStreaming,
-          requestTimeoutSeconds: requestTimeoutSeconds,
-          maxRetries: maxRetries,
-        );
-
   ModelConnection connectionFor(String modelId) => ModelConnection(
     baseUrl: baseUrl,
     apiKey: apiKey,

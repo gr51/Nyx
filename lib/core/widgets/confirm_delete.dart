@@ -12,8 +12,13 @@ Future<bool> confirmDelete(
       context: context,
       builder: (context) {
         final s = NyxStrings.of(context);
+        final displayName = name.replaceAll(RegExp(r'\s+'), ' ').trim();
         return AlertDialog(
-          title: Text(s.text('删除“$name”？', 'Delete "$name"?')),
+          title: Text(
+            s.text('删除“$displayName”？', 'Delete "$displayName"?'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           content: Text(
             message ?? s.text('此操作无法撤销。', 'This action cannot be undone.'),
           ),

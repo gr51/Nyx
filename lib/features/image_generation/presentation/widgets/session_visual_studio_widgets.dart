@@ -812,20 +812,18 @@ class _CastMemberDialogState extends State<_CastMemberDialog> {
                 labelText: s.text('角色名称', 'Character name'),
               ),
             ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<VisualCastRole>(
-              initialValue: _role,
-              decoration: InputDecoration(labelText: s.text('身份', 'Role')),
-              items: [
+            const SizedBox(height: 12),
+            NyxSelectField<VisualCastRole>(
+              label: s.text('身份', 'Role'),
+              value: _role,
+              options: [
                 for (final r in VisualCastRole.values)
-                  DropdownMenuItem(
+                  NyxSelectOption<VisualCastRole>(
                     value: r,
-                    child: Text(visualCastRoleLabel(r, context)),
+                    label: visualCastRoleLabel(r, context),
                   ),
               ],
-              onChanged: (v) {
-                if (v != null) setState(() => _role = v);
-              },
+              onChanged: (v) => setState(() => _role = v),
             ),
             const SizedBox(height: 10),
             TextField(

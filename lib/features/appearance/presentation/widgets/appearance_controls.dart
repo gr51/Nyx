@@ -68,7 +68,7 @@ class AppearanceResetButton extends StatelessWidget {
       tooltip:
           tooltip ?? NyxStrings.tr(context, '重置为默认', 'Reset to default'),
       onPressed: onPressed,
-      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      constraints: const BoxConstraints.tightFor(width: 38, height: 38),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(

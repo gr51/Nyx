@@ -286,7 +286,9 @@ class ModelThinkingControls extends StatelessWidget {
         Text(
           s.text('推理强度', 'Reasoning effort'),
           style: theme.textTheme.labelMedium?.copyWith(
-            color: colors.onSurfaceVariant,
+            color: viewModel.thinkingMode == ThinkingMode.disabled
+                ? colors.onSurfaceVariant.withValues(alpha: 0.5)
+                : colors.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 8),
@@ -300,7 +302,11 @@ class ModelThinkingControls extends StatelessWidget {
           ],
           selected: viewModel.reasoningEffort,
           compact: true,
-          onChanged: viewModel.saving ? null : viewModel.setReasoningEffort,
+          onChanged:
+              viewModel.saving ||
+                  viewModel.thinkingMode == ThinkingMode.disabled
+              ? null
+              : viewModel.setReasoningEffort,
         ),
       ],
     );

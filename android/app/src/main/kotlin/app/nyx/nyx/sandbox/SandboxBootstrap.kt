@@ -408,16 +408,18 @@ ${compatibilityScriptHost}
     fitFloatingControls();
   };
   const interactiveScroll = () => {
-    const elements = [document.documentElement, document.body,
-      ...Array.from(document.querySelectorAll('*'))];
+    // 跳过 html/body：iframe 刚涨高而 Flutter 容器尚未同步的 600ms 间隙里，根文档会短暂出现
+    // scrollHeight > clientHeight，误判为内滚会导致 PlatformView 反复重建手势识别器、丢失 ACTION_UP。
+    const elements = Array.from(document.querySelectorAll('*'));
     for (const element of elements) {
-      if (element === shellRoot || shellRoot.contains(element)) continue;
+      if (element === document.documentElement || element === document.body ||
+          element === shellRoot || shellRoot.contains(element)) continue;
       const style = window.getComputedStyle(element), rect = element.getBoundingClientRect();
       if (style.display === 'none' || style.visibility === 'hidden' || rect.height <= 0 ||
           rect.bottom <= visibleTop || rect.top >= visibleTop + visibleHeight) continue;
       // 可见模态层也应截留竖向拖动，避免触摸弹层时把底下的聊天列表拖走。
       if (style.position === 'fixed' && rect.width >= innerWidth * 0.6 && rect.height >= visibleHeight * 0.6) return true;
-      if (/(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 2) return true;
+      if (/(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 8) return true;
     }
     return false;
   };

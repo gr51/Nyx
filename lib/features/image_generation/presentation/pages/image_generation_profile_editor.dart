@@ -434,26 +434,17 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                               style: theme.textTheme.labelMedium,
                             ),
                           ),
-                    child: DropdownButtonFormField<ImageGenerationProtocol>(
-                      initialValue: _protocol,
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                      ),
-                      items: [
+                    child: NyxSelectField<ImageGenerationProtocol>(
+                      sheetTitle: s.text('接口协议', 'Protocol'),
+                      value: _protocol,
+                      options: [
                         for (final p in ImageGenerationProtocol.values)
-                          DropdownMenuItem<ImageGenerationProtocol>(
+                          NyxSelectOption<ImageGenerationProtocol>(
                             value: p,
-                            child: Text(p.label),
+                            label: p.label,
                           ),
                       ],
-                      onChanged: (value) {
-                        if (value != null) _changeProtocol(value);
-                      },
+                      onChanged: _changeProtocol,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -617,44 +608,33 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                         if (_protocol.supportsCustomWorkflow) ...[
                           const SizedBox(height: 12),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NyxSelectField<String?>(
                                   key: ValueKey('workflow-$_workflowName'),
-                                  initialValue: _workflowName.isEmpty
+                                  label: s.text(
+                                    'ComfyUI 工作流',
+                                    'ComfyUI workflow',
+                                  ),
+                                  hintText: s.text(
+                                    '点击右侧刷新获取',
+                                    'Tap refresh to load',
+                                  ),
+                                  value: _workflowName.isEmpty
                                       ? null
                                       : _workflowName,
-                                  decoration: InputDecoration(
-                                    labelText: s.text(
-                                      'ComfyUI 工作流',
-                                      'ComfyUI workflow',
-                                    ),
-                                    hintText: s.text(
-                                      '点击右侧刷新获取',
-                                      'Tap refresh to load',
-                                    ),
-                                    filled: true,
-                                    fillColor: nyx.surfaceAlt.withValues(
-                                      alpha: 0.5,
-                                    ),
-                                  ),
-                                  items: [
+                                  options: [
                                     if (_workflowName.isNotEmpty &&
                                         !_workflowFiles.contains(_workflowName))
-                                      DropdownMenuItem<String>(
+                                      NyxSelectOption<String?>(
                                         value: _workflowName,
-                                        child: Text(
-                                          _workflowName,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                        label: _workflowName,
                                       ),
                                     for (final name in _workflowFiles)
-                                      DropdownMenuItem<String>(
+                                      NyxSelectOption<String?>(
                                         value: name,
-                                        child: Text(
-                                          name,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                        label: name,
                                       ),
                                   ],
                                   onChanged: (value) {
@@ -727,46 +707,34 @@ class _ImageProfileEditorSheetState extends State<_ImageProfileEditorSheet> {
                   const SizedBox(height: 14),
                   _EditorSectionCard(
                     title: s.text('请求与稳定性', 'Reliability'),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _timeoutSeconds,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              labelText: s.text('超时（秒）', 'Timeout (s)'),
-                              hintText: '120',
-                              filled: true,
-                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
-                            ),
+                        TextField(
+                          controller: _timeoutSeconds,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: s.text('超时（秒）', 'Timeout (s)'),
+                            hintText: '120',
+                            filled: true,
+                            fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: _maxRetries,
-                            decoration: InputDecoration(
-                              labelText: s.text('失败重试', 'Retries'),
-                              filled: true,
-                              fillColor: nyx.surfaceAlt.withValues(alpha: 0.5),
-                            ),
-                            items: [
-                              for (var i = 0; i <= 5; i++)
-                                DropdownMenuItem<int>(
-                                  value: i,
-                                  child: Text(
-                                    i == 0
-                                        ? s.text('不重试', 'None (0)')
-                                        : s.text('$i 次', '$i'),
-                                  ),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _maxRetries = value);
-                              }
-                            },
-                          ),
+                        const SizedBox(height: 12),
+                        NyxSelectField<int>(
+                          label: s.text('失败重试', 'Retries'),
+                          value: _maxRetries,
+                          options: [
+                            for (var i = 0; i <= 5; i++)
+                              NyxSelectOption<int>(
+                                value: i,
+                                label: i == 0
+                                    ? s.text('不重试（0 次）', 'None (0)')
+                                    : s.text('$i 次', '$i'),
+                              ),
+                          ],
+                          onChanged: (value) =>
+                              setState(() => _maxRetries = value),
                         ),
                       ],
                     ),

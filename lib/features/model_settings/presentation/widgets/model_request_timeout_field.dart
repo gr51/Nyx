@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_select_field.dart';
 
 import '../../domain/models/model_connection.dart';
 import '../view_models/model_provider_view_model.dart';
@@ -44,38 +45,30 @@ class ModelRequestTimeoutField extends StatelessWidget {
             errorMaxLines: 4,
           ),
         ),
-        const SizedBox(height: 14),
-        DropdownButtonFormField<int>(
+        const SizedBox(height: 16),
+        NyxSelectField<int>(
           key: const Key('provider-max-retries'),
-          initialValue: viewModel.maxRetries,
-          decoration: InputDecoration(
-            labelText: s.text('失败自动重试次数', 'Auto retry count'),
-            helperText: s.text(
-              '遇到超时、网络中断、429 或 5xx 且尚未收到正文时自动重试',
-              'Automatically retry on timeout, network drop, 429, or 5xx before any output arrives',
-            ),
-            helperMaxLines: 3,
+          label: s.text('失败自动重试次数', 'Auto retry count'),
+          helperText: s.text(
+            '遇到超时、网络中断、429 或 5xx 且尚未收到正文时自动重试',
+            'Automatically retry on timeout, network drop, 429, or 5xx before any output arrives',
           ),
-          items: [
+          value: viewModel.maxRetries,
+          enabled: !viewModel.saving,
+          options: [
             for (
               var count = ModelConnection.minMaxRetries;
               count <= ModelConnection.maxMaxRetries;
               count++
             )
-              DropdownMenuItem<int>(
+              NyxSelectOption<int>(
                 value: count,
-                child: Text(
-                  count == 0
-                      ? s.text('不重试（0 次）', 'No retry (0)')
-                      : s.text('$count 次', '$count'),
-                ),
+                label: count == 0
+                    ? s.text('不重试（0 次）', 'No retry (0)')
+                    : s.text('$count 次', '$count'),
               ),
           ],
-          onChanged: viewModel.saving
-              ? null
-              : (value) {
-                  if (value != null) viewModel.setMaxRetries(value);
-                },
+          onChanged: viewModel.saving ? null : viewModel.setMaxRetries,
         ),
       ],
     );

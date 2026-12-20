@@ -1,7 +1,6 @@
 // 保存独立消息流及会话设置快照，并为旧调用者提供只读回合投影。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
@@ -41,7 +40,6 @@ final class ChatSessionSnapshot {
     this.autoSummary = const ChatAutoSummary(),
     this.compaction = const ChatCompaction.empty(),
     this.modelTarget,
-    this.thinkingModeOverride,
     this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
@@ -78,9 +76,6 @@ final class ChatSessionSnapshot {
   final ChatAutoSummary autoSummary;
   final ChatCompaction compaction;
   final ModelTarget? modelTarget;
-
-  /// 会话级思考模式覆盖；null 表示沿用当前模型供应商配置。
-  final ThinkingMode? thinkingModeOverride;
 
   /// The persona this conversation chose; null follows the default one.
   final String? personaId;
@@ -136,7 +131,6 @@ final class ChatSessionSnapshot {
     autoSummary: autoSummary,
     compaction: compaction,
     modelTarget: modelTarget,
-    thinkingModeOverride: thinkingModeOverride,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
     resources: resources,

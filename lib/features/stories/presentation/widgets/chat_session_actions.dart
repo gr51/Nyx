@@ -33,7 +33,7 @@ class ChatSessionActions extends StatelessWidget {
       if (callback == null ||
           !await confirmDelete(
             context,
-            session.title,
+            session.displayTitle,
             message: NyxStrings.tr(
               context,
               '此对话及草稿将从列表移除，角色和共享资源不受影响。',

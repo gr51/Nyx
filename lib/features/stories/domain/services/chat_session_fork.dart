@@ -128,7 +128,6 @@ ChatSessionSnapshot? forkChatSession(
     characterOverrides: source.characterOverrides,
     samplingOverrides: source.samplingOverrides,
     modelTarget: source.modelTarget,
-    thinkingModeOverride: source.thinkingModeOverride,
     personaId: source.personaId,
     appearanceOverrides: source.appearanceOverrides,
     resources: source.resources,

@@ -249,8 +249,6 @@ class ChatPageSessionDrawer extends StatelessWidget {
       modelLabel:
           modelChoices?.label(session?.modelTarget) ?? s.text('模型', 'Model'),
       followsGlobalModel: session?.modelTarget == null,
-      thinkingModeOverride: model?.thinkingModeOverride,
-      onThinkingModeChanged: model?.setThinkingModeOverride,
       hasSession: hasSession,
       canChangeModel: canChangeModel,
       onOpenPresets: onOpenPresets,

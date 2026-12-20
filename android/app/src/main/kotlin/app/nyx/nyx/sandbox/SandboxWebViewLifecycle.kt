@@ -12,29 +12,40 @@ import java.util.concurrent.atomic.AtomicLong
 internal class SandboxViewContainer(context: Context) : FrameLayout(context) {
     var lifecycleChanged: (() -> Unit)? = null
     private var attached = false
-    private var touchSequenceActive = false
+    private var lastActiveTouch: MotionEvent? = null
     @Volatile var visibleForRendering = false
         private set
     private var wasForegroundForScripts = false
 
+    private fun clearPendingTouch() {
+        val pending = lastActiveTouch ?: return
+        lastActiveTouch = null
+        val cancel = MotionEvent.obtain(pending)
+        pending.recycle()
+        cancel.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val action = ev.actionMasked
-        // Flutter PlatformView 手势识别器在切态或手势竞争撤回时，偶发漏发 ACTION_UP/CANCEL，
+        // Flutter PlatformView 手势竞争撤回或重建时，偶发漏发 ACTION_UP/CANCEL，
         // 导致 Chromium 残留一只未抬起的触点（后续点击出现 touches=2、不再合成 click）。
-        // 在新 ACTION_DOWN 到达但上一序列未闭合时先补发 ACTION_CANCEL 重置 WebView 触摸状态机。
-        if (action == MotionEvent.ACTION_DOWN && touchSequenceActive) {
-            val cancel = MotionEvent.obtain(ev)
-            cancel.action = MotionEvent.ACTION_CANCEL
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
-            touchSequenceActive = false
+        // 在新 ACTION_DOWN 到达但上一序列未闭合时，使用上一序列原始事件（保持 downTime 与 pointerId 一致）补发 ACTION_CANCEL。
+        if (action == MotionEvent.ACTION_DOWN && lastActiveTouch != null) {
+            clearPendingTouch()
         }
         val handled = super.dispatchTouchEvent(ev)
-        touchSequenceActive = when (action) {
+        when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
-            MotionEvent.ACTION_POINTER_UP -> true
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
-            else -> touchSequenceActive
+            MotionEvent.ACTION_POINTER_UP -> {
+                lastActiveTouch?.recycle()
+                lastActiveTouch = MotionEvent.obtain(ev)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                lastActiveTouch?.recycle()
+                lastActiveTouch = null
+            }
         }
         return handled
     }
@@ -65,6 +76,8 @@ internal class SandboxViewContainer(context: Context) : FrameLayout(context) {
     }
     override fun onDetachedFromWindow() {
         // Android 在这个回调之后才清空 attachInfo，不能依赖此时的 isAttachedToWindow。
+        lastActiveTouch?.recycle()
+        lastActiveTouch = null
         attached = false; changed(); super.onDetachedFromWindow()
     }
     override fun onWindowVisibilityChanged(visibility: Int) {

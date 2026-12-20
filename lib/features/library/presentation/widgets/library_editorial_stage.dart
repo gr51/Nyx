@@ -604,7 +604,7 @@ class _FrostedIconButton extends StatelessWidget {
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
         padding: EdgeInsets.zero,
         icon: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
