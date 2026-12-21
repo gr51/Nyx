@@ -9,112 +9,30 @@ import 'android_sandbox_view.dart' show AndroidSandboxWebHost;
 import 'background_scripts.dart';
 import 'sandbox_action.dart';
 import 'sandbox_assets.dart';
+import 'sandbox_background_controller.dart';
 import 'sandbox_failure.dart';
 import 'sandbox_method_catalog.dart';
 import 'sandbox_projection.dart';
 import 'sandbox_script_lease.dart';
+import 'sandbox_surface_models.dart';
 
 export 'android_sandbox_view.dart' show sandboxSurfaceViewType;
 export 'background_scripts.dart'
     show SandboxBackgroundScript, SandboxBackgroundScriptSet;
 export 'sandbox_script_lease.dart'
     show SandboxScriptIdentity, SandboxScriptLease, SandboxScriptRevocation;
-
-enum SandboxSurfaceState { detached, loading, ready, failed, disposed }
-
-/// 已经绑定当前投影文档的请求；业务宿主仍须检查用户授权与保存租约。
-typedef SandboxScriptRequest = Future<Object?> Function(
-  SandboxFrame frame,
-  String documentId,
-  String method,
-  Map<String, Object?> params,
-  bool Function() isCurrent,
-);
-
-/// 可观察撤销的宿主回调；同时提供两个回调时只调用此回调。
-typedef SandboxLeasedScriptRequest = Future<Object?> Function(
-  SandboxFrame frame,
-  String documentId,
-  String method,
-  Map<String, Object?> params,
-  SandboxScriptLease lease,
-);
-
-/// 由真实脚本请求绑定的文档身份。宿主事件只能投递到该身份对应的 live frame。
-typedef SandboxScriptEventDocumentIdentity = ({
-  String sessionId,
-  int epoch,
-  int generation,
-  String frameId,
-  String documentUrl,
-  int revision,
-  String documentLeaseId,
-});
-
-/// 后台请求只携带通用脚本身份；兼容语义由插件宿主解释。
-typedef SandboxBackgroundScriptRequest = Future<Object?> Function(
-  SandboxBackgroundScript script,
-  String method,
-  Map<String, Object?> params,
-  SandboxScriptLease lease,
-);
-
-typedef SandboxStaticClickHandler = FutureOr<String?> Function(
-  SandboxFrame frame,
-  String source,
-  bool Function() isCurrent,
-);
-
-typedef _ScriptDocument = ({String url, String leaseId});
-
-final class _ScriptFrameGate {
-  _ScriptDocument? document;
-  _ScriptDocument? retired;
-  bool blocked = false;
-  bool changing = false;
-
-  bool admits(_ScriptDocument candidate) =>
-      !blocked &&
-      (document == null || document == candidate) &&
-      retired?.url != candidate.url &&
-      retired?.leaseId != candidate.leaseId;
-}
-
-class SandboxDocumentStatus {
-  const SandboxDocumentStatus({
-    required this.messageId,
-    this.issues = const [],
-    this.height,
-    this.interactiveScroll = false,
-  });
-  final String messageId;
-  final List<SandboxDocumentIssue> issues;
-  final double? height;
-  final bool interactiveScroll;
-}
-
-class SandboxFrameMeasurement {
-  const SandboxFrameMeasurement({
-    required this.height,
-    required this.viewportHeight,
-  });
-  final double height;
-  final double viewportHeight;
-}
-
-enum SandboxBackgroundScriptStatus { ready, failed, timeout }
-
-/// 保留旧探针返回类型；真实会话面不再构造或公开合成镜像。
-class SandboxFakeMirror {
-  const SandboxFakeMirror({
-    required this.mode,
-    required this.counter,
-    required this.messageCount,
-  });
-  final String mode;
-  final int counter;
-  final int messageCount;
-}
+export 'sandbox_surface_models.dart'
+    show
+        SandboxBackgroundScriptRequest,
+        SandboxBackgroundScriptStatus,
+        SandboxDocumentStatus,
+        SandboxFakeMirror,
+        SandboxFrameMeasurement,
+        SandboxLeasedScriptRequest,
+        SandboxScriptEventDocumentIdentity,
+        SandboxScriptRequest,
+        SandboxStaticClickHandler,
+        SandboxSurfaceState;
 
 bool _alwaysVisible() => true;
 
@@ -220,26 +138,27 @@ class SandboxSurface {
   final _scriptLeases = SandboxScriptLeaseRegistry(
     workBudget: _scriptWorkBudget,
   );
-  final _scriptFrames = <String, _ScriptFrameGate>{};
+  final _scriptFrames = <String, SandboxScriptFrameGate>{};
   final _frameReloadMounts = <String, int>{};
-  final _backgroundFrames =
-      <String, ({String scriptId, int mount, _ScriptFrameGate gate})>{};
-  final _backgroundStatuses = <String, SandboxBackgroundScriptStatus>{};
-  final _backgroundDocuments = <String, String>{};
-  final _backgroundMounts = <String, int>{};
-  final _retiredBackgroundMounts = <String, int>{};
+  late final SandboxBackgroundController _background =
+      SandboxBackgroundController(
+        sessionId: sessionId,
+        epoch: epoch,
+        scriptSet: backgroundScriptSet,
+        enabledScriptMethods: enabledScriptMethods,
+        isVisible: isBackgroundScriptsVisible,
+        scriptLeases: _scriptLeases,
+        onRequest: onBackgroundScriptRequest,
+      );
   static final _leases = <Object, SandboxSurface>{};
   final _state = ValueNotifier(SandboxSurfaceState.detached);
   final _diagnosticRevision = ValueNotifier(0);
-  final _backgroundStatusRevision = ValueNotifier(0);
-  bool _backgroundScriptsActiveWanted = false;
-  int _backgroundRequestSerial = 0;
   ValueListenable<SandboxSurfaceState> get state => _state;
   ValueListenable<int> get diagnosticRevision => _diagnosticRevision;
   ValueListenable<int> get backgroundStatusRevision =>
-      _backgroundStatusRevision;
+      _background.statusRevision;
   Map<String, SandboxBackgroundScriptStatus> get backgroundScriptStatuses =>
-      Map.unmodifiable(_backgroundStatuses);
+      _background.statuses;
   List<SandboxDocumentStatus> documents = const [];
   double floatingDockHeight = 0;
   SandboxIssue? failure;
@@ -291,7 +210,7 @@ class SandboxSurface {
       return false;
     }
     _leases[_leaseOwner] = this;
-    _backgroundScriptsActiveWanted =
+    _background.activeWanted =
         backgroundScriptSet != null &&
         backgroundScriptsInitiallyActive &&
         isBackgroundScriptsVisible();
@@ -364,12 +283,12 @@ class SandboxSurface {
     if (!_scriptsEnabled || backgroundScriptSet == null || !_current) {
       return false;
     }
-    _backgroundScriptsActiveWanted = active;
-    if (!active) _revokeBackgroundFrames();
+    _background.activeWanted = active;
+    if (!active) _background.revokeFrames();
     if (!_ready) return _state.value != SandboxSurfaceState.failed;
 
     // 不等启用回执才发送停用。原生按通道顺序收取意图并串行更新帧。
-    final request = ++_backgroundRequestSerial;
+    final request = _background.nextActivationSerial();
     final generation = _generation;
     final host = _host!;
     bool live() =>
@@ -378,7 +297,7 @@ class SandboxSurface {
     try {
       Future<WebHostBackgroundActivation>? response;
       await _serializeHostSync(() async {
-        if (!live() || request != _backgroundRequestSerial) return;
+        if (!live() || !_background.isCurrentActivationSerial(request)) return;
         // 只将发送排在投影/状态之后；不占住更新门等待启用回执，停用意图仍可立即跟进。
         response = host
             .setBackgroundScriptsActive(_scope, active)
@@ -389,32 +308,14 @@ class SandboxSurface {
       final result = await pending;
       if (result != WebHostBackgroundActivation.rejected) return live();
     } on WebHostException catch (error) {
-      issue = _issue(error.code);
+      issue = sandboxIssueForHostCode(error.code);
     } on TimeoutException {
       // 超时仅能影响当前请求，不能让迟到的回执停掉已恢复的会话。
     }
     if (!live()) return false;
-    if (request != _backgroundRequestSerial) return true;
+    if (!_background.isCurrentActivationSerial(request)) return true;
     _fail(issue);
     return false;
-  }
-
-  void _revokeBackgroundFrames({String? url}) {
-    for (final entry in _backgroundFrames.entries.toList()) {
-      if (url != null && entry.value.gate.document?.url != url) continue;
-      entry.value.gate.blocked = true;
-      _scriptLeases.revokeAll(
-        SandboxScriptRevocation.stale,
-        frameId: entry.key,
-      );
-      _backgroundFrames.remove(entry.key);
-    }
-  }
-
-  void _clearBackgroundStatuses() {
-    _backgroundStatuses.clear();
-    _backgroundDocuments.clear();
-    _backgroundMounts.clear();
   }
 
   /// 原生投影与变量同步共享更新门；按发送顺序串行，避免 ready 后互相触发 busy。
@@ -525,7 +426,7 @@ class SandboxSurface {
         if (_current && generation == _generation) _fail(error.issue);
       } on WebHostException catch (error) {
         accepted = false;
-        if (_current && generation == _generation) _fail(_issue(error.code));
+        if (_current && generation == _generation) _fail(sandboxIssueForHostCode(error.code));
       } on TimeoutException {
         accepted = false;
         if (_current && generation == _generation) {
@@ -549,8 +450,7 @@ class SandboxSurface {
     _bindSharedHost(host, scope);
     bool live() => _current && generation == _generation;
     try {
-      _retiredBackgroundMounts.clear();
-      _clearBackgroundStatuses();
+      _background.resetForStart();
       _scriptLeases.beginGeneration(generation);
       final projection = _projection;
       _revision = 1;
@@ -559,7 +459,6 @@ class SandboxSurface {
       _useScriptProjection(projection);
       failure = null;
       documents = const [];
-      _backgroundStatusRevision.value++;
       if (!live()) return false;
       _state.value = SandboxSurfaceState.loading;
       if (!live()) return false;
@@ -599,7 +498,7 @@ class SandboxSurface {
       if (_current && generation == _generation) _fail(error.issue);
       return false;
     } on WebHostException catch (error) {
-      if (_current && generation == _generation) _fail(_issue(error.code));
+      if (_current && generation == _generation) _fail(sandboxIssueForHostCode(error.code));
       return false;
     } on TimeoutException {
       if (_current && generation == _generation) {
@@ -635,21 +534,6 @@ class SandboxSurface {
     _scriptProjection = _scriptsEnabled ? projection : null;
     _scriptFrames.clear();
   }
-
-  static final _backgroundDocumentUrl = RegExp(
-    r'^https://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.invalid/background/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-  );
-  static const _backgroundEventKeys = {
-    'sessionId',
-    'epoch',
-    'generation',
-    'documentKind',
-    'id',
-    'revision',
-    'documentUrl',
-    'mount',
-    'state',
-  };
 
   Future<Object?> _receive(WebHostPort host, WebHostEvent event) async {
     final value = event.payload;
@@ -697,13 +581,13 @@ class SandboxSurface {
         }
         // 后台核心脚本需先于消息帧激活，避免消息帧挂载时因后台全局变量尚未就绪而超时。
         if (backgroundScriptSet != null) {
-          unawaited(setBackgroundScriptsActive(_backgroundScriptsActiveWanted));
+          unawaited(setBackgroundScriptsActive(_background.activeWanted));
         }
         unawaited(_sync());
         unawaited(syncScriptState());
       } else if (value['state'] == 'failed') {
         _fail(
-          _issue(
+          sandboxIssueForHostCode(
             value['reason'] is String ? value['reason'] as String : 'failed',
           ),
         );
@@ -737,7 +621,7 @@ class SandboxSurface {
               reloadMount is int &&
               reloadMount > (_frameReloadMounts[id] ?? 0) &&
               reloadMount <= 9007199254740991 &&
-              _isCurrentFrameUrl(id, reloadUrl) &&
+              isValidSandboxFrameUrl(id, reloadUrl) &&
               gate?.changing != true &&
               gate?.blocked != true &&
               gate?.retired?.url != reloadUrl &&
@@ -798,80 +682,13 @@ class SandboxSurface {
     return null;
   }
 
-  void _receiveBackgroundScriptState(Map<Object?, Object?> value) {
-    if ((!_ready && value['state'] != 'revoked') ||
-        !_scriptsEnabled ||
-        backgroundScriptSet == null ||
-        value['sessionId'] != sessionId ||
-        value['epoch'] != epoch ||
-        value['generation'] != _generation ||
-        value.length != _backgroundEventKeys.length ||
-        !value.keys.every(_backgroundEventKeys.contains) ||
-        value['documentKind'] != 'background') {
-      return;
-    }
-    final id = value['id'];
-    final revision = value['revision'];
-    final documentUrl = value['documentUrl'];
-    final mount = value['mount'];
-    final rawState = value['state'];
-    if (id is! String ||
-        revision is! int ||
-        mount is! int ||
-        mount < 1 ||
-        documentUrl is! String ||
-        documentUrl.length > 512 ||
-        !_backgroundDocumentUrl.hasMatch(documentUrl) ||
-        rawState is! String) {
-      return;
-    }
-    final script = backgroundScriptSet!.scripts
-        .where((candidate) => candidate.id == id)
-        .firstOrNull;
-    if (script == null || revision != 1) return;
-    final previousUrl = _backgroundDocuments[id];
-    final previousMount = _backgroundMounts[id];
-    if (rawState == 'revoked' ||
-        rawState == 'failed' ||
-        rawState == 'timeout') {
-      _revokeBackgroundFrames(url: documentUrl);
-    }
-    if (rawState == 'revoked') {
-      _retiredBackgroundMounts.update(
-        id,
-        (previous) => mount > previous ? mount : previous,
-        ifAbsent: () => mount,
+  void _receiveBackgroundScriptState(Map<Object?, Object?> value) =>
+      _background.receiveState(
+        value,
+        ready: _ready,
+        scriptsEnabled: _scriptsEnabled,
+        generation: _generation,
       );
-      if (previousUrl == documentUrl && previousMount == mount) {
-        _backgroundDocuments.remove(id);
-        _backgroundMounts.remove(id);
-        _backgroundStatuses.remove(id);
-        _backgroundStatusRevision.value++;
-      }
-      return;
-    }
-    final status = switch (rawState) {
-      'ready' => SandboxBackgroundScriptStatus.ready,
-      'failed' => SandboxBackgroundScriptStatus.failed,
-      'timeout' => SandboxBackgroundScriptStatus.timeout,
-      _ => null,
-    };
-    if (status == null ||
-        mount <= (_retiredBackgroundMounts[id] ?? 0) ||
-        (previousUrl != null &&
-            (previousUrl != documentUrl || mount <= (previousMount ?? 0)))) {
-      return;
-    }
-    // native 可见性恢复会自主挂载；有效 scope/mount 的终态无需等待 Dart ACK。
-    if (!_backgroundScriptsActiveWanted ||
-        mount <= (_retiredBackgroundMounts[id] ?? 0)) {
-      return;
-    }
-    _backgroundDocuments[id] = documentUrl;
-    _backgroundMounts[id] = mount;
-    _backgroundStatuses[id] = status;
-    _backgroundStatusRevision.value++;
-  }
 
   void _scriptRequestRevoked(Map<Object?, Object?> value) {
     final identity = readCompatibilityScriptIdentity(value);
@@ -918,7 +735,7 @@ class SandboxSurface {
     }
     final Map<String, Object?> parameters;
     try {
-      parameters = _normalizePlatformMap(params);
+      parameters = normalizeSandboxPlatformMap(params);
     } on FormatException {
       throw const WebHostException('unavailable');
     }
@@ -954,7 +771,7 @@ class SandboxSurface {
     if (activeFrame == null) throw const WebHostException('stale');
     final gate = _scriptFrames.putIfAbsent(
       identity.frameId,
-      _ScriptFrameGate.new,
+      SandboxScriptFrameGate.new,
     );
     final document = (
       url: identity.documentUrl,
@@ -1017,126 +834,13 @@ class SandboxSurface {
   Future<Object?> _backgroundScriptRequest(
     Map<Object?, Object?> value, {
     WebHostMessageLease? sharedLease,
-  }) async {
-    final identity = readCompatibilityScriptIdentity(value);
-    final id = value['backgroundScriptId'];
-    final mount = value['backgroundMount'];
-    final method = value['method'];
-    final params = value['params'];
-    final timeout = value['remainingTimeoutMs'];
-    final callback = onBackgroundScriptRequest;
-    if (!_ready ||
-        !_backgroundScriptsActiveWanted ||
-        !isBackgroundScriptsVisible() ||
-        callback == null ||
-        identity == null ||
-        id is! String ||
-        mount is! int ||
-        mount < 1 ||
-        method is! String ||
-        !enabledScriptMethods.contains(method) ||
-        params is! Map ||
-        timeout is! int ||
-        timeout <= 0 ||
-        timeout > compatibilityScriptMaxTimeout.inMilliseconds ||
-        identity.sessionId != sessionId ||
-        identity.epoch != epoch ||
-        identity.generation != _generation ||
-        identity.revision != 1 ||
-        !_backgroundDocumentUrl.hasMatch(identity.documentUrl) ||
-        identity.frameId !=
-            'background-${Uri.parse(identity.documentUrl).pathSegments.last}' ||
-        mount <= (_retiredBackgroundMounts[id] ?? 0) ||
-        (sharedLease != null && !sharedLease.isCurrent())) {
-      throw const WebHostException('stale');
-    }
-    final script = backgroundScriptSet?.scripts
-        .where((script) => script.id == id)
-        .firstOrNull;
-    if (script == null) throw const WebHostException('unavailable');
-    final document = (
-      url: identity.documentUrl,
-      leaseId: identity.documentLeaseId,
-    );
-    final bound = _backgroundFrames.putIfAbsent(
-      identity.frameId,
-      () => (scriptId: id, mount: mount, gate: _ScriptFrameGate()),
-    );
-    final gate = bound.gate;
-    if (bound.scriptId != id ||
-        bound.mount != mount ||
-        !gate.admits(document)) {
-      throw const WebHostException('stale');
-    }
-    if (sharedLease != null) {
-      unawaited(
-        sharedLease.ended.then((failure) {
-          if (failure != null) {
-            _scriptLeases.revoke(identity, SandboxScriptRevocation.stale);
-          }
-        }),
-      );
-    }
-    try {
-      bool leaseCurrent() {
-        final visible = isBackgroundScriptsVisible();
-        final gateSame = identical(_backgroundFrames[identity.frameId]?.gate, gate);
-        final admits = gate.admits(document);
-        final ok =
-            _ready &&
-            _backgroundScriptsActiveWanted &&
-            visible &&
-            (sharedLease == null || sharedLease.isCurrent()) &&
-            gateSame &&
-            admits;
-        if (kDebugMode && !ok) {
-          debugPrint(
-            '[SandboxSurface] background lease stale ready=$_ready '
-            'wanted=$_backgroundScriptsActiveWanted visible=$visible '
-            'gate=$gateSame admits=$admits '
-            'frame=${identity.frameId} state=${_state.value}',
-          );
-        }
-        return ok;
-      }
-
-      return await _scriptLeases.run(
-        identity,
-        remainingTimeout: Duration(milliseconds: timeout),
-        isCurrent: leaseCurrent,
-        dispatch: (lease) {
-          gate.document ??= document;
-          return callback(script, method, _normalizePlatformMap(params), lease);
-        },
-      );
-    } on SandboxScriptLeaseRejection catch (error) {
-      throw WebHostException(error.code);
-    }
-  }
-
-  static Map<String, Object?> _normalizePlatformMap(Map<Object?, Object?> raw) {
-    final result = <String, Object?>{};
-    for (final entry in raw.entries) {
-      final key = entry.key;
-      if (key is! String) {
-        throw const FormatException('Non-string platform map key');
-      }
-      result[key] = _normalizePlatformValue(entry.value);
-    }
-    return Map<String, Object?>.unmodifiable(result);
-  }
-
-  static Object? _normalizePlatformValue(Object? value) {
-    if (value is Map) {
-      return _normalizePlatformMap(value);
-    }
-    if (value is List) {
-      return List<Object?>.unmodifiable([
-        for (final item in value) _normalizePlatformValue(item),
-      ]);
-    }
-    return value;
-  }
+  }) => _background.handleRequest(
+    value,
+    isReady: () => _ready,
+    readState: () => _state.value,
+    generation: _generation,
+    sharedLease: sharedLease,
+  );
 
   /// 将可信宿主的事件投递到真实脚本请求绑定的唯一 frame。身份来自宿主，
   /// 绝不读取脚本参数；帧重建、世代变化或授权撤销后投递立即失败。
@@ -1154,7 +858,7 @@ class SandboxSurface {
     required List<Object?> args,
   }) async {
     final projection = _scriptProjection;
-    final background = _backgroundFrames[frameId];
+    final background = _background.frameOf(frameId);
     final gate = background?.gate ?? _scriptFrames[frameId];
     final document = (url: documentUrl, leaseId: documentLeaseId);
     if (!_ready ||
@@ -1166,7 +870,7 @@ class SandboxSurface {
                   projection == null ||
                   !projection.frames.any((frame) => frame.messageId == frameId)
             : revision != 1 ||
-                  !_backgroundScriptsActiveWanted ||
+                  !_background.activeWanted ||
                   !isBackgroundScriptsVisible()) ||
         gate == null ||
         !gate.admits(document) ||
@@ -1226,12 +930,12 @@ class SandboxSurface {
       return accepted &&
           _ready &&
           identical(
-            _backgroundFrames[frameId]?.gate ?? _scriptFrames[frameId],
+            _background.frameOf(frameId)?.gate ?? _scriptFrames[frameId],
             gate,
           ) &&
           gate.admits(document) &&
           (background != null
-              ? _backgroundScriptsActiveWanted
+              ? _background.activeWanted
               : current != null &&
                     projection != null &&
                     projection.sameAs(current));
@@ -1301,29 +1005,6 @@ class SandboxSurface {
     if (action != null) onAction?.call(action);
   }
 
-  bool _isCurrentFrameUrl(String id, String value) {
-    if (value.length > 512) return false;
-    final uri = Uri.tryParse(value);
-    if (uri == null ||
-        !uri.isScheme('https') ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasPort ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        !_frameOrigin.hasMatch(uri.host)) {
-      return false;
-    }
-    final parts = uri.pathSegments;
-    return parts.length == 3 &&
-        parts[0] == 'frame' &&
-        parts[1] == id &&
-        (int.tryParse(parts[2]) ?? 0) > 0;
-  }
-
-  static final _frameOrigin = RegExp(
-    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.invalid$',
-  );
-
   bool _knownFrame(String id) =>
       isCompatibilityIdentifier(id) &&
       _projection.frames.any((frame) => frame.messageId == id);
@@ -1345,7 +1026,7 @@ class SandboxSurface {
         false)) {
       return false;
     }
-    final gate = _scriptFrames.putIfAbsent(id, _ScriptFrameGate.new);
+    final gate = _scriptFrames.putIfAbsent(id, SandboxScriptFrameGate.new);
     if (gate.changing) return false;
     gate.changing = true;
     gate.blocked = true;
@@ -1435,7 +1116,7 @@ class SandboxSurface {
       if (scriptSync != null) await scriptSync;
       return await deliver();
     } on WebHostException catch (error) {
-      if (_current && generation == _generation) _fail(_issue(error.code));
+      if (_current && generation == _generation) _fail(sandboxIssueForHostCode(error.code));
     } on TimeoutException {
       if (_current && generation == _generation) {
         _fail(SandboxIssue.unavailable);
@@ -1443,15 +1124,6 @@ class SandboxSurface {
     }
     return null;
   }
-
-  static SandboxIssue _issue(String code) => switch (code) {
-    'busy' => SandboxIssue.busy,
-    'unavailable' => SandboxIssue.unavailable,
-    'input_too_large' => SandboxIssue.inputTooLarge,
-    'invalid_input' => SandboxIssue.invalidInput,
-    'renderer_gone' => SandboxIssue.rendererGone,
-    _ => SandboxIssue.failed,
-  };
 
   void detach() {
     final host = _host;
@@ -1463,11 +1135,7 @@ class SandboxSurface {
     _scriptLeases.revokeAll(SandboxScriptRevocation.stale);
     _scriptProjection = null;
     _scriptFrames.clear();
-    _revokeBackgroundFrames();
-    _backgroundScriptsActiveWanted = false;
-    _retiredBackgroundMounts.clear();
-    _clearBackgroundStatuses();
-    _backgroundStatusRevision.value++;
+    _background.resetForDetach();
     _starting = false;
     _syncing = null;
     _scriptSync = null;
@@ -1505,6 +1173,6 @@ class SandboxSurface {
     _state.value = SandboxSurfaceState.disposed;
     _state.dispose();
     _diagnosticRevision.dispose();
-    _backgroundStatusRevision.dispose();
+    _background.dispose();
   }
 }

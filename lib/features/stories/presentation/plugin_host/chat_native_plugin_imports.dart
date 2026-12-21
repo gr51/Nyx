@@ -87,6 +87,13 @@ extension ChatNativePluginImports on ChatNativePluginHost {
       };
     } catch (error, stackTrace) {
       final rollbackErrors = <Object>[];
+      for (final resource in createdResources.reversed) {
+        try {
+          await catalog!.delete(resource);
+        } catch (rollbackError) {
+          rollbackErrors.add(rollbackError);
+        }
+      }
       if (saved?.added == true ||
           (saved == null && characterSaveStarted && !characterWasAvailable)) {
         try {
@@ -94,14 +101,12 @@ extension ChatNativePluginImports on ChatNativePluginHost {
             draft.card.id,
             (_) {},
           );
-          if (available) await repository.deleteImported(draft.card.id);
-        } catch (rollbackError) {
-          rollbackErrors.add(rollbackError);
-        }
-      }
-      for (final resource in createdResources.reversed) {
-        try {
-          await catalog!.delete(resource);
+          if (available) {
+            await repository.deleteImportedGuarded(
+              draft.card.id,
+              isCurrent: () => true,
+            );
+          }
         } catch (rollbackError) {
           rollbackErrors.add(rollbackError);
         }

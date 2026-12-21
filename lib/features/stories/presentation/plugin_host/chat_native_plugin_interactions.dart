@@ -226,5 +226,68 @@ extension _ChatNativePluginInteractions on ChatNativePluginHost {
     _check(access);
     return bytes;
   }
+}
 
+mixin _ChatNativePluginInteractionPortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<PluginPopupResult> showPluginPopup(
+    NyxPluginAccess access,
+    PluginPopupRequest request, {
+    required bool Function() requestCurrent,
+    required Future<void> cancelled,
+  }) => _h._hostShowPluginPopup(
+    access,
+    request,
+    requestCurrent: requestCurrent,
+    cancelled: cancelled,
+  );
+
+  Future<String> showPluginNotice(
+    NyxPluginAccess access,
+    PluginNoticeRequest request, {
+    required bool Function() requestCurrent,
+    required Future<void> cancelled,
+  }) => _h._hostShowPluginNotice(
+    access,
+    request,
+    requestCurrent: requestCurrent,
+    cancelled: cancelled,
+  );
+
+  Future<void> clearPluginNotices(NyxPluginAccess access, {String? id}) =>
+      _h._hostClearPluginNotices(access, id: id);
+
+  Future<TableDocument?> tableSnapshot(NyxPluginAccess access, String table) =>
+      _h._hostTableSnapshot(access, table);
+
+  Future<List<Map<String, Object?>>> readTable(
+    NyxPluginAccess access,
+    String table,
+  ) => _h._hostReadTable(access, table);
+
+  Future<void> replaceTable(
+    NyxPluginAccess access,
+    String table,
+    List<Map<String, Object?>> rows,
+  ) => _h._hostReplaceTable(access, table, rows);
+
+  Future<void> openTables(NyxPluginAccess access) => _h._hostOpenTables(access);
+
+  Future<TableDocument?> reviewTableDraft(
+    NyxPluginAccess access,
+    TableExtractionDraft draft,
+  ) => _h._hostReviewTableDraft(access, draft);
+
+  Future<String?> generate(NyxPluginAccess access, String prompt) =>
+      _h._hostGenerate(access, prompt);
+
+  Future<String?> requestSession(
+    NyxPluginAccess access,
+    String prompt, {
+    int? maxChatHistory,
+  }) => _h._hostRequestSession(access, prompt, maxChatHistory: maxChatHistory);
+
+  Future<List<int>> readAsset(NyxPluginAccess access, String relativePath) =>
+      _h._hostReadAsset(access, relativePath);
 }

@@ -334,75 +334,9 @@ extension _LocalCharacterRestoreDelete on LocalCharacterRepository {
 
   Future<void> _deleteImportedPublic(String id) async {
     await _deleteImported(id);
-    unawaited(_deleteCharacterSessions(id));
-  }
-
-  Future<void> _deleteCharacterSessions(String characterId) async {
-    try {
-      final sessions = LocalChatSessionRepository(
-        documentsDirectory: _documentsDirectory,
-        trashRepository: trashRepository,
-      );
-      final loaded = await sessions.loadAll();
-      final matching = loaded.sessions
-          .where((snapshot) => snapshot.character.id == characterId)
-          .map(ChatSession.fromSnapshot)
-          .toList();
-      final pluginStates = LocalPluginSessionStateRepository(
-        directoryProvider: _documentsDirectory,
-      );
-      final memories = LocalMemoryRepository(
-        documentFactory: (fileName, maxBytes) => AtomicDocumentFile(
-          fileName: fileName,
-          maxBytes: maxBytes,
-          documentsDirectory: _documentsDirectory,
-        ),
-      );
-      await Future.wait<void>([
-        for (final session in matching) ...[
-          sessions.delete(
-            session.snapshot(),
-            savedRevision: session.savedRevision,
-          ),
-          memories.deleteSessionMemory(session.id),
-        ],
-        memories.deleteCharacterMemory(characterId),
-        pluginStates.deleteForSessions({
-          for (final session in matching) session.id,
-        }),
-      ]);
-      final root = await _documentsDirectory();
-      final vectorFile = File.fromUri(
-        root.uri.resolve(SqliteMemoryVectorRepository.defaultFileName),
-      );
-      if (await vectorFile.exists()) {
-        final vectors = SqliteMemoryVectorRepository(
-          documentsDirectory: _documentsDirectory,
-        );
-        try {
-          for (final session in matching) {
-            await vectors.deleteSession(session.id);
-          }
-          await vectors.deleteBySourcePrefix(
-            MemoryVectorIndexer.characterSummaryPrefix(characterId),
-          );
-        } catch (_) {
-          // 向量索引库不可用或无原生 SQLite 运行时，不阻塞删卡清理。
-        } finally {
-          await vectors.close();
-        }
-      }
-      if (loaded.hasUnreadableRecords) {
-        throw const ChatSessionFailure(ChatSessionFailureKind.load);
-      }
-    } catch (error, stackTrace) {
-      developer.log(
-        '角色关联会话及插件状态清理失败',
-        name: 'Nyx.library',
-        level: 1000,
-        error: error,
-        stackTrace: stackTrace,
-      );
+    final cleanup = onCharacterDeleted;
+    if (cleanup != null) {
+      await cleanup(id);
     }
   }
 

@@ -130,6 +130,8 @@ import '../../domain/services/chat_message_stream_record_replacement.dart';
 import '../../domain/services/plugin_conversation_mutation.dart';
 import '../../domain/services/reply_variable_projection.dart';
 import 'chat_branch_controller.dart';
+import 'chat_deferred_presentation_store.dart';
+import 'chat_session_event_ledger.dart';
 import '../../domain/services/chat_request_byte_estimator.dart';
 import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
@@ -165,28 +167,13 @@ part 'chat_view_model_actions.dart';
 part 'chat_view_model_plugin_ops.dart';
 
 /// 输入控制器只订阅草稿值；不暴露可写通知器，也不转发其他会话通知。
-final class _ChatDraftChanges implements ValueListenable<String> {
-  final _notifier = ValueNotifier<String>('');
-
-  @override
-  String get value => _notifier.value;
-
-  void publish(String draft) {
-    // ValueNotifier 按字符串值去重，保存、推理和资源刷新不会唤醒输入控制器。
-    _notifier.value = draft;
-  }
-
-  @override
-  void addListener(VoidCallback listener) => _notifier.addListener(listener);
-
-  @override
-  void removeListener(VoidCallback listener) =>
-      _notifier.removeListener(listener);
-
-  void dispose() => _notifier.dispose();
+abstract class _ChatViewModelBase extends ChangeNotifier {
+  _ChatSessionSettingsController get _settings;
+  _ChatMessageEditor get _messageEditor;
 }
 
-final class ChatViewModel extends ChangeNotifier
+final class ChatViewModel extends _ChatViewModelBase
+    with _ChatSessionSettingsFacadeMixin, _ChatMessageEditorFacadeMixin
     implements BackupWriterLifecycleOwner, ChatSessionReadSource {
   ChatViewModel({
     required this._connections,
@@ -382,119 +369,12 @@ final class ChatViewModel extends ChangeNotifier
   static const _impersonationPreviewInterval = Duration(milliseconds: 33);
   Timer? _impersonationPreviewTimer;
   late final _generation = _ChatGenerationFlow(this);
+  @override
   late final _messageEditor = _ChatMessageEditor(this);
+  @override
   late final _settings = _ChatSessionSettingsController(this);
 
   void stop() => _generation.stop();
-
-  Future<bool> setGroup(
-    ChatSessionSettingsToken token,
-    ChatGroup? value, {
-    required ChatGroup? expected,
-  }) => _settings.setGroup(token, value, expected: expected);
-
-  Future<bool> selectGroupSpeaker(String id) =>
-      _settings.selectGroupSpeaker(id);
-
-  Future<bool> setSessionNote(
-    ChatSessionSettingsToken token,
-    ChatSessionNote value, {
-    ChatSessionNote? expected,
-  }) => _settings.setSessionNote(token, value, expected: expected);
-
-  Future<bool> setStoryScript(
-    ChatSessionSettingsToken token,
-    ChatStoryScript value, {
-    ChatStoryScript? expected,
-  }) => _settings.setStoryScript(token, value, expected: expected);
-
-  Future<bool> setCharacterOverrides(
-    ChatSessionSettingsToken token,
-    ChatCharacterOverrides value, {
-    required ChatCharacterOverrides expected,
-  }) => _settings.setCharacterOverrides(token, value, expected: expected);
-
-  Future<bool> setSamplingOverrides(
-    ChatSessionSettingsToken token,
-    ChatSamplingOverrides value, {
-    required ChatSamplingOverrides expected,
-  }) => _settings.setSamplingOverrides(token, value, expected: expected);
-
-  bool setWorldbookSettings(
-    ChatSessionSettingsToken token,
-    ChatWorldbookSettings value,
-  ) => _settings.setWorldbookSettings(token, value);
-
-  /// 脚本只修改当前会话资源选择，受相同的持久化、租约与 CAS 保护。
-  Future<int> commitCardResourceSelection(
-    ChatSessionSettingsToken token,
-    ChatResourceSelection value, {
-    required int expectedRevision,
-    required bool Function() isCurrent,
-    void Function(int committedSessionRevision)? onCommitted,
-  }) => _settings.commitCardResourceSelection(
-    token,
-    value,
-    expectedRevision: expectedRevision,
-    isCurrent: isCurrent,
-    onCommitted: onCommitted,
-  );
-
-  /// 脚本扫描设置采用租约与会话 CAS，保存完成后再发布。
-  Future<int> commitCardWorldbookSettings(
-    ChatSessionSettingsToken token,
-    ChatWorldbookSettings value, {
-    required int expectedRevision,
-    required bool Function() isCurrent,
-  }) => _settings.commitCardWorldbookSettings(
-    token,
-    value,
-    expectedRevision: expectedRevision,
-    isCurrent: isCurrent,
-  );
-
-  bool selectOpening(ChatSessionSettingsToken token, int index) =>
-      _settings.selectOpening(token, index);
-
-  bool setResources(
-    ChatSessionSettingsToken token,
-    ChatResourceSelection value,
-  ) => _settings.setResources(token, value);
-
-  bool setPersona(ChatSessionSettingsToken token, String? personaId) =>
-      _settings.setPersona(token, personaId);
-
-  bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) =>
-      _settings.setModelTarget(token, target);
-
-  bool get canChangeAppearance => _settings.canChangeAppearance;
-
-  Future<bool> setAppearance(
-    ChatSessionSettingsToken token,
-    ChatAppearanceOverrides? overrides,
-  ) => _settings.setAppearance(token, overrides);
-
-  bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
-      _settings.canGenerateMemorySummary(token);
-
-  MemorySummaryOperation? startMemorySummary(
-    ChatSessionSettingsToken token, {
-    bool background = false,
-  }) => _settings.startMemorySummary(token, background: background);
-
-  Future<bool> setPluginGrants(
-    ChatSessionSettingsToken token,
-    Iterable<ChatPluginGrant> values, {
-    bool nativeCardRuleAuthorization = false,
-  }) => _settings.setPluginGrants(
-    token,
-    values,
-    nativeCardRuleAuthorization: nativeCardRuleAuthorization,
-  );
-
-  Future<bool> retrySave([String? id]) => _settings.retrySave(id);
-
-  Future<bool> flush() => _settings.flush();
   ChatAuxiliaryGeneration? _pluginGeneration;
   late final _pluginGenerationPolicy = _ChatPluginGenerationPolicyOwner(this);
   Future<String>? _pluginGenerationWork;
@@ -558,86 +438,47 @@ final class ChatViewModel extends ChangeNotifier
   String? _pendingNativeMessageDraft;
   bool _committingCardScript = false;
   bool _savingSessionSettings = false;
-  final Map<String, int> _turnEventSerialBySession = {};
-  final Map<String, String?> _turnEventIdBySession = {};
-  final Map<String, int> _completedReplySerialBySession = {};
-  final Map<String, String?> _completedReplyTurnIdBySession = {};
-  final Map<String, ({int serial, String? messageId, String? turnId, String part})>
-      _editedMessageEventBySession = {};
-  final Map<
-    String,
-    ({int serial, String? messageId, String? turnId, String part, int count})
-  >
-      _deletedMessageEventBySession = {};
-  final Map<String, ({int serial, String? turnId})>
-      _cancelledGenerationEventBySession = {};
-  final Map<String, ({int serial, String? turnId, int swipeIndex})>
-      _regeneratedReplyEventBySession = {};
-  final Map<String, String> _dismissedRetryTurnBySession = {};
+  final _eventLedger = ChatSessionEventLedger();
 
   /// 每次用户回合落盘成功后递增，供只读观察者区分“已保存”和“刚显示”。
-  int get acceptedTurnSerial {
-    final id = sessionId;
-    return id == null ? 0 : (_turnEventSerialBySession[id] ?? 0);
-  }
+  int get acceptedTurnSerial => _eventLedger.acceptedTurnSerial(sessionId);
 
-  String? get acceptedTurnId {
-    final id = sessionId;
-    return id == null ? null : _turnEventIdBySession[id];
-  }
+  String? get acceptedTurnId => _eventLedger.acceptedTurnId(sessionId);
 
   /// 当前会话成功完成的回复序号；每个有效 complete attempt 恰好递增一次。
-  int get completedReplySerial {
-    final id = sessionId;
-    return id == null ? 0 : (_completedReplySerialBySession[id] ?? 0);
-  }
+  int get completedReplySerial => _eventLedger.completedReplySerial(sessionId);
 
   /// 当前会话最近成功完成的回复所属 turn；尚无事件时为 null。
-  String? get completedReplyTurnId {
-    final id = sessionId;
-    return id == null ? null : _completedReplyTurnIdBySession[id];
-  }
+  String? get completedReplyTurnId =>
+      _eventLedger.completedReplyTurnId(sessionId);
 
   /// 最近一次消息编辑事件；供会话宿主向插件发布 `chat.message.edited`。
-  ({int serial, String? messageId, String? turnId, String part})?
-  get editedMessageEvent {
-    final id = sessionId;
-    return id == null ? null : _editedMessageEventBySession[id];
-  }
+  ChatEditedMessageEvent? get editedMessageEvent =>
+      _eventLedger.editedMessageEvent(sessionId);
 
   /// 最近一次消息或候选删除事件；供会话宿主发布 `chat.message.deleted`。
-  ({int serial, String? messageId, String? turnId, String part, int count})?
-  get deletedMessageEvent {
-    final id = sessionId;
-    return id == null ? null : _deletedMessageEventBySession[id];
-  }
+  ChatDeletedMessageEvent? get deletedMessageEvent =>
+      _eventLedger.deletedMessageEvent(sessionId);
 
   /// 最近一次取消生成事件；供会话宿主发布 `chat.generation.cancelled`。
-  ({int serial, String? turnId})? get cancelledGenerationEvent {
-    final id = sessionId;
-    return id == null ? null : _cancelledGenerationEventBySession[id];
-  }
+  ChatCancelledGenerationEvent? get cancelledGenerationEvent =>
+      _eventLedger.cancelledGenerationEvent(sessionId);
 
   /// 最近一次重生成完成事件；供会话宿主发布 `chat.reply.regenerated`。
-  ({int serial, String? turnId, int swipeIndex})? get regeneratedReplyEvent {
-    final id = sessionId;
-    return id == null ? null : _regeneratedReplyEventBySession[id];
-  }
+  ChatRegeneratedReplyEvent? get regeneratedReplyEvent =>
+      _eventLedger.regeneratedReplyEvent(sessionId);
 
   void _recordMessageEdited(
     String id, {
     String? messageId,
     String? turnId,
     required String part,
-  }) {
-    final next = (_editedMessageEventBySession[id]?.serial ?? 0) + 1;
-    _editedMessageEventBySession[id] = (
-      serial: next,
-      messageId: messageId,
-      turnId: turnId,
-      part: part,
-    );
-  }
+  }) => _eventLedger.recordMessageEdited(
+    id,
+    messageId: messageId,
+    turnId: turnId,
+    part: part,
+  );
 
   void _recordMessageDeleted(
     String id, {
@@ -645,34 +486,26 @@ final class ChatViewModel extends ChangeNotifier
     String? turnId,
     required String part,
     int count = 1,
-  }) {
-    final next = (_deletedMessageEventBySession[id]?.serial ?? 0) + 1;
-    _deletedMessageEventBySession[id] = (
-      serial: next,
-      messageId: messageId,
-      turnId: turnId,
-      part: part,
-      count: count,
-    );
-  }
+  }) => _eventLedger.recordMessageDeleted(
+    id,
+    messageId: messageId,
+    turnId: turnId,
+    part: part,
+    count: count,
+  );
 
-  void _recordGenerationCancelled(String id, {String? turnId}) {
-    final next = (_cancelledGenerationEventBySession[id]?.serial ?? 0) + 1;
-    _cancelledGenerationEventBySession[id] = (serial: next, turnId: turnId);
-  }
+  void _recordGenerationCancelled(String id, {String? turnId}) =>
+      _eventLedger.recordGenerationCancelled(id, turnId: turnId);
 
   void _recordReplyRegenerated(
     String id, {
     String? turnId,
     required int swipeIndex,
-  }) {
-    final next = (_regeneratedReplyEventBySession[id]?.serial ?? 0) + 1;
-    _regeneratedReplyEventBySession[id] = (
-      serial: next,
-      turnId: turnId,
-      swipeIndex: swipeIndex,
-    );
-  }
+  }) => _eventLedger.recordReplyRegenerated(
+    id,
+    turnId: turnId,
+    swipeIndex: swipeIndex,
+  );
 
   PluginSessionPolicy? get pluginGenerationPolicy =>
       _pluginGenerationPolicy.policy;
@@ -847,6 +680,7 @@ final class ChatViewModel extends ChangeNotifier
     } finally {
       if (identical(currentSession, session)) _settingsEpoch++;
       _clearDeferredPresentation(id);
+      _eventLedger.removeSession(id);
       _catalog.remove(session);
       _persistence.finishDeletion(id);
       _notify();
@@ -864,42 +698,6 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool get canEditMessages => canChangeModel;
-
-  ChatMessageTarget? captureMessage(ChatMessagePart part, [String? turnId]) =>
-      _messageEditor.captureMessage(part, turnId);
-
-  bool isMessageCurrent(ChatMessageTarget target) =>
-      _messageEditor.isMessageCurrent(target);
-
-  bool setMessageVisibility(
-    ChatMessageTarget target,
-    ChatMessageVisibility value,
-  ) => _messageEditor.setMessageVisibility(target, value);
-
-  /// Applies captured targets together with one session revision and save.
-  Future<bool> applyBatchVisibility(
-    List<ChatMessageTarget> targets,
-    ChatMessageVisibility visibility,
-  ) => _messageEditor.applyBatchVisibility(targets, visibility);
-
-  ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) =>
-      _messageEditor.captureMessageEdit(part, turnId);
-
-  Future<ChatMessageEditResult> saveMessageEdit(
-    ChatMessageEdit edit,
-    String text,
-  ) => _messageEditor.saveMessageEdit(edit, text);
-
-  bool canSelectReply(String turnId) => _messageEditor.canSelectReply(turnId);
-
-  bool selectReply(String turnId, int index) =>
-      _messageEditor.selectReply(turnId, index);
-
-  bool canDeleteReply(ChatMessageTarget target) =>
-      _messageEditor.canDeleteReply(target);
-
-  bool deleteReply(ChatMessageTarget target) =>
-      _messageEditor.deleteReply(target);
 
   bool get canChangeOpening =>
       canChangeModel &&
@@ -955,7 +753,7 @@ final class ChatViewModel extends ChangeNotifier
 
   /// Whether the personas could not be read, so none can be chosen.
   bool get personasUnavailable => _personas.failed;
-  final _draftChanges = _ChatDraftChanges();
+  final _draftChanges = ChatDraftChanges();
 
   /// 输入控制器沿用此只读订阅入口，生命周期由当前 ViewModel 管理。
   ValueListenable<String> get draftChanges => _draftChanges;
@@ -1084,7 +882,7 @@ final class ChatViewModel extends ChangeNotifier
     final turn = retryableTurn;
     final id = sessionId;
     if (turn == null || id == null) return false;
-    return _dismissedRetryTurnBySession[id] != turn.id;
+    return !_eventLedger.isRetryDismissed(id, turn.id);
   }
 
   void dismissGenerationStatus() {
@@ -1103,8 +901,7 @@ final class ChatViewModel extends ChangeNotifier
       changed = true;
     }
     final turn = retryableTurn;
-    if (turn != null && _dismissedRetryTurnBySession[session.id] != turn.id) {
-      _dismissedRetryTurnBySession[session.id] = turn.id;
+    if (turn != null && _eventLedger.dismissRetryTurn(session.id, turn.id)) {
       changed = true;
     }
     if (changed) _notify();
@@ -1381,33 +1178,14 @@ final class ChatViewModel extends ChangeNotifier
     if (refreshed) _notify();
   }
 
-  static const _streamingNotifyInterval = Duration(milliseconds: 50);
-  Timer? _streamingNotifyTimer;
-  bool _streamingNotifyPending = false;
+  late final _streamingNotify = ChatStreamingNotifyThrottle(
+    onEmit: notifyListeners,
+    isDisposed: () => _disposed,
+  );
 
-  void _cancelStreamingNotify() {
-    _streamingNotifyTimer?.cancel();
-    _streamingNotifyTimer = null;
-    _streamingNotifyPending = false;
-  }
+  void _cancelStreamingNotify() => _streamingNotify.cancel();
 
-  /// 流式增量按固定帧间隔合并刷新，避免每个 token 触发全量变量同步与摘要调度造成掉帧。
-  void _scheduleStreamingNotify() {
-    if (_disposed) return;
-    if (_streamingNotifyTimer != null) {
-      _streamingNotifyPending = true;
-      return;
-    }
-    notifyListeners();
-    _streamingNotifyTimer = Timer(_streamingNotifyInterval, () {
-      _streamingNotifyTimer = null;
-      if (_disposed) return;
-      if (_streamingNotifyPending) {
-        _streamingNotifyPending = false;
-        _scheduleStreamingNotify();
-      }
-    });
-  }
+  void _scheduleStreamingNotify() => _streamingNotify.schedule();
 
   void _notify({bool draftOnly = false}) {
     if (_disposed) return;
@@ -1512,35 +1290,22 @@ final class ChatViewModel extends ChangeNotifier
       _branches.canForkMessage(target);
 
   final _reconcilingSessionRegexIds = <String>{};
-  final _deferredPresentationStreams = <String, ChatMessageStream>{};
-  final _sandboxProjectionHeldSessions = <String>{};
+  final _deferredPresentation = ChatDeferredPresentationStore();
 
   ChatMessageStream? deferredPresentationStream(String? sessionId) =>
-      sessionId == null ? null : _deferredPresentationStreams[sessionId];
+      _deferredPresentation.streamFor(sessionId);
 
   bool isSandboxProjectionHeld(String? sessionId) =>
-      sessionId != null && _sandboxProjectionHeldSessions.contains(sessionId);
+      _deferredPresentation.isSandboxProjectionHeld(sessionId);
 
   void _recordDeferredPluginPresentation(
     String sessionId,
     ChatMessageStream before,
     PluginConversationPlan plan,
-  ) {
-    if (plan.suppressesUiRefresh) {
-      _deferredPresentationStreams.putIfAbsent(sessionId, () => before);
-      _sandboxProjectionHeldSessions.add(sessionId);
-      return;
-    }
-    if (plan.isMessageChange) {
-      _clearDeferredPresentation(sessionId);
-    }
-  }
+  ) => _deferredPresentation.record(sessionId, before, plan);
 
-  void _clearDeferredPresentation(String? sessionId) {
-    if (sessionId == null) return;
-    _deferredPresentationStreams.remove(sessionId);
-    _sandboxProjectionHeldSessions.remove(sessionId);
-  }
+  void _clearDeferredPresentation(String? sessionId) =>
+      _deferredPresentation.clear(sessionId);
 
 
   @override
@@ -1628,8 +1393,7 @@ final class ChatViewModel extends ChangeNotifier
       source.dispose();
     }
     _tableExtractionSources.clear();
-    _deferredPresentationStreams.clear();
-    _sandboxProjectionHeldSessions.clear();
+    _deferredPresentation.clearAll();
     for (final cancel in _nativeRawOperations.toList()) {
       cancel();
     }

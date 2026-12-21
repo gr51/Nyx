@@ -1,12 +1,12 @@
 // 将角色变量事务提交给角色仓库原有写队列，校验租约、角色身份、摘要和持久回执。
 import 'dart:typed_data';
 
-import '../../../stories/data/services/variable_operation_digest.dart';
-import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/models/variable_address.dart';
-import '../../../stories/domain/services/variable_document_owner.dart';
-import '../../../stories/domain/models/variable_snapshot.dart';
-import '../../../stories/domain/services/variable_write_port.dart';
+import 'package:nyx/domain/models/chat_session_failure.dart';
+import 'package:nyx/domain/models/variable_address.dart';
+import 'package:nyx/domain/models/variable_snapshot.dart';
+import 'package:nyx/domain/services/variable_document_owner.dart';
+import 'package:nyx/domain/services/variable_operation_digest.dart';
+import 'package:nyx/domain/services/variable_write_port.dart';
 import 'character_variable_document.dart';
 
 /// The repository owns availability checks, the per-character queue and atomic

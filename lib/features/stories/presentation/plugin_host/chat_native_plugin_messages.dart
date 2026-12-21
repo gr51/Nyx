@@ -386,3 +386,67 @@ extension ChatNativePluginMessages on ChatNativePluginHost {
     return controller.stream;
   }
 }
+
+mixin _ChatNativePluginMessagePortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<void> injectPrompt(
+    NyxPluginAccess access,
+    NyxPromptInjection injection,
+  ) => _h._hostInjectPrompt(access, injection);
+
+  Future<void> uninjectPrompt(NyxPluginAccess access, String key) =>
+      _h._hostUninjectPrompt(access, key);
+
+  List<NyxPromptInjection> activePromptInjections({
+    bool includeEphemeral = true,
+  }) => _h._hostActivePromptInjections(includeEphemeral: includeEphemeral);
+
+  Future<NyxPluginMessage> insertMessage(
+    NyxPluginAccess access,
+    NyxPluginMessage message, {
+    int? beforeIndex,
+  }) => _h._hostInsertMessage(access, message, beforeIndex: beforeIndex);
+
+  Future<NyxPluginMessage> updateMessage(
+    NyxPluginAccess access,
+    String messageId,
+    NyxPluginMessage message,
+  ) => _h._hostUpdateMessage(access, messageId, message);
+
+  Future<void> deleteMessage(NyxPluginAccess access, String messageId) =>
+      _h._hostDeleteMessage(access, messageId);
+
+  Future<void> setMessageHidden(
+    NyxPluginAccess access,
+    String messageId,
+    bool hidden,
+  ) => _h._hostSetMessageHidden(access, messageId, hidden);
+
+  Future<void> selectSwipe(
+    NyxPluginAccess access,
+    String messageId,
+    int swipeIndex,
+  ) => _h._hostSelectSwipe(access, messageId, swipeIndex);
+
+  Future<void> addSwipe(
+    NyxPluginAccess access,
+    String messageId,
+    String text,
+  ) => _h._hostAddSwipe(access, messageId, text);
+
+  Future<String?> requestRaw(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) => _h._hostRequestRaw(access, request);
+
+  Future<NyxGenerationResult?> requestRawDetailed(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) => _h._hostRequestRawDetailed(access, request);
+
+  Stream<String> streamRaw(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) => _h._hostStreamRaw(access, request);
+}

@@ -484,3 +484,41 @@ final class _ChatMessageEditor {
     return true;
   }
 }
+
+mixin _ChatMessageEditorFacadeMixin on _ChatViewModelBase {
+  ChatMessageTarget? captureMessage(ChatMessagePart part, [String? turnId]) =>
+      _messageEditor.captureMessage(part, turnId);
+
+  bool isMessageCurrent(ChatMessageTarget target) =>
+      _messageEditor.isMessageCurrent(target);
+
+  bool setMessageVisibility(
+    ChatMessageTarget target,
+    ChatMessageVisibility value,
+  ) => _messageEditor.setMessageVisibility(target, value);
+
+  /// Applies captured targets together with one session revision and save.
+  Future<bool> applyBatchVisibility(
+    List<ChatMessageTarget> targets,
+    ChatMessageVisibility visibility,
+  ) => _messageEditor.applyBatchVisibility(targets, visibility);
+
+  ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) =>
+      _messageEditor.captureMessageEdit(part, turnId);
+
+  Future<ChatMessageEditResult> saveMessageEdit(
+    ChatMessageEdit edit,
+    String text,
+  ) => _messageEditor.saveMessageEdit(edit, text);
+
+  bool canSelectReply(String turnId) => _messageEditor.canSelectReply(turnId);
+
+  bool selectReply(String turnId, int index) =>
+      _messageEditor.selectReply(turnId, index);
+
+  bool canDeleteReply(ChatMessageTarget target) =>
+      _messageEditor.canDeleteReply(target);
+
+  bool deleteReply(ChatMessageTarget target) =>
+      _messageEditor.deleteReply(target);
+}

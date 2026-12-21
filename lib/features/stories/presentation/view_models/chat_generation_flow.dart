@@ -51,7 +51,7 @@ final class _ChatGenerationFlow {
     model._setAttempt(
       attempt,
     ); // Synchronous: no double taps before load/save awaits.
-    model._dismissedRetryTurnBySession.remove(session.id);
+    model._eventLedger.clearDismissedRetry(session.id);
     if (!attempt.isImpersonation) {
       model._clearDeferredPresentation(session.id);
       if (session.failure != null) {
@@ -464,12 +464,7 @@ final class _ChatGenerationFlow {
       if (!attempt.assistantOnly &&
           !attempt.isRegeneration &&
           !attempt.isContinuation) {
-        model._turnEventIdBySession[session.id] = attempt.turnId;
-        model._turnEventSerialBySession.update(
-          session.id,
-          (serial) => serial + 1,
-          ifAbsent: () => 1,
-        );
+        model._eventLedger.recordAcceptedTurn(session.id, attempt.turnId);
       }
       model._notify();
       // Stop/switch while saving cannot send late.
@@ -608,12 +603,7 @@ final class _ChatGenerationFlow {
     } catch (_) {
       // Rule state is auxiliary and must never turn a successful reply into failure.
     }
-    model._completedReplyTurnIdBySession[session.id] = completedTurn.id;
-    model._completedReplySerialBySession.update(
-      session.id,
-      (serial) => serial + 1,
-      ifAbsent: () => 1,
-    );
+    model._eventLedger.recordCompletedReply(session.id, completedTurn.id);
     if (attempt.isRegeneration) {
       model._recordReplyRegenerated(
         session.id,

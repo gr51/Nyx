@@ -1,5 +1,6 @@
 // 串行管理共享目录 CRUD，以资源和目录修订检查避免旧草稿覆盖新数据。
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -401,14 +402,25 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
       final stored = values[_index(values, resource)];
       final snapshot = await _encodeDeletionSnapshot(stored);
       if (snapshot == null) return;
-      await trash.moveToTrash(
-        TrashItem.forDeletion(
-          category: snapshot.$1,
-          originalId: stored.id,
-          title: stored.name,
-          payload: snapshot.$2,
-        ),
-      );
+      try {
+        await trash.moveToTrash(
+          TrashItem.forDeletion(
+            category: snapshot.$1,
+            originalId: stored.id,
+            title: stored.name,
+            payload: snapshot.$2,
+          ),
+        );
+      } catch (error, stackTrace) {
+        // 回收站快照超出容量或写入失败时不阻断资源删除（例如超大世界书超出回收站单条 4MB 限额）。
+        developer.log(
+          '资源移入回收站失败，降级为直接删除',
+          name: 'Nyx.chat_resources',
+          level: 900,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     },
   );
 
@@ -468,6 +480,18 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository
       expectedRevision: expectedRevision,
     ),
     publicationGate: () => _checkPublication(checkCurrent),
+  );
+
+  @override
+  Future<ResourceCatalogSnapshot> clearCharacterWorldbooks(
+    String characterId, {
+    required int expectedRevision,
+  }) => _edit(
+    ResourceCatalogEdit(
+      ResourceCatalogEditKind.clearCharacterWorldbooks,
+      characterId: characterId,
+      expectedRevision: expectedRevision,
+    ),
   );
 
   void _checkPublication(void Function() checkCurrent) {

@@ -34,6 +34,7 @@ import 'package:nyx/features/stories/data/repositories/local_chat_history_reposi
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 
+import '../data/character_deletion_cleanup.dart';
 import '../data/usage_stats_lifecycle_adapter.dart';
 
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
@@ -219,17 +220,37 @@ final class AppDependencies {
       final catalog =
           resources ??
           LocalResourceCatalogRepository(trashRepository: trashRepository);
+      final sessionRepository =
+          sessions ??
+          LocalChatSessionRepository(trashRepository: trashRepository);
+      final pluginStateRepository =
+          pluginStates ?? LocalPluginSessionStateRepository();
+      final memoryRepository = memory ?? const LocalMemoryRepository();
+      late final CharacterRepository characterRepository;
+      final deletionCleanup = CharacterDeletionCleanupCoordinator(
+        sessions: sessionRepository,
+        resources: catalog,
+        memories: memoryRepository,
+        pluginStates: pluginStateRepository,
+        isCharacterRemoved: (characterId) async =>
+            !await characterRepository.withAvailableImported(
+              characterId,
+              (_) {},
+            ),
+      );
+      characterRepository =
+          characters ??
+          LocalCharacterRepository(
+            trashRepository: trashRepository,
+            onCharacterDeleted: deletionCleanup.cleanAfterCharacterDeleted,
+          );
       final ownedUsageStats = usageStats == null
           ? LocalUsageStatsRepository()
           : null;
       final usageRepository = usageStats ?? ownedUsageStats!;
       return AppRepositoryGeneration(
-        characters:
-            characters ??
-            LocalCharacterRepository(trashRepository: trashRepository),
-        sessions:
-            sessions ??
-            LocalChatSessionRepository(trashRepository: trashRepository),
+        characters: characterRepository,
+        sessions: sessionRepository,
         resources: catalog,
         resourceBackup: resourceBackup ?? LocalResourceBackupService(catalog),
         regex: regex ?? ownedRegex!,
@@ -237,8 +258,8 @@ final class AppDependencies {
         history: history ?? LocalChatHistoryRepository(),
         resourceExports: resourceExports ?? LocalResourceExportRepository(),
         plugins: ownedPlugins,
-        pluginStates: pluginStates ?? LocalPluginSessionStateRepository(),
-        memory: memory ?? const LocalMemoryRepository(),
+        pluginStates: pluginStateRepository,
+        memory: memoryRepository,
         trash: trashRepository,
         usageStats: usageRepository,
         ownedTrash: ownedTrash,

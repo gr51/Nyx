@@ -195,5 +195,80 @@ extension _ChatNativePluginQueries on ChatNativePluginHost {
     }
     return true;
   }
+}
 
+mixin _ChatNativePluginQueryPortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<List<String>> listModels(
+    NyxPluginAccess access, {
+    required String baseUrl,
+    required String apiKey,
+  }) => _h._hostListModels(access, baseUrl: baseUrl, apiKey: apiKey);
+
+  Future<Map<String, Object?>> readDisplayedMessage(
+    NyxPluginAccess access,
+    int messageIndex,
+  ) => _h._hostReadDisplayedMessage(access, messageIndex);
+
+  Future<Map<String, Object?>> readScript(
+    NyxPluginAccess access,
+    String scriptId,
+  ) => _h._hostReadScript(access, scriptId);
+
+  Future<Map<String, Object?>> replaceScriptTrees(
+    NyxPluginAccess access,
+    String scriptId,
+    List<Object?> trees,
+  ) => _h._hostReplaceScriptTrees(access, scriptId, trees);
+
+  Future<Map<String, Object?>> replaceScriptInfo(
+    NyxPluginAccess access,
+    String scriptId,
+    String info,
+  ) => _h._hostReplaceScriptInfo(access, scriptId, info);
+
+  Future<List<Map<String, Object?>>> listModelProviders(
+    NyxPluginAccess access,
+  ) => _h._hostListModelProviders(access);
+
+  int readConversationRevision(NyxPluginAccess access) =>
+      _h._hostReadConversationRevision(access);
+
+  Future<Map<String, Object?>> readConversation(NyxPluginAccess access) =>
+      _h._hostReadConversation(access);
+
+  Future<Map<String, Object?>> commitConversation(
+    NyxPluginAccess access, {
+    required int expectedRevision,
+    required String operationId,
+    required Map<String, Object?> change,
+  }) => _h._hostCommitConversation(
+    access,
+    expectedRevision: expectedRevision,
+    operationId: operationId,
+    change: change,
+  );
+
+  Future<Map<String, Object?>> readConversationHistory(
+    NyxPluginAccess access,
+    String sessionId,
+  ) => _h._hostReadConversationHistory(access, sessionId);
+
+  Future<List<NyxPluginMessage>> readMessages(
+    NyxPluginAccess access, {
+    int limit = 20,
+  }) => _h._hostReadMessages(access, limit: limit);
+
+  Future<List<NyxPluginMessage>> readMessagePage(
+    NyxPluginHostContext plugin, {
+    int offset = 0,
+    required int limit,
+  }) => _h._hostReadMessagePage(plugin, offset: offset, limit: limit);
+
+  Future<void> setDraft(NyxPluginAccess access, String text) =>
+      _h._hostSetDraft(access, text);
+
+  Future<bool> sendMessage(NyxPluginAccess access, String text) =>
+      _h._hostSendMessage(access, text);
 }

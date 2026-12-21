@@ -9,20 +9,14 @@ import 'dart:typed_data';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:nyx/domain/models/chat_session_failure.dart';
 import 'package:nyx/domain/models/trash_item.dart';
 import 'package:nyx/domain/repositories/trash_repository.dart';
 
-import '../../../memory/data/repositories/local_memory_repository.dart';
-import '../../../memory/data/repositories/sqlite_memory_vector_repository.dart';
-import '../../../memory/domain/services/memory_vector_indexer.dart';
-import '../../../plugins/data/repositories/local_plugin_session_state_repository.dart';
-import '../../../stories/data/repositories/local_chat_session_repository.dart';
-import '../../../stories/domain/models/chat_session.dart';
-import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/services/variable_document_owner.dart';
-import '../../../stories/domain/models/variable_address.dart';
-import '../../../stories/domain/models/variable_snapshot.dart';
-import '../../../stories/domain/models/variable_values.dart';
+import 'package:nyx/domain/models/variable_address.dart';
+import 'package:nyx/domain/models/variable_snapshot.dart';
+import 'package:nyx/domain/models/variable_values.dart';
+import 'package:nyx/domain/services/variable_document_owner.dart';
 import '../services/character_variable_document.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
@@ -76,6 +70,7 @@ final class LocalCharacterRepository
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this._saveDocument = saveLocalDocument,
     this.trashRepository,
+    this.onCharacterDeleted,
   });
 
   static const directoryName = 'characters-v1';
@@ -109,6 +104,7 @@ final class LocalCharacterRepository
   final Future<Directory> Function() _documentsDirectory;
   final SaveLocalDocument _saveDocument;
   final TrashRepository? trashRepository;
+  final Future<void> Function(String characterId)? onCharacterDeleted;
   @override
   Future<VariableDocumentOwner> openVariableOwner(String characterId) async {
     if (!_validId(characterId)) {

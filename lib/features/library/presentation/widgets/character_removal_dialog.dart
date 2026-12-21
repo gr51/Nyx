@@ -23,8 +23,8 @@ class CharacterRemovalDialog extends StatelessWidget {
             children: [
               Text(
                 s.text(
-                  '将移除角色，并删除该角色的会话、聊天记录及插件会话状态。',
-                  'This removes the character and deletes its sessions, chat history, and plugin session state.',
+                  '将移除角色，并删除该角色的会话、聊天记录、插件会话状态及未被引用的角色专属世界书与正则。',
+                  'This removes the character and deletes its sessions, chat history, plugin session state, and unreferenced character-bound worldbooks and regex rules.',
                 ),
               ),
               if (viewModel.removalFailed)

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:nyx/features/chat_resources/data/services/preset_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_append.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -11,6 +12,7 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/character_card_document_editor.dart';
 import 'package:nyx/features/library/data/services/character_native_script_document.dart';
+import 'package:nyx/features/library/data/services/native_character_resources.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
@@ -135,6 +137,7 @@ final class TrashRestorerService {
               offlineAssets: offlineAssets,
               nativeScriptFiles: nativeScriptFiles,
             );
+            await _restoreNativeCharacterResources(id, bytes);
             return true;
           } on CharacterSaveException catch (error) {
             if (error.issue == CharacterSaveIssue.conflict) return false;
@@ -156,7 +159,11 @@ final class TrashRestorerService {
         }
         // 兼容未实现可选恢复能力的仓储，仍保留旧有无损新建路径。
         final saved = await characters.saveCard(card);
-        return saved.added && _sameCharacter(saved.card, card);
+        if (saved.added && _sameCharacter(saved.card, card)) {
+          await _restoreNativeCharacterResources(id, bytes);
+          return true;
+        }
+        return false;
       case TrashItemCategory.worldbook:
       case TrashItemCategory.regex:
       case TrashItemCategory.preset:
@@ -182,6 +189,26 @@ final class TrashRestorerService {
           (current) => current.id == item.originalId &&
               _sameResource(current, resource),
         );
+    }
+  }
+
+  Future<void> _restoreNativeCharacterResources(
+    String characterId,
+    Uint8List sourceDocument,
+  ) async {
+    try {
+      final decoded = await readNativeCharacterResources(
+        sourceDocument,
+        characterId,
+      );
+      if (decoded.resources.isEmpty) return;
+      await appendMissingResourcesGuarded(
+        resources,
+        decoded.resources,
+        checkCurrent: () {},
+      );
+    } on Object {
+      // 非 NyxCard 文档或目录忙时不阻断角色恢复；已进回收站的世界书/正则也可在回收站单独恢复。
     }
   }
 

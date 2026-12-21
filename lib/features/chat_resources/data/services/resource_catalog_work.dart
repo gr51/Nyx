@@ -115,6 +115,7 @@ enum ResourceCatalogEditKind {
   setDefault,
   setDefaultWorldbooks,
   setCharacterWorldbooks,
+  clearCharacterWorldbooks,
 }
 
 /// Sendable edit inputs, rather than repository closures. In particular the
@@ -263,6 +264,16 @@ final class ResourceCatalogEdit {
             primaryId: primaryWorldbookId,
             additionalIds: worldbookIds,
           ),
+        };
+      case ResourceCatalogEditKind.clearCharacterWorldbooks:
+        if (current.revision != expectedRevision) _conflict();
+        final owner = characterId;
+        if (owner == null || !ResourceCatalogLimits.validId(owner)) {
+          throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+        }
+        characterBindings = {
+          for (final entry in characterBindings.entries)
+            if (entry.key != owner) entry.key: entry.value,
         };
       case ResourceCatalogEditKind.append:
         throw StateError('Append handled above');

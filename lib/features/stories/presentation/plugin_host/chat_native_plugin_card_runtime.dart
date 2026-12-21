@@ -604,3 +604,62 @@ extension ChatNativePluginCardRuntime on ChatNativePluginHost {
     return response;
   }
 }
+
+mixin _ChatNativePluginCardRuntimePortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<Map<String, Object?>> readRegexRules(NyxPluginAccess access) =>
+      _h._hostReadRegexRules(access);
+
+  Future<void> replaceRegexRules(
+    NyxPluginAccess access,
+    List<Map<String, Object?>> rules, {
+    required int expectedRevision,
+  }) => _h._hostReplaceRegexRules(
+    access,
+    rules,
+    expectedRevision: expectedRevision,
+  );
+
+  Future<NyxPluginResourceSnapshot> readResources(NyxPluginAccess access) =>
+      _h._hostReadResources(access);
+
+  Future<void> requestResourceOverrides(
+    NyxPluginAccess access,
+    Map<String, Object?> overrides,
+  ) => _h._hostRequestResourceOverrides(access, overrides);
+
+  Future<bool> runExporter(NyxExporter exporter) =>
+      _h._hostRunExporter(exporter);
+
+  bool get cardRuntimeHandlesWorldbooks => _h._hostCardRuntimeHandlesWorldbooks;
+
+  bool get cardRuntimeHandlesRegex => _h._hostCardRuntimeHandlesRegex;
+
+  List<String> get debugActivePluginIds => _h._hostDebugActivePluginIds;
+
+  NyxCardTextRewriter? get cardRuntimeTextRewriter =>
+      _h._hostCardRuntimeTextRewriter;
+
+  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) =>
+      _h._hostAttachCardRuntime(request);
+
+  Future<List<String>> activePromptContributions() =>
+      _h._hostActivePromptContributions();
+
+  void consumeEphemeralPrompts(List<NyxPromptInjection> used) =>
+      _h._hostConsumeEphemeralPrompts(used);
+
+  Map<String, Object?> activeVariables() => _h._hostActiveVariables();
+
+  Future<String?> readPrompt(NyxPluginAccess access, String key) =>
+      _h._hostReadPrompt(access, key);
+
+  Future<void> setPrompt(NyxPluginAccess access, String key, String? text) =>
+      _h._hostSetPrompt(access, key, text);
+
+  Future<NyxPluginNetworkResponse> sendNetwork(
+    NyxPluginAccess access,
+    NyxPluginNetworkRequest request,
+  ) => _h._hostSendNetwork(access, request);
+}

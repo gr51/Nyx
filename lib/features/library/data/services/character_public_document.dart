@@ -2,9 +2,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../../../stories/domain/models/variable_address.dart';
-import '../../../stories/domain/models/variable_values.dart';
-import '../../../stories/domain/services/variable_write_port.dart';
+import 'package:nyx/domain/models/variable_address.dart';
+import 'package:nyx/domain/models/variable_values.dart';
+import 'package:nyx/domain/services/variable_write_port.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/repositories/character_repository.dart';
 import 'character_card_decoder.dart';

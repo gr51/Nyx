@@ -513,3 +513,114 @@ final class _ChatSessionSettingsController {
     return saved && model.isSettingsCurrent(token);
   }
 }
+
+mixin _ChatSessionSettingsFacadeMixin on _ChatViewModelBase {
+  Future<bool> setGroup(
+    ChatSessionSettingsToken token,
+    ChatGroup? value, {
+    required ChatGroup? expected,
+  }) => _settings.setGroup(token, value, expected: expected);
+
+  Future<bool> selectGroupSpeaker(String id) =>
+      _settings.selectGroupSpeaker(id);
+
+  Future<bool> setSessionNote(
+    ChatSessionSettingsToken token,
+    ChatSessionNote value, {
+    ChatSessionNote? expected,
+  }) => _settings.setSessionNote(token, value, expected: expected);
+
+  Future<bool> setStoryScript(
+    ChatSessionSettingsToken token,
+    ChatStoryScript value, {
+    ChatStoryScript? expected,
+  }) => _settings.setStoryScript(token, value, expected: expected);
+
+  Future<bool> setCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required ChatCharacterOverrides expected,
+  }) => _settings.setCharacterOverrides(token, value, expected: expected);
+
+  Future<bool> setSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required ChatSamplingOverrides expected,
+  }) => _settings.setSamplingOverrides(token, value, expected: expected);
+
+  bool setWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value,
+  ) => _settings.setWorldbookSettings(token, value);
+
+  /// 脚本只修改当前会话资源选择，受相同的持久化、租约与 CAS 保护。
+  Future<int> commitCardResourceSelection(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+    void Function(int committedSessionRevision)? onCommitted,
+  }) => _settings.commitCardResourceSelection(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
+    onCommitted: onCommitted,
+  );
+
+  /// 脚本扫描设置采用租约与会话 CAS，保存完成后再发布。
+  Future<int> commitCardWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) => _settings.commitCardWorldbookSettings(
+    token,
+    value,
+    expectedRevision: expectedRevision,
+    isCurrent: isCurrent,
+  );
+
+  bool selectOpening(ChatSessionSettingsToken token, int index) =>
+      _settings.selectOpening(token, index);
+
+  bool setResources(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value,
+  ) => _settings.setResources(token, value);
+
+  bool setPersona(ChatSessionSettingsToken token, String? personaId) =>
+      _settings.setPersona(token, personaId);
+
+  bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) =>
+      _settings.setModelTarget(token, target);
+
+  bool get canChangeAppearance => _settings.canChangeAppearance;
+
+  Future<bool> setAppearance(
+    ChatSessionSettingsToken token,
+    ChatAppearanceOverrides? overrides,
+  ) => _settings.setAppearance(token, overrides);
+
+  bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
+      _settings.canGenerateMemorySummary(token);
+
+  MemorySummaryOperation? startMemorySummary(
+    ChatSessionSettingsToken token, {
+    bool background = false,
+  }) => _settings.startMemorySummary(token, background: background);
+
+  Future<bool> setPluginGrants(
+    ChatSessionSettingsToken token,
+    Iterable<ChatPluginGrant> values, {
+    bool nativeCardRuleAuthorization = false,
+  }) => _settings.setPluginGrants(
+    token,
+    values,
+    nativeCardRuleAuthorization: nativeCardRuleAuthorization,
+  );
+
+  Future<bool> retrySave([String? id]) => _settings.retrySave(id);
+
+  Future<bool> flush() => _settings.flush();
+}

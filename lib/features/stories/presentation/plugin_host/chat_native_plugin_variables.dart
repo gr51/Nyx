@@ -526,3 +526,84 @@ extension ChatNativePluginVariables on ChatNativePluginHost {
       .where((message) => message.role != ChatMessageRole.system)
       .firstOrNull;
 }
+
+mixin _ChatNativePluginVariablePortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<Object?> readVariable(NyxPluginAccess access, String key) =>
+      _h._hostReadVariable(access, key);
+
+  Future<void> writeVariable(
+    NyxPluginAccess access,
+    String key,
+    Object? value,
+  ) => _h._hostWriteVariable(access, key, value);
+
+  Future<NyxPluginVariableTransaction> captureVariableTransaction(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+  ) => _h._hostCaptureVariableTransaction(access, scope);
+
+  Future<void> mutateChatVariables(
+    NyxPluginAccess access,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    bool Function()? isTransactionCurrent,
+  }) => _h._hostMutateChatVariables(
+    access,
+    mutate,
+    isTransactionCurrent: isTransactionCurrent,
+  );
+
+  Future<Map<String, Object?>> readScope(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+  ) => _h._hostReadScope(access, scope);
+
+  Future<Map<String, Object?>> readMessageVariables(
+    NyxPluginAccess access,
+    String messageId, {
+    int? swipeIndex,
+  }) => _h._hostReadMessageVariables(access, messageId, swipeIndex: swipeIndex);
+
+  Future<void> replaceMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> values, {
+    int? swipeIndex,
+  }) => _h._hostReplaceMessageVariables(
+    access,
+    messageId,
+    values,
+    swipeIndex: swipeIndex,
+  );
+
+  Future<void> mutateMessageVariables(
+    NyxPluginAccess access,
+    String messageId,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    int? swipeIndex,
+  }) => _h._hostMutateMessageVariables(
+    access,
+    messageId,
+    mutate,
+    swipeIndex: swipeIndex,
+  );
+
+  Future<void> replaceScope(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+    Map<String, Object?> values,
+  ) => _h._hostReplaceScope(access, scope, values);
+
+  Future<void> mutateScopeVariables(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate, {
+    bool Function()? isTransactionCurrent,
+  }) => _h._hostMutateScopeVariables(
+    access,
+    scope,
+    mutate,
+    isTransactionCurrent: isTransactionCurrent,
+  );
+}

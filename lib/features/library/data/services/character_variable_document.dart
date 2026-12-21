@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../../../stories/data/services/variable_operation_digest.dart';
-import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/models/variable_address.dart';
-import '../../../stories/domain/models/variable_snapshot.dart';
-import '../../../stories/domain/models/variable_values.dart';
-import '../../../stories/domain/services/variable_write_port.dart';
+import 'package:nyx/domain/models/chat_session_failure.dart';
+import 'package:nyx/domain/models/variable_address.dart';
+import 'package:nyx/domain/models/variable_snapshot.dart';
+import 'package:nyx/domain/models/variable_values.dart';
+import 'package:nyx/domain/services/variable_operation_digest.dart';
+import 'package:nyx/domain/services/variable_write_port.dart';
 import 'character_card_decoder.dart';
 import 'character_document_fields.dart';
 

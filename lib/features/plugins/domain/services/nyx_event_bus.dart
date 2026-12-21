@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:collection';
 
-import '../../../stories/domain/models/variable_values.dart';
+import 'package:nyx/domain/models/variable_values.dart';
 
 /// 事件总线中带单调递增游标的不可变事件记录。
 final class NyxEventRecord {

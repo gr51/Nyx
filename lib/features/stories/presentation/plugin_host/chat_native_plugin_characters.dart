@@ -524,5 +524,75 @@ extension _ChatNativePluginCharacters on ChatNativePluginHost {
     if (names.length != 1) throw StateError('角色不存在或名称冲突');
     return names.single.id;
   }
+}
 
+mixin _ChatNativePluginCharacterPortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<List<Map<String, Object?>>> listCharacters(NyxPluginAccess access) =>
+      _h._hostListCharacters(access);
+
+  Future<Map<String, Object?>> getCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+  ) => _h._hostGetCharacter(access, idOrName);
+
+  Future<Map<String, Object?>> createCharacter(
+    NyxPluginAccess access,
+    String name,
+    Map<String, Object?> character,
+  ) => _h._hostCreateCharacter(access, name, character);
+
+  Future<Map<String, Object?>> updateCharacter(
+    NyxPluginAccess access,
+    String idOrName,
+    Map<String, Object?> character,
+  ) => _h._hostUpdateCharacter(access, idOrName, character);
+
+  Future<bool> deleteCharacter(
+    NyxPluginAccess access,
+    String idOrName, {
+    bool deleteChats = false,
+  }) => _h._hostDeleteCharacter(access, idOrName, deleteChats: deleteChats);
+
+  Future<Map<String, Object?>> importCharacter(
+    NyxPluginAccess access,
+    String name,
+    List<int> bytes,
+  ) => _h._hostImportCharacter(access, name, bytes);
+
+  Future<NyxPluginCharacterDocument?> readCharacterDocument(
+    NyxPluginAccess access,
+    String idOrName,
+  ) => _h._hostReadCharacterDocument(access, idOrName);
+
+  Future<Map<String, Object?>> readCharacterDocumentVersioned(
+    NyxPluginAccess access,
+    String idOrName,
+    String? revision, {
+    List<String>? fields,
+  }) => _h._hostReadCharacterDocumentVersioned(
+    access,
+    idOrName,
+    revision,
+    fields: fields,
+  );
+
+  Future<Map<String, Object?>> readCharacterPresentation(
+    NyxPluginAccess access,
+  ) => _h._hostReadCharacterPresentation(access);
+
+  Future<Map<String, Object?>> replaceCharacterDocument(
+    NyxPluginAccess access,
+    String characterId,
+    Map<String, Object?> content, {
+    required Map<String, Object?> expected,
+    Uint8List? portrait,
+  }) => _h._hostReplaceCharacterDocument(
+    access,
+    characterId,
+    content,
+    expected: expected,
+    portrait: portrait,
+  );
 }

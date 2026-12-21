@@ -653,7 +653,236 @@ extension ChatNativePluginResourcesPersonas on ChatNativePluginHost {
 
   Future<Map<String, Object?>?> _hostReadCurrentModel(NyxPluginAccess access) =>
       _resourceService.readCurrentModel(access);
-  Future<Map<String, Object?>> _hostReadCurrentCharacter(NyxPluginAccess access) =>
-      _resourceService.readCurrentCharacter(access);
+  Future<Map<String, Object?>> _hostReadCurrentCharacter(
+    NyxPluginAccess access,
+  ) => _resourceService.readCurrentCharacter(access);
+}
 
+mixin _ChatNativePluginResourcePersonaPortsMixin on _ChatNativePluginHostBase {
+  ChatNativePluginHost get _h => this as ChatNativePluginHost;
+
+  Future<Map<String, Object?>> readResourceCatalog(
+    NyxPluginAccess access,
+    NyxResourceScope scope,
+  ) => _h._hostReadResourceCatalog(access, scope);
+
+  Future<List<Map<String, Object?>>> listResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    NyxResourceScope scope,
+  ) => _h._hostListResourceDocuments(access, kind, scope);
+
+  Future<NyxPluginResourceDocument?> readResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    NyxResourceScope scope,
+  ) => _h._hostReadResourceDocument(access, kind, id, scope);
+
+  Future<List<NyxPluginResourceDocument?>> readResourceDocuments(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<String> ids,
+    NyxResourceScope scope,
+  ) => _h._hostReadResourceDocuments(access, kind, ids, scope);
+
+  Future<NyxPluginResourceDocument> createResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    Map<String, Object?> content,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  }) => _h._hostCreateResourceDocument(
+    access,
+    kind,
+    content,
+    scope,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<NyxPluginResourceDocument> updateResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    Map<String, Object?> content,
+    NyxResourceScope scope, {
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+    void Function(int committedSessionRevision)? onCommitted,
+  }) => _h._hostUpdateResourceDocument(
+    access,
+    kind,
+    id,
+    content,
+    scope,
+    expectedRevision: expectedRevision,
+    expectedCatalogRevision: expectedCatalogRevision,
+    onCommitted: onCommitted,
+  );
+
+  Future<void> deleteResourceDocument(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    String id,
+    NyxResourceScope scope, {
+    required int expectedRevision,
+    required int expectedCatalogRevision,
+  }) => _h._hostDeleteResourceDocument(
+    access,
+    kind,
+    id,
+    scope,
+    expectedRevision: expectedRevision,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<Map<String, Object?>> readResourceSelection(NyxPluginAccess access) =>
+      _h._hostReadResourceSelection(access);
+
+  Future<void> updateResourceSelection(
+    NyxPluginAccess access,
+    Map<String, Object?> overrides, {
+    required int expectedSessionRevision,
+  }) => _h._hostUpdateResourceSelection(
+    access,
+    overrides,
+    expectedSessionRevision: expectedSessionRevision,
+  );
+
+  Map<String, Object?> readWorldbookSettings(NyxPluginAccess access) =>
+      _h._hostReadWorldbookSettings(access);
+
+  Future<void> setWorldbookSettings(
+    NyxPluginAccess access,
+    Map<String, Object?> settings, {
+    required int expectedSessionRevision,
+  }) => _h._hostSetWorldbookSettings(
+    access,
+    settings,
+    expectedSessionRevision: expectedSessionRevision,
+  );
+
+  Future<int> setDefaultPreset(
+    NyxPluginAccess access,
+    String? id, {
+    required int expectedCatalogRevision,
+  }) => _h._hostSetDefaultPreset(
+    access,
+    id,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<Map<String, Object?>> readResourceBindings(NyxPluginAccess access) =>
+      _h._hostReadResourceBindings(access);
+
+  Future<int> setGlobalResourceBindings(
+    NyxPluginAccess access,
+    List<String> ids, {
+    required int expectedCatalogRevision,
+  }) => _h._hostSetGlobalResourceBindings(
+    access,
+    ids,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<int> setCharacterResourceBindings(
+    NyxPluginAccess access,
+    String characterId,
+    String? primaryId,
+    List<String> additionalIds, {
+    required int expectedCatalogRevision,
+  }) => _h._hostSetCharacterResourceBindings(
+    access,
+    characterId,
+    primaryId,
+    additionalIds,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<Map<String, Object?>> replaceResourceCollection(
+    NyxPluginAccess access,
+    NyxResourceKind kind,
+    List<Map<String, Object?>> items,
+    NyxResourceScope scope, {
+    required int expectedCatalogRevision,
+  }) => _h._hostReplaceResourceCollection(
+    access,
+    kind,
+    items,
+    scope,
+    expectedCatalogRevision: expectedCatalogRevision,
+  );
+
+  Future<NyxPluginResourceDocument?> readCurrentPreset(
+    NyxPluginAccess access,
+  ) => _h._hostReadCurrentPreset(access);
+
+  Future<Map<String, Object?>?> readCurrentPersona(NyxPluginAccess access) =>
+      _h._hostReadCurrentPersona(access);
+
+  Future<Map<String, Object?>> readPersonaCatalog(NyxPluginAccess access) =>
+      _h._hostReadPersonaCatalog(access);
+
+  Future<List<Map<String, Object?>>> listPersonas(
+    NyxPluginAccess access,
+    NyxPersonaScope scope,
+  ) => _h._hostListPersonas(access, scope);
+
+  Future<Map<String, Object?>?> getPersona(
+    NyxPluginAccess access,
+    String idOrName, {
+    required NyxPersonaScope scope,
+  }) => _h._hostGetPersona(access, idOrName, scope: scope);
+
+  Future<Map<String, Object?>> createPersona(
+    NyxPluginAccess access,
+    Map<String, Object?> raw, {
+    int? expectedRevision,
+  }) => _h._hostCreatePersona(access, raw, expectedRevision: expectedRevision);
+
+  Future<Map<String, Object?>> updatePersona(
+    NyxPluginAccess access,
+    String idOrName,
+    Map<String, Object?> raw, {
+    int? expectedRevision,
+  }) => _h._hostUpdatePersona(
+    access,
+    idOrName,
+    raw,
+    expectedRevision: expectedRevision,
+  );
+
+  Future<bool> deletePersona(
+    NyxPluginAccess access,
+    String idOrName, {
+    int? expectedRevision,
+  }) => _h._hostDeletePersona(
+    access,
+    idOrName,
+    expectedRevision: expectedRevision,
+  );
+
+  Future<Map<String, Object?>?> setDefaultPersona(
+    NyxPluginAccess access,
+    String? idOrName, {
+    int? expectedRevision,
+  }) => _h._hostSetDefaultPersona(
+    access,
+    idOrName,
+    expectedRevision: expectedRevision,
+  );
+
+  Future<Map<String, Object?>?> setSessionPersona(
+    NyxPluginAccess access,
+    String? idOrName,
+  ) => _h._hostSetSessionPersona(access, idOrName);
+
+  Future<String> importPersonaAvatar(NyxPluginAccess access, Uint8List bytes) =>
+      _h._hostImportPersonaAvatar(access, bytes);
+
+  Future<Map<String, Object?>?> readCurrentModel(NyxPluginAccess access) =>
+      _h._hostReadCurrentModel(access);
+
+  Future<Map<String, Object?>> readCurrentCharacter(NyxPluginAccess access) =>
+      _h._hostReadCurrentCharacter(access);
 }

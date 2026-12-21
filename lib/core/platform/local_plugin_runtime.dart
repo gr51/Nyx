@@ -6,285 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
-import 'takeover_debug.dart';
-import 'script_sandbox/android_sandbox_view.dart' show sandboxSurfaceViewType;
 import 'generated/web_host.g.dart' as web_host;
-import 'web_host_port.dart';
+import 'local_plugin_host_binding.dart';
 import 'plugin_generation_request.dart';
+import 'plugin_runtime_models.dart';
 import 'quickjs_ng/quickjs_local_plugin_runtime.dart';
+import 'takeover_debug.dart';
+import 'web_host_port.dart';
 
-/// 插件与卡片共用同一宿主平台视图类型，创建参数 kind 选择插件实现。
-const localPluginViewType = sandboxSurfaceViewType;
-const localPluginCreationParams = <String, Object?>{'kind': 'plugin'};
-const localPluginCreationParamsCodec = StandardMessageCodec();
-// 本地文档与快照一次读写；上限只挡住异常超大负载，不参与分页。
-const localPluginMaxContextUnits = 16 * 1024 * 1024;
-const localPluginCapabilities = {
-  'ui.render',
-  'storage.local',
-  'chat.read',
-  localPluginGenerationCapability,
-  'sdk.invoke',
-};
+export 'plugin_runtime_models.dart';
 
-/// 内部 SDK 接线标记不属于作者权限；业务读写仍由当前会话宿主处理。
-class PluginSdkRequest {
-  const PluginSdkRequest({
-    required this.operation,
-    required this.arguments,
-    required this.isDocumentCurrent,
-  });
-  final String operation;
-  final Map<String, Object?> arguments;
-  final bool Function() isDocumentCurrent;
-}
-
-final localPluginAssetPath = RegExp(
-  r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
-);
 final _pluginDocumentLeasePattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
 );
-
-/// 需保留在 WebView 的能力集合（含脚本沙箱与卡片运行时；纯声明式 ui.render 槽位由源码 DOM 扫描判定）。
-const _quickJsExcludedCapabilities = <String>{
-  'script.sandbox',
-  'card.runtime',
-};
-
-/// 尚未在 QuickJS-NG 无头垫片中提供的浏览器专属 DOM/Web API 用法。
-final _webViewOnlyGlobalsPattern = RegExp(
-  r'\b(?:DOMParser|CompressionStream|FileReader|XMLHttpRequest|WebSocket|'
-  r'Worker|SharedWorker|ServiceWorker|requestAnimationFrame|'
-  r'cancelAnimationFrame|customElements|HTMLElement|SVGElement|ShadowRoot|'
-  r'MutationObserver|ResizeObserver|IntersectionObserver|localStorage|'
-  r'sessionStorage|indexedDB|File|Image|Audio|HTMLCanvasElement|'
-  r'OffscreenCanvas|Response|Request|Headers|FormData|WritableStream|'
-  r'TransformStream)\b|'
-  r'\bdocument\s*\.\s*(?:querySelector|querySelectorAll|getElementById|'
-  r'getElementsBy|createElement|createTextNode|createDocumentFragment|'
-  r'body|head|documentElement|activeElement|hidden|cookie|title|'
-  r'addEventListener|removeEventListener|dispatchEvent|adoptNode|'
-  r'importNode)\b|'
-  r'\bwindow\s*\.\s*(?:addEventListener|removeEventListener|postMessage|'
-  r'location|document|navigator|localStorage|sessionStorage|'
-  r'requestAnimationFrame|cancelAnimationFrame|getComputedStyle|matchMedia|'
-  r'open|close|alert|confirm|prompt|NyxSandbox|parent|top|self|frames|'
-  r'innerWidth|innerHeight|devicePixelRatio|history|screen)\b|'
-  r'\broot\s*\??\.\s*(?:innerHTML|outerHTML|textContent|appendChild|'
-  r'replaceChildren|insertBefore|removeChild|append|prepend|querySelector|'
-  r'querySelectorAll|addEventListener|style|classList|dataset|'
-  r'ownerDocument|shadowRoot|attachShadow)\b',
-);
-
-final _esmRelativeSpecifierPattern = RegExp(
-  r'''(?:(?:import|export)\s+(?:[^'"]*?\s+from\s+)?|import\s*\(\s*)['"](\.\.?/[^'"]+)['"]''',
-);
-final _esmDynamicNonLiteralImportPattern = RegExp(
-  r'''\bimport\s*\(\s*(?!['"])''',
-);
-
-String _resolveRelativeModulePath(String basePath, String specifier) {
-  final slash = basePath.lastIndexOf('/');
-  final baseDir = slash >= 0 ? basePath.substring(0, slash + 1) : '';
-  final raw = '$baseDir$specifier';
-  final segments = <String>[];
-  for (final part in raw.split('/')) {
-    if (part.isEmpty || part == '.') continue;
-    if (part == '..') {
-      if (segments.isNotEmpty) segments.removeLast();
-    } else {
-      segments.add(part);
-    }
-  }
-  return segments.join('/');
-}
-
-/// 收集从入口可达的 ESM 源码路径；若存在非字面量动态 import 则保守返回全部文件。
-Iterable<String> _collectReachableModulePaths(
-  Map<String, Uint8List> files,
-  String entry,
-) {
-  final visited = <String>{};
-  final queue = <String>[entry];
-  var cursor = 0;
-  while (cursor < queue.length) {
-    final current = queue[cursor++];
-    if (!visited.add(current)) continue;
-    final bytes = files[current];
-    if (bytes == null) continue;
-    String text;
-    try {
-      text = utf8.decode(bytes, allowMalformed: false);
-    } on FormatException {
-      continue;
-    }
-    if (_esmDynamicNonLiteralImportPattern.hasMatch(text)) {
-      return files.keys;
-    }
-    for (final match in _esmRelativeSpecifierPattern.allMatches(text)) {
-      final specifier = match.group(1);
-      if (specifier == null) continue;
-      final resolved = _resolveRelativeModulePath(current, specifier);
-      if (files.containsKey(resolved) && !visited.contains(resolved)) {
-        queue.add(resolved);
-      }
-    }
-  }
-  return visited;
-}
-
-/// 通用无头能力判定：纯逻辑/钩子/编解码插件路由至 QuickJS-NG，不硬编码任何领域插件 ID。
-bool isHeadlessQuickJsEligible(PluginRuntimeConfiguration configuration) {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-    return false;
-  }
-  if (!configuration.capabilities.contains('sdk.invoke')) {
-    return false;
-  }
-  if (configuration.css.isNotEmpty) {
-    return false;
-  }
-  for (final excluded in _quickJsExcludedCapabilities) {
-    if (configuration.capabilities.contains(excluded)) {
-      return false;
-    }
-  }
-  return configuration._program.headlessEligible;
-}
-
-bool _scanHeadlessEligibility(Map<String, Uint8List> files, String entry) {
-  for (final path in _collectReachableModulePaths(files, entry)) {
-    final bytes = files[path];
-    if (bytes == null) continue;
-    try {
-      final text = utf8.decode(bytes, allowMalformed: false);
-      // 仅用于序列化注入卡片沙箱帧的源码模块（不直接在本插件进程执行 DOM）跳过扫描。
-      if (text.startsWith('// @nyx-sandbox-bridge-module')) continue;
-      if (_webViewOnlyGlobalsPattern.hasMatch(text)) return false;
-    } on FormatException {
-      // 非 UTF-8 二进制资源不参与源码扫描。
-    }
-  }
-  return true;
-}
-
-/// 源码扫描结果与不可变程序文件同寿命，不包含任何会话状态。
-final class PluginRuntimeProgram {
-  PluginRuntimeProgram(
-    this.entry,
-    Map<String, List<int>> source, {
-    bool shareReadOnlyFiles = false,
-  }) : files = Map.unmodifiable({
-         for (final file in source.entries)
-           file.key: shareReadOnlyFiles
-               ? _readOnlyFile(file.value)
-               : Uint8List.fromList(file.value).asUnmodifiableView(),
-       });
-
-  static Uint8List _readOnlyFile(List<int> bytes) {
-    if (bytes is! Uint8List) {
-      throw ArgumentError('Shared plugin files must be Uint8List views');
-    }
-    return bytes.asUnmodifiableView();
-  }
-
-  final String entry;
-  final Map<String, Uint8List> files;
-  late final bool headlessEligible = _scanHeadlessEligibility(files, entry);
-}
-
-class PluginRuntimeConfiguration {
-  PluginRuntimeConfiguration({
-    required this.sessionId,
-    required this.instanceId,
-    required this.epoch,
-    required this.entry,
-    PluginRuntimeProgram? program,
-    List<String> css = const [],
-    required Map<String, Uint8List> files,
-    required Set<String> capabilities,
-    Map<String, Object?> contextSnapshot = const {},
-    Map<String, String> initialState = const {},
-  }) : _suppliedProgram = program,
-       css = List.unmodifiable(css),
-       files = program?.files ??
-           Map.unmodifiable(
-             files.map(
-               (key, value) => MapEntry(
-                 key,
-                 Uint8List.fromList(value).asUnmodifiableView(),
-               ),
-             ),
-           ),
-       capabilities = Set.unmodifiable(capabilities),
-       _contextJson = jsonEncode(
-         capabilities.contains('chat.read') ? contextSnapshot : const {},
-       ),
-       initialState = Map.unmodifiable(
-         capabilities.contains('storage.local')
-             ? initialState
-             : const <String, String>{},
-       ) {
-    if (program != null && program.entry != entry) {
-      throw ArgumentError('Plugin program entry does not match configuration');
-    }
-    if (sessionId.isEmpty ||
-        instanceId.isEmpty ||
-        epoch < 0 ||
-        !files.containsKey(entry) ||
-        !localPluginAssetPath.hasMatch(entry) ||
-        css.any(
-          (path) =>
-              !localPluginAssetPath.hasMatch(path) ||
-              !path.endsWith('.css') ||
-              !files.containsKey(path),
-        ) ||
-        css.toSet().length != css.length ||
-        !localPluginCapabilities.containsAll(capabilities)) {
-      throw ArgumentError('Invalid plugin configuration or capability');
-    }
-  }
-
-  final PluginRuntimeProgram? _suppliedProgram;
-  PluginRuntimeProgram? _generatedProgram;
-  PluginRuntimeProgram get _program {
-    final supplied = _suppliedProgram;
-    if (supplied != null) return supplied;
-    return _generatedProgram ??= PluginRuntimeProgram(entry, files);
-  }
-  final String sessionId, instanceId, entry;
-  final int epoch;
-  final List<String> css;
-  final Map<String, Uint8List> files;
-  final Set<String> capabilities;
-  final String _contextJson;
-  final Map<String, String> initialState;
-
-  Map<String, Object?> _scope(int run) => {
-    'sessionId': sessionId,
-    'instanceId': instanceId,
-    'sessionEpoch': epoch,
-    'run': run,
-  };
-}
-
-/// 处理方须在真正的 KV 提交点检查 isCurrent()，并按插件实例、会话隔离键空间。
-class PluginStorageRequest {
-  const PluginStorageRequest._(
-    this.configuration,
-    this.operation,
-    this.key,
-    this.value,
-    this.isCurrent,
-  );
-  final PluginRuntimeConfiguration configuration;
-  final String operation, key;
-  final String? value;
-  final bool Function() isCurrent;
-}
-
-enum PluginRuntimeState { detached, loading, ready, failed, disposed }
 
 class LocalPluginRuntime
     implements WebHostLifecyclePort, WebHostViewportPort, WebHostMessagePort {
@@ -308,11 +42,11 @@ class LocalPluginRuntime
   final VoidCallback? onDocumentRevoked;
   int _sdkPending = 0;
   String? _documentLeaseId;
-  _PluginGenerationRun? _generation;
+  PluginGenerationRun? _generation;
   final _state = ValueNotifier(PluginRuntimeState.detached);
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
-  _PluginHostBinding? _channel;
+  PluginHostBinding? _channel;
   QuickJsLocalPluginRuntime? _quickJs;
   bool _forceWebView = false;
   // 执行标识不取决于 AndroidView；热重启后也不复用仍在原生释放中的绑定。
@@ -322,11 +56,11 @@ class LocalPluginRuntime
   bool _allocated = false;
   int _allocationAttempt = 0;
   Future<void>? _starting;
-  _PluginHostRun? _hostRun;
+  PluginHostRun? _hostRun;
   int _run = 0;
   bool _documentRevoked = false;
   bool _disposed = false;
-  final _events = <_PluginPendingEvent>[];
+  final _events = <PluginPendingEvent>[];
   int _eventUnits = 0;
   int? _eventRun;
   int? _drainingRun;
@@ -343,7 +77,7 @@ class LocalPluginRuntime
     instanceId: '$runtimeId-${configuration.instanceId}',
   );
 
-  bool _ownsRun(_PluginHostRun hostRun) =>
+  bool _ownsRun(PluginHostRun hostRun) =>
       identical(_hostRun, hostRun) &&
       (hostRun.quickJs != null
           ? identical(_quickJs, hostRun.quickJs)
@@ -351,7 +85,7 @@ class LocalPluginRuntime
       currentInstance == hostRun.instance;
 
   // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
-  AndroidWebHostAdapter _createAdapter(_PluginHostRun hostRun) =>
+  AndroidWebHostAdapter _createAdapter(PluginHostRun hostRun) =>
       AndroidWebHostAdapter(
         instance: hostRun.instance,
         isCurrent: () => !_disposed && _ownsRun(hostRun) && isCurrent(),
@@ -367,20 +101,20 @@ class LocalPluginRuntime
         : null;
   }
 
-  Future<void> _stopSharedInstance(_PluginHostRun hostRun) {
+  Future<void> _stopSharedInstance(PluginHostRun hostRun) {
     if (!_ownsRun(hostRun)) return Future<void>.value();
     _terminateRun(hostRun);
     return _stopNative(hostRun);
   }
 
   // 原生按完整 scope 停止；异步完成只归属捕获的旧 run，不再写运行时状态。
-  Future<void> _stopNative(_PluginHostRun hostRun) {
+  Future<void> _stopNative(PluginHostRun hostRun) {
     final quickJs = hostRun.quickJs;
     if (quickJs != null) {
       return hostRun.stopping ??= quickJs.dispose();
     }
     return hostRun.stopping ??= hostRun.channel!.host.stop(
-      jsonEncode(configuration._scope(hostRun.instance.scope.generation)),
+      jsonEncode(configuration.scopeForRun(hostRun.instance.scope.generation)),
     );
   }
 
@@ -501,7 +235,7 @@ class LocalPluginRuntime
 
   // 先封闭业务准入并撤租约，再通知观察者；原生 stop 的等待不延长写入权限。
   void _terminateRun(
-    _PluginHostRun hostRun, {
+    PluginHostRun hostRun, {
     WebHostLifecycleState lifecycle = WebHostLifecycleState.stopped,
     String? reason,
   }) {
@@ -554,7 +288,7 @@ class LocalPluginRuntime
           !_disposed &&
           _channel != null &&
           configuration.capabilities.contains('ui.render')
-      ? {...localPluginCreationParams, 'runtimeId': _channel!._suffix}
+      ? {...localPluginCreationParams, 'runtimeId': _channel!.suffix}
       : null;
 
   /// 由会话执行管理器启动，不要求存在任何 AndroidView。
@@ -618,7 +352,13 @@ class LocalPluginRuntime
       initialState: initialState,
       isCurrent: () => _live(run),
       onStorage: (operation, key, value, current) => onStorage(
-        PluginStorageRequest._(configuration, operation, key, value, current),
+        PluginStorageRequest(
+          configuration: configuration,
+          operation: operation,
+          key: key,
+          value: value,
+          isCurrent: current,
+        ),
       ),
       onSdk: onSdk == null
           ? null
@@ -644,7 +384,7 @@ class LocalPluginRuntime
       maxContextUnits: localPluginMaxContextUnits,
     );
 
-    final hostRun = _PluginHostRun(_instanceFor(run), quickJs: quickJs);
+    final hostRun = PluginHostRun(_instanceFor(run), quickJs: quickJs);
     _quickJs = quickJs;
     _hostRun = hostRun;
     _documentLeaseId = quickJs.documentLeaseId;
@@ -689,7 +429,7 @@ class LocalPluginRuntime
 
   Future<void> _fallbackToWebViewFromQuickJs(
     int run,
-    _PluginHostRun hostRun,
+    PluginHostRun hostRun,
     QuickJsLocalPluginRuntime quickJs,
   ) async {
     unawaited(quickJs.dispose().catchError((Object _) {}));
@@ -723,7 +463,7 @@ class LocalPluginRuntime
   }
 
   Future<void> _startWebViewExecution() async {
-    final channel = _PluginHostBinding('$runtimeId-${++_allocationAttempt}');
+    final channel = PluginHostBinding('$runtimeId-${++_allocationAttempt}');
     _channel = channel;
     channel.listen(_receive);
     _state.value = PluginRuntimeState.loading;
@@ -790,7 +530,7 @@ class LocalPluginRuntime
       }
     }
     final run = ++_run;
-    final hostRun = _PluginHostRun(_instanceFor(run), channel: channel);
+    final hostRun = PluginHostRun(_instanceFor(run), channel: channel);
     _hostRun = hostRun;
     _documentRevoked = false;
     final adapter = hostRun.adapter = _createAdapter(hostRun);
@@ -829,7 +569,7 @@ class LocalPluginRuntime
               files: files,
               capabilities: configuration.capabilities.toList(),
               contextJson: snapshot == null
-                  ? configuration._contextJson
+                  ? configuration.contextJson
                   : jsonEncode(snapshot),
               initialState: initialState,
             ),
@@ -861,7 +601,7 @@ class LocalPluginRuntime
     final lifecycleMessage = method == 'state' && cap == 'runtime.lifecycle';
     if (!_live(run) ||
         (!lifecycleMessage && !configuration.capabilities.contains(cap)) ||
-        !configuration._scope(run).entries.every((e) => m[e.key] == e.value)) {
+        !configuration.scopeForRun(run).entries.every((e) => m[e.key] == e.value)) {
       throw PlatformException(code: 'stale_or_denied');
     }
     if (method == 'sdk' || (method == 'state' && m['state'] == 'ready')) {
@@ -973,12 +713,12 @@ class LocalPluginRuntime
     }
     try {
       final result = await onStorage(
-        PluginStorageRequest._(
-          configuration,
-          op as String,
-          key,
-          op == 'set' ? value as String : null,
-          () => _live(run),
+        PluginStorageRequest(
+          configuration: configuration,
+          operation: op as String,
+          key: key,
+          value: op == 'set' ? value as String : null,
+          isCurrent: () => _live(run),
         ),
       );
       if (!_live(run)) {
@@ -1021,7 +761,7 @@ class LocalPluginRuntime
     } on FormatException {
       throw PlatformException(code: 'invalid_parameters');
     }
-    final job = _PluginGenerationRun(id);
+    final job = PluginGenerationRun(id);
     Future<void>? lastDelta;
     _generation = job;
     bool current() =>
@@ -1041,7 +781,7 @@ class LocalPluginRuntime
               lastDelta = _channel!.host
                   .generationDelta(
                     jsonEncode({
-                      ...configuration._scope(run),
+                      ...configuration.scopeForRun(run),
                       'id': id,
                       'text': text,
                     }),
@@ -1093,7 +833,7 @@ class LocalPluginRuntime
       return false;
     }
     final encoded = jsonEncode({
-      ...configuration._scope(run),
+      ...configuration.scopeForRun(run),
       'documentLeaseId': lease,
       'epoch': configuration.epoch,
       'generation': run,
@@ -1154,7 +894,7 @@ class LocalPluginRuntime
     }
     // 编码即冻结，不能在 ready 时重新读取已经变化的消息或草稿。
     final encoded = jsonEncode({
-      ...configuration._scope(run),
+      ...configuration.scopeForRun(run),
       'name': name,
       'payload': payload,
       'capability': 'chat.read',
@@ -1176,7 +916,7 @@ class LocalPluginRuntime
       return false;
     }
     final frozenPayload = Map<String, Object?>.unmodifiable(payload);
-    final event = _PluginPendingEvent(
+    final event = PluginPendingEvent(
       name: name,
       payload: frozenPayload,
       encoded: encoded,
@@ -1265,115 +1005,5 @@ class LocalPluginRuntime
     _releaseExecution();
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
-  }
-}
-
-// 每次挂载独占终态和原生停止 Future，换代后的回执只引用旧资源。
-final class _PluginHostRun {
-  _PluginHostRun(this.instance, {this.channel, this.quickJs});
-
-  final WebHostInstance instance;
-  final _PluginHostBinding? channel;
-  final QuickJsLocalPluginRuntime? quickJs;
-  late final AndroidWebHostAdapter adapter;
-  WebHostLifecycleState? terminal;
-  Future<void>? stopping;
-}
-
-/// 执行实例独占的 Pigeon 控制端；分配与释放由平台管理器完成。
-final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
-  _PluginHostBinding(this._suffix)
-    : host = web_host.NyxPluginHostApi(messageChannelSuffix: _suffix) {
-    // 原生创建可能在 listen 之前回调；先注册处理器，关闭状态下回错误应答。
-    web_host.NyxPluginHostCallbackApi.setUp(
-      this,
-      messageChannelSuffix: _suffix,
-    );
-  }
-
-  static final _manager = web_host.NyxPluginRuntimeManagerApi();
-  final String _suffix;
-  final web_host.NyxPluginHostApi host;
-  Future<void>? _allocation;
-  bool _closed = false;
-  int _pending = 0;
-  Future<Object?> Function(String method, String arguments)? _receive;
-
-  Future<void> allocate() => _allocation ??= _manager.create(_suffix);
-
-  void listen(
-    Future<Object?> Function(String method, String arguments) receive,
-  ) {
-    _receive = receive;
-  }
-
-  void close() {
-    if (_closed) return;
-    _closed = true;
-    _receive = null;
-    unawaited(_teardown());
-  }
-
-  /// 通道在进程内保持注册；关闭后回调统一回错误应答，
-  /// 不再注销处理器，避免在途 Pigeon 调用收到 null 回复。
-  Future<void> _teardown() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 2));
-    while (_pending > 0 && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-    // 原生 create/dispose 同在主线程串行提交；回收不等待可能丢失的 create 回执。
-    await _manager.dispose(_suffix).catchError((Object _) {});
-  }
-
-  Future<Object?> _dispatch(String method, String arguments) {
-    if (_closed || _receive == null) {
-      throw PlatformException(code: 'stale_or_denied');
-    }
-    _pending++;
-    return Future<Object?>.sync(() => _receive!(method, arguments))
-        .whenComplete(() => _pending--);
-  }
-
-  @override
-  Future<void> state(String messageJson) async {
-    await _dispatch('state', messageJson);
-  }
-
-  @override
-  Future<String?> storage(String messageJson) async =>
-      await _dispatch('storage', messageJson) as String?;
-
-  @override
-  Future<String> sdk(String messageJson) async =>
-      (await _dispatch('sdk', messageJson) as String?) ?? 'null';
-
-  @override
-  Future<String> generation(String messageJson) async =>
-      (await _dispatch('generation', messageJson) as String?) ?? '';
-}
-
-// 队列项只保留已冻结的当前 run 协议，不携带可变会话对象。
-final class _PluginPendingEvent {
-  _PluginPendingEvent({
-    required this.name,
-    required this.payload,
-    required this.encoded,
-    required this.isDraft,
-  });
-  final String name;
-  final Map<String, Object?> payload;
-  final String encoded;
-  final bool isDraft;
-  final result = Completer<bool>();
-}
-
-final class _PluginGenerationRun {
-  _PluginGenerationRun(this.id);
-
-  final int id;
-  final ended = Completer<void>();
-
-  void cancel() {
-    if (!ended.isCompleted) ended.complete();
   }
 }

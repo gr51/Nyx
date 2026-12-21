@@ -259,4 +259,12 @@ abstract class ResourceCatalogRepository {
   }) => Future.error(
     const ResourceCatalogException(ResourceCatalogIssue.unsupported),
   );
+
+  /// Removes a deleted character's explicit worldbook binding entry under CAS.
+  Future<ResourceCatalogSnapshot> clearCharacterWorldbooks(
+    String characterId, {
+    required int expectedRevision,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
 }
