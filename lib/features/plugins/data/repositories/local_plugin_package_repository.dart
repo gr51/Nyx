@@ -125,12 +125,43 @@ final class LocalPluginPackageRepository extends ChangeNotifier
 
   Future<void> _initialize(Directory state, bool Function() current) async {
     if (_initialized) return;
-    final overrides = await _preferences.loadOverrides(isCurrent: current);
+    final overrides = Map<String, bool>.of(
+      await _preferences.loadOverrides(isCurrent: current),
+    );
+    var overridesChanged = false;
     final processed = await _bootstrap.readProcessed(state, isCurrent: current);
     final initialSnapshot = await _storage.readInstallationSnapshot();
     var installed = initialSnapshot.installed;
     var publishedAny = false;
     var changed = false;
+    if (_bundledCatalog.entries.isNotEmpty) {
+      final activeBundledIds = {
+        for (final entry in _bundledCatalog.entries) entry.id,
+      };
+      // 自动清理已从随包目录退役的旧预装插件，不影响外部安装的插件包。
+      for (final existing in installed.toList()) {
+        if (existing.source == PluginSource.appProvided &&
+            !activeBundledIds.contains(existing.manifest.id)) {
+          _check(current);
+          await _storage.remove(
+            existing.manifest.id,
+            existing.digest,
+            isCurrent: current,
+          );
+          _runtimeFilesCache.remove(
+            '${existing.manifest.id}:${existing.digest}',
+          );
+          if (overrides.remove(existing.manifest.id) != null) {
+            overridesChanged = true;
+          }
+          installed = [
+            for (final item in installed)
+              if (item.manifest.id != existing.manifest.id) item,
+          ];
+          publishedAny = true;
+        }
+      }
+    }
     for (final entry in _bundledCatalog.entries) {
       _check(current);
       final existing = installed
@@ -161,6 +192,9 @@ final class LocalPluginPackageRepository extends ChangeNotifier
         publishedAny = true;
       }
       if (processed.add(entry.id)) changed = true;
+    }
+    if (overridesChanged) {
+      await _preferences.saveOverrides(overrides, isCurrent: current);
     }
     if (changed) {
       await _bootstrap.writeProcessed(state, processed, isCurrent: current);

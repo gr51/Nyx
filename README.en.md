@@ -46,7 +46,7 @@ Built with Flutter for Android, Nyx lets you import character cards, presets, wo
 - **Story Script, Memory & Compaction**: Plot outlines with up to 64 acts, session and cross-session character memories, SQLite vector recall, auto-summary, and token-threshold context compaction.
 - **Prompt Resources & Multi-Provider Routing**: Ordered preset groups, context token budgets, generation triggers, recursive worldbooks (sticky / cooldown / delay), regex rules, quick phrases, per-session model overrides, auxiliary routing (summary / translation / compaction), and usage stats.
 - **Session Image Generation**: Automatic or on-demand scene illustrations, character visual profiles, present-cast selection, and one-tap portrait/persona assignment.
-- **Plugins & Native Card Scripts**: Bundled ESM plugins (Tavern format import, Tavern Helper APIs, MVU variables, status HUD) plus external TPG packages; card scripts run inside sandboxed QuickJS-NG / WebView environments with per-session authorization.
+- **Plugins & Native Card Scripts**: Bundled ESM plugins (Tavern format import, Tavern Helper APIs, MVU variables) plus external TPG packages; card scripts run inside sandboxed QuickJS-NG / WebView environments with per-session authorization.
 
 ---
 
