@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-mvu",
+  "name": "MVU 变量更新",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": [],
+  "contributions": {
+    "sessionAutoStart": true
+  }
+}

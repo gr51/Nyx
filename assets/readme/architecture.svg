@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C1212"/>
+      <stop offset="100%" stop-color="#111C1D"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1F6B66"/>
+      <stop offset="100%" stop-color="#63C2B8"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="920" height="340" rx="16" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="918.5" height="338.5" rx="15.25" fill="none" stroke="#233332" stroke-width="1.5"/>
+
+  <!-- Top Row: App UI -->
+  <rect x="40" y="28" width="840" height="62" rx="12" fill="#141D1D" stroke="#233332" stroke-width="1.2"/>
+  <text x="64" y="54" fill="#63C2B8" font-size="12" font-weight="600" letter-spacing="1">FLUTTER ANDROID UI</text>
+  <text x="64" y="76" fill="#EDF4F3" font-size="15" font-weight="500">Chat &amp; Stage  ·  Characters &amp; Personas  ·  Workshop  ·  Visual Studio</text>
+
+  <!-- Arrows down -->
+  <line x1="250" y1="90" x2="250" y2="118" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="245,114 255,114 250,122" fill="#63C2B8" fill-opacity="0.8"/>
+  <line x1="670" y1="90" x2="670" y2="118" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="665,114 675,114 670,122" fill="#63C2B8" fill-opacity="0.8"/>
+
+  <!-- Middle Left: Core Engine -->
+  <rect x="40" y="124" width="405" height="96" rx="12" fill="#141D1D" stroke="#2A4442" stroke-width="1.2"/>
+  <text x="64" y="150" fill="#63C2B8" font-size="12" font-weight="600" letter-spacing="1">CORE ENGINE</text>
+  <text x="64" y="176" fill="#EDF4F3" font-size="14">Sessions, Branches &amp; Story Script</text>
+  <text x="64" y="199" fill="#849B98" font-size="13">Presets · Worldbooks · Regex · Memory · Image Gen</text>
+
+  <!-- Bridge between Core and Plugins -->
+  <line x1="445" y1="172" x2="475" y2="172" stroke="url(#accent)" stroke-width="2"/>
+  <polygon points="449,167 449,177 441,172" fill="#63C2B8"/>
+  <polygon points="471,167 471,177 479,172" fill="#63C2B8"/>
+
+  <!-- Middle Right: Plugins & Sandbox -->
+  <rect x="475" y="124" width="405" height="96" rx="12" fill="#141D1D" stroke="#2A4442" stroke-width="1.2"/>
+  <text x="499" y="150" fill="#A9C8E8" font-size="12" font-weight="600" letter-spacing="1">PLUGIN SDK &amp; SANDBOX</text>
+  <text x="499" y="176" fill="#EDF4F3" font-size="14">ESM Plugins · .nyxcard Runtime · HUD &amp; Rules</text>
+  <text x="499" y="199" fill="#849B98" font-size="13">WebView / QuickJS Sandbox · Per-Session Grants</text>
+
+  <!-- Arrows down to bottom -->
+  <line x1="250" y1="220" x2="250" y2="248" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="245,244 255,244 250,252" fill="#63C2B8" fill-opacity="0.8"/>
+  <line x1="670" y1="220" x2="670" y2="248" stroke="#63C2B8" stroke-width="1.5" stroke-opacity="0.7"/>
+  <polygon points="665,244 675,244 670,252" fill="#63C2B8" fill-opacity="0.8"/>
+
+  <!-- Bottom Left: Local Storage -->
+  <rect x="40" y="254" width="405" height="58" rx="12" fill="#101818" stroke="#233332" stroke-width="1.2"/>
+  <text x="64" y="278" fill="#849B98" font-size="11" font-weight="600" letter-spacing="1">LOCAL STORAGE</text>
+  <text x="64" y="298" fill="#EDF4F3" font-size="13.5">Atomic Files · SQLite / Drift · Android Keystore</text>
+
+  <!-- Bottom Right: Model Providers -->
+  <rect x="475" y="254" width="405" height="58" rx="12" fill="#101818" stroke="#233332" stroke-width="1.2"/>
+  <text x="499" y="278" fill="#849B98" font-size="11" font-weight="600" letter-spacing="1">MODEL &amp; IMAGE ENDPOINTS</text>
+  <text x="499" y="298" fill="#EDF4F3" font-size="13.5">OpenAI-Compatible · Anthropic · Gemini</text>
+</svg>

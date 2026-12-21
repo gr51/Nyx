@@ -1,0 +1,1009 @@
+// 管理局部插件的会话租约、隔离存储和逐次授权的模型生成协议。
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'android_web_host_adapter.dart';
+import 'generated/web_host.g.dart' as web_host;
+import 'local_plugin_host_binding.dart';
+import 'plugin_generation_request.dart';
+import 'plugin_runtime_models.dart';
+import 'quickjs_ng/quickjs_local_plugin_runtime.dart';
+import 'takeover_debug.dart';
+import 'web_host_port.dart';
+
+export 'plugin_runtime_models.dart';
+
+final _pluginDocumentLeasePattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+);
+
+class LocalPluginRuntime
+    implements WebHostLifecyclePort, WebHostViewportPort, WebHostMessagePort {
+  LocalPluginRuntime({
+    required this.configuration,
+    required this.isCurrent,
+    required this.onStorage,
+    this.readContext,
+    this.readState,
+    this.onGeneration,
+    this.onSdk,
+    this.onDocumentRevoked,
+  });
+  final PluginRuntimeConfiguration configuration;
+  final bool Function() isCurrent;
+  final Future<String?> Function(PluginStorageRequest) onStorage;
+  final Map<String, Object?> Function()? readContext;
+  final Future<Map<String, String>> Function()? readState;
+  final Future<String> Function(PluginGenerationRequest)? onGeneration;
+  final Future<Object?> Function(PluginSdkRequest)? onSdk;
+  final VoidCallback? onDocumentRevoked;
+  int _sdkPending = 0;
+  String? _documentLeaseId;
+  PluginGenerationRun? _generation;
+  final _state = ValueNotifier(PluginRuntimeState.detached);
+  ValueListenable<PluginRuntimeState> get state => _state;
+  String? failure;
+  PluginHostBinding? _channel;
+  QuickJsLocalPluginRuntime? _quickJs;
+  bool _forceWebView = false;
+  // 执行标识不取决于 AndroidView；热重启后也不复用仍在原生释放中的绑定。
+  static int _nextRuntimeId = 0;
+  final String runtimeId =
+      'plugin-${DateTime.now().microsecondsSinceEpoch}-${_nextRuntimeId++}';
+  bool _allocated = false;
+  int _allocationAttempt = 0;
+  Future<void>? _starting;
+  PluginHostRun? _hostRun;
+  int _run = 0;
+  bool _documentRevoked = false;
+  bool _disposed = false;
+  final _events = <PluginPendingEvent>[];
+  int _eventUnits = 0;
+  int? _eventRun;
+  int? _drainingRun;
+
+  /// 当前运行实例是否托管在 QuickJS-NG 无头引擎中。
+  bool get usesQuickJs => _quickJs != null;
+
+  WebHostInstance _instanceFor(int run) => (
+    scope: (
+      sessionId: configuration.sessionId,
+      epoch: configuration.epoch,
+      generation: run,
+    ),
+    instanceId: '$runtimeId-${configuration.instanceId}',
+  );
+
+  bool _ownsRun(PluginHostRun hostRun) =>
+      identical(_hostRun, hostRun) &&
+      (hostRun.quickJs != null
+          ? identical(_quickJs, hostRun.quickJs)
+          : identical(_channel, hostRun.channel)) &&
+      currentInstance == hostRun.instance;
+
+  // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
+  AndroidWebHostAdapter _createAdapter(PluginHostRun hostRun) =>
+      AndroidWebHostAdapter(
+        instance: hostRun.instance,
+        isCurrent: () => !_disposed && _ownsRun(hostRun) && isCurrent(),
+        stop: () => _stopSharedInstance(hostRun),
+        invoke: (method, arguments) async =>
+            throw const WebHostException('unavailable'),
+      );
+
+  AndroidWebHostAdapter? _adapter(WebHostInstance instance) {
+    final hostRun = _hostRun;
+    return hostRun != null && hostRun.instance == instance && _ownsRun(hostRun)
+        ? hostRun.adapter
+        : null;
+  }
+
+  Future<void> _stopSharedInstance(PluginHostRun hostRun) {
+    if (!_ownsRun(hostRun)) return Future<void>.value();
+    _terminateRun(hostRun);
+    return _stopNative(hostRun);
+  }
+
+  // 原生按完整 scope 停止；异步完成只归属捕获的旧 run，不再写运行时状态。
+  Future<void> _stopNative(PluginHostRun hostRun) {
+    final quickJs = hostRun.quickJs;
+    if (quickJs != null) {
+      return hostRun.stopping ??= quickJs.dispose();
+    }
+    return hostRun.stopping ??= hostRun.channel!.host.stop(
+      jsonEncode(configuration.scopeForRun(hostRun.instance.scope.generation)),
+    );
+  }
+
+  @override
+  void setLifecycleHandler(
+    WebHostInstance instance,
+    WebHostLifecycleHandler? handler,
+  ) => _adapter(instance)?.setLifecycleHandler(instance, handler);
+
+  @override
+  Future<bool> suspend(WebHostInstance instance) =>
+      _adapter(instance)?.suspend(instance) ?? Future.value(false);
+
+  @override
+  Future<bool> resume(WebHostInstance instance) =>
+      _adapter(instance)?.resume(instance) ?? Future.value(false);
+
+  @override
+  Future<void> disposeInstance(WebHostInstance instance) {
+    final hostRun = _hostRun;
+    if (hostRun == null || hostRun.instance != instance || !_ownsRun(hostRun)) {
+      return Future<void>.value();
+    }
+    _terminateRun(hostRun, lifecycle: WebHostLifecycleState.disposed);
+    hostRun.adapter.close();
+    return _stopNative(hostRun);
+  }
+
+  @override
+  Future<bool> updateViewport(
+    WebHostInstance instance,
+    WebHostViewport viewport,
+  ) =>
+      _adapter(instance)?.updateViewport(instance, viewport) ??
+      Future.value(false);
+
+  @override
+  void setMessageHandler(
+    WebHostInstance instance,
+    WebHostMessageHandler? handler,
+  ) => _adapter(instance)?.setMessageHandler(instance, handler);
+
+  @override
+  Future<bool> dispatchMessage(WebHostMessage message) async {
+    final adapter = _hostRun?.adapter;
+    if (!_live(_run) ||
+        adapter == null ||
+        message.request != null ||
+        !adapter.admits(message) ||
+        message.capability != 'chat.read' ||
+        !configuration.capabilities.contains('chat.read')) {
+      return false;
+    }
+    final accepted = await publish(message.name, message.payload);
+    return accepted && adapter.admits(message);
+  }
+
+  WebHostInstance get currentInstance => _instanceFor(_run);
+
+  WebHostDocumentIdentity _pluginDocumentIdentity(
+    WebHostInstance instance,
+    String documentLeaseId,
+  ) {
+    // Native state carries the document lease; this opaque URI names the host
+    // document internally and is never used as an author-frame origin grant.
+    final hostOrigin = 'nyx-plugin://$runtimeId';
+    return WebHostDocumentIdentity(
+      instance: instance,
+      revision: instance.scope.generation,
+      frameId: 'plugin-main',
+      documentUrl:
+          '$hostOrigin/${Uri.encodeComponent(instance.instanceId)}/$documentLeaseId',
+      documentLeaseId: documentLeaseId,
+      origin: hostOrigin,
+      isMainFrame: true,
+    );
+  }
+
+  void _clearEvents() {
+    final events = _events.toList();
+    _events.clear();
+    _eventUnits = 0;
+    for (final event in events) {
+      if (!event.result.isCompleted) event.result.complete(false);
+    }
+  }
+
+  bool _live(int run) {
+    final hostRun = _hostRun;
+    return !_disposed &&
+        hostRun != null &&
+        hostRun.terminal == null &&
+        _ownsRun(hostRun) &&
+        _run == run &&
+        isCurrent() &&
+        (_state.value == PluginRuntimeState.loading ||
+            _state.value == PluginRuntimeState.ready);
+  }
+
+  void _revokeDocument() {
+    if (_documentRevoked) return;
+    _documentRevoked = true;
+    _documentLeaseId = null;
+    _sdkPending = 0;
+    try {
+      onDocumentRevoked?.call();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: '插件运行时',
+          context: ErrorDescription('撤销插件文档时'),
+        ),
+      );
+    }
+  }
+
+  // 先封闭业务准入并撤租约，再通知观察者；原生 stop 的等待不延长写入权限。
+  void _terminateRun(
+    PluginHostRun hostRun, {
+    WebHostLifecycleState lifecycle = WebHostLifecycleState.stopped,
+    String? reason,
+  }) {
+    if (!_ownsRun(hostRun) || hostRun.terminal != null) return;
+    hostRun.terminal = lifecycle;
+    _eventRun = null;
+    _clearEvents();
+    _cancelGeneration();
+    failure = reason;
+    hostRun.adapter.invalidateDocuments();
+    _revokeDocument();
+    unawaited(_stopNative(hostRun).catchError((Object _) {}));
+    if (!_ownsRun(hostRun)) return;
+    try {
+      if (lifecycle == WebHostLifecycleState.disposed) {
+        hostRun.adapter.close();
+      } else {
+        hostRun.adapter.publishLifecycle(
+          lifecycle,
+          failure: reason == null ? null : WebHostFailure(reason),
+        );
+      }
+    } finally {
+      if (_ownsRun(hostRun) && !_disposed) {
+        _state.value = reason == null
+            ? PluginRuntimeState.detached
+            : PluginRuntimeState.failed;
+      }
+    }
+  }
+
+  void _failRun(int run, String reason) {
+    if (kDebugMode) {
+      debugPrint(
+      'NyxImportTrace runtime ${configuration.instanceId} failed=$reason',
+    );
+    }
+    if (!_live(run)) return;
+    final hostRun = _hostRun!;
+    _terminateRun(
+      hostRun,
+      lifecycle: WebHostLifecycleState.failed,
+      reason: reason,
+    );
+  }
+
+  /// 可见 surface 只能引用已分配的执行实例，挂载不启动或重新加载脚本。
+  Map<String, Object?>? get surfaceCreationParams =>
+      _allocated &&
+          !_disposed &&
+          _channel != null &&
+          configuration.capabilities.contains('ui.render')
+      ? {...localPluginCreationParams, 'runtimeId': _channel!.suffix}
+      : null;
+
+  /// 由会话执行管理器启动，不要求存在任何 AndroidView。
+  Future<void> start() {
+    if (_disposed || !isCurrent()) return Future<void>.value();
+    return _starting ??= _startExecution();
+  }
+
+  Future<void> _startExecution() async {
+    if (!_forceWebView && isHeadlessQuickJsEligible(configuration)) {
+      await _startQuickJsExecution();
+      return;
+    }
+    await _startWebViewExecution();
+  }
+
+  Future<void> _startQuickJsExecution() async {
+    if (_disposed || !isCurrent()) return;
+    final previous = _hostRun;
+    if (previous != null) {
+      _terminateRun(previous, lifecycle: WebHostLifecycleState.disposed);
+      previous.adapter.close();
+      if (!identical(_hostRun, previous) || _disposed || !isCurrent()) return;
+    }
+
+    final run = ++_run;
+    _documentRevoked = false;
+    _eventRun = null;
+    _clearEvents();
+    failure = null;
+    _state.value = PluginRuntimeState.loading;
+
+    late final QuickJsLocalPluginRuntime quickJs;
+    Map<String, Object?> snapshot = const {};
+    Map<String, String> initialState = configuration.initialState;
+    try {
+      final stateReader = readState;
+      if (configuration.capabilities.contains('storage.local') &&
+          stateReader != null) {
+        initialState = await stateReader().timeout(const Duration(seconds: 15));
+      }
+      if (_disposed || _run != run || !isCurrent()) return;
+      if (configuration.capabilities.contains('chat.read')) {
+        snapshot = readContext?.call() ?? const {};
+      }
+      if (_disposed || _run != run || !isCurrent()) return;
+    } on Exception {
+      if (!_disposed && _run == run && isCurrent()) {
+        failure = 'start_failed';
+        _state.value = PluginRuntimeState.failed;
+      }
+      return;
+    }
+
+    quickJs = QuickJsLocalPluginRuntime(
+      instanceId: configuration.instanceId,
+      entry: configuration.entry,
+      files: configuration.files,
+      capabilities: configuration.capabilities,
+      contextSnapshot: snapshot,
+      initialState: initialState,
+      isCurrent: () => _live(run),
+      onStorage: (operation, key, value, current) => onStorage(
+        PluginStorageRequest(
+          configuration: configuration,
+          operation: operation,
+          key: key,
+          value: value,
+          isCurrent: current,
+        ),
+      ),
+      onSdk: onSdk == null
+          ? null
+          : (operation, arguments, current) => onSdk!(
+              PluginSdkRequest(
+                operation: operation,
+                arguments: arguments,
+                isDocumentCurrent: current,
+              ),
+            ),
+      onGeneration: onGeneration == null
+          ? null
+          : (spec, current, cancelled, publishDelta) => onGeneration!(
+              PluginGenerationRequest(
+                spec: spec,
+                isCurrent: current,
+                cancelled: cancelled,
+                publishDelta: publishDelta,
+              ),
+            ),
+      onReady: (leaseId) => _onQuickJsReady(run, leaseId),
+      onFailed: (reason) => _failRun(run, reason),
+      maxContextUnits: localPluginMaxContextUnits,
+    );
+
+    final hostRun = PluginHostRun(_instanceFor(run), quickJs: quickJs);
+    _quickJs = quickJs;
+    _hostRun = hostRun;
+    _documentLeaseId = quickJs.documentLeaseId;
+    final adapter = hostRun.adapter = _createAdapter(hostRun);
+    if (!_live(run)) {
+      _quickJs = null;
+      _hostRun = null;
+      _documentLeaseId = null;
+      adapter.close();
+      unawaited(quickJs.dispose().catchError((Object _) {}));
+      return;
+    }
+    _eventRun = run;
+    adapter.publishLifecycle(WebHostLifecycleState.loading);
+
+    try {
+      await quickJs.start();
+    } on QuickJsLibraryUnavailableException catch (error) {
+      debugPrint(
+        '[nyx-qjs] library unavailable for ${configuration.instanceId} '
+        '(${error.message}), falling back to WebView',
+      );
+      await _fallbackToWebViewFromQuickJs(run, hostRun, quickJs);
+    } on Object catch (error) {
+      if (!quickJs.hasInvokedSdk && _live(run)) {
+        debugPrint(
+          '[nyx-qjs] startup failed before SDK call for '
+          '${configuration.instanceId} ($error), falling back to WebView',
+        );
+        await _fallbackToWebViewFromQuickJs(run, hostRun, quickJs);
+      } else if (_live(run)) {
+        debugPrint(
+          '[nyx-qjs] startup failed after SDK call for '
+          '${configuration.instanceId}: $error',
+        );
+        _failRun(run, 'start_failed');
+      }
+    } finally {
+      if (_run == run && !_live(run)) _clearEvents();
+    }
+  }
+
+  Future<void> _fallbackToWebViewFromQuickJs(
+    int run,
+    PluginHostRun hostRun,
+    QuickJsLocalPluginRuntime quickJs,
+  ) async {
+    unawaited(quickJs.dispose().catchError((Object _) {}));
+    if (_disposed || !identical(_hostRun, hostRun) || _run != run) return;
+    hostRun.terminal = WebHostLifecycleState.disposed;
+    hostRun.adapter.close();
+    _quickJs = null;
+    _hostRun = null;
+    _documentLeaseId = null;
+    _eventRun = null;
+    _forceWebView = true;
+    if (!isCurrent()) return;
+    await _startWebViewExecution();
+  }
+
+  void _onQuickJsReady(int run, String documentLeaseId) {
+    final hostRun = _hostRun;
+    if (!_live(run) ||
+        hostRun == null ||
+        !_pluginDocumentLeasePattern.hasMatch(documentLeaseId) ||
+        !hostRun.adapter.observeDocument(
+          _pluginDocumentIdentity(hostRun.instance, documentLeaseId),
+        )) {
+      return;
+    }
+    _documentLeaseId = documentLeaseId;
+    _state.value = PluginRuntimeState.ready;
+    if (!_live(run)) return;
+    hostRun.adapter.publishLifecycle(WebHostLifecycleState.ready);
+    unawaited(_drainEvents(run));
+  }
+
+  Future<void> _startWebViewExecution() async {
+    final channel = PluginHostBinding('$runtimeId-${++_allocationAttempt}');
+    _channel = channel;
+    channel.listen(_receive);
+    _state.value = PluginRuntimeState.loading;
+    try {
+      await channel.allocate().timeout(const Duration(seconds: 15));
+      if (_disposed || !identical(_channel, channel) || !isCurrent()) {
+        channel.close();
+        if (!_disposed && identical(_channel, channel)) {
+          _channel = null;
+          _starting = null;
+          _state.value = PluginRuntimeState.detached;
+        }
+        return;
+      }
+      _allocated = true;
+      await reload();
+    } on Exception {
+      if (!_disposed && identical(_channel, channel)) {
+        _revokeDocument();
+        failure = 'runtime_unavailable';
+        _state.value = PluginRuntimeState.failed;
+      }
+      channel.close();
+    }
+  }
+
+  /// 在同一执行绑定内替换 WebView 或重建无头运行时；旧 run 的异步结果立即失效。
+  Future<void> reload() async {
+    if (_disposed || !isCurrent()) return;
+    if (_quickJs != null ||
+        (!_allocated &&
+            !_forceWebView &&
+            isHeadlessQuickJsEligible(configuration))) {
+      _starting = null;
+      await _startQuickJsExecution();
+      return;
+    }
+    if (!_allocated) {
+      _starting = null;
+      await start();
+      return;
+    }
+    final channel = _channel;
+    if (channel == null) return;
+    final previous = _hostRun;
+    if (previous != null) {
+      _terminateRun(previous, lifecycle: WebHostLifecycleState.disposed);
+      previous.adapter.close();
+      if (!identical(_hostRun, previous) ||
+          !identical(_channel, channel) ||
+          _disposed ||
+          !isCurrent()) {
+        return;
+      }
+    } else if (_run != 0) {
+      final run = _run;
+      _revokeDocument();
+      if (_run != run ||
+          _hostRun != null ||
+          !identical(_channel, channel) ||
+          _disposed ||
+          !isCurrent()) {
+        return;
+      }
+    }
+    final run = ++_run;
+    final hostRun = PluginHostRun(_instanceFor(run), channel: channel);
+    _hostRun = hostRun;
+    _documentRevoked = false;
+    final adapter = hostRun.adapter = _createAdapter(hostRun);
+    _eventRun = null;
+    _clearEvents();
+    failure = null;
+    _state.value = PluginRuntimeState.loading;
+    if (!_live(run)) return;
+    adapter.publishLifecycle(WebHostLifecycleState.loading);
+    try {
+      // 重试和重新挂载都读取已发布状态，不复用创建实例时的旧快照。
+      final stateReader = readState;
+      final initialState =
+          configuration.capabilities.contains('storage.local') &&
+              stateReader != null
+          ? await stateReader().timeout(const Duration(seconds: 15))
+          : configuration.initialState;
+      if (!_live(run)) return;
+      final snapshot = configuration.capabilities.contains('chat.read')
+          ? readContext?.call()
+          : null;
+      if (!_live(run)) return;
+      // 此前的变更已包含在启动快照中，不再重复投递。
+      _eventRun = run;
+      // 作者文件按原路径与字节传输；可信 SDK 由原生宿主在独立 host 路径提供。
+      final files = <String, Uint8List>{...configuration.files};
+      await channel.host
+          .start(
+            web_host.WebHostPluginStartMessage(
+              sessionId: configuration.sessionId,
+              instanceId: configuration.instanceId,
+              sessionEpoch: configuration.epoch,
+              run: run,
+              entry: configuration.entry,
+              css: configuration.css,
+              files: files,
+              capabilities: configuration.capabilities.toList(),
+              contextJson: snapshot == null
+                  ? configuration.contextJson
+                  : jsonEncode(snapshot),
+              initialState: initialState,
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on Exception {
+      if (_live(run)) {
+        _failRun(run, 'start_failed');
+      }
+    } finally {
+      if (_run == run && !_live(run)) _clearEvents();
+    }
+  }
+
+  Future<Object?> _receive(String method, String arguments) async {
+    final run = _run;
+    if (arguments.length > localPluginMaxContextUnits) {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    final Map<String, dynamic> m;
+    try {
+      final decoded = jsonDecode(arguments);
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
+      m = decoded;
+    } on FormatException {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    final cap = m['capability'];
+    final lifecycleMessage = method == 'state' && cap == 'runtime.lifecycle';
+    if (!_live(run) ||
+        (!lifecycleMessage && !configuration.capabilities.contains(cap)) ||
+        !configuration.scopeForRun(run).entries.every((e) => m[e.key] == e.value)) {
+      throw PlatformException(code: 'stale_or_denied');
+    }
+    if (method == 'sdk' || (method == 'state' && m['state'] == 'ready')) {
+      final lease = m['documentLeaseId'];
+      if (lease is! String ||
+          !_pluginDocumentLeasePattern.hasMatch(lease) ||
+          (_documentLeaseId != null && _documentLeaseId != lease)) {
+        throw PlatformException(code: 'stale_or_denied');
+      }
+      _documentLeaseId = lease;
+    }
+    if (method == 'sdk' && cap == 'sdk.invoke') {
+      final operation = m['operation'];
+      final arguments = m['arguments'];
+      final handle = onSdk;
+      if (operation is! String ||
+          operation.length > 128 ||
+          !RegExp(r'^[A-Za-z][A-Za-z0-9.]*$').hasMatch(operation) ||
+          arguments is! Map<String, dynamic>) {
+        throw PlatformException(code: 'invalid_parameters');
+      }
+      if (handle == null) throw PlatformException(code: 'sdk_unavailable');
+      if (_sdkPending >= 64) throw PlatformException(code: 'sdk_busy');
+      final lease = _documentLeaseId;
+      _sdkPending++;
+      bool current() => _live(run) && lease == _documentLeaseId;
+      try {
+        final result = await handle(
+          PluginSdkRequest(
+            operation: operation,
+            arguments: arguments,
+            isDocumentCurrent: current,
+          ),
+        ).timeout(const Duration(seconds: 29));
+        if (!current()) throw PlatformException(code: 'stale_or_denied');
+        final encoded = jsonEncode(result);
+        if (encoded.length > localPluginMaxContextUnits ||
+            utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
+          throw PlatformException(code: 'response_too_large');
+        }
+        return encoded;
+      } on PlatformException {
+        rethrow;
+      } on TimeoutException {
+        throw PlatformException(code: 'sdk_timeout');
+      } on Object {
+        throw PlatformException(
+          code: current() ? 'sdk_unavailable' : 'stale_or_denied',
+        );
+      } finally {
+        if (_run == run && _documentLeaseId == lease && _sdkPending > 0) {
+          _sdkPending--;
+        }
+      }
+    }
+    if (lifecycleMessage) {
+      final status = m['state'];
+      if (status == 'ready') {
+        final hostRun = _hostRun;
+        final documentLeaseId = m['documentLeaseId'];
+        if (!_live(run) ||
+            hostRun == null ||
+            documentLeaseId is! String ||
+            !_pluginDocumentLeasePattern.hasMatch(documentLeaseId) ||
+            !hostRun.adapter.observeDocument(
+              _pluginDocumentIdentity(hostRun.instance, documentLeaseId),
+            )) {
+          throw PlatformException(code: 'stale_or_denied');
+        }
+        _state.value = PluginRuntimeState.ready;
+        if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
+        hostRun.adapter.publishLifecycle(WebHostLifecycleState.ready);
+        unawaited(_drainEvents(run));
+      } else {
+        if (kDebugMode) {
+          unawaited(
+            writeTakeoverDebug({
+              'status': status,
+              'detail': m.toString(),
+            }, name: 'nyx-runtime-debug.json'),
+          );
+        }
+        _failRun(
+          run,
+          const {
+                'activation_timeout',
+                'renderer_gone',
+                'load_failed',
+                'navigation_denied',
+              }.contains(status)
+              ? status as String
+              : 'plugin_failed',
+        );
+        return null;
+      }
+      return null;
+    }
+    if (method == 'generation' && cap == localPluginGenerationCapability) {
+      return _receiveGeneration(m, run);
+    }
+    final op = m['method'], key = m['key'], value = m['value'];
+    if (method != 'storage' ||
+        cap != 'storage.local' ||
+        (op != 'get' && op != 'set') ||
+        key is! String ||
+        !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(key) ||
+        (op == 'set' && value is! String)) {
+      throw PlatformException(code: 'unsupported_request');
+    }
+    try {
+      final result = await onStorage(
+        PluginStorageRequest(
+          configuration: configuration,
+          operation: op as String,
+          key: key,
+          value: op == 'set' ? value as String : null,
+          isCurrent: () => _live(run),
+        ),
+      );
+      if (!_live(run)) {
+        throw StateError('invalid result');
+      }
+      return op == 'get' ? result : null;
+    } catch (_) {
+      if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
+      throw PlatformException(code: 'storage_unavailable');
+    }
+  }
+
+  Future<Object?> _receiveGeneration(
+    Map<String, Object?> message,
+    int run,
+  ) async {
+    final method = message['method'];
+    final id = message['id'];
+    if (id is! int || id <= 0) {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    if (_state.value != PluginRuntimeState.ready) {
+      throw PlatformException(code: 'generation_not_ready');
+    }
+    if (method == 'stopGeneration') {
+      if (_generation?.id == id) _generation?.cancel();
+      return null;
+    }
+    final handle = onGeneration;
+    if (handle == null || (method != 'generate' && method != 'generateRaw')) {
+      throw PlatformException(code: 'generation_unavailable');
+    }
+    if (_generation != null) throw PlatformException(code: 'generation_busy');
+    final PluginGenerationSpec spec;
+    try {
+      spec = PluginGenerationSpec.decode(
+        message['config'],
+        raw: method == 'generateRaw',
+      );
+    } on FormatException {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    final job = PluginGenerationRun(id);
+    Future<void>? lastDelta;
+    _generation = job;
+    bool current() =>
+        _live(run) &&
+        _state.value == PluginRuntimeState.ready &&
+        identical(_generation, job) &&
+        !job.ended.isCompleted;
+    try {
+      final text = await Future.any<String>([
+        handle(
+          PluginGenerationRequest(
+            spec: spec,
+            isCurrent: current,
+            cancelled: job.ended.future,
+            publishDelta: (text) {
+              if (!spec.stream || !current()) return;
+              lastDelta = _channel!.host
+                  .generationDelta(
+                    jsonEncode({
+                      ...configuration.scopeForRun(run),
+                      'id': id,
+                      'text': text,
+                    }),
+                  )
+                  .catchError((Object _) {});
+            },
+          ),
+        ),
+        job.ended.future.then<String>(
+          (_) => throw PlatformException(code: 'generation_cancelled'),
+        ),
+      ]);
+      await Future.any<void>([
+        lastDelta ?? Future<void>.value(),
+        job.ended.future.then<void>(
+          (_) => throw PlatformException(code: 'generation_cancelled'),
+        ),
+      ]);
+      if (!current()) throw PlatformException(code: 'generation_cancelled');
+      return text;
+    } finally {
+      if (identical(_generation, job)) _generation = null;
+      job.cancel();
+    }
+  }
+
+  void _cancelGeneration() {
+    final job = _generation;
+    _generation = null;
+    job?.cancel();
+  }
+
+  /// SDK 回调在 activate 阶段也可回传；原生仍验证完整文档租约与作用域。
+  Future<bool> publishSdk(Map<String, Object?> payload) async {
+    final run = _run;
+    final quickJs = _quickJs;
+    if (quickJs != null) {
+      if (!_live(run) || !configuration.capabilities.contains('sdk.invoke')) {
+        return false;
+      }
+      return quickJs.publishSdk(payload);
+    }
+    final channel = _channel;
+    final lease = _documentLeaseId;
+    if (channel == null ||
+        lease == null ||
+        !_live(run) ||
+        !configuration.capabilities.contains('sdk.invoke')) {
+      return false;
+    }
+    final encoded = jsonEncode({
+      ...configuration.scopeForRun(run),
+      'documentLeaseId': lease,
+      'epoch': configuration.epoch,
+      'generation': run,
+      'capability': 'sdk.invoke',
+      'name': 'sdk.event',
+      'payload': payload,
+    });
+    if (encoded.length > localPluginMaxContextUnits ||
+        utf8.encode(encoded).length > localPluginMaxContextUnits * 4) {
+      return false;
+    }
+    // 单次投递超时仅向调用方报错，不撤销整份插件运行时；原生明确拒绝或传输失效才终止文档。
+    final watch = kDebugMode ? (Stopwatch()..start()) : null;
+    try {
+      await channel.host.event(encoded).timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      if (kDebugMode) {
+        debugPrint(
+          'NyxImportTrace publishSdk timeout ${configuration.instanceId} '
+          'type=${payload['type']} id=${payload['id']} '
+          'len=${encoded.length} ms=${watch?.elapsedMilliseconds}',
+        );
+      }
+      rethrow;
+    } on Exception catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'NyxImportTrace publishSdk failed ${configuration.instanceId} '
+          'type=${payload['type']} id=${payload['id']} '
+          'len=${encoded.length} ms=${watch?.elapsedMilliseconds} '
+          'error=$error',
+        );
+      }
+      if (_live(run) && _documentLeaseId == lease) {
+        _failRun(run, 'event_failed');
+      }
+      rethrow;
+    }
+    return _live(run) && _documentLeaseId == lease;
+  }
+
+  /// 仅在同一已启动 run 内缓冲，ready 后与实时事件共用有界串行队列。
+  Future<bool> publish(String name, Map<String, Object?> payload) async {
+    final run = _run;
+    if (_eventRun != run ||
+        !_live(run) ||
+        !configuration.capabilities.contains('chat.read')) {
+      return false;
+    }
+    if (!const {
+          'draft.changed',
+          'turn.saved',
+          'reply.completed',
+        }.contains(name) ||
+        (name == 'draft.changed' &&
+            (payload.length != 1 || payload['text'] is! String))) {
+      throw ArgumentError('Unsupported plugin event');
+    }
+    // 编码即冻结，不能在 ready 时重新读取已经变化的消息或草稿。
+    final encoded = jsonEncode({
+      ...configuration.scopeForRun(run),
+      'name': name,
+      'payload': payload,
+      'capability': 'chat.read',
+    });
+    if (encoded.length > localPluginMaxContextUnits) return false;
+    final isDraft = name == 'draft.changed';
+    // 只合并相邻的待投递草稿，不让草稿跨过已保存消息或替换在途事件。
+    if (isDraft &&
+        _events.length > (_drainingRun == run ? 1 : 0) &&
+        _events.last.isDraft) {
+      final previous = _events.removeLast();
+      _eventUnits -= previous.encoded.length;
+      previous.result.complete(false);
+    }
+    if (_events.length >= 64 ||
+        _eventUnits + encoded.length > localPluginMaxContextUnits) {
+      if (isDraft) return false;
+      _failRun(run, 'event_overflow');
+      return false;
+    }
+    final frozenPayload = Map<String, Object?>.unmodifiable(payload);
+    final event = PluginPendingEvent(
+      name: name,
+      payload: frozenPayload,
+      encoded: encoded,
+      isDraft: isDraft,
+    );
+    _events.add(event);
+    _eventUnits += encoded.length;
+    unawaited(_drainEvents(run));
+    return event.result.future;
+  }
+
+  Future<void> _drainEvents(int run) async {
+    if (_drainingRun == run ||
+        !_live(run) ||
+        _state.value != PluginRuntimeState.ready) {
+      return;
+    }
+    _drainingRun = run;
+    try {
+      while (_live(run) &&
+          _state.value == PluginRuntimeState.ready &&
+          _events.isNotEmpty) {
+        final event = _events.first;
+        final quickJs = _quickJs;
+        if (quickJs != null) {
+          await quickJs
+              .publishEvent(event.name, event.payload)
+              .timeout(const Duration(seconds: 10));
+        } else {
+          await _channel!.host
+              .event(event.encoded)
+              .timeout(const Duration(seconds: 10));
+        }
+        if (!_live(run)) return;
+        _events.removeAt(0);
+        _eventUnits -= event.encoded.length;
+        if (!event.result.isCompleted) event.result.complete(true);
+      }
+    } on Exception {
+      _failRun(run, 'event_failed');
+    } finally {
+      if (_drainingRun == run) _drainingRun = null;
+      if (_run == run && !_live(run)) _clearEvents();
+    }
+  }
+
+  void _releaseExecution() {
+    final channel = _channel;
+    final quickJs = _quickJs;
+    final hostRun = _hostRun;
+    if (channel == null && quickJs == null && hostRun == null) {
+      _revokeDocument();
+      return;
+    }
+    if (hostRun != null) {
+      _terminateRun(hostRun);
+    } else {
+      _revokeDocument();
+    }
+    if (!identical(_channel, channel) ||
+        !identical(_quickJs, quickJs) ||
+        !identical(_hostRun, hostRun)) {
+      return;
+    }
+    _run++;
+    _channel = null;
+    _quickJs = null;
+    _allocated = false;
+    _hostRun = null;
+    channel?.close();
+    if (quickJs != null && hostRun == null) {
+      unawaited(quickJs.dispose().catchError((Object _) {}));
+    }
+    hostRun?.adapter.close();
+    if (!_disposed &&
+        _channel == null &&
+        _quickJs == null &&
+        _hostRun == null) {
+      _state.value = PluginRuntimeState.detached;
+    }
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _releaseExecution();
+    _state.value = PluginRuntimeState.disposed;
+    _state.dispose();
+  }
+}
