@@ -103,7 +103,13 @@ export async function activate({sdk: nyx, root}) {
           const scopedSdk = {call: scopedCall};
           const seed = await dispatch.preload(scopedSdk, current);
           if (!current()) fail('stale_context');
-          const document = await dispatch.readCharacterDocument(scopedSdk, current, request.cardId, extensionDocumentFields);
+          let document = null;
+          try {
+            document = await dispatch.readCharacterDocument(scopedSdk, current, request.cardId, extensionDocumentFields);
+          } catch (error) {
+            // 原生卡可能无酒馆格式角色文档；此时只借用状态栏渲染表面，跳过角色扩展脚本读取。
+            if (request.protocol !== nativeProtocol) throw error;
+          }
           if (!current()) fail('stale_context');
           const buttonsReady = syncButtons(document?.content ?? document);
           cachedBridgeBytes ??= new TextEncoder().encode(buildHelperBridge());

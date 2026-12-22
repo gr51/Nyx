@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
@@ -93,6 +94,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
   int _generation = 0;
   bool _released = false;
   bool _loading = false;
+  bool _failed = false;
   Completer<void>? _surfaceRequest;
   NyxRenderedContent? _convertedContent;
   NyxRenderedContent? _convertedFrom;
@@ -174,6 +176,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _generation++;
     _revokeSurfaceRequest();
     _loading = false;
+    _failed = false;
     _boundHost = null;
     _boundRequest = null;
     _runtime = null;
@@ -292,7 +295,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         _sameRequest(_boundRequest, request) &&
         identical(_runtime, runtime) &&
         identical(_registrationToken, token);
-    if (same && (_loading || _content != null)) return;
+    if (same && (_loading || _content != null || _failed)) return;
     _clear();
     _boundHost = host;
     _boundRequest = request;
@@ -300,6 +303,7 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
     _registrationToken = token;
     _pluginId = resolution!.pluginId;
     _loading = true;
+    _failed = false;
     unawaited(_build(_generation, host, request, runtime, token));
   }
 
@@ -381,7 +385,10 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         continue;
       }
       if (generation == _generation && mounted) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
       }
     }
   }
@@ -442,7 +449,24 @@ final class _ChatSdkCardSurfaceViewState extends State<_ChatSdkCardSurfaceView>
         pluginId != null &&
         _current(generation, host, request, runtime, token);
     if (!current) {
+      final session = widget.request.chat.currentSession;
+      // 原生卡在会话内没有状态栏/前端文档时不需要遮罩等待插件表面；
+      // 有前端文档的原生卡和酒馆卡才在表面构建期间显示加载遮罩，避免普通原生卡进会话白屏转圈。
+      final needsSurfaceLoadingGate =
+          session == null ||
+          session.character.runtimeProtocolId !=
+              CharacterCard.nativeRuntimeProtocol ||
+          projectChatSandboxDocuments(
+                session,
+                display: widget.request.display,
+                streamOverride: widget.request.chat.deferredPresentationStream(
+                  session.id,
+                ),
+              ).messageKey !=
+              null;
       final loading =
+          _loading &&
+          needsSurfaceLoadingGate &&
           _boundHost != null &&
           _boundRequest != null &&
           _runtime != null &&
