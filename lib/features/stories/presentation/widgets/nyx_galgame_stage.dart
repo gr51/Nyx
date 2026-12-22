@@ -221,12 +221,12 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
       260.0,
       math.min(380.0, size.height - size.width * 0.75 - 190.0),
     );
-    final height = math.min(_dialogueTextHeight ?? defaultHeight, maximumHeight);
+    final height = math.min(
+      _dialogueTextHeight ?? defaultHeight,
+      maximumHeight,
+    );
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: height,
-        maxHeight: height,
-      ),
+      constraints: BoxConstraints(minHeight: height, maxHeight: height),
       child: SizedBox(
         key: _dialogueTextKey,
         height: height,
@@ -402,7 +402,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
           backdrop: widget.background != null
               ? GalgameSceneBackground(background: widget.background)
               : AppearanceBackdrop(
-                  fallback: GalgameSceneBackground(background: widget.background),
+                  fallback: GalgameSceneBackground(
+                    background: widget.background,
+                  ),
                 ),
         ),
         Semantics(
@@ -692,10 +694,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                   child: Text(
                                                     _replyOpen
                                                         ? s.text('收起', 'Hide')
-                                                        : s.text(
-                                                            '回复',
-                                                            'Reply',
-                                                          ),
+                                                        : s.text('回复', 'Reply'),
                                                   ),
                                                 ),
                                               if (widget.onMessageActions !=
@@ -754,7 +753,11 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                         widget.onStop != null &&
                                                         displayText.isEmpty,
                                                   ),
-                                                if (displayText.isNotEmpty)
+                                                // 流式阶段即使正文尚未到达也保留台词区域，避免对话框先塌缩后撑开。
+                                                if (displayText.isNotEmpty ||
+                                                    (widget.isStreaming &&
+                                                        !widget.isHidden &&
+                                                        !widget.isFolded))
                                                   GalgameReplySwipe(
                                                     onPrevious:
                                                         widget.onPreviousReply,

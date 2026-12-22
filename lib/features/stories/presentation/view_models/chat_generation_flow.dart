@@ -216,36 +216,47 @@ final class _ChatGenerationFlow {
         String? imageModelId,
       }) async {
         final hasImages = plan.messages.any((m) => m.images.isNotEmpty);
-        final assembled = model._promptInputs._assembleNativeRequest(
-          session: session,
-          compiled: plan,
-          imageModelId: imageModelId ?? primary.connection.modelId,
-          throwOnExceeded: !hasImages,
-          promptVariables: inputs.variables,
-          memoryNote: inputs.memoryNote,
-          recall: inputs.recall,
-          extraSystemText: inputs.extraSystemText,
-          extraNotes: inputs.extraNotes,
-          fallbackExtraNotes: inputs.fallbackExtraNotes,
-          injections: inputs.injections,
-          modelContextTokens: configuration.contextTokens,
-          sampling: attempt.sampling,
-          defaultReplyTokens: model._defaultMaxTokens,
-          maxRequestBytes: model._maxRequestBytes,
-          counter: chatTokenCounter(tokenizer),
-          trailing: attempt.isContinuation
-              ? [
-                  const ChatMessage(
-                    role: ChatMessageRole.system,
-                    content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
-                  ),
-                  ChatMessage(
-                    role: ChatMessageRole.assistant,
-                    content: attempt.continuationPrefix,
-                  ),
-                ]
-              : const [],
-        );
+        final activeModelId = imageModelId ?? primary.connection.modelId;
+        final ChatAssembledRequest assembled;
+        try {
+          assembled = model._promptInputs._assembleNativeRequest(
+            session: session,
+            compiled: plan,
+            imageModelId: activeModelId,
+            throwOnExceeded: !hasImages,
+            promptVariables: inputs.variables,
+            memoryNote: inputs.memoryNote,
+            recall: inputs.recall,
+            extraSystemText: inputs.extraSystemText,
+            extraNotes: inputs.extraNotes,
+            fallbackExtraNotes: inputs.fallbackExtraNotes,
+            injections: inputs.injections,
+            modelContextTokens: configuration.contextTokens,
+            sampling: attempt.sampling,
+            defaultReplyTokens: model._defaultMaxTokens,
+            maxRequestBytes: model._maxRequestBytes,
+            counter: chatTokenCounter(tokenizer),
+            trailing: attempt.isContinuation
+                ? [
+                    const ChatMessage(
+                      role: ChatMessageRole.system,
+                      content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
+                    ),
+                    ChatMessage(
+                      role: ChatMessageRole.assistant,
+                      content: attempt.continuationPrefix,
+                    ),
+                  ]
+                : const [],
+          );
+        } on ChatRequestBudgetExceeded catch (exceeded) {
+          model.compaction.recordOverflow(
+            sessionId: session.id,
+            estimatedTokens: exceeded.request.estimatedTokens,
+            reportedContextLimit: exceeded.request.contextTokens,
+          );
+          rethrow;
+        }
         final replyTokens = attempt.sampling.omitMaxTokens
             ? 0
             : attempt.sampling.maxTokens ?? model._defaultMaxTokens;
@@ -257,6 +268,7 @@ final class _ChatGenerationFlow {
           estimatedTokens: assembled.estimatedTokens,
           promptTokens: promptTokens,
           droppedHistoryMessages: assembled.droppedHistoryMessages,
+          modelId: activeModelId,
         );
         if (!hasImages) return assembled.messages;
         final reserved = attempt.sampling.omitMaxTokens
@@ -264,6 +276,11 @@ final class _ChatGenerationFlow {
             : attempt.sampling.maxTokens ?? model._defaultMaxTokens;
         if (assembled.contextTokens != null &&
             assembled.estimatedTokens + reserved > assembled.contextTokens!) {
+          model.compaction.recordOverflow(
+            sessionId: session.id,
+            estimatedTokens: assembled.estimatedTokens,
+            reportedContextLimit: assembled.contextTokens,
+          );
           throw ChatRequestBudgetExceeded(assembled);
         }
         // 压缩与整包字节判定由传输实现在发送前完成；这里只需确认词元预算。
@@ -490,6 +507,10 @@ final class _ChatGenerationFlow {
           },
           onComplete: () => _complete(attempt),
           onFailure: (kind, status) => _fail(attempt, kind, status),
+          onContextOverflow: (reportedLimit) => model.compaction.recordOverflow(
+            sessionId: session.id,
+            reportedContextLimit: reportedLimit,
+          ),
           rewriteReply: attempt.rules.isEmpty
               ? null
               : (text) {

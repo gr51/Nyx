@@ -4,6 +4,7 @@
     "summary": "导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。",
     "defaultEnabled": true,
     "previousDigests": [
+      "41b5b6bb6d12d0e77d92dfbae820c75ff7b61949cbbcd3162b5790a248d34b64",
       "30cb419a44300dda2d8e2d87f9812990fcbbbf1589bbb3210984b7cac543aa5b",
       "1d419717ae17fbc2623a733106629e2ed88a32c035f7b2689b1a41e2bcc373b0",
       "4db4f4b53a0f136ddbcdb7560a40c4b210fe12da3991f88ea50eb691d6b932a2",
@@ -29,6 +30,7 @@
     "summary": "酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。",
     "defaultEnabled": true,
     "previousDigests": [
+      "2b346075f150282183e0db0db882aaffd6f285ab21e067dc64f1137155f334fc",
       "7abaacc8fab3d611d61c9e5cd9ac1071591c12546fb155c369f6ac0a14946fee",
       "add40e959e82c75edf81dcb7eaf8018c715d8927cf230a5929b40424e32d84e9",
       "4fd5e52651850d98ad03bf46a1eaf5b201fc5fc092dfd25192e59d3e4a03eaad",

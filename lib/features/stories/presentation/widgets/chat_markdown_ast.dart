@@ -77,8 +77,12 @@ const _htmlTagWhitelist = <String>{
   'small',
 };
 
-final _standaloneOpenTag = RegExp(r'^[ \t]*<([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$');
-final _standaloneCloseTag = RegExp(r'^[ \t]*</([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$');
+final _standaloneOpenTag = RegExp(
+  r'^[ \t]*<([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$',
+);
+final _standaloneCloseTag = RegExp(
+  r'^[ \t]*</([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$',
+);
 final _fenceLine = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
 final _rawHtmlGuard = RegExp(
   r'<!doctype\b|<html\b|<style\b|<script\b|<div\b|<table\b',
@@ -447,8 +451,7 @@ class ChatMarkdownAstView extends StatelessWidget {
       case 'ul':
       case 'ol':
         final ordered = node.tag == 'ol';
-        final start =
-            int.tryParse(node.attributes['start'] ?? '') ?? 1;
+        final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
         final items = <Widget>[];
         var index = 0;
         for (final child in node.children ?? const <md.Node>[]) {
@@ -667,9 +670,7 @@ class ChatMarkdownAstView extends StatelessWidget {
         decoration: strike ? TextDecoration.lineThrough : null,
         color: italic && !bold && useSemanticTones ? nyx.emColor : null,
       );
-      if (useSemanticTones &&
-          !italic &&
-          _dialogueQuotePattern.hasMatch(raw)) {
+      if (useSemanticTones && !italic && _dialogueQuotePattern.hasMatch(raw)) {
         var cursor = 0;
         for (final match in _dialogueQuotePattern.allMatches(raw)) {
           if (match.start > cursor) {
@@ -807,30 +808,32 @@ class _EnvelopePanel extends StatelessWidget {
       height: 1.55,
       color: nyx.text,
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark
-            ? nyx.surfaceAlt.withValues(alpha: 0.72)
-            : nyx.surfaceAlt.withValues(alpha: 0.52),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
-          width: 0.75,
+    // 块级面板撑满可用宽度，与流式纯文本阶段的行宽保持一致。
+    return SizedBox(
+      width: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark
+              ? nyx.surfaceAlt.withValues(alpha: 0.72)
+              : nyx.surfaceAlt.withValues(alpha: 0.52),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: nyx.border.withValues(alpha: isDark ? 0.65 : 0.6),
+            width: 0.75,
+          ),
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: nyx.text.withValues(alpha: 0.025),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
         ),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: nyx.text.withValues(alpha: 0.025),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: SelectionArea(
-          child: Text(content, style: panelStyle),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: SelectionArea(child: Text(content, style: panelStyle)),
         ),
       ),
     );
@@ -874,7 +877,9 @@ class _CodeBlockCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    language.isEmpty ? NyxStrings.tr(context, '代码', 'Code') : language,
+                    language.isEmpty
+                        ? NyxStrings.tr(context, '代码', 'Code')
+                        : language,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(

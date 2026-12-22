@@ -897,9 +897,8 @@ class ChatDialogueMessage extends StatelessWidget {
         borderRadius: bubbleRadius,
       ),
       child: Padding(
-        padding: hasInlineCard
-            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 6)
-            : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        // 流式与完成态（含内联卡片）共用同一内边距，避免收尾时正文横向跳动。
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: interactiveContent,
       ),
     );
@@ -938,9 +937,7 @@ class ChatDialogueMessage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: atEnd
                 ? CrossAxisAlignment.end
-                : hasInlineCard
-                ? CrossAxisAlignment.stretch
-                : CrossAxisAlignment.start,
+                : CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             spacing: 4,
             children: [

@@ -135,14 +135,48 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
       }
     }
     if (stack.isNotEmpty || excludedAt(start)) continue;
-    final fragment = source.substring(start, scan);
-    if (!_interactiveMarkup.hasMatch(fragment)) continue;
+    // 预设正则常把状态栏输出为「<style>…</style><div>…</div>」：把紧邻的前置样式并入片段。
+    var segmentStart = start;
+    while (true) {
+      var probe = segmentStart;
+      while (probe > 0 && _space(source.codeUnitAt(probe - 1))) {
+        probe--;
+      }
+      final before = source.substring(0, probe);
+      final close = _trailingStyleClose.firstMatch(before);
+      if (close == null) break;
+      final open = before.toLowerCase().lastIndexOf('<style', close.start);
+      if (open < 0 ||
+          excludedAt(open) ||
+          _tagName.matchAsPrefix(source, open + 1)?[2]?.toLowerCase() !=
+              'style') {
+        break;
+      }
+      segmentStart = open;
+    }
+    final fragment = source.substring(segmentStart, scan);
+    // 可交互片段，或自带样式/脚本的展示型片段（状态栏、信息面板）交给沙箱渲染。
+    if (!_interactiveMarkup.hasMatch(fragment) &&
+        !_authoredMarkup.hasMatch(fragment)) {
+      continue;
+    }
     final document = _documentFromCandidate(fragment);
     if (document == null) continue;
-    return (start: start, end: scan, source: fragment, document: document);
+    return (
+      start: segmentStart,
+      end: scan,
+      source: fragment,
+      document: document,
+    );
   }
   return null;
 }
+
+final _authoredMarkup = RegExp(r'<(?:style|script)\b', caseSensitive: false);
+final _trailingStyleClose = RegExp(
+  r'</style[\t\n\f ]*>$',
+  caseSensitive: false,
+);
 
 final _interactiveMarkup = RegExp(
   r'<(?:button|input|select|textarea|form)\b|<[^>]+\bon[a-z][a-z0-9:_-]*\s*=',

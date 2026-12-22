@@ -24,6 +24,7 @@ final class ChatGenerationRunner {
     required void Function() onReasoningDelta,
     required void Function() onComplete,
     required void Function(ChatFailureKind, ChatTurnStatus) onFailure,
+    void Function(int? reportedContextLimit)? onContextOverflow,
     void Function()? onCandidateProgress,
 
     /// What a finished reply is kept as; null keeps it as it arrived.
@@ -186,6 +187,10 @@ final class ChatGenerationRunner {
       if (activeOperation?.isCancelled ?? false) {
         onFailure(ChatFailureKind.interrupted, ChatTurnStatus.stopped);
       } else {
+        if (error is ChatFailure &&
+            error.kind == ChatFailureKind.requestTooLarge) {
+          onContextOverflow?.call(error.reportedContextLimit);
+        }
         onFailure(
           error is ChatFailure ? error.kind : ChatFailureKind.request,
           ChatTurnStatus.failed,

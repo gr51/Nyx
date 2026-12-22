@@ -14,8 +14,11 @@ final class ChatCompaction {
   /// 上下文占用率达到此比例时自动触发压缩。
   static const triggerRatio = 0.85;
 
-  /// 压缩时默认保留最近若干完整回合的原文，确保衔接不断层。
+  /// 常规压缩时默认保留最近若干完整回合的原文，确保衔接不断层。
   static const keepRecentTurns = 6;
+
+  /// 发生上下文超限时允许进一步收紧保留窗口，确保长对话可立即自救。
+  static const overflowKeepRecentTurns = 2;
 
   /// 摘要正文最大字符数，避免压缩结果本身反向撑爆上下文。
   static const maxSummaryChars = 24000;
@@ -48,10 +51,11 @@ final class ChatCompaction {
     required int estimatedTokens,
     required int? promptTokens,
     required int droppedHistoryMessages,
+    bool force = false,
   }) {
-    if (droppedHistoryMessages > 0) return true;
+    if (force || droppedHistoryMessages > 0) return true;
     if (promptTokens == null || promptTokens <= 0) return false;
-    final reserve = (promptTokens * 0.2).round().clamp(1024, 8192);
+    final reserve = (promptTokens * 0.2).round().clamp(1024, 16384);
     final byRatio = (promptTokens * triggerRatio).round();
     final byReserve = promptTokens - reserve;
     final threshold = byRatio < byReserve ? byRatio : byReserve;

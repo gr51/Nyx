@@ -427,6 +427,8 @@ final class NyxPluginRuntimeRegistry {
   List<NyxRegisteredExtension<NyxExporter>> get exporters =>
       _extensions((entry) => entry.exporters, (_) => 0);
 
+  static const _coreOwnedCardProtocol = 'nyxNative';
+
   List<NyxRegisteredExtension<NyxCardRuntime>> get cardRuntimes =>
       _extensions((entry) => entry.cardRuntimes, (_) => 0);
 
@@ -447,12 +449,15 @@ final class NyxPluginRuntimeRegistry {
           : item.value.protocols.contains(request.protocol)) {
         final registration = _active[item.pluginId]
             ?.cardRuntimeRegistrations[item.value.pluginId];
+        // 原生卡协议的世界书与正则语义归核心所有，插件只能为其提供渲染表面。
+        final coreOwned = request.protocol == _coreOwnedCardProtocol;
         return NyxCardRuntimeResolution(
           item.pluginId,
           item.value,
           registrationToken: registration?.token,
-          handlesWorldbooks: registration?.handlesWorldbooks ?? false,
-          handlesRegex: registration?.handlesRegex ?? false,
+          handlesWorldbooks:
+              !coreOwned && (registration?.handlesWorldbooks ?? false),
+          handlesRegex: !coreOwned && (registration?.handlesRegex ?? false),
         );
       }
     }
@@ -558,7 +563,7 @@ final class NyxPluginRuntimeRegistry {
 
     final next = <String, _RuntimePlugin>{};
     try {
-        checkGeneration();
+      checkGeneration();
       final ordered = _dependencyOrder(releases);
       checkGeneration();
       for (final release in ordered) {

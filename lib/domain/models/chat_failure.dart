@@ -26,17 +26,21 @@ enum ChatFailureKind {
 
 enum ChatFailurePhase { beforeResponse, responseRejected, responseAccepted }
 
-/// Carries only allowlisted classification, phase and HTTP status, never bodies.
+/// Carries only allowlisted classification, phase, HTTP status, and optional
+/// integer context limit, never raw provider response bodies.
 final class ChatFailure implements Exception {
   const ChatFailure(
     this.kind, {
     this.phase = ChatFailurePhase.beforeResponse,
     this.statusCode,
-  }) : assert(statusCode == null || (statusCode >= 100 && statusCode <= 599));
+    this.reportedContextLimit,
+  }) : assert(statusCode == null || (statusCode >= 100 && statusCode <= 599)),
+       assert(reportedContextLimit == null || reportedContextLimit > 0);
 
   final ChatFailureKind kind;
   final ChatFailurePhase phase;
   final int? statusCode;
+  final int? reportedContextLimit;
 
   bool get permitsOrderedFallback =>
       phase == ChatFailurePhase.responseRejected &&
@@ -52,6 +56,7 @@ final class ChatFailure implements Exception {
             (value == ChatFailurePhase.responseAccepted && statusCode != 200)
         ? null
         : statusCode,
+    reportedContextLimit: reportedContextLimit,
   );
 
   @override

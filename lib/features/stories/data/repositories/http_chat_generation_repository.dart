@@ -21,6 +21,7 @@ import '../../domain/models/chat_message.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
 import '../../domain/services/chat_usage_purpose.dart';
+import '../../domain/services/model_context_window.dart';
 import '../services/chat_completion_json_parser.dart';
 import '../../domain/repositories/chat_image_repository.dart';
 import 'local_chat_image_repository.dart';
@@ -398,14 +399,30 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (_stopped) return;
       if (response == null) throw const ChatFailure(ChatFailureKind.request);
       _responseAccepted = response.statusCode == 200;
-      final failure = switch (response.statusCode) {
+      var failure = switch (response.statusCode) {
         200 => null,
         401 || 403 => ChatFailureKind.authentication,
         404 => ChatFailureKind.endpointNotFound,
+        413 => ChatFailureKind.requestTooLarge,
         429 => ChatFailureKind.rateLimited,
         >= 300 && < 400 => ChatFailureKind.redirect,
         _ => ChatFailureKind.request,
       };
+      int? reportedContextLimit;
+      if (response.statusCode == 400 ||
+          response.statusCode == 413 ||
+          response.statusCode == 422) {
+        final snippet = await _readBoundedErrorSnippet(transport.takeBody());
+        if (_stopped) return;
+        final overflow = inspectContextOverflowError(
+          snippet,
+          statusCode: response.statusCode,
+        );
+        if (overflow.isOverflow) {
+          failure = ChatFailureKind.requestTooLarge;
+          reportedContextLimit = overflow.reportedLimit;
+        }
+      }
       final contentType = _mediaType(response.headers['content-type']);
       final isJson =
           contentType == 'application/json' || (!stream && contentType == null);
@@ -414,10 +431,11 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (failure != null ||
           (response.contentLength ?? 0) > _settings.maxResponseBytes ||
           !isJson && !isSse) {
-        // 只记录固定失败分类与状态码，不输出端点或服务商返回的原始请求头。
+        // 只记录固定失败分类、状态码与整型上限，不输出服务商原始错误体或请求头。
         developer.log(
           'HTTP generation failed: status=${response.statusCode} '
-          'kind=${(failure ?? ChatFailureKind.invalidResponse).name}',
+          'kind=${(failure ?? ChatFailureKind.invalidResponse).name}'
+          '${reportedContextLimit == null ? '' : ' limit=$reportedContextLimit'}',
           name: 'Nyx.generation',
         );
         throw ChatFailure(
@@ -431,6 +449,7 @@ final class _HttpChatGeneration implements ChatGeneration {
           statusCode: response.statusCode >= 100 && response.statusCode <= 599
               ? response.statusCode
               : null,
+          reportedContextLimit: reportedContextLimit,
         );
       }
       _resetIdle();
@@ -856,6 +875,61 @@ final class _HttpChatGeneration implements ChatGeneration {
     }
     _outputClosed = true;
     unawaited(_controller.close());
+  }
+
+  /// 有界读取错误响应前 8 KiB，仅用于本地识别上下文超限与整型上限，不外泄原文。
+  Future<String> _readBoundedErrorSnippet(Stream<List<int>> body) async {
+    const maxBytes = 8 * 1024;
+    final builder = BytesBuilder(copy: false);
+    final completer = Completer<String>();
+    late final StreamSubscription<List<int>> sub;
+    final timer = Timer(const Duration(seconds: 2), () {
+      if (!completer.isCompleted) {
+        _cancelBody(sub);
+        completer.complete(
+          utf8.decode(builder.takeBytes(), allowMalformed: true),
+        );
+      }
+    });
+    sub = body.listen(
+      (chunk) {
+        if (completer.isCompleted || _stopped) return;
+        final remaining = maxBytes - builder.length;
+        if (remaining <= 0) return;
+        if (chunk.length <= remaining) {
+          builder.add(chunk);
+        } else {
+          builder.add(chunk.sublist(0, remaining));
+        }
+        if (builder.length >= maxBytes) {
+          timer.cancel();
+          _cancelBody(sub);
+          if (!completer.isCompleted) {
+            completer.complete(
+              utf8.decode(builder.takeBytes(), allowMalformed: true),
+            );
+          }
+        }
+      },
+      onError: (Object _) {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.complete(
+            utf8.decode(builder.takeBytes(), allowMalformed: true),
+          );
+        }
+      },
+      onDone: () {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.complete(
+            utf8.decode(builder.takeBytes(), allowMalformed: true),
+          );
+        }
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
   }
 
   void _cancelBody(StreamSubscription<List<int>> subscription) {

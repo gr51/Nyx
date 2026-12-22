@@ -131,13 +131,22 @@ export function importPreset(root, source, name) {
   }
   const prompts = [...compiled.values()];
   const {sample, extra} = sampling(root);
+  // 预设自带正则：标准 extensions.regex_scripts，以及 SPreset 扩展绑定的正则（状态栏常放在这里）。
   const companions = [];
-  if (Array.isArray(root.extensions?.regex_scripts)) {
-    for (const [index, script] of root.extensions.regex_scripts.entries()) {
-      if (index >= 256) break;
-      const rule = importRegex([script], `${name} 的正则`, {preserveEnabled: true})[0];
-      if (rule) companions.push({index, document: JSON.stringify(rule)});
-    }
+  const seenScripts = new Set();
+  const presetScripts = [
+    ...(Array.isArray(root.extensions?.regex_scripts) ? root.extensions.regex_scripts : []),
+    ...(Array.isArray(root.extensions?.SPreset?.RegexBinding?.regexes) ? root.extensions.SPreset.RegexBinding.regexes : []),
+  ];
+  for (const script of presetScripts) {
+    if (companions.length >= 256) break;
+    if (!script || typeof script !== 'object') continue;
+    const key = typeof script.id === 'string' && script.id ? `id:${script.id}`
+      : `src:${script.scriptName ?? ''}|${script.findRegex ?? ''}`;
+    if (seenScripts.has(key)) continue;
+    seenScripts.add(key);
+    const rule = importRegex([script], `${name} 的正则`, {preserveEnabled: true})[0];
+    if (rule) companions.push({index: companions.length, document: JSON.stringify(rule)});
   }
   return {id: freshId('preset'), name: label(name, '导入的预设'), revision: 1, prompts, promptOrders,
     defaultPromptOrderId, selectedPromptOrderId: defaultPromptOrderId,

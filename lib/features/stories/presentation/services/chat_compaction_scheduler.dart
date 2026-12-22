@@ -1,4 +1,4 @@
-// 后台自动压缩调度器：在上下文占用达到阈值时，将早期完整回合滚动压缩为单条摘要，不污染长期记忆。
+// 后台自动压缩调度器：在上下文占用达到阈值或触发超限时，将早期完整回合分批滚动压缩为单条摘要，不污染长期记忆。
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -18,6 +18,7 @@ import '../../domain/models/chat_compaction.dart';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_signal.dart';
 import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
@@ -25,6 +26,7 @@ import '../../domain/services/chat_generation_service.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import '../../domain/services/chat_usage_purpose.dart';
 import '../../domain/services/chat_worldbook_tokenizer_provider.dart';
+import '../../domain/services/model_context_window.dart';
 import '../view_models/chat_session_settings_token.dart';
 
 typedef ChatCompactionSignal = ({
@@ -32,6 +34,7 @@ typedef ChatCompactionSignal = ({
   int estimatedTokens,
   int? promptTokens,
   int droppedHistoryMessages,
+  bool force,
 });
 
 final class ChatCompactionScheduler extends ChangeNotifier {
@@ -62,7 +65,8 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   final Future<bool> Function(ChatSession) _persist;
 
   final _pendingSignals = <String, ChatCompactionSignal>{};
-  final _attemptedAtTurnCount = <String, int>{};
+  final _attemptedAtSignature = <String, ({int turnCount, bool forced})>{};
+  final _reportedContextLimits = <String, int>{};
   _CompactionRun? _run;
   int _compactedSerial = 0;
   bool _polling = false;
@@ -73,29 +77,73 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   /// 每次压缩成功落盘后递增，供外部监听（如增量提炼会话角色形象）。
   int get compactedSerial => _compactedSerial;
 
+  /// 为未显式设置上下文上限的会话提供自动压缩软上限：优先采用服务商报错的真实上限，其次按模型名推断，最后保守兜底。
+  int softContextLimitFor(String sessionId, {String? modelId}) {
+    final reported = _reportedContextLimits[sessionId];
+    final inferred = inferModelContextTokens(modelId);
+    if (reported != null && inferred != null) {
+      return math.min(reported, inferred);
+    }
+    return reported ?? inferred ?? defaultAutoCompactionContextTokens;
+  }
+
   /// 记录最近一次真实请求装配后的上下文占用，由主生成流程在装配完成后上报。
   void recordUsage({
     required String sessionId,
     required int estimatedTokens,
     required int? promptTokens,
     required int droppedHistoryMessages,
+    String? modelId,
   }) {
     if (_disposed) return;
+    final effectivePromptTokens =
+        promptTokens ??
+        math.max(
+          1024,
+          softContextLimitFor(sessionId, modelId: modelId) - _defaultReplyTokens,
+        );
     if (ChatCompaction.shouldTrigger(
       estimatedTokens: estimatedTokens,
-      promptTokens: promptTokens,
+      promptTokens: effectivePromptTokens,
       droppedHistoryMessages: droppedHistoryMessages,
     )) {
+      final previous = _pendingSignals[sessionId];
       _pendingSignals[sessionId] = (
         sessionId: sessionId,
         estimatedTokens: estimatedTokens,
-        promptTokens: promptTokens,
+        promptTokens: effectivePromptTokens,
         droppedHistoryMessages: droppedHistoryMessages,
+        force: previous?.force ?? false,
       );
       schedule();
-    } else {
+    } else if (_pendingSignals[sessionId]?.force != true) {
       _pendingSignals.remove(sessionId);
     }
+  }
+
+  /// 本地预算超限或服务商返回上下文超限时，记录上限并立即触发强制压缩。
+  void recordOverflow({
+    required String sessionId,
+    int? estimatedTokens,
+    int? reportedContextLimit,
+  }) {
+    if (_disposed) return;
+    if (reportedContextLimit != null && reportedContextLimit > 0) {
+      final previous = _reportedContextLimits[sessionId];
+      _reportedContextLimits[sessionId] = previous == null
+          ? reportedContextLimit
+          : math.min(previous, reportedContextLimit);
+    }
+    _attemptedAtSignature.remove(sessionId);
+    final previous = _pendingSignals[sessionId];
+    _pendingSignals[sessionId] = (
+      sessionId: sessionId,
+      estimatedTokens: estimatedTokens ?? previous?.estimatedTokens ?? 0,
+      promptTokens: reportedContextLimit ?? previous?.promptTokens,
+      droppedHistoryMessages: previous?.droppedHistoryMessages ?? 1,
+      force: true,
+    );
+    schedule();
   }
 
   void schedule() {
@@ -142,7 +190,7 @@ final class ChatCompactionScheduler extends ChangeNotifier {
     // 若已覆盖回合被删改，先清空失效的压缩快照。
     if (session.compaction.isStaleFor(session.turns.map((t) => t.id))) {
       session.compaction = const ChatCompaction.empty();
-      _attemptedAtTurnCount.remove(session.id);
+      _attemptedAtSignature.remove(session.id);
       unawaited(_persist(session));
       return;
     }
@@ -156,16 +204,23 @@ final class ChatCompactionScheduler extends ChangeNotifier {
           turn,
     ];
     final turnCount = completed.length;
-    // 防循环：本轮数已尝试过压缩，或总回合数不足以留出最近原文窗口，则跳过。
-    if (turnCount <= ChatCompaction.keepRecentTurns ||
-        _attemptedAtTurnCount[session.id] == turnCount) {
+    final forced = signal.force;
+    final keepRecent = forced
+        ? (turnCount > ChatCompaction.overflowKeepRecentTurns
+              ? ChatCompaction.overflowKeepRecentTurns
+              : 1)
+        : ChatCompaction.keepRecentTurns;
+
+    // 防循环：同轮数同模式下已尝试过压缩，或总回合数不足以留出原文窗口，则跳过。
+    final lastAttempt = _attemptedAtSignature[session.id];
+    if (turnCount <= keepRecent ||
+        (lastAttempt != null &&
+            lastAttempt.turnCount == turnCount &&
+            (lastAttempt.forced || !forced))) {
       return;
     }
 
-    final foldable = completed.sublist(
-      0,
-      completed.length - ChatCompaction.keepRecentTurns,
-    );
+    final foldable = completed.sublist(0, completed.length - keepRecent);
     final existing = session.compaction;
     final coveredSet = existing.coveredTurnIds.toSet();
     final newlyFolded = [
@@ -177,7 +232,7 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       return;
     }
 
-    _attemptedAtTurnCount[session.id] = turnCount;
+    _attemptedAtSignature[session.id] = (turnCount: turnCount, forced: forced);
     final run = _CompactionRun(session.id);
     _run = run;
     _notify();
@@ -187,8 +242,8 @@ final class ChatCompactionScheduler extends ChangeNotifier {
         session: session,
         token: token,
         existingSummary: existing.summary,
+        alreadyCoveredIds: existing.coveredTurnIds,
         newlyFolded: newlyFolded,
-        allCoveredIds: [for (final turn in foldable) turn.id],
         lastTokenCount: signal.estimatedTokens,
       ),
     );
@@ -199,8 +254,8 @@ final class ChatCompactionScheduler extends ChangeNotifier {
     required ChatSession session,
     required ChatSessionSettingsToken token,
     required String existingSummary,
+    required List<String> alreadyCoveredIds,
     required List<ChatTurn> newlyFolded,
-    required List<String> allCoveredIds,
     required int lastTokenCount,
   }) async {
     bool current() =>
@@ -221,54 +276,85 @@ final class ChatCompactionScheduler extends ChangeNotifier {
 
       final presetContext = await _presetContextTokens(session);
       if (!current()) return;
-      final contextTokens = presetContext ?? configuration.contextTokens;
-      final replyTokens = contextTokens == null
-          ? _defaultReplyTokens
-          : math.min(_defaultReplyTokens, math.max(512, contextTokens ~/ 6));
-
-      final prompt = _buildCompactionMessages(
-        existingSummary: existingSummary,
-        newlyFolded: newlyFolded,
+      final candidateModelId =
+          allocation.plan.candidates.firstOrNull?.connection.modelId;
+      final explicitContext = presetContext ?? configuration.contextTokens;
+      final softContext = softContextLimitFor(
+        session.id,
+        modelId: candidateModelId,
       );
+      final effectiveContext = explicitContext == null
+          ? softContext
+          : math.min(explicitContext, softContext);
+      final replyTokens = math.min(
+        math.max(_defaultReplyTokens, 2048),
+        math.max(512, effectiveContext ~/ 6),
+      );
+      // 单次压缩批次上限，避免待压缩历史本身撑爆压缩模型上下文（如 256k / 128k）。
+      final batchTokenBudget = math.max(
+        6000,
+        math.min((effectiveContext * 0.45).round(), 48000),
+      );
+      final batches = _partitionTurnsForCompaction(
+        newlyFolded,
+        maxBatchTokens: batchTokenBudget,
+      );
+
+      var rollingSummary = existingSummary;
+      final coveredIds = <String>[...alreadyCoveredIds];
+      var persistedAny = false;
+
       final service = ChatGenerationService(_generation);
       run.onCancel = service.dispose;
       try {
-        final operation = service.start(
-          targetTurnId: 'context-compaction',
-          plan: allocation.plan,
-          messages: prompt,
-          sampling: SamplingParameters(maxTokens: replyTokens),
-          isCurrent: current,
-          onAttempts: (_) {},
-        );
-        final result = await runWithUsagePurpose(
-          UsagePurpose.summary,
-          () => operation.result,
-        );
-        if (!current()) return;
-        final text = result.text?.trim() ?? '';
-        if (result.kind != ChatGenerationResultKind.completed || text.isEmpty) {
-          return;
+        for (final batch in batches) {
+          if (!current()) return;
+          final prompt = _buildCompactionMessages(
+            existingSummary: rollingSummary,
+            newlyFolded: batch,
+            maxTurnChars: math.max(4000, batchTokenBudget * 2),
+          );
+          final operation = service.start(
+            targetTurnId: 'context-compaction',
+            plan: allocation.plan,
+            messages: prompt,
+            sampling: SamplingParameters(maxTokens: replyTokens),
+            isCurrent: current,
+            onAttempts: (_) {},
+          );
+          final result = await runWithUsagePurpose(
+            UsagePurpose.summary,
+            () => operation.result,
+          );
+          if (!current()) return;
+          final text = result.text?.trim() ?? '';
+          if (result.kind != ChatGenerationResultKind.completed ||
+              text.isEmpty) {
+            break;
+          }
+          rollingSummary = text.length > ChatCompaction.maxSummaryChars
+              ? text.substring(0, ChatCompaction.maxSummaryChars)
+              : text;
+          coveredIds.addAll(batch.map((turn) => turn.id));
+          session.compaction = ChatCompaction(
+            summary: rollingSummary,
+            coveredTurnIds: List<String>.unmodifiable(coveredIds),
+            lastTokenCount: lastTokenCount,
+          );
+          final saved = await _persist(session);
+          if (!saved || !current()) return;
+          persistedAny = true;
         }
-        final clipped = text.length > ChatCompaction.maxSummaryChars
-            ? text.substring(0, ChatCompaction.maxSummaryChars)
-            : text;
-        session.compaction = ChatCompaction(
-          summary: clipped,
-          coveredTurnIds: List<String>.unmodifiable(allCoveredIds),
-          lastTokenCount: lastTokenCount,
-        );
-        _pendingSignals.remove(session.id);
-        final saved = await _persist(session);
-        if (saved) {
-          await _archiveCompactionMemory(session.id, clipped);
+        if (persistedAny) {
+          _pendingSignals.remove(session.id);
+          await _archiveCompactionMemory(session.id, rollingSummary);
           _compactedSerial++;
         }
       } finally {
         service.dispose();
       }
     } on ChatFailure {
-      // 压缩失败静默跳过，下一次新增回合后再尝试，不阻塞正常聊天。
+      // 压缩失败静默跳过，下一次新增回合或再次超限时重试，不阻塞正常聊天。
     } catch (_) {
       // 静默兜底。
     } finally {
@@ -277,6 +363,43 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       _notify();
       schedule();
     }
+  }
+
+  /// 按保守词元估算把待压缩回合切分为若干安全批次，避免单次压缩请求自身超出上下文窗口。
+  static List<List<ChatTurn>> _partitionTurnsForCompaction(
+    List<ChatTurn> turns, {
+    required int maxBatchTokens,
+  }) {
+    final batches = <List<ChatTurn>>[];
+    var currentBatch = <ChatTurn>[];
+    var currentTokens = 0;
+    for (final turn in turns) {
+      final turnTokens = _estimateTurnTokens(turn);
+      if (currentBatch.isNotEmpty &&
+          currentTokens + turnTokens > maxBatchTokens) {
+        batches.add(currentBatch);
+        currentBatch = <ChatTurn>[];
+        currentTokens = 0;
+      }
+      currentBatch.add(turn);
+      currentTokens += turnTokens;
+    }
+    if (currentBatch.isNotEmpty) {
+      batches.add(currentBatch);
+    }
+    return batches;
+  }
+
+  static int _estimateTurnTokens(ChatTurn turn) {
+    var chars = 0;
+    if (turn.userVisibility.includedInHistory) {
+      chars += turn.userText.length;
+    }
+    if (turn.assistantVisibility.includedInHistory) {
+      chars += turn.assistantText.length;
+    }
+    // 中文场景保守按 ~1.5 字符 / token 估算，宁可多拆批不让压缩请求超限。
+    return (chars * 2 ~/ 3) + 32;
   }
 
   Future<void> _archiveCompactionMemory(
@@ -310,19 +433,31 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   }
 
   Future<int?> _presetContextTokens(ChatSession session) async {
-    final id = session.resources.presetId;
-    if (id == null) return null;
+    final selection = session.resources;
+    if (selection.presetMode == ChatPresetMode.none) return null;
     final catalog = await _resources?.load();
     if (catalog == null) return null;
+    final targetId = selection.presetMode == ChatPresetMode.selected
+        ? selection.presetId
+        : catalog.defaultPresetId;
+    if (targetId == null) return null;
     for (final preset in catalog.presets) {
-      if (preset.id == id) return preset.contextTokens;
+      if (preset.id == targetId) return preset.contextTokens;
     }
     return null;
+  }
+
+  static String _clipForCompaction(String value, int limit) {
+    final trimmed = value.trim();
+    if (trimmed.length <= limit) return trimmed;
+    final half = limit ~/ 2;
+    return '${trimmed.substring(0, half)}\n…（中间过长已省略）…\n${trimmed.substring(trimmed.length - half)}';
   }
 
   static List<ChatMessage> _buildCompactionMessages({
     required String existingSummary,
     required List<ChatTurn> newlyFolded,
+    int maxTurnChars = 64000,
   }) {
     final buffer = StringBuffer();
     if (existingSummary.trim().isNotEmpty) {
@@ -331,14 +466,17 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       buffer.writeln();
     }
     buffer.writeln('【需要并入摘要的新增早期对话】');
+    final perSideLimit = math.max(2000, maxTurnChars ~/ 2);
     for (final turn in newlyFolded) {
       if (turn.userVisibility.includedInHistory &&
           turn.userText.trim().isNotEmpty) {
-        buffer.writeln('用户：${turn.userText.trim()}');
+        buffer.writeln('用户：${_clipForCompaction(turn.userText, perSideLimit)}');
       }
       if (turn.assistantVisibility.includedInHistory &&
           turn.assistantText.trim().isNotEmpty) {
-        buffer.writeln('角色：${turn.assistantText.trim()}');
+        buffer.writeln(
+          '角色：${_clipForCompaction(turn.assistantText, perSideLimit)}',
+        );
       }
     }
     return [

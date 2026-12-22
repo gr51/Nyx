@@ -13,7 +13,9 @@ console.log('[nyx-plugin] module loaded');
 globalThis.addEventListener?.('error', event => console.error('[nyx-plugin] uncaught', event.message));
 globalThis.addEventListener?.('unhandledrejection', event => console.error('[nyx-plugin] rejection', event.reason));
 
-const protocols = Object.freeze(['tavernCompatibility', 'externalCardCompatibility']);
+// nyxNative：原生卡只借用状态栏/前端片段渲染表面，世界书与正则仍由宿主核心处理。
+const nativeProtocol = 'nyxNative';
+const protocols = Object.freeze(['tavernCompatibility', 'externalCardCompatibility', nativeProtocol]);
 
 export async function activate({sdk: nyx, root}) {
   const registrations = [];
@@ -91,7 +93,7 @@ export async function activate({sdk: nyx, root}) {
     }));
     const cardRuntime = {
       protocols,
-      attach(request) { check(request); attachedCardId = request.cardId; },
+      attach(request) { check(request); attachedCardId = request.protocol === nativeProtocol ? null : request.cardId; },
       rewrite: rewriteTexts,
       async buildSurface(request, guard, signal, scopedCall) {
         try {
