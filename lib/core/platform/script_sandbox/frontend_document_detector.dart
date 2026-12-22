@@ -72,6 +72,9 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
 
   bool excludedAt(int offset) => excludedRangeAt(offset) != null;
 
+  // 记录遇到的紧邻顶层 <style>…</style> 区间，避免为每个容器重复回溯和整串 toLowerCase。
+  final leadingStyles = <({int start, int end})>[];
+
   var cursor = 0;
   while (cursor < source.length) {
     final start = source.indexOf('<', cursor);
@@ -81,6 +84,23 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
     final opening = _tagName.matchAsPrefix(source, start + 1);
     if (opening == null || opening[1]!.isNotEmpty) continue;
     final firstName = opening[2]!.toLowerCase();
+    if (firstName == 'style') {
+      final styleOpenEnd = _readTagEnd(source, opening.end);
+      if (styleOpenEnd != null && !styleOpenEnd.selfClosing) {
+        final close = _rawTextEnds['style']!.allMatches(
+          source,
+          styleOpenEnd.end,
+        ).firstOrNull;
+        if (close != null) {
+          final closeEnd = source.indexOf('>', close.start);
+          if (closeEnd >= 0) {
+            leadingStyles.add((start: start, end: closeEnd + 1));
+            cursor = closeEnd + 1;
+          }
+        }
+      }
+      continue;
+    }
     if (!_htmlContainerTags.contains(firstName) ||
         _voidTags.contains(firstName)) {
       continue;
@@ -137,22 +157,18 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
     if (stack.isNotEmpty || excludedAt(start)) continue;
     // 预设正则常把状态栏输出为「<style>…</style><div>…</div>」：把紧邻的前置样式并入片段。
     var segmentStart = start;
-    while (true) {
-      var probe = segmentStart;
-      while (probe > 0 && _space(source.codeUnitAt(probe - 1))) {
-        probe--;
+    for (var i = leadingStyles.length - 1; i >= 0; i--) {
+      final styleRange = leadingStyles[i];
+      if (styleRange.end > segmentStart) continue;
+      var onlySpace = true;
+      for (var p = styleRange.end; p < segmentStart; p++) {
+        if (!_space(source.codeUnitAt(p))) {
+          onlySpace = false;
+          break;
+        }
       }
-      final before = source.substring(0, probe);
-      final close = _trailingStyleClose.firstMatch(before);
-      if (close == null) break;
-      final open = before.toLowerCase().lastIndexOf('<style', close.start);
-      if (open < 0 ||
-          excludedAt(open) ||
-          _tagName.matchAsPrefix(source, open + 1)?[2]?.toLowerCase() !=
-              'style') {
-        break;
-      }
-      segmentStart = open;
+      if (!onlySpace) break;
+      segmentStart = styleRange.start;
     }
     final fragment = source.substring(segmentStart, scan);
     // 可交互片段，或自带样式/脚本的展示型片段（状态栏、信息面板）交给沙箱渲染。
@@ -173,10 +189,6 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
 }
 
 final _authoredMarkup = RegExp(r'<(?:style|script)\b', caseSensitive: false);
-final _trailingStyleClose = RegExp(
-  r'</style[\t\n\f ]*>$',
-  caseSensitive: false,
-);
 
 final _interactiveMarkup = RegExp(
   r'<(?:button|input|select|textarea|form)\b|<[^>]+\bon[a-z][a-z0-9:_-]*\s*=',
@@ -474,6 +486,7 @@ String? _documentFromCandidate(
   var bodyClosed = false;
   var visible = false;
   var style = false;
+  var script = false;
   var styledWrapper = false;
   var details = false;
   while (cursor < source.length) {
@@ -590,6 +603,7 @@ String? _documentFromCandidate(
     } else if (!closing) {
       visible |= _visibleTags.contains(name);
       style |= name == 'style';
+      script |= name == 'script';
       details |= name == 'details';
       styledWrapper |=
           start == 0 &&
@@ -605,7 +619,7 @@ String? _documentFromCandidate(
   }
   if (!(body ||
       (explicitHtml && (visible || style)) ||
-      (style && visible) ||
+      ((style || script) && visible) ||
       (styledWrapper && details))) {
     return null;
   }

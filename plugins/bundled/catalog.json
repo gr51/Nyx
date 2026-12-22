@@ -4,6 +4,7 @@
     "summary": "导入酒馆角色卡、预设、世界书、正则和快捷短语，导入与导出酒馆聊天记录。",
     "defaultEnabled": true,
     "previousDigests": [
+      "89d2beec95bc4b64e0f99992077272f4ea8a5e0d09e905a65a0477ccb518bdef",
       "41b5b6bb6d12d0e77d92dfbae820c75ff7b61949cbbcd3162b5790a248d34b64",
       "30cb419a44300dda2d8e2d87f9812990fcbbbf1589bbb3210984b7cac543aa5b",
       "1d419717ae17fbc2623a733106629e2ed88a32c035f7b2689b1a41e2bcc373b0",

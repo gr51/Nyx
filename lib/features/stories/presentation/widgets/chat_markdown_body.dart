@@ -114,7 +114,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         final showHistoricalBanner =
             messageKey != null && scope?.isHistoricalMessageFor(messageKey) == true;
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             if (readable.isNotEmpty)
@@ -147,7 +147,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         if (scan.hasDocument) {
           final readable = _readableInlineText();
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
               if (readable.isNotEmpty) ...[
@@ -225,7 +225,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
       }
       if (preview.hasCard) {
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             if (preview.text.isNotEmpty)
@@ -344,7 +344,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
   Widget _column(List<Widget> children, NyxTheme nyx) {
     if (children.length == 1) return children.single;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var index = 0; index < children.length; index++) ...[

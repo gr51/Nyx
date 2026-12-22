@@ -615,6 +615,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                       editorMaximum,
                                     );
                               return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Flexible(
@@ -622,6 +623,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                       primary: false,
                                       reverse: inlineCard == null,
                                       child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
                                         mainAxisSize: MainAxisSize.min,
                                         spacing: 8,
                                         children: [

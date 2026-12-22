@@ -304,6 +304,7 @@ final class _HttpChatGeneration implements ChatGeneration {
   Timer? _headersTimer;
   Timer? _idleTimer;
   Timer? _totalTimer;
+  void Function()? _cancelErrorSnippet;
   bool _stopped = false;
   bool _cancelled = false;
   bool _paused = false;
@@ -818,6 +819,9 @@ final class _HttpChatGeneration implements ChatGeneration {
     _headersTimer?.cancel();
     _idleTimer?.cancel();
     _totalTimer?.cancel();
+    final cancelErrorSnippet = _cancelErrorSnippet;
+    _cancelErrorSnippet = null;
+    cancelErrorSnippet?.call();
     final body = _body;
     _body = null;
     if (body != null) _cancelBody(body);
@@ -879,21 +883,38 @@ final class _HttpChatGeneration implements ChatGeneration {
 
   /// 有界读取错误响应前 8 KiB，仅用于本地识别上下文超限与整型上限，不外泄原文。
   Future<String> _readBoundedErrorSnippet(Stream<List<int>> body) async {
+    if (_stopped) return '';
     const maxBytes = 8 * 1024;
     final builder = BytesBuilder(copy: false);
     final completer = Completer<String>();
-    late final StreamSubscription<List<int>> sub;
-    final timer = Timer(const Duration(seconds: 2), () {
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+    void finish({bool cancelSubscription = false}) {
+      timer?.cancel();
+      timer = null;
+      _cancelErrorSnippet = null;
+      final activeSub = sub;
+      sub = null;
+      if (cancelSubscription && activeSub != null) {
+        _cancelBody(activeSub);
+      }
       if (!completer.isCompleted) {
-        _cancelBody(sub);
         completer.complete(
           utf8.decode(builder.takeBytes(), allowMalformed: true),
         );
       }
+    }
+
+    _cancelErrorSnippet = () => finish(cancelSubscription: true);
+    timer = Timer(const Duration(seconds: 2), () {
+      finish(cancelSubscription: true);
     });
     sub = body.listen(
       (chunk) {
-        if (completer.isCompleted || _stopped) return;
+        if (completer.isCompleted || _stopped) {
+          finish(cancelSubscription: true);
+          return;
+        }
         final remaining = maxBytes - builder.length;
         if (remaining <= 0) return;
         if (chunk.length <= remaining) {
@@ -902,31 +923,11 @@ final class _HttpChatGeneration implements ChatGeneration {
           builder.add(chunk.sublist(0, remaining));
         }
         if (builder.length >= maxBytes) {
-          timer.cancel();
-          _cancelBody(sub);
-          if (!completer.isCompleted) {
-            completer.complete(
-              utf8.decode(builder.takeBytes(), allowMalformed: true),
-            );
-          }
+          finish(cancelSubscription: true);
         }
       },
-      onError: (Object _) {
-        timer.cancel();
-        if (!completer.isCompleted) {
-          completer.complete(
-            utf8.decode(builder.takeBytes(), allowMalformed: true),
-          );
-        }
-      },
-      onDone: () {
-        timer.cancel();
-        if (!completer.isCompleted) {
-          completer.complete(
-            utf8.decode(builder.takeBytes(), allowMalformed: true),
-          );
-        }
-      },
+      onError: (Object _) => finish(),
+      onDone: finish,
       cancelOnError: true,
     );
     return completer.future;

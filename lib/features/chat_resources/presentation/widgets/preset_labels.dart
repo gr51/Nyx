@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/services/preset_order_projection.dart';
 
 String presetSlotLabel(PresetSlot slot, [NyxStrings? s]) {
   String tr(String zh, String en) => s?.text(zh, en) ?? zh;
@@ -102,11 +103,12 @@ String presetPromptSummary(PresetPrompt prompt, [NyxStrings? s]) {
 }
 
 String presetSummary(Preset preset, [NyxStrings? s]) {
-  final enabled = preset.prompts.where((prompt) => prompt.enabled).length;
-  final promptWord = preset.prompts.length == 1 ? 'prompt' : 'prompts';
+  final prompts = presetEditorPrompts(preset);
+  final enabled = prompts.where((prompt) => prompt.enabled).length;
+  final promptWord = prompts.length == 1 ? 'prompt' : 'prompts';
   return s?.text(
-        '启用 $enabled / ${preset.prompts.length} 条提示词',
-        '$enabled / ${preset.prompts.length} $promptWord enabled',
+        '启用 $enabled / ${prompts.length} 条提示词',
+        '$enabled / ${prompts.length} $promptWord enabled',
       ) ??
-      '启用 $enabled / ${preset.prompts.length} 条提示词';
+      '启用 $enabled / ${prompts.length} 条提示词';
 }

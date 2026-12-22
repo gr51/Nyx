@@ -463,7 +463,7 @@ class ChatDialogueMessage extends StatelessWidget {
                 : EdgeInsets.zero,
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 4,
               children: [
                 if (batchSelected)
@@ -638,7 +638,7 @@ class ChatDialogueMessage extends StatelessWidget {
                           }
                         }
                         return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
                           spacing: 4,
                           children: children,
@@ -769,7 +769,7 @@ class ChatDialogueMessage extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 5,
                       children: [
                         _speaker(theme, nyx, s),
@@ -794,7 +794,7 @@ class ChatDialogueMessage extends StatelessWidget {
                   ),
                 )
               : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 6,
                   children: [
                     Row(

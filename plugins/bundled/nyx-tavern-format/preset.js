@@ -141,12 +141,27 @@ export function importPreset(root, source, name) {
   for (const script of presetScripts) {
     if (companions.length >= 256) break;
     if (!script || typeof script !== 'object') continue;
-    const key = typeof script.id === 'string' && script.id ? `id:${script.id}`
-      : `src:${script.scriptName ?? ''}|${script.findRegex ?? ''}`;
+    const rule = importRegex([script], `${name} 的正则`, {preserveEnabled: true})[0];
+    if (!rule) continue;
+    const key = typeof script.id === 'string' && script.id
+      ? `id:${script.id}`
+      : `rule:${JSON.stringify({
+          name: rule.name,
+          findRegex: rule.findRegex,
+          replaceString: rule.replaceString,
+          trimStrings: rule.trimStrings,
+          placement: rule.placement,
+          enabled: rule.enabled,
+          markdownOnly: rule.markdownOnly,
+          promptOnly: rule.promptOnly,
+          runOnEdit: rule.runOnEdit,
+          substituteRegex: rule.substituteRegex,
+          minDepth: rule.minDepth,
+          maxDepth: rule.maxDepth,
+        })}`;
     if (seenScripts.has(key)) continue;
     seenScripts.add(key);
-    const rule = importRegex([script], `${name} 的正则`, {preserveEnabled: true})[0];
-    if (rule) companions.push({index: companions.length, document: JSON.stringify(rule)});
+    companions.push({index: companions.length, document: JSON.stringify(rule)});
   }
   return {id: freshId('preset'), name: label(name, '导入的预设'), revision: 1, prompts, promptOrders,
     defaultPromptOrderId, selectedPromptOrderId: defaultPromptOrderId,
