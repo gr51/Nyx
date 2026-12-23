@@ -30,7 +30,10 @@ final class LocalModelConnectionRepository
   Future<ModelConfiguration> loadConfiguration() => _store.load();
 
   @override
-  Future<int?> loadContextTokens() async => (await _store.load()).contextTokens;
+  Future<int?> loadContextTokens() async {
+    final config = await _store.load();
+    return config.effectiveContextTokensFor(config.currentTarget);
+  }
 
   @override
   Future<ModelConfiguration> commitConfiguration(

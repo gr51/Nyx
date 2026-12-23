@@ -1,5 +1,5 @@
 // 在插件内双向映射酒馆资源 DTO，保留公开原文、稳定身份与 CAS 修订。
-import {fail, own, object, keys, text, integer, documentBytes} from './protocol.js';
+import {fail, own, object, isObject, keys, text, integer, documentBytes} from './protocol.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const bool = value => { if (typeof value !== 'boolean') fail('invalid'); return value; };
@@ -17,8 +17,9 @@ function freshId(wanted, used) {
 }
 export function characterFields(document) {
   object(document);
-  return object(document.format === 'nyxcard' ? document.card :
-    ['chara_card_v2', 'chara_card_v3'].includes(document.spec) ? document.data : document);
+  if (document.format === 'nyxcard') return isObject(document.card) ? document.card : {};
+  if (['chara_card_v2', 'chara_card_v3'].includes(document.spec)) return isObject(document.data) ? document.data : {};
+  return document;
 }
 export function characterDto(document, details = {}) {
   const raw = characterFields(document);

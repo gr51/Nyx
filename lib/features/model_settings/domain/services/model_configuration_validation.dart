@@ -83,6 +83,13 @@ abstract final class ModelConfigurationValidation {
       if (p.modelStreaming.keys.any((id) => !ids.contains(id))) {
         invalid();
       }
+      for (final entry in p.modelContextTokens.entries) {
+        if (!ids.contains(entry.key) ||
+            entry.value < 1 ||
+            entry.value > ModelConfiguration.maxContextTokens) {
+          invalid();
+        }
+      }
     }
     for (final g in value.groups) {
       if (!validId(g.id) ||

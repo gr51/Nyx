@@ -101,6 +101,7 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
       defaultUserAgent: backup.defaultUserAgent,
       streaming: backup.streaming,
       modelStreaming: backup.modelStreaming,
+      modelContextTokens: backup.modelContextTokens,
       requestTimeoutSeconds: backup.requestTimeoutSeconds,
     );
   }

@@ -19,6 +19,7 @@ import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_extra_body_field.dart';
 import '../widgets/model_id_search_field.dart';
+import '../widgets/model_override_sheet.dart';
 import '../widgets/model_protocol_controls.dart';
 import '../widgets/model_request_headers.dart';
 import '../widgets/model_request_timeout_field.dart';
@@ -133,6 +134,10 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
         for (final entry in _model.modelStreaming.entries)
           if (entry.key != id) entry.key: entry.value,
       },
+      modelContextTokens: {
+        for (final entry in _model.modelContextTokens.entries)
+          if (entry.key != id) entry.key: entry.value,
+      },
     );
     final deletion = await confirmModelDeletion(
       context,
@@ -169,6 +174,37 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     _bodyFocus.dispose();
     _timeoutFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _editModelOverrides(String id) async {
+    if (_model.saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final draft = await showModelOverrideSheet(
+      context,
+      modelId: id,
+      providerStreaming: _model.streaming,
+      currentStreamingOverride: _model.hasModelStreamingOverride(id)
+          ? _model.isModelStreaming(id)
+          : null,
+      currentContextTokens: _model.modelContextTokensFor(id),
+      globalContextTokens: _model.configuration.contextTokens,
+    );
+    if (!mounted || draft == null) return;
+    _model.setModelStreamingOverride(id, draft.streamingOverride);
+    _model.setModelContextTokens(id, draft.contextTokens);
+  }
+
+  String _formatContextBadge(int tokens) {
+    if (tokens >= 1000000 && tokens % 1000000 == 0) {
+      return '${tokens ~/ 1000000}M';
+    }
+    if (tokens >= 1024 && tokens % 1024 == 0) {
+      return '${tokens ~/ 1024}K';
+    }
+    if (tokens >= 1000 && tokens % 1000 == 0) {
+      return '${tokens ~/ 1000}k';
+    }
+    return '$tokens';
   }
 
   @override
@@ -303,11 +339,31 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
                           8,
                           2,
                         ),
+                        onTap: _model.saving
+                            ? null
+                            : () => _editModelOverrides(id),
                         title: Text(
                           id,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        subtitle: switch (_model.modelContextTokensFor(id)) {
+                          final ctx? => Text(
+                            s.text(
+                              '上下文 ${_formatContextBadge(ctx)} tokens',
+                              'Context ${_formatContextBadge(ctx)} tokens',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                          null => null,
+                        },
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -324,7 +380,22 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
                                   ? null
                                   : () => _model.toggleModelStreaming(id),
                             ),
-                            const SizedBox(width: 2),
+                            IconButton(
+                              key: ValueKey('provider-model-settings-$id'),
+                              tooltip: s.text('模型高级设置', 'Model settings'),
+                              onPressed: _model.saving
+                                  ? null
+                                  : () => _editModelOverrides(id),
+                              icon: Icon(
+                                Icons.tune_rounded,
+                                size: 19,
+                                color: _model.modelContextTokensFor(id) != null
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                             IconButton(
                               tooltip: s.text('删除模型', 'Delete model'),
                               onPressed: _model.saving

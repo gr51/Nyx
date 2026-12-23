@@ -1,7 +1,10 @@
 // 在助手插件内解释公开角色文档中的脚本树，统一读取、校验与定位可写脚本。
-import {object} from './protocol.js';
-export const cardFields = value => value?.format === 'nyxcard' ? object(value.card)
-  : ['chara_card_v2', 'chara_card_v3'].includes(value?.spec) ? object(value.data) : object(value);
+import {isObject, object} from './protocol.js';
+export const cardFields = value => {
+  if (value?.format === 'nyxcard') return isObject(value.card) ? value.card : {};
+  if (['chara_card_v2', 'chara_card_v3'].includes(value?.spec)) return isObject(value.data) ? value.data : {};
+  return object(value);
+};
 export function helperEntry(document, create = false) {
   const fields = cardFields(document), extensions = fields.extensions ?? (create ? (fields.extensions = {}) : null);
   if (!extensions) return null;

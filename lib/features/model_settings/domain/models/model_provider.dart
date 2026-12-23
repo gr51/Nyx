@@ -28,6 +28,7 @@ final class ModelProvider {
     this.defaultUserAgent = DefaultUserAgent.browser,
     this.streaming = true,
     Map<String, bool> modelStreaming = const {},
+    Map<String, int> modelContextTokens = const {},
     this.requestTimeoutSeconds,
     this.maxRetries = 0,
   }) : modelIds = List.unmodifiable(modelIds),
@@ -35,7 +36,8 @@ final class ModelProvider {
        extraBody = ModelRequestParametersValidation.normalizeExtraBody(
          extraBody,
        ),
-       modelStreaming = Map.unmodifiable(modelStreaming);
+       modelStreaming = Map.unmodifiable(modelStreaming),
+       modelContextTokens = Map.unmodifiable(modelContextTokens);
 
   final String id;
   final String name;
@@ -50,6 +52,7 @@ final class ModelProvider {
   final DefaultUserAgent defaultUserAgent;
   final bool streaming;
   final Map<String, bool> modelStreaming;
+  final Map<String, int> modelContextTokens;
 
   /// 为空时沿用传输层默认超时。
   final int? requestTimeoutSeconds;
@@ -58,6 +61,7 @@ final class ModelProvider {
   final int maxRetries;
 
   bool isStreaming(String modelId) => modelStreaming[modelId] ?? streaming;
+  int? contextTokensFor(String modelId) => modelContextTokens[modelId];
 
   ModelConnection connectionFor(String modelId) => ModelConnection(
     baseUrl: baseUrl,
@@ -70,6 +74,7 @@ final class ModelProvider {
     thinkingMode: thinkingMode,
     defaultUserAgent: defaultUserAgent,
     streaming: isStreaming(modelId),
+    contextTokens: contextTokensFor(modelId),
     requestTimeoutSeconds: requestTimeoutSeconds,
     maxRetries: maxRetries,
   );

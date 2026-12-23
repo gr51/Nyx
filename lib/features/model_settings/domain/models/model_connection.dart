@@ -14,6 +14,7 @@ class ModelConnection {
     this.thinkingMode = ThinkingMode.auto,
     this.defaultUserAgent = DefaultUserAgent.browser,
     this.streaming = true,
+    this.contextTokens,
     this.requestTimeoutSeconds,
     this.maxRetries = 0,
   });
@@ -42,6 +43,9 @@ class ModelConnection {
   final ThinkingMode thinkingMode;
   final DefaultUserAgent defaultUserAgent;
   final bool streaming;
+
+  /// 该模型单独指定的上下文窗口（token）；为空时沿用全局默认或自动推断。
+  final int? contextTokens;
 
   /// 单次请求从发出到完整收完响应的最长时间；为空时使用传输层默认值。
   final int? requestTimeoutSeconds;

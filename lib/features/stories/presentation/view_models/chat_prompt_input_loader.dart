@@ -840,10 +840,12 @@ final class _ChatPromptInputLoader {
             : baseSampling);
     final contextBudgetReader = model._connections;
     int? modelContextTokens;
-    if (compiled.preset?.contextTokens == null &&
-        contextBudgetReader is ModelContextBudgetReader) {
+    if (compiled.preset?.contextTokens == null) {
       try {
-        modelContextTokens = await contextBudgetReader.loadContextTokens();
+        final config = await contextBudgetReader.loadConfiguration();
+        modelContextTokens = config.effectiveContextTokensFor(
+          session.modelTarget,
+        );
       } on ModelConfigurationFailure {
         // The read-only preview remains available with the limits it knows.
       }

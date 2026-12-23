@@ -276,9 +276,12 @@ final class ChatCompactionScheduler extends ChangeNotifier {
 
       final presetContext = await _presetContextTokens(session);
       if (!current()) return;
-      final candidateModelId =
-          allocation.plan.candidates.firstOrNull?.connection.modelId;
-      final explicitContext = presetContext ?? configuration.contextTokens;
+      final candidate = allocation.plan.candidates.firstOrNull;
+      final candidateModelId = candidate?.connection.modelId;
+      final explicitContext =
+          presetContext ??
+          candidate?.connection.contextTokens ??
+          configuration.contextTokens;
       final softContext = softContextLimitFor(
         session.id,
         modelId: candidateModelId,

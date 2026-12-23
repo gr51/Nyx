@@ -78,10 +78,14 @@ const _htmlTagWhitelist = <String>{
 };
 
 final _standaloneOpenTag = RegExp(
-  r'^[ \t]*<([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$',
+  r'^[ \t]*<([A-Za-z][A-Za-z0-9_:-]{1,31})(?:\s[^<>]{0,256})?>[ \t]*$',
 );
 final _standaloneCloseTag = RegExp(
-  r'^[ \t]*</([A-Za-z][A-Za-z0-9_-]{1,31})>[ \t]*$',
+  r'^[ \t]*</([A-Za-z][A-Za-z0-9_:-]{1,31})>[ \t]*$',
+);
+final _inlineSameLineTag = RegExp(
+  r'^[ \t]*<([A-Za-z][A-Za-z0-9_:-]{1,31})(?:\s[^<>]{0,256})?>([ \t]*[^\n]*?)</\1>[ \t]*$',
+  caseSensitive: false,
 );
 final _fenceLine = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
 final _rawHtmlGuard = RegExp(
@@ -172,6 +176,16 @@ List<ChatMarkdownSegment> normalizeChatMarkdownSegments(String source) {
       }
     }
 
+    final inlineMatch = _inlineSameLineTag.firstMatch(line);
+    if (inlineMatch != null) {
+      final tagName = inlineMatch.group(1)!;
+      final inner = inlineMatch.group(2)!;
+      if (!_htmlTagWhitelist.contains(tagName.toLowerCase()) &&
+          !_rawHtmlGuard.hasMatch(inner)) {
+        if (inner.trim().isNotEmpty) textBuffer.add(inner.trim());
+        continue;
+      }
+    }
     textBuffer.add(line);
   }
 

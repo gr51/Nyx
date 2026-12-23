@@ -158,7 +158,9 @@ final class ChatMessageTranslation {
           0,
           (sum, text) => sum + counter.count(text).value,
         ),
-        contextTokens: configuration.contextTokens,
+        contextTokens:
+            allocation.plan.candidates.first.connection.contextTokens ??
+            configuration.contextTokens,
       );
       final service = ChatGenerationService(generation);
       try {

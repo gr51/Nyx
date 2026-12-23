@@ -7,12 +7,10 @@ import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
-import 'package:nyx/core/widgets/prompt_fields.dart';
-
-import '../widgets/model_context_budget_dialog.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
@@ -24,6 +22,7 @@ import '../widgets/model_connection_failure_notice.dart';
 import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_management_lists.dart';
+import '../widgets/model_override_sheet.dart';
 import 'model_provider_page.dart';
 import 'model_purpose_page.dart';
 import 'model_routing_page.dart';
@@ -55,7 +54,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     ..addListener(_tabChanged);
   final _search = TextEditingController();
   bool _opening = false;
-  bool _advancedOpen = false;
 
   @override
   void initState() {
@@ -263,47 +261,76 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     }
   }
 
-  Future<void> _editContextBudget() async {
+  Future<void> _editModelOverrides(ModelReference reference) async {
     if (_opening || _model.busy || !_model.loaded) return;
+    final provider = _model.configuration.provider(reference.providerId);
+    if (provider == null) return;
     _opening = true;
+    FocusManager.instance.primaryFocus?.unfocus();
     try {
-      final saved = await showDialog<ModelConfiguration>(
-        context: context,
-        builder: (_) => ModelContextBudgetDialog(model: _model),
+      final draft = await showModelOverrideSheet(
+        context,
+        modelId: reference.modelId,
+        providerStreaming: provider.streaming,
+        currentStreamingOverride: provider.modelStreaming[reference.modelId],
+        currentContextTokens: provider.contextTokensFor(reference.modelId),
+        globalContextTokens: _model.configuration.contextTokens,
       );
-      if (mounted && saved != null) widget.onChanged?.call(saved);
+      if (!mounted || draft == null) return;
+      await _notify(
+        _model.updateModelOverrides(
+          reference,
+          streamingOverride: draft.streamingOverride,
+          contextTokens: draft.contextTokens,
+        ),
+      );
     } finally {
       _opening = false;
     }
   }
 
-  Widget _advancedEntry(NyxStrings s) {
-    final tokens = _model.configuration.contextTokens;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: FoldedFields(
-        title: s.text('高级', 'Advanced'),
-        toggleKey: const Key('model-settings-advanced'),
-        open: _advancedOpen,
-        onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
-        child: Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            key: const Key('model-settings-context-budget'),
-            leading: const Icon(Icons.memory_rounded),
-            title: Text(s.text('默认上下文窗口', 'Default context window')),
-            subtitle: Text(
-              tokens == null
-                  ? s.text('自动推断', 'Auto')
-                  : '$tokens tokens',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _model.busy || !_model.loaded ? null : _editContextBudget,
-          ),
+  String _formatContextBadge(int tokens) {
+    if (tokens >= 1000000 && tokens % 1000000 == 0) {
+      return '${tokens ~/ 1000000}M';
+    }
+    if (tokens >= 1024 && tokens % 1024 == 0) {
+      return '${tokens ~/ 1024}K';
+    }
+    if (tokens >= 1000 && tokens % 1000 == 0) {
+      return '${tokens ~/ 1000}k';
+    }
+    return '$tokens';
+  }
+
+  String? _modelOverrideSummary(ModelReference reference, NyxStrings s) {
+    final provider = _model.configuration.provider(reference.providerId);
+    if (provider == null) return null;
+    final parts = <String>[];
+    final contextTokens = provider.contextTokensFor(reference.modelId);
+    if (contextTokens != null) {
+      parts.add(
+        s.text(
+          '上下文 ${_formatContextBadge(contextTokens)}',
+          'Context ${_formatContextBadge(contextTokens)}',
         ),
-      ),
-    );
+      );
+    }
+    final streamingOverride = provider.modelStreaming[reference.modelId];
+    if (streamingOverride != null) {
+      parts.add(
+        streamingOverride
+            ? s.text('流式', 'Stream')
+            : s.text('非流式', 'Non-stream'),
+      );
+    }
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  bool _hasModelOverrides(ModelReference reference) {
+    final provider = _model.configuration.provider(reference.providerId);
+    if (provider == null) return false;
+    return provider.contextTokensFor(reference.modelId) != null ||
+        provider.modelStreaming.containsKey(reference.modelId);
   }
 
   Future<void> _openPurposes() async {
@@ -491,21 +518,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
         .where((choice) => choice.matches(_search.text))
         .toList();
     if (choices.isEmpty) {
-      return CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.only(top: 12),
-            sliver: SliverToBoxAdapter(child: _advancedEntry(s)),
-          ),
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: _empty(
-              s.text('还没有模型', 'No models yet'),
-              _modelSetupAction(s),
-              () => _prepareModels(),
-            ),
-          ),
-        ],
+      return _empty(
+        s.text('还没有模型', 'No models yet'),
+        _modelSetupAction(s),
+        () => _prepareModels(),
       );
     }
     final sections = <({String title, List<ModelChoice<ModelTarget>> items})>[];
@@ -540,10 +556,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             ),
           ),
         ),
-        if (_search.text.isEmpty) ...[
+        if (_search.text.isEmpty)
           SliverToBoxAdapter(child: _purposeEntry(s)),
-          SliverToBoxAdapter(child: _advancedEntry(s)),
-        ],
         if (visible.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -587,25 +601,51 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                         children: [
                           for (final (i, choice) in section.items.indexed) ...[
                             if (i > 0) const Divider(height: 1),
-                            ModelChoiceTile(
-                              choice: choice,
-                              showSource: false,
-                              selected:
-                                  choice.value ==
-                                  _model.configuration.currentTarget,
-                              useActionLabel:
-                                  _model.configuration.currentTarget == null
-                                  ? s.text('使用', 'Use')
-                                  : null,
-                              onClearSelection:
-                                  !_model.busy &&
+                            Builder(
+                              builder: (context) {
+                                final direct = choice.value is DirectModelTarget
+                                    ? (choice.value as DirectModelTarget)
+                                          .reference
+                                    : null;
+                                return ModelChoiceTile(
+                                  choice: choice,
+                                  showSource: false,
+                                  subtitleText: direct == null
+                                      ? null
+                                      : _modelOverrideSummary(direct, s),
+                                  contentPadding: direct != null
+                                      ? const EdgeInsetsDirectional.fromSTEB(
+                                          16,
+                                          2,
+                                          8,
+                                          2,
+                                        )
+                                      : null,
+                                  selected:
                                       choice.value ==
-                                          _model.configuration.currentTarget
-                                  ? _clearCurrent
-                                  : null,
-                              onTap: _model.busy
-                                  ? null
-                                  : () => _notify(_model.select(choice.value)),
+                                      _model.configuration.currentTarget,
+                                  useActionLabel:
+                                      _model.configuration.currentTarget == null
+                                      ? s.text('使用', 'Use')
+                                      : null,
+                                  onClearSelection:
+                                      !_model.busy &&
+                                          choice.value ==
+                                              _model.configuration.currentTarget
+                                      ? _clearCurrent
+                                      : null,
+                                  hasCustomConfig:
+                                      direct != null &&
+                                      _hasModelOverrides(direct),
+                                  onConfigure: direct == null || _model.busy
+                                      ? null
+                                      : () => _editModelOverrides(direct),
+                                  onTap: _model.busy
+                                      ? null
+                                      : () =>
+                                            _notify(_model.select(choice.value)),
+                                );
+                              },
                             ),
                           ],
                         ],

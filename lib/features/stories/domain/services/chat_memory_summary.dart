@@ -115,7 +115,10 @@ final class ChatMemorySummary {
       // 只读生效预设的窗口，不运行预设、世界书或角色脚本，也不推进轮询。
       final presetContext = await _presetContextTokens(resources);
       if (!current()) return null;
-      final contextTokens = presetContext ?? configuration.contextTokens;
+      final contextTokens =
+          presetContext ??
+          allocation.plan.candidates.first.connection.contextTokens ??
+          configuration.contextTokens;
       final replyTokens = contextTokens == null
           ? defaultReplyTokens
           : math.min(defaultReplyTokens, math.max(1, contextTokens ~/ 4));

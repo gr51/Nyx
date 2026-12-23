@@ -43,6 +43,7 @@ ModelConfiguration appendModelConfiguration(ModelConfiguration current, ModelCon
           defaultUserAgent: p.defaultUserAgent,
           streaming: p.streaming,
           modelStreaming: p.modelStreaming,
+          modelContextTokens: p.modelContextTokens,
           modelIds: p.modelIds,
           requestTimeoutSeconds: p.requestTimeoutSeconds,
         ),

@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
@@ -131,6 +132,49 @@ final class ModelSettingsViewModel extends ChangeNotifier {
 
   Future<ModelConfiguration?> select(ModelTarget? target) =>
       commit(configuration.select(target));
+
+  /// 更新单个模型的独立覆盖项（上下文窗口与流式传输方式），保留其余供应商配置。
+  Future<ModelConfiguration?> updateModelOverrides(
+    ModelReference reference, {
+    required bool? streamingOverride,
+    required int? contextTokens,
+  }) async {
+    final provider = configuration.provider(reference.providerId);
+    if (provider == null || !provider.modelIds.contains(reference.modelId)) {
+      return null;
+    }
+    final nextStreaming = Map<String, bool>.of(provider.modelStreaming);
+    if (streamingOverride == null || streamingOverride == provider.streaming) {
+      nextStreaming.remove(reference.modelId);
+    } else {
+      nextStreaming[reference.modelId] = streamingOverride;
+    }
+    final nextContext = Map<String, int>.of(provider.modelContextTokens);
+    if (contextTokens == null) {
+      nextContext.remove(reference.modelId);
+    } else {
+      nextContext[reference.modelId] = contextTokens;
+    }
+    final updated = ModelProvider(
+      id: provider.id,
+      name: provider.name,
+      baseUrl: provider.baseUrl,
+      apiKey: provider.apiKey,
+      modelIds: provider.modelIds,
+      headers: provider.headers,
+      extraBody: provider.extraBody,
+      protocol: provider.protocol,
+      reasoningEffort: provider.reasoningEffort,
+      thinkingMode: provider.thinkingMode,
+      defaultUserAgent: provider.defaultUserAgent,
+      streaming: provider.streaming,
+      modelStreaming: nextStreaming,
+      modelContextTokens: nextContext,
+      requestTimeoutSeconds: provider.requestTimeoutSeconds,
+      maxRetries: provider.maxRetries,
+    );
+    return commit(configuration.putProvider(updated));
+  }
 
   /// 为用途指定目标；null 恢复沿用主模型。
   Future<ModelConfiguration?> assignPurpose(

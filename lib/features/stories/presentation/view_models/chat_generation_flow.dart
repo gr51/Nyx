@@ -231,7 +231,8 @@ final class _ChatGenerationFlow {
             extraNotes: inputs.extraNotes,
             fallbackExtraNotes: inputs.fallbackExtraNotes,
             injections: inputs.injections,
-            modelContextTokens: configuration.contextTokens,
+            modelContextTokens:
+                primary.connection.contextTokens ?? configuration.contextTokens,
             sampling: attempt.sampling,
             defaultReplyTokens: model._defaultMaxTokens,
             maxRequestBytes: model._maxRequestBytes,
@@ -872,7 +873,9 @@ final class _ChatGenerationFlow {
           model._modelSelection.resolveSampling(null),
         );
         final budget = ChatRequestBudget(
-          contextTokens: configuration.contextTokens,
+          contextTokens:
+              allocation.plan.candidates.first.connection.contextTokens ??
+              configuration.contextTokens,
           replyTokens: sampling.omitMaxTokens
               ? 0
               : sampling.maxTokens ?? model._defaultMaxTokens,
@@ -942,7 +945,9 @@ final class _ChatGenerationFlow {
           recall: inputs.recall,
           extraSystemText: inputs.extraSystemText,
           extraNotes: inputs.extraNotes,
-          modelContextTokens: configuration.contextTokens,
+          modelContextTokens:
+              allocation.plan.candidates.first.connection.contextTokens ??
+              configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: model._defaultMaxTokens,
           maxRequestBytes: model._maxRequestBytes,

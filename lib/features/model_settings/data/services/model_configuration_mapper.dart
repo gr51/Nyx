@@ -128,6 +128,8 @@ abstract final class ModelConfigurationMapper {
               'defaultUserAgent': p.defaultUserAgent.name,
             if (!p.streaming) 'streaming': p.streaming,
             if (p.modelStreaming.isNotEmpty) 'modelStreaming': p.modelStreaming,
+            if (p.modelContextTokens.isNotEmpty)
+              'modelContextTokens': p.modelContextTokens,
             if (p.requestTimeoutSeconds != null)
               'requestTimeoutSeconds': p.requestTimeoutSeconds,
             if (p.maxRetries > 0) 'maxRetries': p.maxRetries,
@@ -175,6 +177,10 @@ abstract final class ModelConfigurationMapper {
         version >= 5 &&
         value is Map<String, dynamic> &&
         value.containsKey('modelStreaming');
+    final hasModelContextTokens =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('modelContextTokens');
     final hasMaxRetries =
         version >= 5 &&
         value is Map<String, dynamic> &&
@@ -193,6 +199,7 @@ abstract final class ModelConfigurationMapper {
       if (hasDefaultUserAgent) 'defaultUserAgent',
       if (hasStreaming) 'streaming',
       if (hasModelStreaming) 'modelStreaming',
+      if (hasModelContextTokens) 'modelContextTokens',
       if (hasTimeout) 'requestTimeoutSeconds',
       if (hasMaxRetries) 'maxRetries',
     });
@@ -236,6 +243,9 @@ abstract final class ModelConfigurationMapper {
       modelStreaming: hasModelStreaming
           ? _readModelStreaming(map['modelStreaming'])
           : const {},
+      modelContextTokens: hasModelContextTokens
+          ? _readModelContextTokens(map['modelContextTokens'])
+          : const {},
       requestTimeoutSeconds: timeout as int?,
       maxRetries: maxRetries,
     );
@@ -247,6 +257,14 @@ abstract final class ModelConfigurationMapper {
       throw const FormatException();
     }
     return value.cast<String, bool>();
+  }
+
+  static Map<String, int> _readModelContextTokens(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value.values.any((item) => item is! int)) {
+      throw const FormatException();
+    }
+    return value.cast<String, int>();
   }
 
   static Map<String, String> _readHeaders(Object? value) {

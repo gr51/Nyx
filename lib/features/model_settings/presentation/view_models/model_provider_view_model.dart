@@ -61,6 +61,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _defaultUserAgent = provider.defaultUserAgent;
       _streaming = provider.streaming;
       _modelStreaming = Map.of(provider.modelStreaming);
+      _modelContextTokens = Map.of(provider.modelContextTokens);
       final bodyText = _formatExtraBody(_extraBody);
       extraBody.text = bodyText;
       _originalExtraBodyText = bodyText;
@@ -115,6 +116,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
   bool _originalStreaming = true;
   Map<String, bool> _modelStreaming = {};
   Map<String, bool> _originalModelStreaming = const {};
+  Map<String, int> _modelContextTokens = {};
+  Map<String, int> _originalModelContextTokens = const {};
   int _maxRetries = 0;
   int _originalMaxRetries = 0;
   ModelRequestParametersFailureKind? _headerErrorKind;
@@ -145,10 +148,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
   bool get streaming => _streaming;
   int get maxRetries => _maxRetries;
   Map<String, bool> get modelStreaming => Map.unmodifiable(_modelStreaming);
+  Map<String, int> get modelContextTokens =>
+      Map.unmodifiable(_modelContextTokens);
   bool isModelStreaming(String modelId) =>
       _modelStreaming[modelId] ?? _streaming;
   bool hasModelStreamingOverride(String modelId) =>
       _modelStreaming.containsKey(modelId);
+  int? modelContextTokensFor(String modelId) => _modelContextTokens[modelId];
 
   /// Values are credentials. Never log or include them in diagnostics.
   Map<String, String> get headers => _headers;
@@ -179,6 +185,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _streaming != _originalStreaming ||
       _maxRetries != _originalMaxRetries ||
       !mapEquals(_modelStreaming, _originalModelStreaming) ||
+      !mapEquals(_modelContextTokens, _originalModelContextTokens) ||
       requestTimeout.text != _originalRequestTimeoutText ||
       _headerErrorKind != null ||
       _extraBodyErrorKind != null ||
@@ -206,6 +213,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
     _originalStreaming = _streaming;
     _modelStreaming = Map.of(provider?.modelStreaming ?? const {});
     _originalModelStreaming = Map.unmodifiable(_modelStreaming);
+    _modelContextTokens = Map.of(provider?.modelContextTokens ?? const {});
+    _originalModelContextTokens = Map.unmodifiable(_modelContextTokens);
     final bodyText = _formatExtraBody(_extraBody);
     extraBody.text = bodyText;
     _originalExtraBodyText = bodyText;
@@ -326,6 +335,33 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _modelStreaming.remove(modelId);
     } else {
       _modelStreaming[modelId] = next;
+    }
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setModelStreamingOverride(String modelId, bool? value) {
+    if (_disposed || saving || !_modelIds.contains(modelId)) return;
+    if (value == null || value == _streaming) {
+      if (!_modelStreaming.containsKey(modelId)) return;
+      _modelStreaming.remove(modelId);
+    } else {
+      if (_modelStreaming[modelId] == value) return;
+      _modelStreaming[modelId] = value;
+    }
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setModelContextTokens(String modelId, int? tokens) {
+    if (_disposed || saving || !_modelIds.contains(modelId)) return;
+    if (tokens == null) {
+      if (!_modelContextTokens.containsKey(modelId)) return;
+      _modelContextTokens.remove(modelId);
+    } else {
+      if (tokens < 1 || tokens > ModelConfiguration.maxContextTokens) return;
+      if (_modelContextTokens[modelId] == tokens) return;
+      _modelContextTokens[modelId] = tokens;
     }
     saveError = null;
     notifyListeners();
@@ -497,6 +533,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     }
     _modelIds.remove(modelId);
     _modelStreaming.remove(modelId);
+    _modelContextTokens.remove(modelId);
     modelsError = saveError = null;
     notifyListeners();
     return true;
@@ -712,6 +749,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       defaultUserAgent: _defaultUserAgent,
       streaming: _streaming,
       modelStreaming: _modelStreaming,
+      modelContextTokens: _modelContextTokens,
       requestTimeoutSeconds: timeoutSeconds,
       maxRetries: _maxRetries,
     );
@@ -727,6 +765,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     final savedDefaultUserAgent = _defaultUserAgent;
     final savedStreaming = _streaming;
     final savedModelStreaming = Map<String, bool>.of(_modelStreaming);
+    final savedModelContextTokens = Map<String, int>.of(_modelContextTokens);
     final savedMaxRetries = _maxRetries;
     final timeoutText = requestTimeout.text;
     _saving = true;
@@ -750,6 +789,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalDefaultUserAgent = provider.defaultUserAgent;
       _originalStreaming = provider.streaming;
       _originalModelStreaming = Map.unmodifiable(provider.modelStreaming);
+      _originalModelContextTokens = Map.unmodifiable(
+        provider.modelContextTokens,
+      );
       _originalRequestTimeoutText =
           provider.requestTimeoutSeconds?.toString() ?? '';
       _originalMaxRetries = provider.maxRetries;
@@ -763,7 +805,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
           _defaultUserAgent == savedDefaultUserAgent &&
           _streaming == savedStreaming &&
           _maxRetries == savedMaxRetries &&
-          mapEquals(_modelStreaming, savedModelStreaming)) {
+          mapEquals(_modelStreaming, savedModelStreaming) &&
+          mapEquals(_modelContextTokens, savedModelContextTokens)) {
         _assign(provider);
       }
       conflict = false;

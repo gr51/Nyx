@@ -155,7 +155,8 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
       }
     }
     if (stack.isNotEmpty || excludedAt(start)) continue;
-    // 预设正则常把状态栏输出为「<style>…</style><div>…</div>」：把紧邻的前置样式并入片段。
+    // 预设正则常把状态栏输出为「<style>…</style><div>…</div>」、「<div>…</div><style>…</style>」
+    // 或尾部附带「<script>…</script>」：把紧邻的前置样式与后置样式/脚本并入同一片段。
     var segmentStart = start;
     for (var i = leadingStyles.length - 1; i >= 0; i--) {
       final styleRange = leadingStyles[i];
@@ -170,23 +171,53 @@ FrontendDocumentSegment? detectInteractiveFrontendSegment(String message) {
       if (!onlySpace) break;
       segmentStart = styleRange.start;
     }
-    final fragment = source.substring(segmentStart, scan);
-    // 可交互片段，或自带样式/脚本的展示型片段（状态栏、信息面板）交给沙箱渲染。
+    var segmentEnd = scan;
+    while (segmentEnd < source.length) {
+      var next = segmentEnd;
+      while (next < source.length && _space(source.codeUnitAt(next))) {
+        next++;
+      }
+      if (next >= source.length || source.codeUnitAt(next) != 0x3c) break;
+      if (excludedAt(next)) break;
+      final trailing = _tagName.matchAsPrefix(source, next + 1);
+      if (trailing == null || trailing[1]!.isNotEmpty) break;
+      final trailingName = trailing[2]!.toLowerCase();
+      if (trailingName != 'style' && trailingName != 'script') break;
+      final trailingOpenEnd = _readTagEnd(source, trailing.end);
+      if (trailingOpenEnd == null || trailingOpenEnd.selfClosing) break;
+      final close = _rawTextEnds[trailingName]!
+          .allMatches(source, trailingOpenEnd.end)
+          .firstOrNull;
+      if (close == null) break;
+      final closeEnd = source.indexOf('>', close.start);
+      if (closeEnd < 0) break;
+      segmentEnd = closeEnd + 1;
+    }
+    final fragment = source.substring(segmentStart, segmentEnd);
+    final hasStyledRoot =
+        (firstName == 'div' ||
+            firstName == 'section' ||
+            firstName == 'article') &&
+        firstEnd.hasStyle;
+    // 可交互片段、自带样式/脚本的展示型片段（状态栏、信息面板），或带内联样式的容器+折叠块交给沙箱渲染。
     if (!_interactiveMarkup.hasMatch(fragment) &&
-        !_authoredMarkup.hasMatch(fragment)) {
+        !_authoredMarkup.hasMatch(fragment) &&
+        !(hasStyledRoot && _detailsMarkup.hasMatch(fragment))) {
       continue;
     }
     final document = _documentFromCandidate(fragment);
     if (document == null) continue;
     return (
       start: segmentStart,
-      end: scan,
+      end: segmentEnd,
       source: fragment,
       document: document,
     );
   }
   return null;
 }
+
+final _detailsMarkup = RegExp(r'<details(?:\s|>)', caseSensitive: false);
 
 final _authoredMarkup = RegExp(r'<(?:style|script)\b', caseSensitive: false);
 
@@ -238,6 +269,30 @@ final _infoToken = RegExp(r'^[ \t]*([^ \t]+)');
 final _blankFenceSuffix = RegExp(r'^[ \t]*$');
 typedef _FencedBlock = ({int start, int? end, bool explicitHtml});
 
+/// 消息内的围栏代码块起止区间（含围栏行本身），供卡片正文折叠与前端文档识别复用同一套边界规则。
+typedef FrontendFencedBlockRange = ({
+  int fenceStart,
+  int contentStart,
+  int? contentEnd,
+  int? fenceEnd,
+  bool explicitHtml,
+});
+
+typedef _FenceEvent = ({
+  int start,
+  int end,
+  String marker,
+  String suffix,
+  bool atLineStart,
+});
+
+// 预设/角色正则常把整块围栏 HTML 直接替换到正文末尾（无前导换行），
+// 仅在紧跟完整 HTML 根时视为行内开启围栏，不影响普通行内代码。
+final _inlineHtmlFenceOpen = RegExp(
+  r'(`{3,}|~{3,})([ \t]*(?:html\b[^\n]*)?)\n(?=[ \t]*(?:<!doctype\b|<html\b))',
+  caseSensitive: false,
+);
+
 Iterable<RegExpMatch> _physicalFenceLines(String source, int from) sync* {
   for (final line in _fenceLine.allMatches(source, from)) {
     // 正则的多行模式也识别 Unicode 分隔符；围栏只使用归一化后的换行。
@@ -247,14 +302,130 @@ Iterable<RegExpMatch> _physicalFenceLines(String source, int from) sync* {
   }
 }
 
+List<_FenceEvent> _fenceCandidates(String source, int from) {
+  final events = <_FenceEvent>[
+    for (final line in _physicalFenceLines(source, from))
+      (
+        start: line.start,
+        end: line.end,
+        marker: line[1]!,
+        suffix: line[2]!,
+        atLineStart: true,
+      ),
+  ];
+  final lineStarts = {for (final event in events) event.start};
+  var addedInline = false;
+  for (final match in _inlineHtmlFenceOpen.allMatches(source, from)) {
+    if (lineStarts.contains(match.start)) continue;
+    if (match.start == 0 || source.codeUnitAt(match.start - 1) == 0x0a) {
+      continue;
+    }
+    final marker = match[1]!;
+    if (source.codeUnitAt(match.start - 1) == marker.codeUnitAt(0)) continue;
+    events.add((
+      start: match.start,
+      end: match.end - 1,
+      marker: marker,
+      suffix: match[2]!,
+      atLineStart: false,
+    ));
+    addedInline = true;
+  }
+  if (addedInline) {
+    events.sort((a, b) => a.start.compareTo(b.start));
+  }
+  return events;
+}
+
+/// 扫描消息中的围栏代码块区间（支持标准行首围栏与正则紧贴正文插入的行内 HTML 文档围栏）。
+/// 返回的偏移量均对应输入 [source] 的原始 UTF-16 索引。
+Iterable<FrontendFencedBlockRange> scanFrontendFencedBlocks(
+  String source, {
+  int from = 0,
+}) sync* {
+  final normalized = _normalizeLines(source);
+  final toOriginal = _normalizedToOriginalOffsets(source, normalized);
+  final normalizedFrom = from <= 0
+      ? 0
+      : _originalToNormalizedOffset(toOriginal, from);
+  String? opening;
+  var fenceStart = 0;
+  var contentStart = 0;
+  var explicitHtml = false;
+  for (final line in _fenceCandidates(normalized, normalizedFrom)) {
+    final marker = line.marker;
+    final suffix = line.suffix;
+    if (opening == null) {
+      if (marker[0] == '`' && suffix.contains('`')) continue;
+      opening = marker;
+      fenceStart = line.start;
+      final language = _infoToken.firstMatch(suffix)?[1]?.toLowerCase();
+      explicitHtml = language == 'html';
+      contentStart = line.end == normalized.length ? line.end : line.end + 1;
+    } else if (line.atLineStart &&
+        marker[0] == opening[0] &&
+        marker.length >= opening.length &&
+        _blankFenceSuffix.hasMatch(suffix)) {
+      yield (
+        fenceStart: toOriginal[fenceStart],
+        contentStart: toOriginal[contentStart],
+        contentEnd: toOriginal[line.start],
+        fenceEnd: toOriginal[line.end],
+        explicitHtml: explicitHtml,
+      );
+      opening = null;
+    }
+  }
+  if (opening != null) {
+    yield (
+      fenceStart: toOriginal[fenceStart],
+      contentStart: toOriginal[contentStart],
+      contentEnd: null,
+      fenceEnd: null,
+      explicitHtml: explicitHtml,
+    );
+  }
+}
+
+List<int> _normalizedToOriginalOffsets(String source, String normalized) {
+  final map = List<int>.filled(normalized.length + 1, 0);
+  var originalIndex = 0;
+  for (var i = 0; i < normalized.length; i++) {
+    map[i] = originalIndex;
+    if (source.codeUnitAt(originalIndex) == 0x0d &&
+        originalIndex + 1 < source.length &&
+        source.codeUnitAt(originalIndex + 1) == 0x0a) {
+      originalIndex += 2;
+    } else {
+      originalIndex++;
+    }
+  }
+  map[normalized.length] = originalIndex;
+  return map;
+}
+
+int _originalToNormalizedOffset(List<int> toOriginal, int originalOffset) {
+  var low = 0;
+  var high = toOriginal.length - 1;
+  while (low < high) {
+    final mid = (low + high) >> 1;
+    if (toOriginal[mid] < originalOffset) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
 Iterable<_FencedBlock> _fencedBlocks(String source, {int from = 0}) sync* {
   String? opening;
   var start = 0;
   var eligible = false;
   var explicitHtml = false;
-  for (final line in _physicalFenceLines(source, from)) {
-    final marker = line[1]!;
-    final suffix = line[2]!;
+  for (final line in _fenceCandidates(source, from)) {
+    final marker = line.marker;
+    final suffix = line.suffix;
     if (opening == null) {
       if (marker[0] == '`' && suffix.contains('`')) continue;
       opening = marker;
@@ -264,7 +435,8 @@ Iterable<_FencedBlock> _fencedBlocks(String source, {int from = 0}) sync* {
       // 内容仍由 _documentFromCandidate 校验完整根结构。
       eligible = true;
       start = line.end == source.length ? line.end : line.end + 1;
-    } else if (marker[0] == opening[0] &&
+    } else if (line.atLineStart &&
+        marker[0] == opening[0] &&
         marker.length >= opening.length &&
         _blankFenceSuffix.hasMatch(suffix)) {
       if (eligible) {
@@ -417,11 +589,11 @@ const _htmlContainerTags = {
 
 class _StandaloneBoundary {
   _StandaloneBoundary(String source)
-    : _lines = _physicalFenceLines(source, 0).iterator {
+    : _lines = _fenceCandidates(source, 0).iterator {
     _hasLine = _lines.moveNext();
   }
 
-  final Iterator<RegExpMatch> _lines;
+  final Iterator<_FenceEvent> _lines;
   late bool _hasLine;
   final _parents = <(String, int?)>[];
   final _nearest = <String, int>{};

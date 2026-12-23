@@ -2,8 +2,9 @@
 import {fail, object, text, isObject, documentBytes, bounded} from './protocol.js';
 
 function fields(document) {
-  if (document.format === 'nyxcard') return object(document.card);
-  return object(['chara_card_v2', 'chara_card_v3'].includes(document.spec) ? document.data : document);
+  if (document.format === 'nyxcard') return isObject(document.card) ? document.card : {};
+  const target = ['chara_card_v2', 'chara_card_v3'].includes(document.spec) ? document.data : document;
+  return isObject(target) ? target : {};
 }
 function helperSettings(document, optional = false) {
   const extensions = fields(document).extensions;

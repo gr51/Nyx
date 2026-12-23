@@ -11,11 +11,6 @@ final _documentStart = RegExp(
   caseSensitive: false,
 );
 final _documentEnd = RegExp(r'</html\s*>\s*$', caseSensitive: false);
-final _fence = RegExp(
-  r'^[ \t]{0,3}(`{3,}|~{3,})([^\r\n]*)\r?$',
-  multiLine: true,
-);
-
 bool _isDocument(String source, int start, int end) {
   const edge = 1024;
   final firstEnd = start + edge < end ? start + edge : end;
@@ -50,34 +45,29 @@ Iterable<({int start, int end})> _cardFences(
   String source, {
   bool truncated = false,
 }) sync* {
-  RegExpMatch? opening;
-  for (final match in _fence.allMatches(source)) {
-    final mark = match[1]!;
-    final info = match[2]!.trim();
-    if (opening == null) {
-      if (mark[0] != '`' || !info.contains('`')) opening = match;
+  for (final block in scanFrontendFencedBlocks(source)) {
+    final contentEnd = block.contentEnd;
+    final fenceEnd = block.fenceEnd;
+    if (contentEnd != null && fenceEnd != null) {
+      // 围栏语言不参与判定：酒馆卡片常用 ```text 包裹完整 HTML；
+      // 是否为可读卡片由 _isCardBlock 的文档结构校验决定。
+      if (_isCardBlock(
+        source,
+        block.contentStart,
+        contentEnd,
+        block.explicitHtml,
+      )) {
+        yield (start: block.fenceStart, end: fenceEnd);
+      }
       continue;
     }
-    final openingMark = opening[1]!;
-    if (mark[0] != openingMark[0] ||
-        mark.length < openingMark.length ||
-        info.isNotEmpty) {
-      continue;
-    }
-    final language = opening[2]!.trim().toLowerCase();
-    // 围栏语言不参与判定：酒馆卡片常用 ```text 包裹完整 HTML；
-    // 是否为可读卡片由 _isCardBlock 的文档结构校验决定。
-    if (_isCardBlock(source, opening.end, match.start, language == 'html')) {
-      yield (start: opening.start, end: match.end);
-    }
-    opening = null;
-  }
-  if (truncated && opening != null) {
-    final prefix = source.substring(opening.end);
-    // 摘要只取前缀，无法等待 </html> 闭合；有完整文档或明确布局标记才算卡片。
-    if (_documentStart.hasMatch(prefix) ||
-        (prefix.trimLeft().startsWith('<') && _cardMarkup.hasMatch(prefix))) {
-      yield (start: opening.start, end: source.length);
+    if (truncated) {
+      final prefix = source.substring(block.contentStart);
+      // 摘要只取前缀，无法等待 </html> 闭合；有完整文档或明确布局标记才算卡片。
+      if (_documentStart.hasMatch(prefix) ||
+          (prefix.trimLeft().startsWith('<') && _cardMarkup.hasMatch(prefix))) {
+        yield (start: block.fenceStart, end: source.length);
+      }
     }
   }
 }

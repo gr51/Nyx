@@ -58,6 +58,8 @@ abstract final class ModelConfigurationExchange {
             if (!provider.streaming) 'streaming': provider.streaming,
             if (provider.modelStreaming.isNotEmpty)
               'modelStreaming': provider.modelStreaming,
+            if (provider.modelContextTokens.isNotEmpty)
+              'modelContextTokens': provider.modelContextTokens,
             if (provider.requestTimeoutSeconds != null)
               'requestTimeoutSeconds': provider.requestTimeoutSeconds,
           },
@@ -179,6 +181,10 @@ abstract final class ModelConfigurationExchange {
           version >= 4 &&
           entry is Map<String, dynamic> &&
           entry.containsKey('modelStreaming');
+      final hasModelContextTokens =
+          version >= 4 &&
+          entry is Map<String, dynamic> &&
+          entry.containsKey('modelContextTokens');
       final item = _map(entry, {
         'id',
         'name',
@@ -192,6 +198,7 @@ abstract final class ModelConfigurationExchange {
         if (hasDefaultUserAgent) 'defaultUserAgent',
         if (hasStreaming) 'streaming',
         if (hasModelStreaming) 'modelStreaming',
+        if (hasModelContextTokens) 'modelContextTokens',
         if (hasTimeout) 'requestTimeoutSeconds',
       });
       final timeout = hasTimeout ? item['requestTimeoutSeconds'] : null;
@@ -205,6 +212,9 @@ abstract final class ModelConfigurationExchange {
       final modelStreaming = hasModelStreaming
           ? _modelStreaming(item['modelStreaming'])
           : const <String, bool>{};
+      final modelContextTokens = hasModelContextTokens
+          ? _modelContextTokens(item['modelContextTokens'])
+          : const <String, int>{};
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) {
         _invalid();
@@ -240,6 +250,7 @@ abstract final class ModelConfigurationExchange {
               : DefaultUserAgent.browser,
           streaming: streaming,
           modelStreaming: modelStreaming,
+          modelContextTokens: modelContextTokens,
           requestTimeoutSeconds: timeout as int?,
           modelIds: [
             for (final model in _list(item['modelIds'], 512))
@@ -430,6 +441,24 @@ abstract final class ModelConfigurationExchange {
         _invalid();
       }
       result[entry.key] = entry.value as bool;
+    }
+    return result;
+  }
+
+  static Map<String, int> _modelContextTokens(Object? value) {
+    if (value is! Map<String, dynamic> || value.length > 512) {
+      _invalid();
+    }
+    final result = <String, int>{};
+    for (final entry in value.entries) {
+      if (entry.key.isEmpty ||
+          entry.key.length > 256 ||
+          entry.value is! int ||
+          (entry.value as int) < 1 ||
+          (entry.value as int) > ModelConfiguration.maxContextTokens) {
+        _invalid();
+      }
+      result[entry.key] = entry.value as int;
     }
     return result;
   }

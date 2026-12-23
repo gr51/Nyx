@@ -107,6 +107,22 @@ final class ModelConfiguration {
       ? provider(ref.providerId)!.connectionFor(ref.modelId)
       : null;
 
+  /// 解析目标模型生效的上下文窗口（优先单模型配置，回退全局默认）。
+  int? effectiveContextTokensFor(ModelTarget? target) {
+    final resolved = target ?? currentTarget;
+    final perModel = switch (resolved) {
+      DirectModelTarget(:final reference) =>
+        connection(reference)?.contextTokens,
+      RoutingModelTarget(:final groupId) => switch (group(groupId)) {
+        final g? =>
+          connection(g.picked ?? g.members.first)?.contextTokens,
+        null => null,
+      },
+      null => null,
+    };
+    return perModel ?? contextTokens;
+  }
+
   String? label(ModelTarget? target) => switch (target) {
     DirectModelTarget(:final reference) =>
       containsModel(reference) ? reference.modelId : null,

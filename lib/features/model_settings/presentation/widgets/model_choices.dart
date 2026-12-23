@@ -101,26 +101,39 @@ class ModelChoiceTile<T> extends StatelessWidget {
     required this.onTap,
     this.multiple = false,
     this.showSource = true,
+    this.subtitleText,
     this.contentPadding,
     this.useActionLabel,
     this.onClearSelection,
     this.clearActionLabel,
+    this.onConfigure,
+    this.hasCustomConfig = false,
   });
   final ModelChoice<T> choice;
   final bool selected;
   final VoidCallback? onTap;
   final bool multiple;
   final bool showSource;
+  final String? subtitleText;
   final EdgeInsetsGeometry? contentPadding;
   final String? useActionLabel;
   final VoidCallback? onClearSelection;
   final String? clearActionLabel;
+  final VoidCallback? onConfigure;
+  final bool hasCustomConfig;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final showBadge = !multiple && showSource && choice.isGroup;
+    final resolvedSubtitle =
+        subtitleText ??
+        (showSource && choice.source.isNotEmpty
+            ? (choice.isGroup
+                  ? NyxStrings.tr(context, '路由组', 'Routing Group')
+                  : choice.source)
+            : null);
     final titleText = Text(
       choice.label,
       maxLines: 1,
@@ -132,6 +145,57 @@ class ModelChoiceTile<T> extends StatelessWidget {
             )
           : null,
     );
+    final configureButton = !multiple && onConfigure != null
+        ? IconButton(
+            key: ValueKey(
+              'model-choice-settings:${choice.providerId ?? ''}:${choice.label}',
+            ),
+            tooltip: NyxStrings.tr(context, '模型高级设置', 'Model settings'),
+            onPressed: onConfigure,
+            icon: Icon(
+              Icons.tune_rounded,
+              size: 19,
+              color: hasCustomConfig
+                  ? colors.primary
+                  : colors.onSurfaceVariant,
+            ),
+          )
+        : null;
+    final trailingChildren = <Widget>[
+      if (!multiple && selected) ...[
+        if (onClearSelection != null) ...[
+          TextButton(
+            key: const Key('model-settings-clear-selection'),
+            onPressed: onClearSelection,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              visualDensity: VisualDensity.compact,
+              foregroundColor: colors.onSurfaceVariant,
+            ),
+            child: Text(
+              clearActionLabel ?? NyxStrings.tr(context, '取消使用', 'Clear'),
+            ),
+          ),
+          const SizedBox(width: 2),
+        ],
+        Icon(
+          Icons.check_rounded,
+          color: colors.primary,
+          semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
+        ),
+      ] else if (!multiple && useActionLabel != null && onTap != null)
+        TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(52, kMinInteractiveDimension),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            visualDensity: VisualDensity.standard,
+          ),
+          child: Text(useActionLabel!),
+        ),
+      ?configureButton,
+    ];
     return Semantics(
       selected: multiple ? null : selected,
       checked: multiple ? selected : null,
@@ -151,13 +215,16 @@ class ModelChoiceTile<T> extends StatelessWidget {
                 ],
               )
             : titleText,
-        subtitle: showSource && choice.source.isNotEmpty
+        subtitle: resolvedSubtitle != null
             ? Text(
-                choice.isGroup
-                    ? NyxStrings.tr(context, '路由组', 'Routing Group')
-                    : choice.source,
+                resolvedSubtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: subtitleText != null
+                    ? theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      )
+                    : null,
               )
             : null,
         leading: multiple
@@ -168,45 +235,11 @@ class ModelChoiceTile<T> extends StatelessWidget {
                 color: selected ? colors.primary : colors.onSurfaceVariant,
               )
             : null,
-        trailing: !multiple && selected
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (onClearSelection != null) ...[
-                    TextButton(
-                      key: const Key('model-settings-clear-selection'),
-                      onPressed: onClearSelection,
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: colors.onSurfaceVariant,
-                      ),
-                      child: Text(
-                        clearActionLabel ??
-                            NyxStrings.tr(context, '取消使用', 'Clear'),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                  ],
-                  Icon(
-                    Icons.check_rounded,
-                    color: colors.primary,
-                    semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
-                  ),
-                ],
-              )
-            : (!multiple && useActionLabel != null && onTap != null)
-            ? TextButton(
-                onPressed: onTap,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(52, kMinInteractiveDimension),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  visualDensity: VisualDensity.standard,
-                ),
-                child: Text(useActionLabel!),
-              )
-            : null,
+        trailing: trailingChildren.isEmpty
+            ? null
+            : trailingChildren.length == 1
+            ? trailingChildren.single
+            : Row(mainAxisSize: MainAxisSize.min, children: trailingChildren),
         selected: selected,
         onTap: onTap,
       ),
