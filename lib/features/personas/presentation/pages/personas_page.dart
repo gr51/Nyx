@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -149,24 +151,38 @@ class _PersonasPageState extends State<PersonasPage> {
         title: s.chatPersona,
         actions: [
           if (widget.exchange != null)
-            PopupMenuButton<bool>(
-              tooltip: s.text('交换人设', 'Import / Export Personas'),
-              enabled: usable,
-              icon: const Icon(Icons.import_export),
-              onSelected: (value) => _exchange(importing: value),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: true, child: Text(s.importLabel)),
-                PopupMenuItem(
-                  value: false,
-                  enabled: personas.isNotEmpty,
-                  child: Text(s.text('导出全部', 'Export All')),
-                ),
-              ],
+            IconButton(
+              tooltip: s.text('导入与导出人设', 'Import / Export Personas'),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              onPressed: usable
+                  ? () async {
+                      final importing = await showNyxActionSheet<bool>(
+                        context: context,
+                        title: s.text('导入与导出人设', 'Import & Export Personas'),
+                        actions: [
+                          NyxSheetAction(
+                            value: true,
+                            label: s.importLabel,
+                            icon: Icons.file_download_outlined,
+                          ),
+                          NyxSheetAction(
+                            value: false,
+                            label: s.text('导出全部', 'Export All'),
+                            icon: Icons.file_upload_outlined,
+                            enabled: personas.isNotEmpty,
+                          ),
+                        ],
+                      );
+                      if (importing != null && mounted) {
+                        await _exchange(importing: importing);
+                      }
+                    }
+                  : null,
             ),
-          TextButton.icon(
+          NyxAppBarPrimaryAction(
+            icon: Icons.add_rounded,
+            label: s.text('新建', 'New'),
             onPressed: _model.canAdd ? _edit : null,
-            icon: const Icon(Icons.add),
-            label: Text(s.text('新建', 'New')),
           ),
         ],
         body: _withAvatars(Column(

@@ -243,9 +243,7 @@ class PluginRegistryList extends StatelessWidget {
         entry: entry,
         entryBusy: entryBusy,
         entryFailed: entryFailed,
-        globalBusy: busy,
         onTap: onOpenDetail == null ? null : () => onOpenDetail!(entry),
-        onRemove: disabled || !entry.installed ? null : () => onRemove(entry),
         onToggle: !disabled && entry.isAppProvided && entry.installed
             ? (value) => onToggle?.call(entry, value)
             : null,

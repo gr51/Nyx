@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/services/chat_session_stats.dart';
@@ -17,19 +18,30 @@ class ChatPageActions {
     BuildContext context,
     int count,
   ) async {
+    final s = NyxStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('删除选中的 $count 条消息？'),
-        content: const Text('删除后无法恢复，也不再发送给模型。'),
+        title: Text(
+          s.text('删除选中的 $count 条消息？', 'Delete $count selected message(s)?'),
+        ),
+        content: Text(
+          s.text(
+            '删除后无法恢复，也不再发送给模型。',
+            'Deleted messages cannot be restored and will no longer be sent to the model.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(s.delete),
           ),
         ],
       ),
@@ -65,7 +77,11 @@ class ChatPageActions {
           onExport: () => unawaited(
             host.runExporter(item.value).catchError((Object _) {
               if (context.mounted) {
-                showNyxNotice(context, '导出失败，请重试', isError: true);
+                showNyxNotice(
+                  context,
+                  NyxStrings.tr(context, '导出失败，请重试', 'Export failed. Please try again.'),
+                  isError: true,
+                );
               }
               return false;
             }),

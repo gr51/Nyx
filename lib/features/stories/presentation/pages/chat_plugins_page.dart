@@ -9,6 +9,7 @@ import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
@@ -350,14 +351,7 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     }
   }
 
-  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      duration: const Duration(seconds: 4),
-      behavior: SnackBarBehavior.floating,
-      showCloseIcon: true,
-    ),
-  );
+  void _say(String text) => showNyxNotice(context, text, isError: true);
 
   Future<void> _openPluginCenter() async {
     final repo = _installationRepository;

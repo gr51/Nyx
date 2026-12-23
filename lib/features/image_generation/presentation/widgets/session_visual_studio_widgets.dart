@@ -256,6 +256,7 @@ class _GalleryGridTile extends StatelessWidget {
   const _GalleryGridTile({
     required this.item,
     required this.bytes,
+    this.loadFailed = false,
     required this.isStageBg,
     required this.isStageSprite,
     required this.onTap,
@@ -264,6 +265,7 @@ class _GalleryGridTile extends StatelessWidget {
 
   final SessionGeneratedImage item;
   final Uint8List? bytes;
+  final bool loadFailed;
   final bool isStageBg;
   final bool isStageSprite;
   final VoidCallback onTap;
@@ -289,6 +291,34 @@ class _GalleryGridTile extends StatelessWidget {
                 alignment: Alignment.topCenter,
                 cacheWidth: compact ? 240 : 420,
                 gaplessPlayback: true,
+                errorBuilder: (_, _, _) => Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    size: compact ? 20 : 24,
+                    color: nyx.muted,
+                  ),
+                ),
+              )
+            else if (loadFailed)
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    Icon(
+                      Icons.broken_image_outlined,
+                      size: compact ? 20 : 24,
+                      color: nyx.muted,
+                    ),
+                    if (!compact)
+                      Text(
+                        NyxStrings.tr(context, '点击重试', 'Tap to retry'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: nyx.muted,
+                        ),
+                      ),
+                  ],
+                ),
               )
             else
               const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -460,7 +490,11 @@ class _CastMemberCard extends StatelessWidget {
                 IconButton(
                   tooltip: NyxStrings.of(context).delete,
                   onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 18,
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ],
             ),
@@ -578,6 +612,8 @@ class _GalleryImageCard extends StatelessWidget {
   const _GalleryImageCard({
     required this.item,
     required this.bytes,
+    this.loadFailed = false,
+    this.onRetryLoad,
     required this.members,
     required this.isStageBg,
     required this.isStageSprite,
@@ -590,6 +626,8 @@ class _GalleryImageCard extends StatelessWidget {
 
   final SessionGeneratedImage item;
   final Uint8List? bytes;
+  final bool loadFailed;
+  final VoidCallback? onRetryLoad;
   final List<VisualCastMember> members;
   final bool isStageBg;
   final bool isStageSprite;
@@ -623,6 +661,58 @@ class _GalleryImageCard extends StatelessWidget {
                       alignment: Alignment.topCenter,
                       cacheWidth: 720,
                       gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => ColoredBox(
+                        color: nyx.surfaceAlt,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              Icon(
+                                Icons.broken_image_outlined,
+                                size: 24,
+                                color: nyx.muted,
+                              ),
+                              Text(
+                                NyxStrings.tr(context, '图片文件已损坏', 'Image file is corrupted'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : loadFailed
+                  ? Material(
+                      color: nyx.surfaceAlt,
+                      child: InkWell(
+                        onTap: onRetryLoad,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              Icon(
+                                Icons.broken_image_outlined,
+                                size: 24,
+                                color: nyx.muted,
+                              ),
+                              Text(
+                                NyxStrings.tr(
+                                  context,
+                                  '图片加载失败，点击重试',
+                                  'Image unavailable, tap to retry',
+                                ),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     )
                   : ColoredBox(
                       color: nyx.surfaceAlt,
@@ -662,71 +752,122 @@ class _GalleryImageCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     ActionChip(
+                      avatar: isStageSprite
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: nyx.accent,
+                            )
+                          : null,
+                      backgroundColor: isStageSprite
+                          ? nyx.accent.withValues(alpha: 0.14)
+                          : null,
+                      side: isStageSprite
+                          ? BorderSide(color: nyx.accent.withValues(alpha: 0.45))
+                          : null,
                       label: Text(
                         isStageSprite
                             ? NyxStrings.tr(context, '当前立绘', 'Current sprite')
                             : NyxStrings.tr(context, '设为立绘', 'Set as sprite'),
+                        style: isStageSprite
+                            ? TextStyle(
+                                color: nyx.accent,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : null,
                       ),
                       visualDensity: VisualDensity.compact,
                       onPressed: onSetStageSprite,
                     ),
                     ActionChip(
+                      avatar: isStageBg
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: nyx.accent,
+                            )
+                          : null,
+                      backgroundColor: isStageBg
+                          ? nyx.accent.withValues(alpha: 0.14)
+                          : null,
+                      side: isStageBg
+                          ? BorderSide(color: nyx.accent.withValues(alpha: 0.45))
+                          : null,
                       label: Text(
                         isStageBg
                             ? NyxStrings.tr(context, '当前背景', 'Current BG')
                             : NyxStrings.tr(context, '设为背景', 'Set as BG'),
+                        style: isStageBg
+                            ? TextStyle(
+                                color: nyx.accent,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : null,
                       ),
                       visualDensity: VisualDensity.compact,
                       onPressed: onSetStageBg,
                     ),
-                    PopupMenuButton<String>(
+                    ActionChip(
+                      label: Text(
+                        NyxStrings.tr(context, '锁为角色形象', 'Lock to cast'),
+                      ),
                       tooltip: NyxStrings.tr(
                         context,
                         '锁定为角色固定形象',
                         'Lock as character reference',
                       ),
-                      onSelected: (value) {
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        if (members.isEmpty) {
+                          onBindAsNewMember();
+                          return;
+                        }
+                        final value = await showNyxActionSheet<String>(
+                          context: context,
+                          title: NyxStrings.tr(
+                            context,
+                            '锁定为角色固定形象',
+                            'Lock as character reference',
+                          ),
+                          actions: [
+                            for (final m in members)
+                              NyxSheetAction(
+                                value: m.id,
+                                label: NyxStrings.tr(
+                                  context,
+                                  '锁为「${m.name}」的参考图',
+                                  'Lock as "${m.name}" reference',
+                                ),
+                                icon: Icons.person_outline_rounded,
+                              ),
+                            NyxSheetAction(
+                              value: '__new__',
+                              label: NyxStrings.tr(
+                                context,
+                                '新建角色并绑定此定妆照…',
+                                'Create character & bind portrait…',
+                              ),
+                              icon: Icons.person_add_outlined,
+                            ),
+                          ],
+                        );
+                        if (value == null || !context.mounted) return;
                         if (value == '__new__') {
                           onBindAsNewMember();
                         } else {
                           onBindToMember(value);
                         }
                       },
-                      itemBuilder: (context) => [
-                        for (final m in members)
-                          PopupMenuItem(
-                            value: m.id,
-                            child: Text(
-                              NyxStrings.tr(
-                                context,
-                                '锁为「${m.name}」的参考图',
-                                'Lock as "${m.name}" reference',
-                              ),
-                            ),
-                          ),
-                        PopupMenuItem(
-                          value: '__new__',
-                          child: Text(
-                            NyxStrings.tr(
-                              context,
-                              '新建角色并绑定此定妆照…',
-                              'Create character & bind portrait…',
-                            ),
-                          ),
-                        ),
-                      ],
-                      child: Chip(
-                        label: Text(
-                          NyxStrings.tr(context, '锁为角色形象', 'Lock to cast'),
-                        ),
-                        visualDensity: VisualDensity.compact,
-                      ),
                     ),
                     IconButton(
                       tooltip: NyxStrings.tr(context, '删除图片', 'Delete image'),
                       visualDensity: VisualDensity.compact,
                       onPressed: onDelete,
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ],
                 ),

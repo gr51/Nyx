@@ -4,8 +4,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
+import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../widgets/model_context_budget_dialog.dart';
 
@@ -53,6 +55,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     ..addListener(_tabChanged);
   final _search = TextEditingController();
   bool _opening = false;
+  bool _advancedOpen = false;
 
   @override
   void initState() {
@@ -225,6 +228,41 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     showNyxNotice(context, message, isError: true);
   }
 
+  Future<void> _showExchangeSheet() async {
+    if (_opening || _model.busy || !_model.loaded) return;
+    final s = NyxStrings.of(context);
+    final importing = await showNyxActionSheet<bool>(
+      context: context,
+      title: s.text('导入与导出配置', 'Import & Export Config'),
+      actions: [
+        NyxSheetAction(
+          value: true,
+          label: s.text('导入配置', 'Import config'),
+          subtitle: s.text(
+            '从配置文件追加供应商与路由（不含密钥）',
+            'Append providers and routes from a file (without keys)',
+          ),
+          icon: Icons.file_download_outlined,
+        ),
+        NyxSheetAction(
+          value: false,
+          label: s.text('导出配置', 'Export config'),
+          subtitle: s.text(
+            '将当前模型配置保存为文件',
+            'Save current model configuration to a file',
+          ),
+          icon: Icons.file_upload_outlined,
+        ),
+      ],
+    );
+    if (!mounted || importing == null) return;
+    if (importing) {
+      await _importConfiguration();
+    } else {
+      await _model.exportConfiguration();
+    }
+  }
+
   Future<void> _editContextBudget() async {
     if (_opening || _model.busy || !_model.loaded) return;
     _opening = true;
@@ -237,6 +275,35 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     } finally {
       _opening = false;
     }
+  }
+
+  Widget _advancedEntry(NyxStrings s) {
+    final tokens = _model.configuration.contextTokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: FoldedFields(
+        title: s.text('高级', 'Advanced'),
+        toggleKey: const Key('model-settings-advanced'),
+        open: _advancedOpen,
+        onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
+        child: Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            key: const Key('model-settings-context-budget'),
+            leading: const Icon(Icons.memory_rounded),
+            title: Text(s.text('默认上下文窗口', 'Default context window')),
+            subtitle: Text(
+              tokens == null
+                  ? s.text('自动推断', 'Auto')
+                  : '$tokens tokens',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _model.busy || !_model.loaded ? null : _editContextBudget,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openPurposes() async {
@@ -265,16 +332,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
           key: const Key('model-settings-purposes'),
           leading: const Icon(Icons.call_split_rounded),
           title: Text(s.text('按用途分配模型', 'Assign models by purpose')),
-          subtitle: Text(
-            assigned == 0
-                ? s.text(
-                    '摘要、翻译、后台决策沿用主模型',
-                    'Summary, translation & decisions inherit main model',
-                  )
-                : s.text('已单独指定 $assigned 项', '$assigned custom assignment(s)'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: assigned == 0
+              ? null
+              : Text(
+                  s.text('已单独指定 $assigned 项', '$assigned custom assignment(s)'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: _model.busy ? null : _openPurposes,
         ),
@@ -427,10 +491,21 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
         .where((choice) => choice.matches(_search.text))
         .toList();
     if (choices.isEmpty) {
-      return _empty(
-        s.text('还没有模型', 'No models yet'),
-        _modelSetupAction(s),
-        () => _prepareModels(),
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 12),
+            sliver: SliverToBoxAdapter(child: _advancedEntry(s)),
+          ),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _empty(
+              s.text('还没有模型', 'No models yet'),
+              _modelSetupAction(s),
+              () => _prepareModels(),
+            ),
+          ),
+        ],
       );
     }
     final sections = <({String title, List<ModelChoice<ModelTarget>> items})>[];
@@ -465,19 +540,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             ),
           ),
         ),
-        if (_model.configuration.currentTarget == null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: NyxNoticeBanner(
-                informational: true,
-                icon: Icons.touch_app_outlined,
-                message: s.text('选择要使用的模型', 'Select a model to use'),
-              ),
-            ),
-          ),
-        if (_model.configuration.currentTarget != null && _search.text.isEmpty)
+        if (_search.text.isEmpty) ...[
           SliverToBoxAdapter(child: _purposeEntry(s)),
+          SliverToBoxAdapter(child: _advancedEntry(s)),
+        ],
         if (visible.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -493,9 +559,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
               ),
             ),
           )
-        else
+        else ...[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             sliver: SliverList.separated(
               itemCount: sections.length,
               separatorBuilder: (_, _) => const SizedBox(height: 16),
@@ -531,6 +597,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                                   _model.configuration.currentTarget == null
                                   ? s.text('使用', 'Use')
                                   : null,
+                              onClearSelection:
+                                  !_model.busy &&
+                                      choice.value ==
+                                          _model.configuration.currentTarget
+                                  ? _clearCurrent
+                                  : null,
                               onTap: _model.busy
                                   ? null
                                   : () => _notify(_model.select(choice.value)),
@@ -544,6 +616,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
               },
             ),
           ),
+        ],
       ],
     );
   }
@@ -558,13 +631,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
         child: NyxPageScaffold(
           title: s.text('模型配置', 'Model Settings'),
           actions: [
-            IconButton(
-              tooltip: s.text('默认上下文窗口', 'Default context window'),
-              onPressed: _model.busy || !_model.loaded
-                  ? null
-                  : _editContextBudget,
-              icon: const Icon(Icons.tune_rounded),
-            ),
             if (_tabs.index != 1)
               IconButton(
                 key: const Key('model-settings-add'),
@@ -579,38 +645,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                 icon: const Icon(Icons.add_rounded),
               ),
             if (widget.exchange != null)
-              PopupMenuButton<bool>(
-                tooltip: s.text('交换模型配置', 'Import / export configuration'),
+              IconButton(
+                key: const Key('model-settings-exchange'),
+                tooltip: s.text('导入与导出配置', 'Import / export configuration'),
                 icon: const Icon(Icons.swap_horiz_rounded),
-                enabled: !_model.busy && _model.loaded,
-                onSelected: (importing) => importing
-                    ? _importConfiguration()
-                    : _model.exportConfiguration(),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: true,
-                    child: Text(s.text('导入配置', 'Import config')),
-                  ),
-                  PopupMenuItem(
-                    value: false,
-                    child: Text(s.text('导出配置', 'Export config')),
-                  ),
-                ],
-              ),
-            if (_tabs.index == 1 && _model.configuration.currentTarget != null)
-              PopupMenuButton<String>(
-                key: const Key('model-settings-actions'),
-                tooltip: s.text('模型操作', 'Model actions'),
-                icon: const Icon(Icons.more_vert_rounded),
-                enabled: !_model.busy,
-                popUpAnimationStyle: AnimationStyle.noAnimation,
-                onSelected: (_) => _clearCurrent(),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'clear',
-                    child: Text(s.text('清除当前选择', 'Clear selection')),
-                  ),
-                ],
+                onPressed: !_model.busy && _model.loaded
+                    ? _showExchangeSheet
+                    : null,
               ),
           ],
           body: Column(

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -110,43 +111,57 @@ class _TablesPageState extends State<TablesPage> {
         onPressed: locked ? null : () => showCreateTableDialog(context, model),
         icon: const Icon(Icons.add),
       ),
-      PopupMenuButton<_ExchangeAction>(
+      IconButton(
         tooltip: s.text('导入与导出', 'Import & Export'),
-        enabled: !locked,
-        onSelected: (action) {
-          if (!mounted || !identical(model, _model)) return;
-          showTableExchangeDialog(
-            context,
-            model,
-            importing:
-                action == _ExchangeAction.importJson ||
-                action == _ExchangeAction.importCsv,
-            csv:
-                action == _ExchangeAction.importCsv ||
-                action == _ExchangeAction.exportCsv,
-            table: selected,
-          );
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem(
-            value: _ExchangeAction.importJson,
-            child: Text(s.text('导入 JSON', 'Import JSON')),
-          ),
-          PopupMenuItem(
-            value: _ExchangeAction.exportJson,
-            enabled: model.tables.isNotEmpty,
-            child: Text(s.text('导出会话 JSON', 'Export Session JSON')),
-          ),
-          PopupMenuItem(
-            value: _ExchangeAction.importCsv,
-            child: Text(s.text('导入 CSV', 'Import CSV')),
-          ),
-          PopupMenuItem(
-            value: _ExchangeAction.exportCsv,
-            enabled: selected != null,
-            child: Text(s.text('导出当前表 CSV', 'Export Current Table CSV')),
-          ),
-        ],
+        icon: const Icon(Icons.swap_horiz_rounded),
+        onPressed: locked
+            ? null
+            : () async {
+                final action = await showNyxActionSheet<_ExchangeAction>(
+                  context: context,
+                  title: s.text('导入与导出表格', 'Import & Export Tables'),
+                  actions: [
+                    NyxSheetAction(
+                      value: _ExchangeAction.importJson,
+                      label: s.text('导入 JSON', 'Import JSON'),
+                      icon: Icons.file_download_outlined,
+                    ),
+                    NyxSheetAction(
+                      value: _ExchangeAction.exportJson,
+                      label: s.text('导出会话 JSON', 'Export Session JSON'),
+                      icon: Icons.file_upload_outlined,
+                      enabled: model.tables.isNotEmpty,
+                    ),
+                    NyxSheetAction(
+                      value: _ExchangeAction.importCsv,
+                      label: s.text('导入 CSV', 'Import CSV'),
+                      icon: Icons.table_view_outlined,
+                    ),
+                    NyxSheetAction(
+                      value: _ExchangeAction.exportCsv,
+                      label: s.text('导出当前表 CSV', 'Export Current Table CSV'),
+                      icon: Icons.download_outlined,
+                      enabled: selected != null,
+                    ),
+                  ],
+                );
+                if (action == null ||
+                    !context.mounted ||
+                    !identical(model, _model)) {
+                  return;
+                }
+                showTableExchangeDialog(
+                  context,
+                  model,
+                  importing:
+                      action == _ExchangeAction.importJson ||
+                      action == _ExchangeAction.importCsv,
+                  csv:
+                      action == _ExchangeAction.importCsv ||
+                      action == _ExchangeAction.exportCsv,
+                  table: selected,
+                );
+              },
       ),
     ];
   }

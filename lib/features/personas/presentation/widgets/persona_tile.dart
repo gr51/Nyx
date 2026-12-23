@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/persona.dart';
@@ -82,35 +83,48 @@ class PersonaTile extends StatelessWidget {
           ? null
           : Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
       onTap: onAction == null ? null : () => onAction!(PersonaAction.edit),
-      trailing: PopupMenuButton<PersonaAction>(
-        enabled: onAction != null,
+      trailing: IconButton(
         tooltip: s.text('${persona.name}操作', 'Actions for ${persona.name}'),
-        icon: const Icon(Icons.more_vert),
-        onSelected: onAction,
-        itemBuilder: (_) => [
-          PopupMenuItem(
-            value: PersonaAction.edit,
-            child: Text(s.text('编辑', 'Edit')),
-          ),
-          isDefault
-              ? PopupMenuItem(
-                  value: PersonaAction.clearDefault,
-                  child: Text(s.text('取消默认', 'Remove Default')),
-                )
-              : PopupMenuItem(
-                  value: PersonaAction.makeDefault,
-                  child: Text(s.text('设为默认', 'Set as Default')),
-                ),
-          if (canExport)
-            PopupMenuItem(
-              value: PersonaAction.export,
-              child: Text(s.text('导出', 'Export')),
-            ),
-          PopupMenuItem(
-            value: PersonaAction.delete,
-            child: Text(s.delete),
-          ),
-        ],
+        icon: const Icon(Icons.more_vert_rounded),
+        onPressed: onAction == null
+            ? null
+            : () async {
+                final action = await showNyxActionSheet<PersonaAction>(
+                  context: context,
+                  title: persona.name,
+                  actions: [
+                    NyxSheetAction(
+                      value: PersonaAction.edit,
+                      label: s.text('编辑', 'Edit'),
+                      icon: Icons.edit_outlined,
+                    ),
+                    isDefault
+                        ? NyxSheetAction(
+                            value: PersonaAction.clearDefault,
+                            label: s.text('取消默认', 'Remove Default'),
+                            icon: Icons.star_outline_rounded,
+                          )
+                        : NyxSheetAction(
+                            value: PersonaAction.makeDefault,
+                            label: s.text('设为默认', 'Set as Default'),
+                            icon: Icons.star_rounded,
+                          ),
+                    if (canExport)
+                      NyxSheetAction(
+                        value: PersonaAction.export,
+                        label: s.text('导出', 'Export'),
+                        icon: Icons.file_upload_outlined,
+                      ),
+                    NyxSheetAction(
+                      value: PersonaAction.delete,
+                      label: s.delete,
+                      icon: Icons.delete_outline_rounded,
+                      destructive: true,
+                    ),
+                  ],
+                );
+                if (action != null && context.mounted) onAction!(action);
+              },
       ),
     );
   }

@@ -103,6 +103,8 @@ class ModelChoiceTile<T> extends StatelessWidget {
     this.showSource = true,
     this.contentPadding,
     this.useActionLabel,
+    this.onClearSelection,
+    this.clearActionLabel,
   });
   final ModelChoice<T> choice;
   final bool selected;
@@ -111,6 +113,8 @@ class ModelChoiceTile<T> extends StatelessWidget {
   final bool showSource;
   final EdgeInsetsGeometry? contentPadding;
   final String? useActionLabel;
+  final VoidCallback? onClearSelection;
+  final String? clearActionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -165,10 +169,32 @@ class ModelChoiceTile<T> extends StatelessWidget {
               )
             : null,
         trailing: !multiple && selected
-            ? Icon(
-                Icons.check_rounded,
-                color: colors.primary,
-                semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onClearSelection != null) ...[
+                    TextButton(
+                      key: const Key('model-settings-clear-selection'),
+                      onPressed: onClearSelection,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: colors.onSurfaceVariant,
+                      ),
+                      child: Text(
+                        clearActionLabel ??
+                            NyxStrings.tr(context, '取消使用', 'Clear'),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                  Icon(
+                    Icons.check_rounded,
+                    color: colors.primary,
+                    semanticLabel: NyxStrings.tr(context, '当前选择', 'Selected'),
+                  ),
+                ],
               )
             : (!multiple && useActionLabel != null && onTap != null)
             ? TextButton(

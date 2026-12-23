@@ -50,8 +50,8 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
           scrollable: true,
           content: Form(
             key: _form,
-            child: SizedBox(
-              width: 360,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

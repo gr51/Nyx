@@ -91,8 +91,8 @@ class _HeaderDialogState extends State<_HeaderDialog> {
               : s.text('编辑请求头', 'Edit Header'),
         ),
         scrollable: true,
-        content: SizedBox(
-          width: 360,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

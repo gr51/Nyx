@@ -1,6 +1,7 @@
 // 只在当前会话选择资源引用，取消不提交，缺失引用可移除，快捷短语只插入草稿。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
@@ -112,16 +113,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     } else if (ids.length < 32) {
       ids.add(id);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            NyxStrings.tr(
-              context,
-              '最多选择 32 项',
-              'Up to 32 items can be selected',
-            ),
-          ),
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '最多选择 32 项',
+          'Up to 32 items can be selected',
         ),
+        isError: true,
       );
       return;
     }
@@ -168,16 +167,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     if (inserted) {
       Navigator.of(context).pop();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            NyxStrings.tr(
-              context,
-              '短语不可用，请重新读取或检查会话选择',
-              'Phrase unavailable. Reload or check session selection.',
-            ),
-          ),
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '短语不可用，请重新读取或检查会话选择',
+          'Phrase unavailable. Reload or check session selection.',
         ),
+        isError: true,
       );
     }
   }

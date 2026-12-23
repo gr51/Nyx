@@ -293,7 +293,7 @@ class _LibraryPageState extends State<LibraryPage> {
         IconButton(
           tooltip: s.text('导入角色卡', 'Import Character Card'),
           onPressed: _import,
-          icon: const Icon(Icons.file_upload_outlined),
+          icon: const Icon(Icons.file_download_outlined),
         ),
         IconButton(
           tooltip: s.settingsTitle,

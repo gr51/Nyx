@@ -174,16 +174,6 @@ class ModelStreamingSelector extends StatelessWidget {
           compact: true,
           onChanged: viewModel.saving ? null : viewModel.setStreaming,
         ),
-        const SizedBox(height: 4),
-        Text(
-          s.text(
-            '所有已添加模型默认沿用此设置，也可在下方模型行单独切换。',
-            'Applied to all added models by default; can be overridden per model below.',
-          ),
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
       ],
     );
   }

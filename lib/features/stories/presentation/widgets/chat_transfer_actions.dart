@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_status_banner.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -45,56 +46,64 @@ class ChatTransferActions extends StatelessWidget {
         onExportCardState != null ||
         onImportCardState != null ||
         pluginExports.isNotEmpty;
-    final menuButton = PopupMenuButton<String>(
-      tooltip: s.text('聊天文件', 'Chat files'),
-      enabled: enabled,
+    final actions = <NyxSheetAction<VoidCallback>>[
+      NyxSheetAction(
+        value: () => onImport?.call(),
+        label: s.text('导入聊天记录', 'Import chat'),
+        icon: Icons.file_download_outlined,
+        enabled: onImport != null,
+      ),
+      if (onExportJsonl != null)
+        NyxSheetAction(
+          value: onExportJsonl!,
+          label: s.text('导出 Nyx 聊天', 'Export Nyx chat'),
+          icon: Icons.file_upload_outlined,
+        ),
+      NyxSheetAction(
+        value: () => onExportText?.call(),
+        label: s.text('导出原文 TXT', 'Export TXT'),
+        icon: Icons.description_outlined,
+        enabled: onExportText != null,
+      ),
+      NyxSheetAction(
+        value: () => onExportMarkdown?.call(),
+        label: s.text('导出原文 Markdown', 'Export Markdown'),
+        icon: Icons.article_outlined,
+        enabled: onExportMarkdown != null,
+      ),
+      if (onExportCardState != null)
+        NyxSheetAction(
+          value: onExportCardState!,
+          label: s.text('导出卡状态 JSON', 'Export card state JSON'),
+          icon: Icons.data_object_rounded,
+        ),
+      if (onImportCardState != null)
+        NyxSheetAction(
+          value: onImportCardState!,
+          label: s.text('导入卡状态 JSON', 'Import card state JSON'),
+          icon: Icons.input_rounded,
+        ),
+      for (final item in pluginExports)
+        NyxSheetAction(
+          value: item.onExport,
+          label: item.label,
+          icon: Icons.extension_outlined,
+        ),
+    ];
+
+    Future<void> openSheet() async {
+      final callback = await showNyxActionSheet<VoidCallback>(
+        context: context,
+        title: s.text('聊天文件', 'Chat files'),
+        actions: actions,
+      );
+      if (callback == null || !context.mounted) return;
+      callback();
+    }
+
+    final menuButton = InkWell(
       borderRadius: BorderRadius.circular(12),
-      position: PopupMenuPosition.under,
-      onSelected: (value) {
-        if (value == 'import') onImport?.call();
-        if (value == 'export') onExportJsonl?.call();
-        if (value == 'txt') onExportText?.call();
-        if (value == 'md') onExportMarkdown?.call();
-        if (value == 'card_state_export') onExportCardState?.call();
-        if (value == 'card_state_import') onImportCardState?.call();
-        if (value.startsWith('plugin:')) {
-          pluginExports[int.parse(value.substring(7))].onExport();
-        }
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'import',
-          enabled: onImport != null,
-          child: Text(s.text('导入聊天记录', 'Import chat')),
-        ),
-        if (onExportJsonl != null)
-          PopupMenuItem(
-            value: 'export',
-            child: Text(s.text('导出 Nyx 聊天', 'Export Nyx chat')),
-          ),
-        PopupMenuItem(
-          value: 'txt',
-          enabled: onExportText != null,
-          child: Text(s.text('导出原文 TXT', 'Export TXT')),
-        ),
-        PopupMenuItem(
-          value: 'md',
-          enabled: onExportMarkdown != null,
-          child: Text(s.text('导出原文 Markdown', 'Export Markdown')),
-        ),
-        if (onExportCardState != null)
-          PopupMenuItem(
-            value: 'card_state_export',
-            child: Text(s.text('导出卡状态 JSON', 'Export card state JSON')),
-          ),
-        if (onImportCardState != null)
-          PopupMenuItem(
-            value: 'card_state_import',
-            child: Text(s.text('导入卡状态 JSON', 'Import card state JSON')),
-          ),
-        for (final (index, item) in pluginExports.indexed)
-          PopupMenuItem(value: 'plugin:$index', child: Text(item.label)),
-      ],
+      onTap: enabled ? openSheet : null,
       child: asDrawerTile
           ? ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
@@ -236,8 +245,8 @@ Future<void> showCardStateExportDialog(
       return AlertDialog(
         title: Text(s.text('导出卡状态 JSON', 'Export card state JSON')),
         scrollable: true,
-        content: SizedBox(
-          width: 440,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
           child: SelectableText(
             jsonText,
             style: Theme.of(context).textTheme.bodySmall,
@@ -278,8 +287,8 @@ Future<void> showCardStateImportDialog(
           return AlertDialog(
             title: Text(s.text('导入卡状态 JSON', 'Import card state JSON')),
             scrollable: true,
-            content: SizedBox(
-              width: 440,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

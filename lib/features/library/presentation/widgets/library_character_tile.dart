@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
@@ -281,41 +282,82 @@ class _TileMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = NyxStrings.of(context);
-    return PopupMenuButton<_TileAction>(
+    final actions = <NyxSheetAction<_TileAction>>[
+      if (onEditTags != null)
+        NyxSheetAction(
+          value: _TileAction.tags,
+          label: s.text('标签', 'Tags'),
+          icon: Icons.label_outline_rounded,
+        ),
+      if (onEdit != null)
+        NyxSheetAction(
+          value: _TileAction.edit,
+          label: card.source == TestCharacterSource.builtIn
+              ? s.text('创建副本', 'Duplicate')
+              : s.text('编辑', 'Edit'),
+          icon: card.source == TestCharacterSource.builtIn
+              ? Icons.copy_outlined
+              : Icons.edit_outlined,
+        ),
+      if (onExport != null)
+        NyxSheetAction(
+          value: _TileAction.export,
+          label: exportLabel,
+          icon: Icons.file_upload_outlined,
+        ),
+      if (onRemove != null)
+        NyxSheetAction(
+          value: _TileAction.remove,
+          label: s.text('移除', 'Remove'),
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+        ),
+    ];
+    void dispatch(_TileAction action) {
+      switch (action) {
+        case _TileAction.tags:
+          onEditTags?.call();
+        case _TileAction.edit:
+          onEdit?.call();
+        case _TileAction.export:
+          onExport?.call();
+        case _TileAction.remove:
+          onRemove?.call();
+      }
+    }
+
+    if (actions.isEmpty) return const SizedBox.shrink();
+    if (actions.length == 1) {
+      final only = actions.single;
+      return IconButton(
+        tooltip: exporting
+            ? s.text('正在导出${card.name}', 'Exporting ${card.name}')
+            : only.label,
+        icon: Icon(
+          only.icon ?? Icons.more_vert_rounded,
+          color: only.destructive
+              ? Theme.of(context).colorScheme.error
+              : context.nyx.muted,
+        ),
+        onPressed: exporting ? null : () => dispatch(only.value),
+      );
+    }
+    return IconButton(
       tooltip: exporting
           ? s.text('正在导出${card.name}', 'Exporting ${card.name}')
           : s.text('${card.name}的更多操作', 'More actions for ${card.name}'),
       icon: Icon(Icons.more_vert_rounded, color: context.nyx.muted),
-      enabled: !exporting,
-      onSelected: (action) => switch (action) {
-        _TileAction.tags => onEditTags?.call(),
-        _TileAction.edit => onEdit?.call(),
-        _TileAction.export => onExport?.call(),
-        _TileAction.remove => onRemove?.call(),
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          value: _TileAction.tags,
-          enabled: onEditTags != null,
-          child: Text(s.text('标签', 'Tags')),
-        ),
-        if (onEdit != null)
-          PopupMenuItem(
-            value: _TileAction.edit,
-            child: Text(
-              card.source == TestCharacterSource.builtIn
-                  ? s.text('创建副本', 'Duplicate')
-                  : s.text('编辑', 'Edit'),
-            ),
-          ),
-        if (onExport != null)
-          PopupMenuItem(value: _TileAction.export, child: Text(exportLabel)),
-        if (onRemove != null)
-          PopupMenuItem(
-            value: _TileAction.remove,
-            child: Text(s.text('移除', 'Remove')),
-          ),
-      ],
+      onPressed: exporting
+          ? null
+          : () async {
+              final action = await showNyxActionSheet<_TileAction>(
+                context: context,
+                title: card.name,
+                actions: actions,
+              );
+              if (action == null || !context.mounted) return;
+              dispatch(action);
+            },
     );
   }
 }

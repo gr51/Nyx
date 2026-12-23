@@ -7,9 +7,7 @@ class _PluginRegistryCard extends StatelessWidget {
     required this.entry,
     required this.entryBusy,
     required this.entryFailed,
-    required this.globalBusy,
     required this.onTap,
-    required this.onRemove,
     required this.onToggle,
     required this.onInstall,
     required this.onRetry,
@@ -18,99 +16,10 @@ class _PluginRegistryCard extends StatelessWidget {
   final PluginRegistryEntry entry;
   final bool entryBusy;
   final bool entryFailed;
-  final bool globalBusy;
   final VoidCallback? onTap;
-  final VoidCallback? onRemove;
   final ValueChanged<bool>? onToggle;
   final VoidCallback? onInstall;
   final VoidCallback? onRetry;
-
-  Future<void> _showActionsSheet(BuildContext context) async {
-    final theme = Theme.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        final s = NyxStrings.of(sheetContext);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.info_outline_rounded),
-                  title: Text(s.text('详情与权限', 'Details & Permissions')),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    onTap?.call();
-                  },
-                ),
-                if (entryFailed && onRetry != null)
-                  ListTile(
-                    leading: Icon(
-                      Icons.refresh_rounded,
-                      color: theme.colorScheme.error,
-                    ),
-                    title: Text(
-                      s.text('重试上次操作', 'Retry Last Action'),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      onRetry!();
-                    },
-                  ),
-                if (entry.isAppProvided && entry.installed && onToggle != null)
-                  ListTile(
-                    leading: Icon(
-                      entry.enabled
-                          ? Icons.pause_circle_outline_rounded
-                          : Icons.play_circle_outline_rounded,
-                    ),
-                    title: Text(
-                      entry.enabled
-                          ? s.text('停用插件', 'Disable Plugin')
-                          : s.text('启用插件', 'Enable Plugin'),
-                    ),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      onToggle!(!entry.enabled);
-                    },
-                  ),
-                if (entry.isAppProvided && !entry.installed && onInstall != null)
-                  ListTile(
-                    leading: const Icon(Icons.download_rounded),
-                    title: Text(s.text('安装插件', 'Install Plugin')),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      onInstall!();
-                    },
-                  ),
-                if (entry.installed && onRemove != null) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: Icon(
-                      Icons.delete_outline_rounded,
-                      color: theme.colorScheme.error,
-                    ),
-                    title: Text(
-                      s.text('卸载', 'Uninstall'),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      onRemove!();
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,7 +53,7 @@ class _PluginRegistryCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -177,19 +86,17 @@ class _PluginRegistryCard extends StatelessWidget {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      (summary != null && summary.isNotEmpty)
-                          ? summary
-                          : (entry.isAppProvided
-                              ? s.text('随应用提供的扩展插件', 'Built-in extension plugin')
-                              : s.text('本地导入的扩展插件', 'Locally imported plugin')),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: context.nyx.muted,
+                    if (summary != null && summary.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.nyx.muted,
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 3),
                     Text(
                       metaParts.join(' · '),
@@ -216,7 +123,7 @@ class _PluginRegistryCard extends StatelessWidget {
                 TextButton(
                   onPressed: onRetry,
                   style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.error,
+                    foregroundColor: nyx.accent,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   child: Text(s.retry),
@@ -242,18 +149,6 @@ class _PluginRegistryCard extends StatelessWidget {
                     },
                   ),
                 ),
-              IconButton(
-                key: ValueKey('plugin-menu-${record.id}'),
-                tooltip: s.text('更多操作', 'More Actions'),
-                onPressed: globalBusy || entryBusy
-                    ? null
-                    : () => _showActionsSheet(context),
-                icon: Icon(
-                  Icons.more_vert_rounded,
-                  size: 20,
-                  color: context.nyx.muted,
-                ),
-              ),
             ],
           ),
         ),
@@ -396,21 +291,21 @@ Future<void> showPluginDetailSheet(
                   ),
                 ),
               ],
-              const SizedBox(height: 18),
-              Text(
-                s.text('简介', 'Overview'),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: context.nyx.muted,
-                  fontWeight: FontWeight.w600,
+              if (summary != null && summary.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  s.text('简介', 'Overview'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: context.nyx.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                (summary != null && summary.isNotEmpty)
-                    ? summary
-                    : s.text('该插件未提供额外简介说明。', 'No additional overview provided by this plugin.'),
-                style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  summary,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                ),
+              ],
               if (capabilities.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 Text(

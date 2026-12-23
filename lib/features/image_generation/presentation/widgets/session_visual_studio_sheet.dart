@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/core/widgets/nyx_select_field.dart';
 
@@ -235,28 +236,25 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
       if (_stylePrompt.text.trim().isEmpty && latestStyle.isNotEmpty) {
         setState(() => _stylePrompt.text = latestStyle);
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            added.isEmpty
-                ? (latestStyle.isNotEmpty
-                      ? NyxStrings.tr(
-                          context,
-                          '已同步世界观画风，未发现新的出场角色',
-                          'Synced world style; no new cast members found',
-                        )
-                      : NyxStrings.tr(
-                          context,
-                          '未发现新的出场角色',
-                          'No new cast members found',
-                        ))
-                : NyxStrings.tr(
-                    context,
-                    '已提炼并更新 ${added.length} 位角色档案',
-                    'Extracted and updated ${added.length} character profiles',
-                  ),
-          ),
-        ),
+      showNyxNotice(
+        context,
+        added.isEmpty
+            ? (latestStyle.isNotEmpty
+                  ? NyxStrings.tr(
+                      context,
+                      '已同步世界观画风，未发现新的出场角色',
+                      'Synced world style; no new cast members found',
+                    )
+                  : NyxStrings.tr(
+                      context,
+                      '未发现新的出场角色',
+                      'No new cast members found',
+                    ))
+            : NyxStrings.tr(
+                context,
+                '已提炼并更新 ${added.length} 位角色档案',
+                'Extracted and updated ${added.length} character profiles',
+              ),
       );
     } finally {
       if (mounted) setState(() => _extractingCast = false);
@@ -271,16 +269,14 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
   }) async {
     final promptText = (overridePrompt ?? _prompt.text).trim();
     if (promptText.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            NyxStrings.tr(
-              context,
-              '请先输入或提炼画面描述',
-              'Enter or extract a scene description first',
-            ),
-          ),
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '请先输入或提炼画面描述',
+          'Enter or extract a scene description first',
         ),
+        isError: true,
       );
       return;
     }
@@ -306,18 +302,36 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
       bindToMemberId: bindToMemberId,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          NyxStrings.tr(
-            context,
-            '已加入后台并行生图队列，可继续正常聊天',
-            'Queued for background generation; you can keep chatting',
+    _tabs.animateTo(2);
+  }
+
+  Future<bool> _confirmVisualDelete({
+    required BuildContext dialogContext,
+    required String title,
+    required String content,
+  }) async {
+    final s = NyxStrings.of(dialogContext);
+    final confirmed = await showDialog<bool>(
+      context: dialogContext,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(s.cancel),
           ),
-        ),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(s.delete),
+          ),
+        ],
       ),
     );
-    _tabs.animateTo(2);
+    return confirmed == true;
   }
 
   Future<void> _editMember([VisualCastMember? existing]) async {
@@ -778,10 +792,21 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
                           isError: !ok,
                         );
                       },
-                onDelete: () => widget.scheduler.removeCastMember(
-                  widget.sessionId,
-                  member.id,
-                ),
+                onDelete: () async {
+                  final ok = await _confirmVisualDelete(
+                    dialogContext: context,
+                    title: s.text('删除角色档案？', 'Delete character profile?'),
+                    content: s.text(
+                      '将移除「${member.name}」的视觉外貌档案，不影响聊天记录。',
+                      'Removes the visual profile for "${member.name}". Chat history is unaffected.',
+                    ),
+                  );
+                  if (!ok || !mounted) return;
+                  await widget.scheduler.removeCastMember(
+                    widget.sessionId,
+                    member.id,
+                  );
+                },
               ),
               const SizedBox(height: 10),
             ],
@@ -948,13 +973,21 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
               itemBuilder: (context, index) {
                 final item = pageItems[index];
                 final bytes = widget.scheduler.cachedImageBytes(item.imagePath);
+                final loadFailed =
+                    bytes == null &&
+                    widget.scheduler.isImageLoadFailed(item.imagePath);
                 return _GalleryGridTile(
                   item: item,
                   bytes: bytes,
+                  loadFailed: loadFailed,
                   compact: _galleryGridColumns >= 4,
                   isStageBg: state.stageBackgroundPath == item.imagePath,
                   isStageSprite: state.stageSpritePath == item.imagePath,
-                  onTap: () => _openGalleryItemSheet(context, state, item),
+                  onTap: loadFailed
+                      ? () => widget.scheduler.retryLoadImageBytes(
+                          item.imagePath,
+                        )
+                      : () => _openGalleryItemSheet(context, state, item),
                 );
               },
             ),
@@ -982,6 +1015,9 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
               _GalleryImageCard(
                 item: item,
                 bytes: widget.scheduler.cachedImageBytes(item.imagePath),
+                loadFailed: widget.scheduler.isImageLoadFailed(item.imagePath),
+                onRetryLoad: () =>
+                    widget.scheduler.retryLoadImageBytes(item.imagePath),
                 members: state.members,
                 isStageBg: state.stageBackgroundPath == item.imagePath,
                 isStageSprite: state.stageSpritePath == item.imagePath,
@@ -1000,15 +1036,12 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
                     imagePath: item.imagePath,
                   );
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        NyxStrings.tr(
-                          context,
-                          '已锁定为该角色的固定形象参考图',
-                          "Locked as this character's reference image",
-                        ),
-                      ),
+                  showNyxNotice(
+                    context,
+                    NyxStrings.tr(
+                      context,
+                      '已锁定为该角色的固定形象参考图',
+                      "Locked as this character's reference image",
                     ),
                   );
                 },
@@ -1027,22 +1060,31 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
                     referenceImagePaths: [item.imagePath],
                   );
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        NyxStrings.tr(
-                          context,
-                          '已新建角色「${draft.name}」并绑定此定妆照',
-                          'Created character "${draft.name}" and bound this portrait',
-                        ),
-                      ),
+                  showNyxNotice(
+                    context,
+                    NyxStrings.tr(
+                      context,
+                      '已新建角色「${draft.name}」并绑定此定妆照',
+                      'Created character "${draft.name}" and bound this portrait',
                     ),
                   );
                 },
-                onDelete: () => widget.scheduler.deleteGeneratedImage(
-                  widget.sessionId,
-                  item.id,
-                ),
+                onDelete: () async {
+                  final ok = await _confirmVisualDelete(
+                    dialogContext: context,
+                    title: NyxStrings.tr(context, '删除这张图片？', 'Delete this image?'),
+                    content: NyxStrings.tr(
+                      context,
+                      '删除后将从画廊与本地缓存移除，无法恢复。',
+                      'Removes this image from the gallery and local cache. This cannot be undone.',
+                    ),
+                  );
+                  if (!ok || !mounted) return;
+                  await widget.scheduler.deleteGeneratedImage(
+                    widget.sessionId,
+                    item.id,
+                  );
+                },
               ),
               const SizedBox(height: 12),
             ],
@@ -1181,6 +1223,9 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
           child: _GalleryImageCard(
             item: item,
             bytes: widget.scheduler.cachedImageBytes(item.imagePath),
+            loadFailed: widget.scheduler.isImageLoadFailed(item.imagePath),
+            onRetryLoad: () =>
+                widget.scheduler.retryLoadImageBytes(item.imagePath),
             members: state.members,
             isStageBg: state.stageBackgroundPath == item.imagePath,
             isStageSprite: state.stageSpritePath == item.imagePath,
@@ -1207,15 +1252,12 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
               if (!sheetContext.mounted) return;
               Navigator.pop(sheetContext);
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    NyxStrings.tr(
-                      context,
-                      '已锁定为该角色的固定形象参考图',
-                      "Locked as this character's reference image",
-                    ),
-                  ),
+              showNyxNotice(
+                context,
+                NyxStrings.tr(
+                  context,
+                  '已锁定为该角色的固定形象参考图',
+                  "Locked as this character's reference image",
                 ),
               );
             },
@@ -1236,21 +1278,31 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
               if (!sheetContext.mounted) return;
               Navigator.pop(sheetContext);
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    NyxStrings.tr(
-                      context,
-                      '已新建角色「${draft.name}」并绑定此定妆照',
-                      'Created character "${draft.name}" and bound this portrait',
-                    ),
-                  ),
+              showNyxNotice(
+                context,
+                NyxStrings.tr(
+                  context,
+                  '已新建角色「${draft.name}」并绑定此定妆照',
+                  'Created character "${draft.name}" and bound this portrait',
                 ),
               );
             },
-            onDelete: () {
-              widget.scheduler.deleteGeneratedImage(widget.sessionId, item.id);
-              Navigator.pop(sheetContext);
+            onDelete: () async {
+              final ok = await _confirmVisualDelete(
+                dialogContext: sheetContext,
+                title: NyxStrings.tr(sheetContext, '删除这张图片？', 'Delete this image?'),
+                content: NyxStrings.tr(
+                  sheetContext,
+                  '删除后将从画廊与本地缓存移除，无法恢复。',
+                  'Removes this image from the gallery and local cache. This cannot be undone.',
+                ),
+              );
+              if (!ok || !sheetContext.mounted) return;
+              await widget.scheduler.deleteGeneratedImage(
+                widget.sessionId,
+                item.id,
+              );
+              if (sheetContext.mounted) Navigator.pop(sheetContext);
             },
           ),
         ),

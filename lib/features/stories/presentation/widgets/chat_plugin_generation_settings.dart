@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/core/widgets/nyx_segmented_control.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
@@ -56,19 +57,14 @@ class _ChatPluginGenerationSettingsState
     if (!mounted) return;
     setState(() => _saving = false);
     if (!saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            NyxStrings.tr(
-              context,
-              '插件生成权限未保存，请重试',
-              'Could not save plugin generation permission. Please try again.',
-            ),
-          ),
-          duration: const Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
-          showCloseIcon: true,
+      showNyxNotice(
+        context,
+        NyxStrings.tr(
+          context,
+          '插件生成权限未保存，请重试',
+          'Could not save plugin generation permission. Please try again.',
         ),
+        isError: true,
       );
     }
   }

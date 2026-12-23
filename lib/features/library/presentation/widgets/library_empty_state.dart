@@ -93,7 +93,7 @@ class LibraryEmptyState extends StatelessWidget {
                 const SizedBox(height: 8),
                 TextButton.icon(
                   onPressed: onImport,
-                  icon: const Icon(Icons.file_upload_outlined, size: 18),
+                  icon: const Icon(Icons.file_download_outlined, size: 18),
                   label: Text(
                     s.text('导入角色卡', 'Import Character Card'),
                     textAlign: TextAlign.center,
@@ -111,7 +111,7 @@ class LibraryEmptyState extends StatelessWidget {
                     visualDensity: VisualDensity.standard,
                     tapTargetSize: MaterialTapTargetSize.padded,
                   ),
-                  icon: const Icon(Icons.file_upload_outlined, size: 20),
+                  icon: const Icon(Icons.file_download_outlined, size: 20),
                   label: Text(
                     s.text('导入角色卡', 'Import Character Card'),
                     textAlign: TextAlign.center,

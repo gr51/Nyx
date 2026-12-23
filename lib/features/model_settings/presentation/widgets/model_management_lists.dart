@@ -1,6 +1,7 @@
 // 展示供应商和路由管理卡片，编辑与当前选择分离，手动成员切换不选择路由目标。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
@@ -8,7 +9,6 @@ import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../view_models/model_routing_view_model.dart';
-import 'model_catalog_dialog.dart';
 import 'model_choices.dart';
 
 class ModelProviderList extends StatelessWidget {
@@ -28,7 +28,6 @@ class ModelProviderList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final errorColor = Theme.of(context).colorScheme.error;
     final s = NyxStrings.of(context);
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -51,24 +50,33 @@ class ModelProviderList extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             onTap: busy ? null : () => onEdit(provider),
-            trailing: PopupMenuButton<String>(
+            trailing: IconButton(
               tooltip: s.text('供应商操作', 'Provider actions'),
-              enabled: !busy,
-              popUpAnimationStyle: modelDialogAnimation(context),
-              onSelected: (action) {
-                if (action == 'duplicate') onDuplicate(provider);
-                if (action == 'delete') onDelete(provider);
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'duplicate',
-                  child: Text(s.text('复制为新项', 'Duplicate')),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Text(s.delete, style: TextStyle(color: errorColor)),
-                ),
-              ],
+              icon: const Icon(Icons.more_vert_rounded),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final action = await showNyxActionSheet<String>(
+                        context: context,
+                        title: provider.name,
+                        actions: [
+                          NyxSheetAction(
+                            value: 'duplicate',
+                            label: s.text('复制为新项', 'Duplicate'),
+                            icon: Icons.copy_outlined,
+                          ),
+                          NyxSheetAction(
+                            value: 'delete',
+                            label: s.delete,
+                            icon: Icons.delete_outline_rounded,
+                            destructive: true,
+                          ),
+                        ],
+                      );
+                      if (action == null || !context.mounted) return;
+                      if (action == 'duplicate') onDuplicate(provider);
+                      if (action == 'delete') onDelete(provider);
+                    },
             ),
           ),
         );
@@ -95,7 +103,6 @@ class ModelRoutingList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final errorColor = theme.colorScheme.error;
     final s = NyxStrings.of(context);
     final groups = configuration.groups;
     return ListView.separated(
@@ -132,24 +139,33 @@ class ModelRoutingList extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 onTap: busy ? null : () => onEdit(group),
-                trailing: PopupMenuButton<String>(
+                trailing: IconButton(
                   tooltip: s.text('路由操作', 'Route actions'),
-                  enabled: !busy,
-                  popUpAnimationStyle: modelDialogAnimation(context),
-                  onSelected: (action) {
-                    if (action == 'duplicate') onDuplicate(group);
-                    if (action == 'delete') onDelete(group);
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'duplicate',
-                      child: Text(s.text('复制为新项', 'Duplicate')),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(s.delete, style: TextStyle(color: errorColor)),
-                    ),
-                  ],
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final action = await showNyxActionSheet<String>(
+                            context: context,
+                            title: group.name,
+                            actions: [
+                              NyxSheetAction(
+                                value: 'duplicate',
+                                label: s.text('复制为新项', 'Duplicate'),
+                                icon: Icons.copy_outlined,
+                              ),
+                              NyxSheetAction(
+                                value: 'delete',
+                                label: s.delete,
+                                icon: Icons.delete_outline_rounded,
+                                destructive: true,
+                              ),
+                            ],
+                          );
+                          if (action == null || !context.mounted) return;
+                          if (action == 'duplicate') onDuplicate(group);
+                          if (action == 'delete') onDelete(group);
+                        },
                 ),
               ),
               if (group.strategy == ModelRoutingStrategy.manual) ...[

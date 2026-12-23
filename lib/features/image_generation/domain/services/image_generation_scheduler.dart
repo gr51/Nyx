@@ -67,6 +67,8 @@ final class ImageGenerationScheduler extends ChangeNotifier {
   final _tasks = <ImageGenerationTask>[];
   final _queue = Queue<ImageGenerationTask>();
   final _imageCache = <String, Uint8List>{};
+  final _failedImagePaths = <String>{};
+  final _inFlightImageLoads = <String, Future<Uint8List?>>{};
   int _activeCount = 0;
   int _sequence = 0;
   bool _disposed = false;
@@ -127,6 +129,16 @@ final class ImageGenerationScheduler extends ChangeNotifier {
 
   static const _maxImageCacheEntries = 24;
 
+  bool isImageLoadFailed(String? relativePath) =>
+      relativePath != null && _failedImagePaths.contains(relativePath);
+
+  void retryLoadImageBytes(String relativePath) {
+    if (relativePath.isEmpty) return;
+    _failedImagePaths.remove(relativePath);
+    _notify();
+    unawaited(loadImageBytes(relativePath));
+  }
+
   Uint8List? cachedImageBytes(String? relativePath) {
     if (relativePath == null || relativePath.isEmpty) return null;
     final hit = _imageCache.remove(relativePath);
@@ -134,11 +146,15 @@ final class ImageGenerationScheduler extends ChangeNotifier {
       _imageCache[relativePath] = hit;
       return hit;
     }
-    unawaited(loadImageBytes(relativePath));
+    if (!_failedImagePaths.contains(relativePath) &&
+        !_inFlightImageLoads.containsKey(relativePath)) {
+      unawaited(loadImageBytes(relativePath));
+    }
     return null;
   }
 
   void _putImageCache(String relativePath, Uint8List bytes) {
+    _failedImagePaths.remove(relativePath);
     _imageCache.remove(relativePath);
     while (_imageCache.length >= _maxImageCacheEntries) {
       _imageCache.remove(_imageCache.keys.first);
@@ -146,18 +162,37 @@ final class ImageGenerationScheduler extends ChangeNotifier {
     _imageCache[relativePath] = bytes;
   }
 
-  Future<Uint8List?> loadImageBytes(String relativePath) async {
+  Future<Uint8List?> loadImageBytes(String relativePath) {
     final hit = _imageCache.remove(relativePath);
     if (hit != null) {
       _imageCache[relativePath] = hit;
-      return hit;
+      return Future.value(hit);
     }
-    final bytes = await visualRepository.readImageBytes(relativePath);
-    if (bytes != null) {
-      _putImageCache(relativePath, bytes);
-      _notify();
+    final pending = _inFlightImageLoads[relativePath];
+    if (pending != null) return pending;
+    final future = _readImageBytes(relativePath);
+    _inFlightImageLoads[relativePath] = future;
+    return future;
+  }
+
+  Future<Uint8List?> _readImageBytes(String relativePath) async {
+    try {
+      final bytes = await visualRepository.readImageBytes(relativePath);
+      if (bytes != null) {
+        _putImageCache(relativePath, bytes);
+        _notify();
+      } else if (_failedImagePaths.add(relativePath)) {
+        _notify();
+      }
+      return bytes;
+    } catch (_) {
+      if (_failedImagePaths.add(relativePath)) {
+        _notify();
+      }
+      return null;
+    } finally {
+      _inFlightImageLoads.remove(relativePath);
     }
-    return bytes;
   }
 
   Future<void> _updateState(

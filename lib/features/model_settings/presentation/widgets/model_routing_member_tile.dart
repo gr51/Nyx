@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 
 class ModelRoutingMemberTile extends StatelessWidget {
   const ModelRoutingMemberTile({
@@ -91,40 +92,55 @@ class ModelRoutingMemberTile extends StatelessWidget {
                   ),
                 ),
               ),
-            PopupMenuButton<String>(
-              tooltip: s.text('成员操作', 'Member actions'),
-              enabled: !saving,
-              popUpAnimationStyle: AnimationStyle.noAnimation,
-              onSelected: (action) {
-                switch (action) {
-                  case 'up':
-                    onMoveUp?.call();
-                  case 'down':
-                    onMoveDown?.call();
-                  case 'remove':
-                    onRemove();
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'up',
-                  enabled: onMoveUp != null,
-                  child: Text(s.text('上移', 'Move up')),
-                ),
-                PopupMenuItem(
-                  value: 'down',
-                  enabled: onMoveDown != null,
-                  child: Text(s.text('下移', 'Move down')),
-                ),
-                PopupMenuItem(
-                  value: 'remove',
-                  child: Text(
-                    s.text('移除成员', 'Remove member'),
-                    style: TextStyle(color: colors.error),
-                  ),
-                ),
-              ],
-            ),
+            if (onMoveUp == null && onMoveDown == null)
+              IconButton(
+                tooltip: s.text('移除成员', 'Remove member'),
+                icon: Icon(Icons.delete_outline_rounded, color: colors.error),
+                onPressed: saving ? null : onRemove,
+              )
+            else
+              IconButton(
+                tooltip: s.text('成员操作', 'Member actions'),
+                icon: const Icon(Icons.more_vert_rounded),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final action = await showNyxActionSheet<String>(
+                          context: context,
+                          title: modelId,
+                          subtitle: providerName.isEmpty ? null : providerName,
+                          actions: [
+                            NyxSheetAction(
+                              value: 'up',
+                              label: s.text('上移', 'Move up'),
+                              icon: Icons.arrow_upward_rounded,
+                              enabled: onMoveUp != null,
+                            ),
+                            NyxSheetAction(
+                              value: 'down',
+                              label: s.text('下移', 'Move down'),
+                              icon: Icons.arrow_downward_rounded,
+                              enabled: onMoveDown != null,
+                            ),
+                            NyxSheetAction(
+                              value: 'remove',
+                              label: s.text('移除成员', 'Remove member'),
+                              icon: Icons.delete_outline_rounded,
+                              destructive: true,
+                            ),
+                          ],
+                        );
+                        if (action == null || !context.mounted) return;
+                        switch (action) {
+                          case 'up':
+                            onMoveUp?.call();
+                          case 'down':
+                            onMoveDown?.call();
+                          case 'remove':
+                            onRemove();
+                        }
+                      },
+              ),
           ],
         ),
       ),

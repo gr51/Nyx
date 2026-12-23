@@ -256,6 +256,9 @@ final class ChatMessageActions {
               child: Text(s.cancel),
             ),
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               onPressed: () => Navigator.pop(context, true),
               child: Text(s.delete),
             ),
@@ -306,7 +309,7 @@ final class ChatMessageActions {
       return;
     }
     _translating = true;
-    showNyxNotice(
+    final dismissProgress = showNyxNotice(
       context,
       s.text('正在翻译为${language.label}…', 'Translating to ${language.label}…'),
       actionLabel: s.cancel,
@@ -315,16 +318,13 @@ final class ChatMessageActions {
     );
     try {
       final inserted = await started.done;
+      dismissProgress();
       if (!context.mounted || started.job.isCancelled) return;
-      if (inserted) {
-        showNyxNotice(
-          context,
-          s.text('译文已插入原消息之后', 'Translation inserted after the original message.'),
-        );
-      } else {
+      if (!inserted) {
         _messageChanged();
       }
     } on ChatFailure catch (failure) {
+      dismissProgress();
       if (context.mounted) {
         showNyxNotice(
           context,
@@ -333,6 +333,7 @@ final class ChatMessageActions {
         );
       }
     } catch (_) {
+      dismissProgress();
       if (context.mounted) {
         showNyxNotice(
           context,
@@ -371,6 +372,9 @@ final class ChatMessageActions {
               child: Text(s.cancel),
             ),
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               onPressed: () => Navigator.pop(context, true),
               child: Text(s.delete),
             ),

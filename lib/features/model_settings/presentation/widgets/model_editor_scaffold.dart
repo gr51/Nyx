@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 
 import '../../domain/models/model_configuration.dart';
 import 'model_catalog_dialog.dart';
@@ -114,21 +115,25 @@ class ModelEditorScaffoldState extends State<ModelEditorScaffold> {
     child: NyxPageScaffold(
       title: widget.title,
       actions: [
-        IconButton(
-          key: const Key('model-editor-save'),
-          tooltip: NyxStrings.of(context).save,
-          onPressed: !widget.saving && !_submitting ? _save : null,
-          icon: widget.saving || _submitting
-              ? SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: NyxStrings.of(context).save,
-                  ),
-                )
-              : const Icon(Icons.check_rounded),
-        ),
-        const SizedBox(width: 8),
+        if (widget.saving || _submitting)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 14),
+            child: Center(
+              child: SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  semanticsLabel: NyxStrings.of(context).save,
+                ),
+              ),
+            ),
+          )
+        else
+          NyxAppBarPrimaryAction(
+            key: const Key('model-editor-save'),
+            label: NyxStrings.of(context).save,
+            onPressed: _save,
+          ),
       ],
       body: widget.body,
     ),

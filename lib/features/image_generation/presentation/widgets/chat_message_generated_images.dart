@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/image_generation_protocol.dart';
@@ -143,34 +144,91 @@ class _InlineGeneratedImageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bytes = scheduler.cachedImageBytes(item.imagePath);
+    final failed = bytes == null && scheduler.isImageLoadFailed(item.imagePath);
     final nyx = context.nyx;
-    return GestureDetector(
-      onTap: bytes == null
-          ? null
-          : () => _showImagePreview(context, bytes, item),
-      child: ClipRRect(
+    final s = NyxStrings.of(context);
+    return Semantics(
+      button: bytes != null || failed,
+      label: bytes != null
+          ? s.text('预览生成图片', 'Preview generated image')
+          : failed
+          ? s.text('图片加载失败，点击重试', 'Failed to load image, tap to retry')
+          : s.text('正在加载图片', 'Loading image'),
+      child: Material(
+        color: nyx.surfaceAlt,
         borderRadius: BorderRadius.circular(12),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: nyx.surfaceAlt,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: nyx.border.withValues(alpha: 0.6)),
-          ),
-          child: bytes != null
-              ? Image.memory(
-                  bytes,
-                  width: double.infinity,
-                  fit: BoxFit.fitWidth,
-                  alignment: Alignment.topCenter,
-                  cacheWidth: 720,
-                  gaplessPlayback: true,
-                )
-              : const SizedBox(
-                  height: 160,
-                  child: Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: bytes != null
+              ? () => _showImagePreview(context, bytes, item)
+              : failed
+              ? () => scheduler.retryLoadImageBytes(item.imagePath)
+              : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: nyx.border.withValues(alpha: 0.6)),
+            ),
+            child: bytes != null
+                ? Image.memory(
+                    bytes,
+                    width: double.infinity,
+                    fit: BoxFit.fitWidth,
+                    alignment: Alignment.topCenter,
+                    cacheWidth: 720,
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stackTrace) => SizedBox(
+                      height: 120,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 6,
+                          children: [
+                            Icon(
+                              Icons.broken_image_outlined,
+                              size: 24,
+                              color: nyx.muted,
+                            ),
+                            Text(
+                              s.text('图片文件已损坏', 'Image file is corrupted'),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: nyx.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : failed
+                ? SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            Icons.broken_image_outlined,
+                            size: 24,
+                            color: nyx.muted,
+                          ),
+                          Text(
+                            s.text('图片加载失败，点击重试', 'Image unavailable, tap to retry'),
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: nyx.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : const SizedBox(
+                    height: 160,
+                    child: Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -217,17 +275,6 @@ class _InlineGeneratedImageCard extends StatelessWidget {
                         castMemberIds: item.castMemberIds,
                         isPortraitSheet: item.isPortraitSheet,
                       );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            NyxStrings.tr(
-                              context,
-                              '已加入重新生成队列',
-                              'Added to regeneration queue',
-                            ),
-                          ),
-                        ),
-                      );
                     },
                     icon: const Icon(Icons.refresh_rounded, size: 17),
                     label: Text(
@@ -238,22 +285,20 @@ class _InlineGeneratedImageCard extends StatelessWidget {
                     onPressed: () async {
                       final savedPath = await _saveImageLocally(bytes, item.id);
                       if (!dialogContext.mounted) return;
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            savedPath != null
-                                ? NyxStrings.tr(
-                                    dialogContext,
-                                    '已保存：$savedPath',
-                                    'Saved: $savedPath',
-                                  )
-                                : NyxStrings.tr(
-                                    dialogContext,
-                                    '已取消或保存失败',
-                                    'Cancelled or failed to save',
-                                  ),
-                          ),
-                        ),
+                      showNyxNotice(
+                        dialogContext,
+                        savedPath != null
+                            ? NyxStrings.tr(
+                                dialogContext,
+                                '已保存：$savedPath',
+                                'Saved: $savedPath',
+                              )
+                            : NyxStrings.tr(
+                                dialogContext,
+                                '保存失败，请重试',
+                                'Failed to save. Please try again.',
+                              ),
+                        isError: savedPath == null,
                       );
                     },
                     icon: const Icon(Icons.download_rounded, size: 17),

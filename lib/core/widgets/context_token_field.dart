@@ -31,10 +31,6 @@ class ContextTokenField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: s.text('上下文窗口（token）', 'Context window (tokens)'),
         hintText: emptyHint,
-        helperText: s.text(
-          '本地 token 用量为估算',
-          'Local token usage is an estimate',
-        ),
         suffixIcon: ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
           builder: (context, value, _) => value.text.isEmpty

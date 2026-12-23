@@ -112,10 +112,14 @@ class ComposerAppearanceControls extends StatelessWidget {
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(s.text('关闭输入区模糊', 'Disable Composer Blur')),
-          subtitle: Text(s.text('低配设备上更流畅', 'Smoother on lower-end devices')),
-          value: glassDegradeOnLowPerf,
-          onChanged: onGlassDegradeChanged,
+          title: Text(s.text('输入区毛玻璃模糊', 'Composer Blur Effect')),
+          subtitle: Text(
+            s.text('关闭后在低配设备上更流畅', 'Turn off for smoother performance on lower-end devices'),
+          ),
+          value: !glassDegradeOnLowPerf,
+          onChanged: onGlassDegradeChanged == null
+              ? null
+              : (enabled) => onGlassDegradeChanged!(!enabled),
         ),
       ],
     );

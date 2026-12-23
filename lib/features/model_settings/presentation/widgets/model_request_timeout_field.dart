@@ -36,11 +36,6 @@ class ModelRequestTimeoutField extends StatelessWidget {
           decoration: InputDecoration(
             labelText: s.text('请求超时（秒）', 'Request timeout (s)'),
             hintText: s.text('默认 $defaultSeconds', 'Default $defaultSeconds'),
-            helperText: s.text(
-              '单次请求从发出到收完回复的最长时间',
-              'Maximum total time from sending a request to receiving the full reply',
-            ),
-            helperMaxLines: 4,
             errorText: viewModel.timeoutError,
             errorMaxLines: 4,
           ),

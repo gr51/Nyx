@@ -32,7 +32,7 @@ class ContextBudgetSection extends StatelessWidget {
       return ContextTokenField(
         controller: input,
         maxTokens: maxTokens,
-        emptyHint: s.text('留空不限制', 'Leave empty for no limit'),
+        emptyHint: s.text('留空自动推断', 'Leave empty for auto'),
         enabled: enabled,
       );
     }

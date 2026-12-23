@@ -159,10 +159,7 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                       value: _model.strategy,
                       enabled: !_model.saving,
                       helperText: switch (_model.strategy) {
-                        ModelRoutingStrategy.manual => s.text(
-                          '点选下方要使用的模型。',
-                          'Tap a model below to use it.',
-                        ),
+                        ModelRoutingStrategy.manual => null,
                         ModelRoutingStrategy.roundRobin => s.text(
                           '新回合按列表顺序轮换模型。',
                           'Rotate through models in order for each new turn.',

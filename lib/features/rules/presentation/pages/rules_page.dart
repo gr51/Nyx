@@ -157,7 +157,7 @@ class _RulesPageState extends State<RulesPage> {
             key: const Key('rules_import_button'),
             tooltip: s.text('静态导入草稿', 'Static Import Draft'),
             onPressed: _canEdit ? _import : null,
-            icon: const Icon(Icons.file_upload_outlined),
+            icon: const Icon(Icons.file_download_outlined),
           ),
         ],
         body: _buildBody(context),

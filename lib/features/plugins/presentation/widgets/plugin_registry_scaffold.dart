@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
 import 'package:nyx/core/theme/nyx_icons.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
@@ -35,33 +36,42 @@ class PluginRegistryScaffold extends StatelessWidget {
       title: s.text('插件中心', 'Plugins'),
       actions: [
         if (onImportFromUrl != null)
-          MenuAnchor(
+          NyxAppBarPrimaryAction(
             key: const Key('plugins-install-menu'),
-            menuChildren: [
-              MenuItemButton(
-                leadingIcon: const Icon(Icons.folder_open_rounded, size: 18),
-                onPressed: busy ? null : onImport,
-                child: Text(s.text('从本地文件安装 (.tpg)', 'Install from Local File (.tpg)')),
-              ),
-              MenuItemButton(
-                leadingIcon: const Icon(Icons.link_rounded, size: 18),
-                onPressed: busy ? null : onImportFromUrl,
-                child: Text(s.text('从链接安装 (.tpg)', 'Install from URL (.tpg)')),
-              ),
-            ],
-            builder: (context, controller, _) => NyxAppBarPrimaryAction(
-              icon: NyxIcons.addAction,
-              label: s.text('安装', 'Install'),
-              onPressed: busy
-                  ? null
-                  : () {
-                      if (controller.isOpen) {
-                        controller.close();
-                      } else {
-                        controller.open();
-                      }
-                    },
-            ),
+            icon: NyxIcons.addAction,
+            label: s.text('安装', 'Install'),
+            onPressed: busy
+                ? null
+                : () async {
+                    final fromUrl = await showNyxActionSheet<bool>(
+                      context: context,
+                      title: s.text('安装插件', 'Install Plugin'),
+                      actions: [
+                        NyxSheetAction(
+                          value: false,
+                          label: s.text(
+                            '从本地文件安装 (.tpg)',
+                            'Install from Local File (.tpg)',
+                          ),
+                          icon: Icons.folder_open_rounded,
+                        ),
+                        NyxSheetAction(
+                          value: true,
+                          label: s.text(
+                            '从链接安装 (.tpg)',
+                            'Install from URL (.tpg)',
+                          ),
+                          icon: Icons.link_rounded,
+                        ),
+                      ],
+                    );
+                    if (fromUrl == null || !context.mounted) return;
+                    if (fromUrl) {
+                      onImportFromUrl!();
+                    } else {
+                      onImport();
+                    }
+                  },
           )
         else
           NyxAppBarPrimaryAction(

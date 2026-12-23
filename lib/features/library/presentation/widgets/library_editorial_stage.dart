@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
@@ -650,32 +651,47 @@ class _PosterMenuButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = NyxStrings.of(context);
-    final items = <PopupMenuEntry<_PosterAction>>[
+    final actions = <NyxSheetAction<_PosterAction>>[
       if (onEditTags != null)
-        PopupMenuItem(
+        NyxSheetAction(
           value: _PosterAction.editTags,
-          child: Text(s.text('编辑标签', 'Edit tags')),
+          label: s.text('编辑标签', 'Edit tags'),
+          icon: Icons.label_outline_rounded,
         ),
       if (onEdit != null)
-        PopupMenuItem(
+        NyxSheetAction(
           value: _PosterAction.edit,
-          child: Text(s.text('编辑角色', 'Edit character')),
+          label: s.text('编辑角色', 'Edit character'),
+          icon: Icons.edit_outlined,
         ),
       if (onExport != null)
-        PopupMenuItem(
+        NyxSheetAction(
           value: _PosterAction.export,
-          child: Text(exportLabel),
+          label: exportLabel,
+          icon: Icons.file_upload_outlined,
         ),
       if (onRemove != null)
-        PopupMenuItem(
+        NyxSheetAction(
           value: _PosterAction.remove,
-          child: Text(
-            s.text('移入回收站', 'Move to trash'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
+          label: s.text('移入回收站', 'Move to trash'),
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
         ),
     ];
-    if (items.isEmpty) return const SizedBox.shrink();
+    if (actions.isEmpty) return const SizedBox.shrink();
+    void dispatch(_PosterAction action) {
+      switch (action) {
+        case _PosterAction.editTags:
+          onEditTags?.call();
+        case _PosterAction.edit:
+          onEdit?.call();
+        case _PosterAction.export:
+          onExport?.call();
+        case _PosterAction.remove:
+          onRemove?.call();
+      }
+    }
+
     return Material(
       color: Colors.black.withValues(alpha: 0.36),
       shape: const CircleBorder(),
@@ -692,24 +708,39 @@ class _PosterMenuButton extends StatelessWidget {
                 ),
               ),
             )
-          : PopupMenuButton<_PosterAction>(
-              padding: EdgeInsets.zero,
-              iconSize: 18,
-              iconColor: Colors.white,
-              constraints: const BoxConstraints(minWidth: 140),
-              onSelected: (action) {
-                switch (action) {
-                  case _PosterAction.editTags:
-                    onEditTags?.call();
-                  case _PosterAction.edit:
-                    onEdit?.call();
-                  case _PosterAction.export:
-                    onExport?.call();
-                  case _PosterAction.remove:
-                    onRemove?.call();
-                }
-              },
-              itemBuilder: (_) => items,
+          : SizedBox(
+              width: 34,
+              height: 34,
+              child: actions.length == 1
+                  ? IconButton(
+                      padding: EdgeInsets.zero,
+                      iconSize: 18,
+                      color: Colors.white,
+                      tooltip: actions.single.label,
+                      icon: Icon(
+                        actions.single.icon ?? Icons.more_vert_rounded,
+                      ),
+                      onPressed: () => dispatch(actions.single.value),
+                    )
+                  : IconButton(
+                      padding: EdgeInsets.zero,
+                      iconSize: 18,
+                      color: Colors.white,
+                      tooltip: s.text(
+                        '${card.name}的更多操作',
+                        'More actions for ${card.name}',
+                      ),
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onPressed: () async {
+                        final action = await showNyxActionSheet<_PosterAction>(
+                          context: context,
+                          title: card.name,
+                          actions: actions,
+                        );
+                        if (action == null || !context.mounted) return;
+                        dispatch(action);
+                      },
+                    ),
             ),
     );
   }

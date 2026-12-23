@@ -792,8 +792,15 @@ final class ModelProviderViewModel extends ChangeNotifier {
     if (current != null && updated.contains(current)) {
       return current;
     }
-    // 明确清空当前目标时保留 null，不自动回填。
-    if (current == null && _base.currentTarget != null) {
+    // 明确清空当前目标时保留 null；编辑已有供应商且原本已有模型但用户未选中任何模型时，也不自动回填。
+    final existingProvider = _base.provider(provider.id);
+    final addedFirstModel =
+        existingProvider != null &&
+        existingProvider.modelIds.isEmpty &&
+        provider.modelIds.isNotEmpty;
+    if (current == null &&
+        (_base.currentTarget != null ||
+            (existingProvider != null && !addedFirstModel))) {
       return null;
     }
     if (provider.modelIds.isNotEmpty) {

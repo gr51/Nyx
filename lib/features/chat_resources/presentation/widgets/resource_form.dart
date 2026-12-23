@@ -71,8 +71,8 @@ class ResourceFormDialog extends StatelessWidget {
     canPop: !busy,
     child: Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: SizedBox(
-        width: 640,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(

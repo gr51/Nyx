@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
+import 'package:nyx/core/widgets/nyx_action_sheet.dart';
+import 'package:nyx/core/widgets/nyx_app_bar_action.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_skeleton.dart';
@@ -340,10 +342,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
               onPressed: canAdd ? _import : null,
               icon: const Icon(Icons.file_download_outlined),
             ),
-          TextButton.icon(
+          NyxAppBarPrimaryAction(
+            icon: Icons.add_rounded,
+            label: s.text('新建', 'New'),
             onPressed: canAdd ? () => _edit() : null,
-            icon: const Icon(Icons.add),
-            label: Text(s.text('新建', 'New')),
           ),
         ],
         body: Column(
@@ -540,42 +542,83 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                   ],
                                 ),
                               ),
-                              PopupMenuButton<String>(
-                                enabled: usable,
-                                tooltip: s.text('${resource.name}操作', 'Actions for ${resource.name}'),
-                                onSelected: (value) => _action(resource, value),
-                                itemBuilder: (_) => [
-                                  PopupMenuItem(
-                                    value: 'edit',
-                                    child: Text(s.text('编辑', 'Edit')),
-                                  ),
-                                  if (widget.exportRepository != null)
-                                    PopupMenuItem(
-                                      value: 'export',
-                                      child: Text(s.text('导出', 'Export')),
-                                    ),
-                                  PopupMenuItem(
-                                    value: 'duplicate',
-                                    enabled: canAdd,
-                                    child: Text(s.text('复制为新资源', 'Duplicate')),
-                                  ),
-                                  if (resource is Preset)
-                                    PopupMenuItem(
-                                      value:
-                                          catalog.defaultPresetId == resource.id
-                                          ? 'clearDefault'
-                                          : 'default',
-                                      child: Text(
-                                        catalog.defaultPresetId == resource.id
-                                            ? s.text('取消全局默认', 'Unset Global Default')
-                                            : s.text('设为全局默认', 'Set as Global Default'),
-                                      ),
-                                    ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text(s.delete),
-                                  ),
-                                ],
+                              IconButton(
+                                tooltip: s.text(
+                                  '${resource.name}操作',
+                                  'Actions for ${resource.name}',
+                                ),
+                                icon: const Icon(Icons.more_vert_rounded),
+                                onPressed: !usable
+                                    ? null
+                                    : () async {
+                                        final value =
+                                            await showNyxActionSheet<String>(
+                                              context: context,
+                                              title: resource.name,
+                                              actions: [
+                                                NyxSheetAction(
+                                                  value: 'edit',
+                                                  label: s.text('编辑', 'Edit'),
+                                                  icon: Icons.edit_outlined,
+                                                ),
+                                                if (widget.exportRepository !=
+                                                    null)
+                                                  NyxSheetAction(
+                                                    value: 'export',
+                                                    label: s.text(
+                                                      '导出',
+                                                      'Export',
+                                                    ),
+                                                    icon: Icons
+                                                        .file_upload_outlined,
+                                                  ),
+                                                NyxSheetAction(
+                                                  value: 'duplicate',
+                                                  label: s.text(
+                                                    '复制为新资源',
+                                                    'Duplicate',
+                                                  ),
+                                                  icon: Icons.copy_outlined,
+                                                  enabled: canAdd,
+                                                ),
+                                                if (resource is Preset)
+                                                  NyxSheetAction(
+                                                    value:
+                                                        catalog.defaultPresetId ==
+                                                            resource.id
+                                                        ? 'clearDefault'
+                                                        : 'default',
+                                                    label:
+                                                        catalog.defaultPresetId ==
+                                                            resource.id
+                                                        ? s.text(
+                                                            '取消全局默认',
+                                                            'Unset Global Default',
+                                                          )
+                                                        : s.text(
+                                                            '设为全局默认',
+                                                            'Set as Global Default',
+                                                          ),
+                                                    icon:
+                                                        catalog.defaultPresetId ==
+                                                            resource.id
+                                                        ? Icons
+                                                              .star_outline_rounded
+                                                        : Icons.star_rounded,
+                                                  ),
+                                                NyxSheetAction(
+                                                  value: 'delete',
+                                                  label: s.delete,
+                                                  icon: Icons
+                                                      .delete_outline_rounded,
+                                                  destructive: true,
+                                                ),
+                                              ],
+                                            );
+                                        if (value != null && mounted) {
+                                          await _action(resource, value);
+                                        }
+                                      },
                               ),
                             ],
                           ),

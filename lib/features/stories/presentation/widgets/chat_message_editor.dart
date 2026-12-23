@@ -76,8 +76,8 @@ class _ChatMessageEditorState extends State<ChatMessageEditor> {
       child: AlertDialog(
         title: Text(s.text('编辑消息', 'Edit message')),
         scrollable: true,
-        content: SizedBox(
-          width: 480,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
           child: TextField(
             key: const Key('chat-message-edit-text'),
             controller: _text,
