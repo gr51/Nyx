@@ -146,14 +146,15 @@ final class _ScriptJob {
   final SandboxScriptLease lease;
   final outcome = Completer<({Object? value, String? errorCode})>();
   Timer? timer;
+  bool quotaAcquired = false;
 }
 
-/// 在可能并存的表面之间共用，避免替换表面后遗忘尚未结束的旧工作。
+/// 在可能并存的表面之间共用，限制所有活跃表面上的有效脚本租约并发总数。
 final class SandboxScriptWorkBudget {
   int _working = 0;
 }
 
-/// 活动请求可立即撤销；只有宿主工作实际结束后才归还工作配额。
+/// 活动请求可立即撤销；配额随有效租约的生命周期归还，超时或撤销时幂等释放，避免挂起回调永久占满配额。
 final class SandboxScriptLeaseRegistry {
   SandboxScriptLeaseRegistry({
     SandboxScriptWorkBudget? workBudget,
@@ -239,10 +240,11 @@ final class SandboxScriptLeaseRegistry {
       () => _revoke(job, SandboxScriptRevocation.timeout),
     );
     _budget._working++;
+    job.quotaAcquired = true;
     if (job.lease.isCurrent()) {
       unawaited(_dispatch(job, dispatch));
     } else {
-      _budget._working--;
+      _releaseQuota(job);
     }
     try {
       final outcome = await job.outcome.future;
@@ -278,6 +280,14 @@ final class SandboxScriptLeaseRegistry {
         job.outcome.complete((value: null, errorCode: code));
       }
     } finally {
+      _releaseQuota(job);
+    }
+  }
+
+  void _releaseQuota(_ScriptJob job) {
+    if (!job.quotaAcquired) return;
+    job.quotaAcquired = false;
+    if (_budget._working > 0) {
       _budget._working--;
     }
   }
@@ -312,6 +322,7 @@ final class SandboxScriptLeaseRegistry {
     job.timer?.cancel();
     job.timer = null;
     job.lease._close(reason);
+    _releaseQuota(job);
     return true;
   }
 }

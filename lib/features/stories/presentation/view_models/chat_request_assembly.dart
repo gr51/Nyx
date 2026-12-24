@@ -91,10 +91,10 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   }
   // 向量召回只填充剩余预算：先排除本轮实际保留的历史，放不下就整段放弃。
   if (recall != null && !result.budgetExceeded) {
-    final kept = result.keptHistoryMessages.clamp(0, compiled.messages.length);
+    final kept = result.keptHistoryMessages.clamp(0, effectiveHistory.length);
     final recallNote = recall.build([
-      for (final message in compiled.messages.sublist(
-        compiled.messages.length - kept,
+      for (final message in effectiveHistory.sublist(
+        effectiveHistory.length - kept,
       ))
         message.content,
     ], counter: counter);

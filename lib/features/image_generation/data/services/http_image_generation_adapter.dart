@@ -98,19 +98,28 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
         '生图请求超时，可稍后重试或调大超时时间',
       );
     } catch (error) {
+      final key = profile.apiKey.trim();
+      var detail = '$error';
+      if (key.isNotEmpty && detail.contains(key)) {
+        detail = detail.replaceAll(key, '[REDACTED]');
+      }
       throw ImageGenerationFailure(
         ImageGenerationFailureKind.network,
-        '生图请求异常：$error',
+        '生图请求异常：$detail',
       );
     }
   }
 
   String _trimBase(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
 
-  Map<String, String> _bearerHeaders(ImageGenerationProfile profile) => {
-    'Content-Type': 'application/json',
+  Map<String, String> _authHeaders(ImageGenerationProfile profile) => {
     if (profile.apiKey.trim().isNotEmpty)
       'Authorization': 'Bearer ${profile.apiKey.trim()}',
+  };
+
+  Map<String, String> _bearerHeaders(ImageGenerationProfile profile) => {
+    'Content-Type': 'application/json',
+    ..._authHeaders(profile),
   };
 
   Never _throwHttpStatus(int status, String body) {
@@ -408,15 +417,15 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
           },
         },
     ];
-    final uri = Uri.parse('$base/models/$model:generateContent').replace(
-      queryParameters: {
-        if (profile.apiKey.trim().isNotEmpty) 'key': profile.apiKey.trim(),
-      },
-    );
+    final uri = Uri.parse('$base/models/$model:generateContent');
     final resp = await _client
         .post(
           uri,
-          headers: const {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            if (profile.apiKey.trim().isNotEmpty)
+              'x-goog-api-key': profile.apiKey.trim(),
+          },
           body: jsonEncode({
             'contents': [
               {'role': 'user', 'parts': parts},
@@ -655,10 +664,11 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
     }
 
     final deadline = DateTime.now().add(timeout);
+    final authHeaders = _authHeaders(profile);
     while (DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(seconds: 1));
       final histResp = await _client
-          .get(Uri.parse('$base/history/$promptId'))
+          .get(Uri.parse('$base/history/$promptId'), headers: authHeaders)
           .timeout(const Duration(seconds: 15));
       if (histResp.statusCode != 200) continue;
       final histJson = jsonDecode(histResp.body);
@@ -681,7 +691,9 @@ final class HttpImageGenerationAdapter implements ImageGenerationAdapter {
               'type': type,
             },
           );
-          final imgResp = await _client.get(viewUri).timeout(timeout);
+          final imgResp = await _client
+              .get(viewUri, headers: authHeaders)
+              .timeout(timeout);
           if (imgResp.statusCode >= 200 && imgResp.statusCode < 300) {
             return ImageGenerationResult(bytes: imgResp.bodyBytes, seed: seed);
           }

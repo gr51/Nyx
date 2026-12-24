@@ -432,16 +432,19 @@ class LocalPluginRuntime
     PluginHostRun hostRun,
     QuickJsLocalPluginRuntime quickJs,
   ) async {
-    unawaited(quickJs.dispose().catchError((Object _) {}));
-    if (_disposed || !identical(_hostRun, hostRun) || _run != run) return;
+    if (_disposed || !identical(_hostRun, hostRun) || _run != run) {
+      unawaited(quickJs.dispose().catchError((Object _) {}));
+      return;
+    }
     hostRun.terminal = WebHostLifecycleState.disposed;
     hostRun.adapter.close();
-    _quickJs = null;
+    if (identical(_quickJs, quickJs)) _quickJs = null;
     _hostRun = null;
     _documentLeaseId = null;
     _eventRun = null;
     _forceWebView = true;
-    if (!isCurrent()) return;
+    await quickJs.dispose().catchError((Object _) {});
+    if (_disposed || _run != run || _hostRun != null || !isCurrent()) return;
     await _startWebViewExecution();
   }
 

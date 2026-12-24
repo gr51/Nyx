@@ -59,7 +59,12 @@ List<ChatMessage> buildChatHistory({
       final images = ChatImageAttachment.fromExtra(record.extra);
       if (content.isNotEmpty || images.isNotEmpty) {
         history.add(
-          ChatMessage(role: record.role, content: content, images: images),
+          ChatMessage(
+            role: record.role,
+            content: content,
+            images: images,
+            sourceMessageId: record.id,
+          ),
         );
       }
     }
@@ -75,6 +80,7 @@ List<ChatMessage> buildChatHistory({
         images: userRecord == null
             ? const []
             : ChatImageAttachment.fromExtra(userRecord.extra),
+        sourceMessageId: userRecord?.id,
       ),
     );
     return history;

@@ -181,11 +181,17 @@ Never _invalidMetadata() =>
 Never _tooLarge() =>
     throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
 
+// 防恶意 iTXt 压缩炸弹 OOM；单个角色卡元数据（JSON/Base64）合理上限 64 MB。
+const _maxDecompressedMetadataBytes = 64 * 1024 * 1024;
+
 final class _BoundedMetadata implements Sink<List<int>> {
   final bytes = BytesBuilder(copy: false);
 
   @override
   void add(List<int> chunk) {
+    if (chunk.length > _maxDecompressedMetadataBytes - bytes.length) {
+      _tooLarge();
+    }
     bytes.add(chunk);
   }
 

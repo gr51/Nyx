@@ -65,7 +65,8 @@ final class ChatCompactionScheduler extends ChangeNotifier {
   final Future<bool> Function(ChatSession) _persist;
 
   final _pendingSignals = <String, ChatCompactionSignal>{};
-  final _attemptedAtSignature = <String, ({int turnCount, bool forced})>{};
+  final _attemptedAtSignature =
+      <String, ({int turnCount, int coveredCount, bool forced})>{};
   final _reportedContextLimits = <String, int>{};
   _CompactionRun? _run;
   int _compactedSerial = 0;
@@ -208,20 +209,22 @@ final class ChatCompactionScheduler extends ChangeNotifier {
     final keepRecent = forced
         ? (turnCount > ChatCompaction.overflowKeepRecentTurns
               ? ChatCompaction.overflowKeepRecentTurns
-              : 1)
+              : (turnCount > 1 ? 1 : 0))
         : ChatCompaction.keepRecentTurns;
 
-    // 防循环：同轮数同模式下已尝试过压缩，或总回合数不足以留出原文窗口，则跳过。
+    final existing = session.compaction;
+    final coveredCount = existing.coveredTurnIds.length;
+    // 防循环：同轮数、同覆盖进度、同模式下已尝试过压缩，或总回合数不足以留出原文窗口，则跳过。
     final lastAttempt = _attemptedAtSignature[session.id];
     if (turnCount <= keepRecent ||
         (lastAttempt != null &&
             lastAttempt.turnCount == turnCount &&
+            lastAttempt.coveredCount == coveredCount &&
             (lastAttempt.forced || !forced))) {
       return;
     }
 
     final foldable = completed.sublist(0, completed.length - keepRecent);
-    final existing = session.compaction;
     final coveredSet = existing.coveredTurnIds.toSet();
     final newlyFolded = [
       for (final turn in foldable)
@@ -232,7 +235,11 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       return;
     }
 
-    _attemptedAtSignature[session.id] = (turnCount: turnCount, forced: forced);
+    _attemptedAtSignature[session.id] = (
+      turnCount: turnCount,
+      coveredCount: coveredCount,
+      forced: forced,
+    );
     final run = _CompactionRun(session.id);
     _run = run;
     _notify();
@@ -306,10 +313,12 @@ final class ChatCompactionScheduler extends ChangeNotifier {
       var rollingSummary = existingSummary;
       final coveredIds = <String>[...alreadyCoveredIds];
       var persistedAny = false;
+      var completedAllBatches = false;
 
       final service = ChatGenerationService(_generation);
       run.onCancel = service.dispose;
       try {
+        var allBatchesSucceeded = true;
         for (final batch in batches) {
           if (!current()) return;
           final prompt = _buildCompactionMessages(
@@ -333,28 +342,63 @@ final class ChatCompactionScheduler extends ChangeNotifier {
           final text = result.text?.trim() ?? '';
           if (result.kind != ChatGenerationResultKind.completed ||
               text.isEmpty) {
+            allBatchesSucceeded = false;
             break;
           }
-          rollingSummary = text.length > ChatCompaction.maxSummaryChars
-              ? text.substring(0, ChatCompaction.maxSummaryChars)
-              : text;
-          coveredIds.addAll(batch.map((turn) => turn.id));
+          final previousCompaction = session.compaction;
+          final nextSummary = _safePrefix(text, ChatCompaction.maxSummaryChars);
+          final nextCoveredIds = List<String>.unmodifiable([
+            ...coveredIds,
+            ...batch.map((turn) => turn.id),
+          ]);
           session.compaction = ChatCompaction(
-            summary: rollingSummary,
-            coveredTurnIds: List<String>.unmodifiable(coveredIds),
+            summary: nextSummary,
+            coveredTurnIds: nextCoveredIds,
             lastTokenCount: lastTokenCount,
           );
-          final saved = await _persist(session);
-          if (!saved || !current()) return;
+          var saved = false;
+          try {
+            saved = await _persist(session);
+          } finally {
+            if (!saved &&
+                identical(session.compaction.coveredTurnIds, nextCoveredIds)) {
+              // 落盘失败或抛出异常时回滚内存快照，避免未持久化摘要被当作已覆盖参与后续请求。
+              session.compaction = previousCompaction;
+            }
+          }
+          if (!saved) {
+            allBatchesSucceeded = false;
+            break;
+          }
+          rollingSummary = nextSummary;
+          coveredIds
+            ..clear()
+            ..addAll(nextCoveredIds);
           persistedAny = true;
+          if (!current()) return;
         }
+        completedAllBatches = allBatchesSucceeded;
         if (persistedAny) {
-          _pendingSignals.remove(session.id);
+          if (completedAllBatches) {
+            _pendingSignals.remove(session.id);
+          }
           await _archiveCompactionMemory(session.id, rollingSummary);
           _compactedSerial++;
         }
       } finally {
         service.dispose();
+        // 无论正常中断、保存失败还是后续批次抛异常，若本轮已部分落盘，统一把尝试签名推进到最新覆盖进度，
+        // 防止 finally 中 schedule() 因 coveredCount 变化而立即自旋重试。
+        if (persistedAny && !completedAllBatches) {
+          final previous = _attemptedAtSignature[session.id];
+          if (previous != null) {
+            _attemptedAtSignature[session.id] = (
+              turnCount: previous.turnCount,
+              coveredCount: coveredIds.length,
+              forced: previous.forced,
+            );
+          }
+        }
       }
     } on ChatFailure {
       // 压缩失败静默跳过，下一次新增回合或再次超限时重试，不阻塞正常聊天。
@@ -450,11 +494,35 @@ final class ChatCompactionScheduler extends ChangeNotifier {
     return null;
   }
 
+  static String _safePrefix(String value, int maxCodeUnits) {
+    if (value.length <= maxCodeUnits) return value;
+    var end = maxCodeUnits;
+    if (end > 0) {
+      final last = value.codeUnitAt(end - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) {
+        end--;
+      }
+    }
+    return value.substring(0, end);
+  }
+
+  static String _safeSuffix(String value, int maxCodeUnits) {
+    if (value.length <= maxCodeUnits) return value;
+    var start = value.length - maxCodeUnits;
+    if (start < value.length) {
+      final first = value.codeUnitAt(start);
+      if (first >= 0xDC00 && first <= 0xDFFF) {
+        start++;
+      }
+    }
+    return value.substring(start);
+  }
+
   static String _clipForCompaction(String value, int limit) {
     final trimmed = value.trim();
     if (trimmed.length <= limit) return trimmed;
     final half = limit ~/ 2;
-    return '${trimmed.substring(0, half)}\n…（中间过长已省略）…\n${trimmed.substring(trimmed.length - half)}';
+    return '${_safePrefix(trimmed, half)}\n…（中间过长已省略）…\n${_safeSuffix(trimmed, half)}';
   }
 
   static List<ChatMessage> _buildCompactionMessages({

@@ -891,6 +891,7 @@ final class ChatSession {
             role: history[index].role,
             content: '${labels[index]}: ${history[index].content}',
             images: history[index].images,
+            sourceMessageId: history[index].sourceMessageId,
           )
         else
           history[index],
@@ -986,33 +987,50 @@ final class ChatSession {
       return history;
     }
     final covered = compact.coveredTurnIds.toSet();
-    var dropCount = 0;
-    for (final turn in turns) {
-      if (turn.status != ChatTurnStatus.complete) continue;
-      if (!covered.contains(turn.id)) break;
-      if (turn.userVisibility.includedInHistory && turn.userText.isNotEmpty) {
-        dropCount++;
+    final coveredMessageIds = <String>{};
+    for (final link in messageStream.turnLinks) {
+      if (link.state.status != ChatTurnStatus.complete) continue;
+      if (!covered.contains(link.state.id)) continue;
+      if (link.userMessageId case final userId?) {
+        coveredMessageIds.add(userId);
       }
-      if (turn.assistantVisibility.includedInHistory &&
-          turn.assistantText.isNotEmpty) {
-        dropCount++;
+      coveredMessageIds.add(link.assistantMessageId);
+    }
+    if (coveredMessageIds.isEmpty) {
+      return history;
+    }
+    // 只有历史消息携带来源记录 ID 且至少有一条属于已覆盖回合时才折叠，避免误切无来源标识的外部历史。
+    var firstCoveredIndex = -1;
+    var removedCount = 0;
+    for (var i = 0; i < history.length; i++) {
+      final sourceId = history[i].sourceMessageId;
+      if (sourceId != null && coveredMessageIds.contains(sourceId)) {
+        if (firstCoveredIndex == -1) firstCoveredIndex = i;
+        removedCount++;
       }
     }
-    final hasOpening =
-        openingVisibility.includedInHistory && openingText.isNotEmpty;
-    final prefixKeep = hasOpening ? 1 : 0;
-    if (dropCount <= 0 || prefixKeep + dropCount >= history.length) {
+    if (removedCount == 0 || removedCount >= history.length) {
       return history;
     }
     final summaryMessage = ChatMessage(
       role: ChatMessageRole.system,
       content: '[早期剧情摘要（已自动压缩，以下为较早对话的滚动总结）]\n${compact.summary.trim()}',
     );
-    return [
-      if (hasOpening) history.first,
-      summaryMessage,
-      ...history.skip(prefixKeep + dropCount),
-    ];
+    final result = <ChatMessage>[];
+    var insertedSummary = false;
+    for (var i = 0; i < history.length; i++) {
+      final message = history[i];
+      final sourceId = message.sourceMessageId;
+      if (sourceId != null && coveredMessageIds.contains(sourceId)) {
+        if (!insertedSummary && i == firstCoveredIndex) {
+          result.add(summaryMessage);
+          insertedSummary = true;
+        }
+        continue;
+      }
+      result.add(message);
+    }
+    return result;
   }
 
   /// Assembles [history] under [budget], returning pruning and token metrics.

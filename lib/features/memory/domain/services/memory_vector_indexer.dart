@@ -226,10 +226,13 @@ final class MemoryVectorIndexer {
             ))
               chunk.id: chunk.hash,
           };
+    final normalizedContext = [
+      for (final text in contextTexts) MemoryChunker.normalizeText(text),
+    ];
     final eligible = records.where(
       (record) =>
           (active == null || active[record.chunk.id] == record.chunk.hash) &&
-          !contextTexts.any((text) => text.contains(record.chunk.text)),
+          !normalizedContext.any((text) => text.contains(record.chunk.text)),
     );
     final ranked = MemoryVectorMath.topK(
       queryVector,

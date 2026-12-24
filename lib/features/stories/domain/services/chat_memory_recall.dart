@@ -127,11 +127,12 @@ Future<List<MemorySummarySource>> _enabledEntries(
     String Function(String entryId) buildSourceId,
   ) {
     for (final entry in items) {
-      if (entry.isValid &&
-          entry.enabled &&
-          entry.content.trim().isNotEmpty &&
-          seenIds.add(entry.id)) {
-        sources.add((id: buildSourceId(entry.id), text: entry.content));
+      if (!entry.isValid || !entry.enabled || entry.content.trim().isEmpty) {
+        continue;
+      }
+      final sourceId = buildSourceId(entry.id);
+      if (seenIds.add(sourceId)) {
+        sources.add((id: sourceId, text: entry.content));
       }
     }
   }
@@ -179,5 +180,11 @@ String? _queryText(ChatSession session, String currentInput) {
   final parts = [...recent, if (input.isNotEmpty) input];
   final text = parts.join('\n').trim();
   if (text.isEmpty) return null;
-  return text.length > 2000 ? text.substring(text.length - 2000) : text;
+  if (text.length <= 2000) return text;
+  var start = text.length - 2000;
+  final first = text.codeUnitAt(start);
+  if (first >= 0xDC00 && first <= 0xDFFF) {
+    start++;
+  }
+  return text.substring(start);
 }

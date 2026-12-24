@@ -13,12 +13,20 @@ void checkCharacterArchivePath(String path) {
   }
 }
 
+// 兜底防 ZIP 炸弹 OOM（保留大卡包离线立绘/音频空间，同时守住移动端内存峰值）。
+const _archiveSafetyLimits = SafeZipLimits(
+  fileBytes: 64 * 1024 * 1024,
+  totalBytes: 256 * 1024 * 1024,
+  entries: 4096,
+  compressionRatio: 100,
+);
+
 final class CharacterArchiveReader {
   CharacterArchiveReader(Uint8List bytes) {
     try {
       _index = SafeZipIndex(
         MemoryZipSource(bytes),
-        limits: const SafeZipLimits(),
+        limits: _archiveSafetyLimits,
         checkPath: checkCharacterArchivePath,
       );
     } on UnsafeZipException catch (error) {

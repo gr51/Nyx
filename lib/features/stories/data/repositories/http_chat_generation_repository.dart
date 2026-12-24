@@ -187,6 +187,7 @@ final class _RetryingChatGeneration implements ChatGeneration {
   }
 
   void _startAttempt() {
+    _retryTimer = null;
     if (_cancelled || _controller.isClosed) return;
     final gen = create();
     _current = gen;

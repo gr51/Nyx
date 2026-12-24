@@ -14,6 +14,7 @@ final class ChatMessage {
     this.toolCallId,
     this.toolName,
     this.providerParts = const [],
+    this.sourceMessageId,
   });
 
   final ChatMessageRole role;
@@ -29,6 +30,9 @@ final class ChatMessage {
   /// Gemini parts must round-trip opaque thought signatures without displaying
   /// them or trying to reconstruct their association with a function call.
   final List<Map<String, Object?>> providerParts;
+
+  /// 指向规范消息流中原始记录 ID，仅用于请求装配期定位来源，不进入网络传输或存储。
+  final String? sourceMessageId;
 
   Map<String, Object?> get openAiMessage => {
     'role': toolCallId == null ? role.value : 'tool',

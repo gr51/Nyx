@@ -169,6 +169,7 @@ final class ChatTurnPlanner {
               role: ChatMessageRole.user,
               content: rewritten,
               images: messages.last.images,
+              sourceMessageId: messages.last.sourceMessageId,
             ),
           ];
         }
@@ -264,6 +265,7 @@ final class ChatTurnPlanner {
               role: message.role,
               content: sent[index],
               images: message.images,
+              sourceMessageId: message.sourceMessageId,
             ),
         ],
         userText: hasCurrentUserMessage ? kept.last.content : '',

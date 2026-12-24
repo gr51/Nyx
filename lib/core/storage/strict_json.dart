@@ -17,7 +17,10 @@ Object? decodeStrictJson(
   );
 }
 
-/// 预检后解码；指定根字段时，严格深度与重复键检查只应用于匹配格式。
+/// 预检后解码；指定根字段时，严格深度与重复键检查只应用于匹配格式，
+/// 但所有格式均受安全最大嵌套深度保护，防止深嵌套 JSON 触发 StackOverflowError。
+const maxSafeJsonNestingDepth = 128;
+
 Object? decodeStrictJsonText(
   String source, {
   required int maxDepth,
@@ -78,6 +81,9 @@ Object? decodeStrictJsonText(
             ? <String>{}
             : null,
       ));
+      if (stack.length > maxSafeJsonNestingDepth) {
+        throw const FormatException('Document nesting limit');
+      }
       if (stack.length > maxDepth) {
         recordViolation('Document nesting limit');
       }

@@ -266,9 +266,14 @@ final class _ModelCatalogRequest implements ModelCatalogRequest {
   http.Client? _client;
   StreamIterator<List<int>>? body;
   bool closed = false;
-  late final Future<Never> _cancelled = aborted.then<Never>((_) {
-    throw const ModelConnectionFailure(ModelConnectionFailureKind.request);
-  });
+  late final Future<Never> _cancelled = () {
+    final future = aborted.then<Never>((_) {
+      throw const ModelConnectionFailure(ModelConnectionFailureKind.request);
+    });
+    // 正常刷新结束调用 close() 时 _abort 会完成；挂载静默错误兜底，避免无监听者时产生未处理异步异常。
+    unawaited(future.then<void>((_) {}, onError: (Object _) {}));
+    return future;
+  }();
 
   @override
   late final Future<List<String>> result;

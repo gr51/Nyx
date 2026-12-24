@@ -19,8 +19,13 @@ final class MemoryChunker {
     for (final source in sources) ..._chunkSource(source),
   ];
 
+  static final _extraNewlines = RegExp(r'\n{3,}');
+
+  static String normalizeText(String text) =>
+      text.replaceAll(_extraNewlines, '\n\n').trim();
+
   List<MemoryChunk> _chunkSource(MemorySource source) {
-    final text = source.text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+    final text = normalizeText(source.text);
     if (text.isEmpty) return const [];
     final pieces = <String>[];
     var start = 0;
@@ -32,8 +37,14 @@ final class MemoryChunker {
       }
       end = _breakBefore(text, start, end);
       pieces.add(text.substring(start, end).trim());
-      // 下一段回退 overlap 个字符，保证跨段语义仍能被检索到。
-      final next = end - overlapChars;
+      // 下一段回退 overlap 个字符，保证跨段语义仍能被检索到，同时避开 UTF-16 低代理码元。
+      var next = end - overlapChars;
+      if (next > start && next < text.length) {
+        final unit = text.codeUnitAt(next);
+        if (unit >= 0xdc00 && unit <= 0xdfff) {
+          next++;
+        }
+      }
       start = next > start ? next : end;
     }
     return [

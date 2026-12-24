@@ -20,7 +20,9 @@ final class ChatRequestBudget {
   /// Tokens available for the prompt after reserving the reply.
   int? get promptTokens {
     final context = contextTokens;
-    return context == null ? null : context - replyTokens;
+    if (context == null) return null;
+    final remaining = context - replyTokens;
+    return remaining < 0 ? 0 : remaining;
   }
 }
 

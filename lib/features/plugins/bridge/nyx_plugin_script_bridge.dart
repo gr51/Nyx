@@ -332,8 +332,10 @@ final class NyxPluginScriptBridge {
             else
               'event': _eventJson(value! as NyxEventRecord),
           }).catchError((Object error) {
-            if (identical(_subscriptions[id], sub)) _subscriptions.remove(id);
+            final current = identical(_subscriptions[id], sub);
+            if (current) _subscriptions.remove(id);
             unawaited(sub.cancel());
+            if (!current) return;
             _sendQuiet({
               'type': 'subscription.error',
               'id': id,
@@ -343,8 +345,10 @@ final class NyxPluginScriptBridge {
         );
       },
       onError: (Object error) {
-        _subscriptions.remove(id);
+        final current = identical(_subscriptions[id], sub);
+        if (current) _subscriptions.remove(id);
         unawaited(sub.cancel());
+        if (!current) return;
         _sendQuiet({
           'type': 'subscription.error',
           'id': id,
@@ -352,7 +356,8 @@ final class NyxPluginScriptBridge {
         });
       },
       onDone: () {
-        if (identical(_subscriptions[id], sub)) _subscriptions.remove(id);
+        if (!identical(_subscriptions[id], sub)) return;
+        _subscriptions.remove(id);
         _sendQuiet({'type': 'subscription.done', 'id': id});
       },
     );

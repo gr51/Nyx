@@ -578,6 +578,7 @@ final class _ChatPromptInputLoader {
         role: last.role,
         content: last.content,
         images: attempt.images,
+        sourceMessageId: last.sourceMessageId,
       );
     }
     final prior = history.take(history.length - 1).toList(growable: false);
