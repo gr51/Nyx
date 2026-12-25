@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/brand/nyx_static_icon.png" width="96" height="96" alt="Nyx" />
   <h1>Nyx</h1>
-  <p><strong>A native Android roleplay client: ready to chat out of the box with multi-format character cards, visual novel stage, long-term memory, and sandboxed plugins.</strong></p>
+  <p><strong>A native Android AI roleplay client: fully compatible with SillyTavern character cards, presets, worldbooks, and regex rules. Chat out of the box with a visual novel stage, long-term memory, and sandboxed plugins.</strong></p>
 
   <p>
     <a href="https://github.com/gr51/Nyx/releases">Releases</a> &nbsp;|&nbsp;
@@ -24,7 +24,7 @@ Roleplaying with AI on mobile often means wrestling with self-hosted servers, sl
 
 > **Open your phone and get a fast, refined, extensible native roleplay client.**
 
-Built with Flutter for Android, Nyx lets you import character cards, presets, worldbooks, and regex rules directly, switch freely between Bubble, Novel, and Visual Novel Stage layouts, and connect any OpenAI-compatible, Anthropic, or Gemini endpoint—while keeping your chats and assets on your device.
+Built with Flutter for Android, Nyx **imports SillyTavern character cards, presets, worldbooks, and regex rules directly**—migrate your existing resources with zero cost. Switch freely between Bubble, Novel, and Visual Novel Stage layouts, and connect any OpenAI-compatible, Anthropic, or Gemini endpoint. All chats and assets stay on your device, never touching a third-party server.
 
 <div align="center">
   <table>
@@ -40,13 +40,26 @@ Built with Flutter for Android, Nyx lets you import character cards, presets, wo
 
 ## Features
 
-- **Multi-format Character Cards & Personas**: Import and export `chara_card_v1 / v2 / v3` JSON, embedded `PNG`, `CHARX`, and `.nyxcard`; managed portraits and offline assets, multiple user personas, group chats (sequential / triggered / manual turns), and expression sprites.
+- **Multi-format Character Cards & Personas**: Import and export SillyTavern-standard `chara_card_v1 / v2 / v3` JSON, embedded `PNG`, `CHARX`, and `.nyxcard`; managed portraits and offline assets, multiple user personas, group chats (sequential / triggered / manual turns), and expression sprites.
 - **Three Reading Layouts & Four Themes**: Switch between **Bubble**, **Novel**, and **Visual Novel Stage (Galgame)** layouts with four light/dark presets (`Dark Star`, `Indigo Mist`, `Paper Ink`, `Parchment`) and customizable typography.
 - **Full Conversation Controls**: Multi-candidate swipes, inline editing/deletion/hiding, Regenerate with Guidance, branching, in-session search, timeline bookmarks, and story backlog.
 - **Story Script, Memory & Compaction**: Plot outlines with up to 64 acts, session and cross-session character memories, SQLite vector recall, auto-summary, and token-threshold context compaction.
 - **Prompt Resources & Multi-Provider Routing**: Ordered preset groups, context token budgets, generation triggers, recursive worldbooks (sticky / cooldown / delay), regex rules, quick phrases, per-session model overrides, auxiliary routing (summary / translation / compaction), and usage stats.
 - **Session Image Generation**: Automatic or on-demand scene illustrations, character visual profiles, present-cast selection, and one-tap portrait/persona assignment.
 - **Plugins & Native Card Scripts**: Bundled ESM plugins (Tavern format import, Tavern Helper APIs, MVU variables) plus external TPG packages; card scripts run inside sandboxed QuickJS-NG / WebView environments with per-session authorization.
+
+---
+
+## Compared to a Web-Wrapped Tavern
+
+| | Nyx | Mobile browser + SillyTavern server |
+| --- | --- | --- |
+| Setup | Install the APK and chat | Requires a self-hosted server (Termux / PC / VPS) |
+| Interaction | Native UI, smooth gestures & animations | Web wrapper with desktop-oriented layout and input |
+| Data storage | Fully local, no server dependency | Tied to the server's lifetime; migrating devices is manual |
+| Resource compatibility | Direct import of Tavern cards / presets / worldbooks / regex | Native |
+| Reading layouts | Bubble / Novel / Visual Novel Stage | Single web layout |
+| API keys | Encrypted in Android Keystore | Stored in plaintext server config |
 
 ---
 
@@ -71,11 +84,35 @@ Requirements: Android 8.0 (API 26) or higher.
 
 ---
 
+## FAQ
+
+**Does it need internet access?**
+Only when calling the model endpoints you configure yourself. The app runs no servers of its own and sends no telemetry.
+
+**Are my API keys safe?**
+Keys are encrypted in the Android Keystore and sent only to the endpoints you configure.
+
+**iOS or Windows version?**
+Currently Android-only; iOS and desktop builds depend on community demand.
+
+**How painful is migrating from SillyTavern?**
+Character cards (`PNG` / `JSON` / `CHARX`), presets, worldbooks, and regex rules all import directly. Existing chat history cannot be migrated yet.
+
+**How do I back up my data?**
+Everything lives in the app's local directory; backing up that directory restores everything.
+
+---
+
 ## Architecture
+
+<details>
+<summary>Expand architecture diagram</summary>
 
 <div align="center">
   <img src="assets/readme/architecture.svg" alt="Nyx Architecture" width="760" />
 </div>
+
+</details>
 
 ---
 

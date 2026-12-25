@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 讨论与提问
+    url: https://github.com/gr51/Nyx/discussions
+    about: 使用问题、经验分享请前往 Discussions

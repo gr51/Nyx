@@ -1,0 +1,57 @@
+name: Bug 报告
+description: 报告应用崩溃、功能异常或兼容性问题
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！请尽量填写以下信息，帮助我们快速定位问题。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 发生了什么？期望的行为是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ……
+        2. 点击 ……
+        3. 出现 ……
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nyx 版本
+      placeholder: 例如 v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      placeholder: 例如 小米 14 / Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: 模型供应商类型（如与对话相关）
+      options:
+        - OpenAI 兼容
+        - Anthropic
+        - Gemini
+        - 与模型无关
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 报错文本、崩溃日志或界面截图（可拖拽上传图片）
+    validations:
+      required: false
