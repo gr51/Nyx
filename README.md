@@ -29,9 +29,9 @@ Nyx 使用 Flutter 构建，专为 Android 交互与阅读体验打磨。你可�
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="assets/readme/chat.png" alt="原生角色卡对话" width="240" /><br /><sub>原生角色卡与交互脚本面板</sub></td>
+      <td align="center"><img src="assets/readme/chat.png" alt="原生角色卡对话" width="240" /><br /><sub>原生角色卡与视觉小说舞台</sub></td>
+      <td align="center"><img src="assets/readme/theme_light.png" alt="主题与排版" width="240" /><br /><sub>四套主题与三种阅读排版</sub></td>
       <td align="center"><img src="assets/readme/session_drawer.png" alt="当前会话设置" width="240" /><br /><sub>会话配置与资源绑定</sub></td>
-      <td align="center"><img src="assets/readme/workshop.png" alt="工坊与资产管理" width="240" /><br /><sub>工坊与全局资产管理</sub></td>
     </tr>
   </table>
 </div>

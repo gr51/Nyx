@@ -29,9 +29,9 @@ Built with Flutter for Android, Nyx **imports SillyTavern character cards, prese
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="assets/readme/chat.png" alt="Native card chat" width="240" /><br /><sub>Native card & interactive script panel</sub></td>
+      <td align="center"><img src="assets/readme/chat.png" alt="Native card chat" width="240" /><br /><sub>Native card & visual novel stage</sub></td>
+      <td align="center"><img src="assets/readme/theme_light.png" alt="Themes & layouts" width="240" /><br /><sub>Four themes & three reading layouts</sub></td>
       <td align="center"><img src="assets/readme/session_drawer.png" alt="Session settings" width="240" /><br /><sub>Session settings & resource bindings</sub></td>
-      <td align="center"><img src="assets/readme/workshop.png" alt="Workshop" width="240" /><br /><sub>Workshop & global assets</sub></td>
     </tr>
   </table>
 </div>
