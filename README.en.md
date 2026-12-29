@@ -69,7 +69,7 @@ Grab the APK from [GitHub Releases](https://github.com/gr51/Nyx/releases):
 
 | File | Target ABI |
 | --- | --- |
-| `nyx-v0.2.0-android-arm64-v8a.apk` | 64-bit ARM Android phones & tablets (recommended) |
+| `nyx-v0.2.1-android-arm64-v8a.apk` | 64-bit ARM Android phones & tablets (recommended) |
 
 Requirements: Android 8.0 (API 26) or higher.
 

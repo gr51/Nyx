@@ -69,7 +69,7 @@ Nyx 使用 Flutter 构建，专为 Android 交互与阅读体验打磨。你可�
 
 | 文件名 | 适用设备 |
 | --- | --- |
-| `nyx-v0.2.0-android-arm64-v8a.apk` | 主流 64 位 Android 手机 / 平板（推荐） |
+| `nyx-v0.2.1-android-arm64-v8a.apk` | 主流 64 位 Android 手机 / 平板（推荐） |
 
 运行环境：Android 8.0（API 26）及以上。
 
