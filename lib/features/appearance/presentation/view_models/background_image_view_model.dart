@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../domain/models/background_image.dart';
@@ -232,7 +233,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
     if (_retiredAfterRestore || _pausedForBackup) return;
     _storageGeneration++;
     _pausedForBackup = true;
-    _notify();
+    _notifyOutsideBuild();
   }
 
   @override
@@ -280,13 +281,29 @@ final class BackgroundImageViewModel extends ChangeNotifier
     _retiredAfterRestore = true;
     _resolvedAsset = null;
     _resolvedBytes = null;
-    _notify();
+    _notifyOutsideBuild();
   }
 
   void _notify() {
     if (!_disposed) {
       notifyListeners();
     }
+  }
+
+  void _notifyOutsideBuild() {
+    if (_disposed) return;
+    try {
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        scheduler.addPostFrameCallback((_) {
+          if (!_disposed) _notify();
+        });
+        return;
+      }
+    } on AssertionError {
+      // 纯 Dart 环境未初始化 SchedulerBinding 时直接同步通知。
+    }
+    _notify();
   }
 
   @override

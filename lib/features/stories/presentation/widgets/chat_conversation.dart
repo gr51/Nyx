@@ -1044,7 +1044,7 @@ class _ChatConversationState extends State<ChatConversation> {
                   flex: 0,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.78,
                     ),
                     child: panel,
                   ),

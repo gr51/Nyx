@@ -59,18 +59,22 @@ class AppearanceStickyPreviewLayout extends StatelessWidget {
               ),
               child: SingleChildScrollView(
                 primary: false,
-                child: Container(
-                  width: double.infinity,
+                child: Material(
                   color: nyx.bg,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 620),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 10,
-                        children: [preview, ?headerExtra],
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 620),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 10,
+                            children: [preview, ?headerExtra],
+                          ),
+                        ),
                       ),
                     ),
                   ),

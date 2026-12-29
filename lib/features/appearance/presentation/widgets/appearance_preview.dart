@@ -159,6 +159,7 @@ class AppearancePreview extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const SizedBox(height: 24),
                     _PreviewBubbleRow(
                       isUser: true,
                       speaker: userSpeaker,
@@ -366,7 +367,7 @@ class _PreviewBubbleRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: clampedMaxWidth),
         child: Row(
-          mainAxisSize: MainAxisSize.max,
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: nyx.showAvatar ? 8 : 0,
           children: [
@@ -391,7 +392,7 @@ class _PreviewBubbleRow extends StatelessWidget {
                         color: nyx.muted,
                       ),
                     ),
-                  SizedBox(width: double.infinity, child: bubbleSurface),
+                  bubbleSurface,
                 ],
               ),
             ),

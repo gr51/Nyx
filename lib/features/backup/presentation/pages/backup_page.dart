@@ -31,7 +31,15 @@ class _BackupPageState extends State<BackupPage> {
     if (!widget.model.busy &&
         widget.model.preview == null &&
         !widget.model.restoreCommitted) {
-      unawaited(widget.model.loadUsage());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            widget.model.busy ||
+            widget.model.preview != null ||
+            widget.model.restoreCommitted) {
+          return;
+        }
+        unawaited(widget.model.loadUsage());
+      });
     }
   }
 
@@ -72,7 +80,7 @@ class _BackupPageState extends State<BackupPage> {
                     : null,
                 icon: const Icon(Icons.fact_check_outlined),
               ),
-            if (widget.onClose != null)
+            if (widget.onClose != null && !Navigator.of(context).canPop())
               IconButton(
                 tooltip: s.close,
                 onPressed: model.canClose ? _close : null,

@@ -365,7 +365,8 @@ internal class NyxWebHostView private constructor(
                     lease?.releaseUnbound() ?: true
                 }
                 if (!released) {
-                    Log.e("NyxWebHostView", "WebView destroyed but profile deletion failed; retaining lease state")
+                    // Chromium destroy() 刚返回时 Profile 句柄可能延迟释放，NyxWebProfileLease 已安排退避重试。
+                    Log.w("NyxWebHostView", "WebView destroyed; profile deletion deferred for retry")
                     // WebView 底层已销毁，立即断开对 WebView 的强引用，避免泄漏整个视图树和原生纹理。
                     target = null
                     retainedDestructions.remove(this)

@@ -38,12 +38,12 @@ class ChatPluginSettingsSection extends StatelessWidget {
                 ),
               ),
             ),
-            Container(
+            Material(
               clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: nyx.surface,
+              color: nyx.surface,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
+                side: BorderSide(
                   color: nyx.border.withValues(alpha: 0.72),
                   width: 0.75,
                 ),

@@ -166,6 +166,22 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       }
       final pluginId =
           'nyx-card-script-${sha256.convert(utf8.encode(widget.characterId)).toString().substring(0, 24)}';
+      final defaultSlots = <PluginSlotId>{
+        if (script.permissions.contains('ui.render') ||
+            script.ui.mode == NyxCardScriptUiMode.panel) ...{
+          PluginSlotId.composerSuggestions,
+          PluginSlotId.composerLeading,
+          PluginSlotId.composerTrailing,
+          PluginSlotId.composerToolbar,
+          PluginSlotId.chatStatusHud,
+          PluginSlotId.chatAppBarActions,
+          PluginSlotId.chatOverlay,
+          PluginSlotId.stageOverlay,
+          PluginSlotId.messageAfterContent,
+          PluginSlotId.messageInlineCard,
+          PluginSlotId.messageActionMenu,
+        },
+      };
       final release = NyxPluginRelease(
         manifest: PluginManifestV2(
           id: pluginId,
@@ -173,7 +189,7 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
           version: '1.0.0',
           minAppVersion: '0.0.0',
           contributions: script.contributions == null
-              ? null
+              ? PluginContributionManifest(slots: defaultSlots)
               : PluginContributionManifest.fromJson(script.contributions!),
         ),
         digest: digest,
@@ -401,66 +417,79 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       final colors = theme.colorScheme;
       final isDark = theme.brightness == Brightness.dark;
       final corners = BorderRadius.circular(_fullscreen ? 0 : 18);
-      final panelContent = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Material(
-            color: colors.surfaceContainerLow.withValues(
-              alpha: isDark ? 0.92 : 0.94,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
-              child: Row(
+      final header = Material(
+        color: colors.surfaceContainerLow.withValues(
+          alpha: isDark ? 0.92 : 0.94,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Row(
                 children: [
                   Expanded(
-                    child: InkWell(
-                      onTap: ui.collapsible
-                          ? () => setState(() {
-                              _expanded = !_expanded;
-                              if (!_expanded) _fullscreen = false;
-                            })
+                    child: Semantics(
+                      button: ui.collapsible,
+                      label: ui.collapsible
+                          ? (_expanded
+                                ? NyxStrings.tr(
+                                    context,
+                                    '收起卡片脚本',
+                                    'Collapse card script',
+                                  )
+                                : NyxStrings.tr(
+                                    context,
+                                    '展开卡片脚本',
+                                    'Expand card script',
+                                  ))
                           : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.extension_outlined,
-                              size: 15,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                '${widget.name} · ${NyxStrings.tr(
-                                  context,
-                                  '卡片脚本',
-                                  'Card script',
-                                )}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            if (ui.collapsible) ...[
-                              const SizedBox(width: 4),
+                      child: InkWell(
+                        onTap: ui.collapsible
+                            ? () => setState(() {
+                                _expanded = !_expanded;
+                                if (!_expanded) _fullscreen = false;
+                              })
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
                               Icon(
-                                _expanded
-                                    ? Icons.expand_less_rounded
-                                    : Icons.expand_more_rounded,
-                                size: 18,
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: 0.72,
+                                Icons.extension_outlined,
+                                size: 15,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  '${widget.name} · ${NyxStrings.tr(
+                                    context,
+                                    '卡片脚本',
+                                    'Card script',
+                                  )}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
+                              if (ui.collapsible) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  _expanded
+                                      ? Icons.keyboard_arrow_down_rounded
+                                      : Icons.keyboard_arrow_up_rounded,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: 0.72,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -502,9 +531,19 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
                 ],
               ),
             ),
-          ),
-          if (_expanded || !ui.collapsible) panel,
-        ],
+      );
+      final showBody = _expanded || !ui.collapsible;
+      final panelContent = LayoutBuilder(
+        builder: (context, constraints) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            header,
+            if (showBody)
+              constraints.hasBoundedHeight
+                  ? Flexible(fit: FlexFit.loose, child: panel)
+                  : panel,
+          ],
+        ),
       );
       if (_fullscreen) return panelContent;
       return DecoratedBox(
@@ -531,54 +570,43 @@ class _NativeCardScriptPanelState extends State<NativeCardScriptPanel> {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
       final isDark = theme.brightness == Brightness.dark;
-      final corners = BorderRadius.circular(16);
-      return DecoratedBox(
-        decoration: BoxDecoration(
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Material(
           color: colors.surfaceContainerLow.withValues(
-            alpha: isDark ? 0.90 : 0.94,
+            alpha: isDark ? 0.88 : 0.94,
           ),
-          borderRadius: corners,
-          border: Border.all(
-            color: colors.outlineVariant.withValues(
-              alpha: isDark ? 0.36 : 0.55,
-            ),
-            width: 0.75,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Row(
-            children: [
-              Icon(
-                Icons.extension_off_outlined,
-                size: 15,
-                color: colors.onSurfaceVariant,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: colors.outlineVariant.withValues(
+                alpha: isDark ? 0.36 : 0.55,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${widget.name} · ${NyxStrings.tr(
-                    context,
-                    '卡片脚本已关闭',
-                    'Card script is off',
-                  )}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
+              width: 0.75,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _resumeScript,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.extension_outlined,
+                    size: 14,
                     color: colors.onSurfaceVariant,
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Text(
+                    NyxStrings.tr(context, '恢复卡片脚本', 'Enable card script'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                onPressed: _resumeScript,
-                child: Text(NyxStrings.tr(context, '启用', 'Enable')),
-              ),
-            ],
+            ),
           ),
         ),
       );

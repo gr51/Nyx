@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../domain/models/custom_bubble_style.dart';
@@ -75,7 +76,7 @@ final class CustomStyleViewModel extends ChangeNotifier
   void pauseForBackup() {
     if (_inactive || _paused) return;
     _paused = true;
-    notifyListeners();
+    _notifyOutsideBuild();
   }
 
   @override
@@ -95,6 +96,22 @@ final class CustomStyleViewModel extends ChangeNotifier
     if (_inactive) return;
     _paused = true;
     _retired = true;
+    _notifyOutsideBuild();
+  }
+
+  void _notifyOutsideBuild() {
+    if (_disposed) return;
+    try {
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        scheduler.addPostFrameCallback((_) {
+          if (!_disposed) notifyListeners();
+        });
+        return;
+      }
+    } on AssertionError {
+      // 纯 Dart 环境未初始化 SchedulerBinding 时直接同步通知。
+    }
     notifyListeners();
   }
 

@@ -327,10 +327,10 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
         const SizedBox(height: 10),
         Text(
           s.text(
-            '$missing 次请求的 Token 用量由服务端未上报',
+            '其中 $missing 次请求服务端未返回 Token 用量，带“+”的数值仅统计已上报部分',
             missing == 1
-                ? 'Token usage was not reported by the server for 1 request'
-                : 'Token usage was not reported by the server for $missing requests',
+                ? '1 request had no token usage from the server; values marked "+" reflect reported usage only'
+                : '$missing requests had no token usage from the server; values marked "+" reflect reported usage only',
           ),
           style: muted,
         ),

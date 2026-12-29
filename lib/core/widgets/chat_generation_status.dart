@@ -142,13 +142,14 @@ class ChatGenerationStatus extends StatelessWidget {
     final actionStyle = nyxBannerActionStyle(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
       child: NyxStatusBanner(
         message: message,
         tone: isError ? NyxStatusTone.error : NyxStatusTone.info,
         icon: isError
             ? Icons.error_outline_rounded
             : Icons.pause_circle_outline_rounded,
+        compact: true,
         onDismiss: onDismiss,
         actions: [
           if (onRetry != null)

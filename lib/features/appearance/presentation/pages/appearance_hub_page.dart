@@ -61,8 +61,8 @@ class AppearanceHubPage extends StatelessWidget {
       ),
       (
         Icons.text_fields_rounded,
-        s.text('字体与高亮', 'Typography & Colors'),
-        s.text('正文字号、行高与配色', 'Font size, line height & colors'),
+        s.text('字体与行高', 'Typography'),
+        s.text('正文字体、字号与行高', 'Font, size & line height'),
         onOpenTypography,
       ),
       (

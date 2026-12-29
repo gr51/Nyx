@@ -168,7 +168,7 @@ class MessageContextSheet extends StatelessWidget {
           if (onSelectToHere != null)
             (
               icon: Icons.checklist_rounded,
-              label: s.text('全选', 'Select all'),
+              label: s.text('多选消息', 'Multi-select'),
               onTap: onSelectToHere,
               danger: false,
             ),
@@ -187,6 +187,8 @@ class MessageContextSheet extends StatelessWidget {
           ),
         ];
 
+    final primaryItems = items.where((item) => !item.danger).toList();
+    final dangerItems = items.where((item) => item.danger).toList();
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
     return SafeArea(
       top: false,
@@ -230,36 +232,78 @@ class MessageContextSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                 ],
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final textScale = MediaQuery.textScalerOf(context).scale(1);
-                final cols = constraints.maxWidth < 340 || textScale > 1.4
-                    ? 2
-                    : 4;
-                const gap = 8.0;
-                final tileWidth =
-                    (constraints.maxWidth - gap * (cols - 1)) / cols;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final item in items)
-                      _ContextGridTile(
-                        width: tileWidth,
-                        icon: item.icon,
-                        label: item.label,
-                        onPressed: item.onTap,
-                        foregroundColor: item.danger ? colors.error : null,
-                      ),
-                  ],
-                );
-              },
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final textScale = MediaQuery.textScalerOf(context).scale(1);
+                    final cols = constraints.maxWidth < 340 || textScale > 1.4
+                        ? 2
+                        : 4;
+                    const gap = 8.0;
+                    final tileWidth =
+                        (constraints.maxWidth - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final item in primaryItems)
+                          _ContextGridTile(
+                            width: tileWidth,
+                            icon: item.icon,
+                            label: item.label,
+                            onPressed: item.onTap,
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                if (dangerItems.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(
+                      height: 1,
+                      color: nyx.border.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  Row(
+                    spacing: 8,
+                    children: [
+                      for (final item in dangerItems)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: item.onTap,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.error,
+                              side: BorderSide(
+                                color: colors.error.withValues(alpha: 0.35),
+                                width: 0.8,
+                              ),
+                              backgroundColor: colors.error.withValues(
+                                alpha: 0.05,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: Icon(item.icon, size: 18),
+                            label: Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-    ),
     );
   }
 }
@@ -270,14 +314,12 @@ class _ContextGridTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
-    this.foregroundColor,
   });
 
   final double width;
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
-  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -285,9 +327,7 @@ class _ContextGridTile extends StatelessWidget {
     final colors = theme.colorScheme;
     final nyx = context.nyx;
     final enabled = onPressed != null;
-    final fg = !enabled
-        ? nyx.muted.withValues(alpha: 0.42)
-        : foregroundColor ?? nyx.text;
+    final fg = !enabled ? nyx.muted.withValues(alpha: 0.42) : nyx.text;
 
     return Semantics(
       button: true,

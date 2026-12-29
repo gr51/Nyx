@@ -124,20 +124,9 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 4,
-              ),
+            DecoratedBox(
               decoration: BoxDecoration(
-                color: nyx.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: nyx.border.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.65 : 0.6,
-                  ),
-                  width: 0.75,
-                ),
                 boxShadow: theme.brightness == Brightness.dark
                     ? null
                     : [
@@ -148,24 +137,45 @@ class _ChatAppearancePageState extends State<ChatAppearancePage> {
                         ),
                       ],
               ),
-              child: SwitchListTile(
-                key: const Key('chat-appearance-session-only'),
-                dense: true,
-                visualDensity: VisualDensity.compact,
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  s.text('仅此会话', 'This session only'),
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w500,
+              child: Material(
+                color: nyx.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: nyx.border.withValues(
+                      alpha: theme.brightness == Brightness.dark ? 0.65 : 0.6,
+                    ),
+                    width: 0.75,
                   ),
                 ),
-                value: overrides != null,
-                // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
-                onChanged: enabled
-                    ? (value) => widget.onChanged(
-                        value ? const ChatAppearanceOverrides.empty() : null,
-                      )
-                    : null,
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: SwitchListTile(
+                    key: const Key('chat-appearance-session-only'),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      s.text('仅此会话', 'This session only'),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    value: overrides != null,
+                    // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
+                    onChanged: enabled
+                        ? (value) => widget.onChanged(
+                            value
+                                ? const ChatAppearanceOverrides.empty()
+                                : null,
+                          )
+                        : null,
+                  ),
+                ),
               ),
             ),
             NyxSegmentedControl<_ChatAppearanceTab>(

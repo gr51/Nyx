@@ -34,12 +34,13 @@ extension _ChatNativePluginQueries on ChatNativePluginHost {
         : entry.isUserSide
         ? ChatDisplayText.userKey(session.id, entry.turn!.state.id)
         : ChatDisplayText.replyKey(session.id, entry.turn!.state.id);
+    final rawText = record.isOpening ? session.openingText : record.mes;
     final displayed =
-        display?.of(key, record.mes, sessionId: session.id) ?? record.mes;
+        display?.of(key, rawText, sessionId: session.id) ?? rawText;
     return {
       'message_id': messageIndex,
       'key': key,
-      'text': record.mes,
+      'text': rawText,
       'displayed': displayed,
       'role': record.role.value,
       'hidden': record.hidden,
@@ -185,6 +186,13 @@ extension _ChatNativePluginQueries on ChatNativePluginHost {
     final trimmed = text.trim();
     if (trimmed.isEmpty || text.length > ChatNativePluginHost.maxDraftLength) {
       throw const FormatException('消息内容无效或过长');
+    }
+    // 卡片点击前常紧跟授权/会话设置写盘；短等待过渡态落盘后再判定是否真正 busy。
+    if (!model.canSend && !model.busy) {
+      for (var i = 0; i < 20 && !model.canSend && !model.busy; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        _check(access);
+      }
     }
     if (!model.canSend) {
       throw const NyxPluginRpcException('busy');

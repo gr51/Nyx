@@ -149,6 +149,11 @@ extension _ChatPageComposerActions on _ChatPageState {
                       }
                       return inserted;
                     },
+                    onOpenQuickPhrases: () => _openSessionResource(
+                      ResourceKind.quickPhrase,
+                      NyxStrings.tr(context, '快捷短语', 'Quick phrases'),
+                      widget.onOpenQuickPhrases,
+                    ),
                     onAttachImage: model.canSend ? _pickChatImage : null,
                     onInsertAction: _ready && !model.isCurrentSessionDeleting
                         ? () =>

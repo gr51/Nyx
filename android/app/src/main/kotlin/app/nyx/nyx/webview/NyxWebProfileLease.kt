@@ -88,7 +88,11 @@ internal class NyxWebProfileLease private constructor(
 
     companion object {
         private const val MAX_PROFILE_NAME_LENGTH = 128
+        private const val MAX_DELETE_RETRIES = 6
+        private const val DELETE_RETRY_DELAY_MS = 150L
+        private val main = android.os.Handler(Looper.getMainLooper())
         private val references = mutableMapOf<String, ProfileReference>()
+        private val pendingDeletions = mutableMapOf<String, Int>()
 
         fun isSupported(): Boolean = runCatching {
             WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
@@ -187,14 +191,49 @@ internal class NyxWebProfileLease private constructor(
             }
             return try {
                 // deleteProfile 返回 false 表示 Profile 不存在，已满足无遗留状态；
-                // 仅删除调用异常时保留零引用记录，阻止名称复用直到重试成功。
+                // 仅删除调用异常时保留零引用记录，并延迟重试释放。
                 ProfileStore.getInstance().deleteProfile(profileName)
                 references.remove(profileName)
+                pendingDeletions.remove(profileName)
                 true
             } catch (_: UnsupportedOperationException) {
                 false
             } catch (_: IllegalStateException) {
+                // Chromium WebView.destroy() 刚返回时底层 AwContents/Profile 句柄可能尚未在原生层彻底摘除，
+                // 延迟到后续主线程帧重试删除，避免临时 Profile 永久堆积在磁盘上。
+                scheduleDeferredDelete(profileName)
                 false
+            }
+        }
+
+        private fun scheduleDeferredDelete(profileName: String) {
+            val attempt = (pendingDeletions[profileName] ?: 0) + 1
+            if (attempt > MAX_DELETE_RETRIES) return
+            pendingDeletions[profileName] = attempt
+            main.postDelayed({
+                val ref = references[profileName]
+                if (ref == null || ref.count > 0) {
+                    pendingDeletions.remove(profileName)
+                    return@postDelayed
+                }
+                deleteUnusedProfile(profileName)
+            }, DELETE_RETRY_DELAY_MS * attempt)
+        }
+
+        /**
+         * 清理历史遗留的临时插件 Profile（`nyx-plugin-*`），在无活跃租约时安全删除。
+         */
+        fun sweepOrphanedPluginProfiles() {
+            requireMainThread()
+            if (!isSupported()) return
+            runCatching {
+                val store = ProfileStore.getInstance()
+                val names = store.allProfileNames
+                for (name in names) {
+                    if (!name.startsWith("nyx-plugin-")) continue
+                    if (references.containsKey(name)) continue
+                    runCatching { store.deleteProfile(name) }
+                }
             }
         }
 

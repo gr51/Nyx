@@ -45,8 +45,8 @@ class BubbleStyleControls extends StatelessWidget {
                 value: alignment,
                 label: switch (alignment) {
                   BubbleAlignment.bySpeaker => s.text('按发言方', 'By Speaker'),
-                  BubbleAlignment.start => s.text('靠起始侧', 'Start'),
-                  BubbleAlignment.end => s.text('靠结束侧', 'End'),
+                  BubbleAlignment.start => s.text('靠左对齐', 'Left'),
+                  BubbleAlignment.end => s.text('靠右对齐', 'Right'),
                 },
               ),
           ],

@@ -1,6 +1,7 @@
 // 将卡片源码折叠为阅读提示，并清理会话列表中的常见元标记；不改存储原文。
 import 'package:nyx/core/platform/script_sandbox/sandbox_failure.dart';
 import 'package:nyx/core/platform/script_sandbox/frontend_document_detector.dart';
+import 'package:nyx/features/library/domain/services/character_expression_marker.dart';
 
 import '../../domain/services/reply_variable_projection.dart';
 
@@ -158,9 +159,11 @@ String readableChatHistoryPreview(String source, {String? sessionId}) {
   if (source.isEmpty) return '';
   final truncated = source.length > 4096;
   final prefix = truncated ? source.substring(0, 4096) : source;
-  final cleaned = ReplyVariableProjection.stripDirectives(
-    prefix.replaceAll(_comment, ' ').replaceAll(_control, ' '),
-    sessionId: sessionId,
+  final cleaned = stripCharacterExpressionMarkers(
+    ReplyVariableProjection.stripDirectives(
+      prefix.replaceAll(_comment, ' ').replaceAll(_control, ' '),
+      sessionId: sessionId,
+    ),
   );
   if (_documentStart.hasMatch(cleaned)) return '内嵌卡片';
   final block = _cardFences(cleaned, truncated: truncated).firstOrNull;

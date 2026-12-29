@@ -156,7 +156,7 @@ class ChatSessionActions extends StatelessWidget {
       onPressed: () async {
         final action = await showNyxActionSheet<String>(
           context: context,
-          title: session.title,
+          title: session.displayTitle,
           actions: actions,
         );
         if (action == null || !context.mounted) return;

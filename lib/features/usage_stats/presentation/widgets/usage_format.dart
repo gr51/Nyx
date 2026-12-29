@@ -21,7 +21,7 @@ String formatTokenAmount(
   NyxStrings? strings,
 ]) {
   if (amount.isUnknown) return strings?.text('未知', 'Unknown') ?? '未知';
-  if (amount.isPartial) return '≥${format(amount.known)}';
+  if (amount.isPartial) return '${format(amount.known)}+';
   return format(amount.known);
 }
 

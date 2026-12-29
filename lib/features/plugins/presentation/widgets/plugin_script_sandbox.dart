@@ -675,10 +675,12 @@ $source
         'heights=${surface?.documents.map((d) => d.height).toList()} dock=$dockHeight height=$height scroll=$interactiveScroll',
       );
     }
+    final previousHeight = _height;
+    final nextHeight = dockOnly
+        ? height.clamp(0, 4096).toDouble()
+        : height.clamp(40, 8192).toDouble();
     setState(() {
-      _height = dockOnly
-          ? height.clamp(0, 4096).toDouble()
-          : height.clamp(40, 8192).toDouble();
+      _height = nextHeight;
       _interactiveScroll = interactiveScroll;
       final isFailed = surface?.state.value == SandboxSurfaceState.failed;
       _setFailed(isFailed);
@@ -689,6 +691,20 @@ $source
               (dockOnly && dockHeight >= 40));
       _setReady(isReady, settle: isReady);
     });
+    if (previousHeight - nextHeight > 80) {
+      // 卡片高度显著收缩（如切换页签）后，若外层列表偏移越过新底部则钳制，避免视口悬空在空白区。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final scrollable = Scrollable.maybeOf(context);
+        if (scrollable == null) return;
+        final pos = scrollable.position;
+        if (pos.hasPixels &&
+            pos.hasContentDimensions &&
+            pos.pixels > pos.maxScrollExtent + 0.5) {
+          pos.jumpTo(pos.maxScrollExtent);
+        }
+      });
+    }
   }
 
   Future<void> _attach(WebHostPort host, int epoch) async {

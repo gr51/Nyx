@@ -31,7 +31,7 @@ class TypographySettingsPage extends StatelessWidget {
       visualDensity: VisualDensity.standard,
     ),
     child: NyxPageScaffold(
-      title: NyxStrings.tr(context, '字体与高亮', 'Typography & Colors'),
+      title: NyxStrings.tr(context, '字体与行高', 'Typography'),
       body: TypographySettingsControls(
         onReadingSizeChanged: onReadingSizeChanged,
         onLineHeightChanged: onLineHeightChanged,

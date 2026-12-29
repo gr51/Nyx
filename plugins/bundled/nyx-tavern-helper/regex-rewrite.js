@@ -161,6 +161,11 @@ async function replaceText(text, rule, expand) {
       const expanded = await expand(replaced);
       if (typeof expanded === 'string') return expanded;
     } catch (_) {}
+  } else if (expand && /<(?:user|bot|char)>/i.test(replaced) && /<(?:user|bot|char)>/i.test(replacement)) {
+    try {
+      const expanded = await expand(replaced);
+      if (typeof expanded === 'string') return expanded;
+    } catch (_) {}
   }
   return replaced;
 }

@@ -301,7 +301,7 @@ class _DailyUsageBarPainter extends CustomPainter {
         );
         markerTop = baselineY - placeholder;
       }
-      if (unknown) {
+      if (unknown && total == 0) {
         final marker = TextPainter(
           text: TextSpan(text: '?', style: labelStyle),
           textDirection: TextDirection.ltr,

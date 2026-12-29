@@ -101,6 +101,43 @@ extension ChatViewModelActions on ChatViewModel {
     );
   }
 
+  /// 编辑某条用户消息并保存后，从该条对话所在楼层起裁剪后续回合，并在原位置立刻重新发送。
+  bool resendFromEditedTurn(String turnId) {
+    if (!canSend) return false;
+    final session = currentSession!;
+    final stream = session.messageStream;
+    final linkIndex = stream.turnLinks.indexWhere(
+      (link) => link.state.id == turnId,
+    );
+    if (linkIndex < 0) return false;
+    final isLast = linkIndex == stream.turnLinks.length - 1;
+    if (!isLast) {
+      final targetLink = stream.turnLinks[linkIndex];
+      final assistantIndex = stream.indexOfId(targetLink.assistantMessageId);
+      if (assistantIndex < 0) return false;
+      final keptMessages = stream.messages.sublist(0, assistantIndex + 1);
+      final keptLinks = stream.turnLinks.sublist(0, linkIndex + 1);
+      session.replaceMessageStream(
+        stream.copyWith(messages: keptMessages, turnLinks: keptLinks),
+      );
+      if (session.restoredTurnId != null &&
+          !keptLinks.any((link) => link.state.id == session.restoredTurnId)) {
+        session.restoredTurnId = null;
+      }
+      session.failure = null;
+      _clearDeferredPresentation(session.id);
+      _changed(session, immediate: true);
+      _notify();
+    }
+    if (canRegenerate) {
+      return regenerateLast();
+    }
+    if (retryableTurn?.id == turnId) {
+      return retryLast();
+    }
+    return false;
+  }
+
   bool continueLast() {
     if (!canContinueLast) return false;
     final session = currentSession!;

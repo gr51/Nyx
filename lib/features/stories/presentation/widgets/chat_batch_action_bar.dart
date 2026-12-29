@@ -104,14 +104,18 @@ class ChatBatchActionBar extends StatelessWidget {
                       onPressed: enabled ? onHide : null,
                       style: neutralStyle,
                       icon: const Icon(Icons.visibility_off_outlined, size: 17),
-                      label: Text(NyxStrings.tr(context, '隐藏', 'Hide')),
+                      label: Text(
+                        NyxStrings.tr(context, '隐藏', 'Hide'),
+                      ),
                     ),
                     OutlinedButton.icon(
                       key: const Key('chat-batch-restore'),
                       onPressed: enabled ? onRestore : null,
                       style: neutralStyle,
                       icon: const Icon(Icons.visibility_outlined, size: 17),
-                      label: Text(NyxStrings.tr(context, '恢复显示', 'Show')),
+                      label: Text(
+                        NyxStrings.tr(context, '恢复显示', 'Show'),
+                      ),
                     ),
                     OutlinedButton.icon(
                       key: const Key('chat-batch-delete'),

@@ -19,6 +19,20 @@ private fun deleteInitialDataFiles(vararg files: File?) {
     initialDataCleanup.execute { files.forEach { it?.delete() } }
 }
 
+/** 清理上次进程异常退出遗留在 cacheDir 的 nyx-initial-* 临时文件。 */
+internal fun sweepOrphanedInitialDataFiles(cacheDirectory: File) {
+    initialDataCleanup.execute {
+        runCatching {
+            cacheDirectory.listFiles { _, name ->
+                name.startsWith("nyx-initial-") &&
+                    (name.endsWith(".js") || name.endsWith(".json"))
+            }?.forEach { file ->
+                if (file.isFile) runCatching { file.delete() }
+            }
+        }
+    }
+}
+
 /** 文件只由原生生成；已提交数据由一个 surface 持有，多个消息和后台文档共享读取。 */
 internal class SandboxInitialDataSource(
     val scope: WebHostScopeMessage,

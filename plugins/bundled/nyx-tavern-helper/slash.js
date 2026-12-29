@@ -54,9 +54,18 @@ export function createSlashApi({api, fail, sendMessage}) {
         }
         if (name === 'setvar' || name === 'addvar' || name === 'setglobalvar' ||
             name === 'addglobalvar' || name === 'setchatvar') {
-          const index = argument.indexOf('=');
-          if (index <= 0) fail('invalid');
-          const key = argument.slice(0, index).trim(), value = argument.slice(index + 1);
+          let key, value;
+          const named = /^key=(?:"([^"]*)"|'([^']*)'|([^\s"']+))\s+(?:value=)?([\s\S]*)$/.exec(argument);
+          if (named) {
+            key = (named[1] ?? named[2] ?? named[3]).trim();
+            value = named[4] ?? '';
+          } else {
+            const index = argument.indexOf('=');
+            if (index <= 0) fail('invalid');
+            key = argument.slice(0, index).trim();
+            value = argument.slice(index + 1);
+          }
+          if (!key) fail('invalid');
           const current = await readVariables(options);
           const next = name === 'addvar' || name === 'addglobalvar'
             ? String(Number(current[key] ?? 0) + Number(value)) : value;

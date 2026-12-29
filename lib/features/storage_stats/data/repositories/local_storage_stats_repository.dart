@@ -1,10 +1,14 @@
 // 安全扫描应用私有目录，并将缓存删除严格限制在不与用户数据重叠的缓存树。
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:nyx/app/di/app_storage_registry.dart';
+import 'package:nyx/core/storage/sqlite_document_schema.dart';
 import 'package:nyx/features/storage_stats/domain/models/storage_usage.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
+import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 typedef StorageDirectoryProvider = Future<Directory> Function();
 
@@ -57,39 +61,35 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       cache: cache,
     );
 
-    final totals = {
-      for (final category in StorageCategory.values) category: _Counter(),
-    };
     final budget = _TraversalBudget();
     final registry = await AppStorageRegistry.create(
       documents: documents,
       support: support,
       visitDocumentEntry: () => budget.visit(1),
     );
-    for (final registration in registry.storageAreas) {
-      await _scanPath(
-        registration.area.target,
-        totals[registration.category]!,
-        budget,
-        expectedType: registration.area.isDirectory
-            ? FileSystemEntityType.directory
-            : FileSystemEntityType.file,
-      );
-    }
-    if (cache != null) {
-      await _scanPath(
-        cache,
-        totals[StorageCategory.temporaryCache]!,
-        budget,
-        requiredRoot: true,
-      );
-    }
+    final targets = <(int, String, int, bool)>[
+      for (final registration in registry.storageAreas)
+        (
+          registration.category.index,
+          registration.area.target.path,
+          registration.area.isDirectory ? 1 : 0,
+          false,
+        ),
+      if (cache != null) (StorageCategory.temporaryCache.index, cache.path, 2, true),
+    ];
+    final initialVisited = budget.visitedCount;
+    final dbPath = documents == null
+        ? null
+        : '${documents.path}${Platform.pathSeparator}$sqliteDocumentFileName';
+    final categoryCounts = await Isolate.run(
+      () => _scanTargetsInIsolate(targets, initialVisited, dbPath),
+    );
     return StorageUsageSnapshot([
       for (final category in StorageCategory.values)
         StorageUsage(
           category: category,
-          fileCount: totals[category]!.files,
-          byteCount: totals[category]!.bytes,
+          fileCount: categoryCounts[category.index].$1,
+          byteCount: categoryCounts[category.index].$2,
         ),
     ]);
   }
@@ -245,45 +245,6 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
     }
   }
 
-  static Future<void> _scanPath(
-    FileSystemEntity entity,
-    _Counter counter,
-    _TraversalBudget budget, {
-    int depth = 0,
-    bool requiredRoot = false,
-    FileSystemEntityType? expectedType,
-  }) async {
-    budget.visit(depth);
-    try {
-      final type = await FileSystemEntity.type(entity.path, followLinks: false);
-      if (requiredRoot && type != FileSystemEntityType.directory) {
-        throw FileSystemException(
-          'Invalid application storage root',
-          entity.path,
-        );
-      }
-      if (expectedType != null && expectedType != type) return;
-      if (type == FileSystemEntityType.file) {
-        counter.add(await File(entity.path).length());
-      } else if (type == FileSystemEntityType.directory) {
-        await for (final child in Directory(
-          entity.path,
-        ).list(followLinks: false)) {
-          await _scanPath(child, counter, budget, depth: depth + 1);
-        }
-      }
-    } on FileSystemException catch (error) {
-      // A usage snapshot can omit an entry removed by WebView/atomic saves.
-      // Root validation, permission/I/O errors and every deletion stay strict.
-      if (requiredRoot || !_isMissing(error)) rethrow;
-    }
-    // Symlinks and special files are deliberately excluded from usage totals.
-  }
-
-  static bool _isMissing(FileSystemException error) =>
-      error.osError?.errorCode == 2 ||
-      (Platform.isWindows && error.osError?.errorCode == 3);
-
   static Future<int> _clearEntry(
     FileSystemEntity entity,
     _TraversalBudget budget, {
@@ -369,12 +330,109 @@ final class _Counter {
 }
 
 final class _TraversalBudget {
+  _TraversalBudget([this._visited = 0]);
   var _visited = 0;
+
+  int get visitedCount => _visited;
 
   void visit(int depth) {
     if (depth > LocalStorageStatsRepository.maxTraversalDepth ||
         ++_visited > LocalStorageStatsRepository.maxTraversalEntries) {
       throw const FileSystemException('Storage traversal limit exceeded');
     }
+  }
+}
+
+List<(int, int)> _scanTargetsInIsolate(
+  List<(int, String, int, bool)> targets,
+  int initialVisited,
+  String? dbPath,
+) {
+  final totals = [
+    for (var i = 0; i < StorageCategory.values.length; i++) _Counter(),
+  ];
+  final budget = _TraversalBudget(initialVisited);
+  for (final (categoryIndex, path, expectedMode, requiredRoot) in targets) {
+    final expectedType = switch (expectedMode) {
+      0 => FileSystemEntityType.file,
+      1 => FileSystemEntityType.directory,
+      _ => null,
+    };
+    _scanPathSync(
+      path,
+      totals[categoryIndex],
+      budget,
+      requiredRoot: requiredRoot,
+      expectedType: expectedType,
+    );
+  }
+  if (dbPath != null) {
+    _reallocateSqliteTrashUsage(dbPath, totals);
+  }
+  return [for (final c in totals) (c.files, c.bytes)];
+}
+
+void _reallocateSqliteTrashUsage(String dbPath, List<_Counter> totals) {
+  if (FileSystemEntity.typeSync(dbPath, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return;
+  }
+  sqlite.Database? database;
+  try {
+    database = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
+    database.execute('PRAGMA query_only = ON;');
+    database.execute('PRAGMA busy_timeout = 2000;');
+    final rows = database.select(
+      'SELECT '
+      'COUNT(*) AS doc_count, '
+      'COALESCE(SUM(LENGTH(CAST(document AS BLOB))), 0) AS doc_bytes '
+      'FROM nyx_documents '
+      'WHERE namespace IN (?, ?)',
+      [LocalTrashRepository.namespace, LocalTrashRepository.payloadNamespace],
+    );
+    if (rows.isEmpty) return;
+    final docCount = (rows.first['doc_count'] as int?) ?? 0;
+    final docBytes = (rows.first['doc_bytes'] as int?) ?? 0;
+    if (docCount <= 0 && docBytes <= 0) return;
+    final dbCounter = totals[StorageCategory.database.index];
+    final trashCounter = totals[StorageCategory.trash.index];
+    final allocated = docBytes.clamp(0, dbCounter.bytes);
+    dbCounter.bytes -= allocated;
+    trashCounter.bytes += allocated;
+    trashCounter.files += docCount;
+  } on sqlite.SqliteException {
+    // 仅在数据库可读且已建表时拆出回收站占用，异常时回退为文件系统统计。
+  } finally {
+    database?.close();
+  }
+}
+
+void _scanPathSync(
+  String path,
+  _Counter counter,
+  _TraversalBudget budget, {
+  int depth = 0,
+  bool requiredRoot = false,
+  FileSystemEntityType? expectedType,
+}) {
+  budget.visit(depth);
+  try {
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (requiredRoot && type != FileSystemEntityType.directory) {
+      throw FileSystemException('Invalid application storage root', path);
+    }
+    if (expectedType != null && expectedType != type) return;
+    if (type == FileSystemEntityType.file) {
+      counter.add(File(path).lengthSync());
+    } else if (type == FileSystemEntityType.directory) {
+      for (final child in Directory(path).listSync(followLinks: false)) {
+        _scanPathSync(child.path, counter, budget, depth: depth + 1);
+      }
+    }
+  } on FileSystemException catch (error) {
+    final missing =
+        error.osError?.errorCode == 2 ||
+        (Platform.isWindows && error.osError?.errorCode == 3);
+    if (requiredRoot || !missing) rethrow;
   }
 }

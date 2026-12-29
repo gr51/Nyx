@@ -106,8 +106,9 @@ class _LibraryContentState extends State<LibraryContent> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (_mode == _LibraryDisplayMode.list ||
-                          characters.isEmpty)
+                      if (!viewModel.loading &&
+                          (_mode == _LibraryDisplayMode.list ||
+                              characters.isEmpty))
                         Text(
                           s.text(
                             '${characters.length} / ${viewModel.totalCount} 个角色',
@@ -132,7 +133,7 @@ class _LibraryContentState extends State<LibraryContent> {
                     ],
                   ),
                 ),
-                if (characters.isNotEmpty)
+                if (characters.isNotEmpty || viewModel.loading)
                   SegmentedButton<_LibraryDisplayMode>(
                     showSelectedIcon: false,
                     style: ButtonStyle(
@@ -262,7 +263,14 @@ class _LibraryContentState extends State<LibraryContent> {
               );
             },
           ),
-        ] else
+        ] else if (viewModel.loading)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else
           SliverLayoutBuilder(
             builder: (context, constraints) {
               final remainingHeight =

@@ -493,6 +493,10 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final s = NyxStrings.of(context);
+    final canExtractScene =
+        widget.scheduler.extractor != null &&
+        (widget.initialSceneText?.trim().isNotEmpty == true ||
+            _prompt.text.trim().isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
       children: [
@@ -503,9 +507,7 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
               style: theme.textTheme.labelLarge,
             ),
             const Spacer(),
-            if (widget.scheduler.extractor != null &&
-                (widget.initialSceneText?.trim().isNotEmpty == true ||
-                    _prompt.text.trim().isNotEmpty))
+            if (canExtractScene)
               TextButton.icon(
                 onPressed: _extractingPrompt ? null : _aiExtractScenePrompt,
                 icon: _extractingPrompt
@@ -569,10 +571,15 @@ class _SessionVisualStudioSheetState extends State<_SessionVisualStudioSheet>
             ];
             if (selectedMembers.isEmpty) {
               return Text(
-                s.text(
-                  '未锁定出场角色，可点击“提炼剧情”自动匹配或手动“选择角色”。',
-                  'No cast selected. Tap "Extract scene" to auto-match or "Select cast" manually.',
-                ),
+                canExtractScene
+                    ? s.text(
+                        '未锁定出场角色，可点击“提炼剧情”自动匹配或手动“选择角色”。',
+                        'No cast selected. Tap "Extract scene" to auto-match or "Select cast" manually.',
+                      )
+                    : s.text(
+                        '未锁定出场角色，可先输入画面描述或手动“选择角色”。',
+                        'No cast selected. Enter a scene prompt or tap "Select cast" manually.',
+                      ),
                 style: theme.textTheme.bodySmall?.copyWith(color: nyx.muted),
               );
             }

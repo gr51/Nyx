@@ -345,18 +345,20 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
             decoration: InputDecoration(
               hintText: s.text('填写$label…', 'Enter $label...'),
               errorMaxLines: 3,
-              counter: Text(
-                '$length / $limit',
-                semanticsLabel: s.text(
-                  '已输入 $length，最多 $limit 个 UTF-16 代码单元',
-                  '$length entered, maximum $limit UTF-16 code units',
-                ),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: length > limit
-                      ? Theme.of(context).colorScheme.error
-                      : context.nyx.muted,
-                ),
-              ),
+              counter: length > limit || length >= (limit * 0.8).round()
+                  ? Text(
+                      '$length / $limit',
+                      semanticsLabel: s.text(
+                        '已输入 $length，最多 $limit 个 UTF-16 代码单元',
+                        '$length entered, maximum $limit UTF-16 code units',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: length > limit
+                            ? Theme.of(context).colorScheme.error
+                            : context.nyx.muted,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
                 vertical: 11,

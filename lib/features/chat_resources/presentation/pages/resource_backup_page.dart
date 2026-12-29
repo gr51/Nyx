@@ -85,8 +85,8 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
                   padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
                   child: Text(
                     s.text(
-                      '包含世界书、预设、正则与快捷短语；导入仅追加副本，不覆盖现有内容。',
-                      'Includes worldbooks, presets, regex rules, and quick phrases. Importing appends copies without overwriting existing items.',
+                      '仅包含世界书、预设、正则与快捷短语（不含角色卡与对话记录；全量备份请前往「设置 → 备份与恢复」）。导入仅追加副本，不覆盖现有内容。',
+                      'Includes worldbooks, presets, regex rules, and quick phrases only (excludes characters and chats; use Settings → Backup & Restore for a full backup). Importing appends copies without overwriting existing items.',
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: nyx.muted,

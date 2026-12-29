@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/domain/models/chat_failure.dart';
@@ -643,7 +644,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
   void pauseForBackup() {
     _paused = true;
     _clearSummary();
-    _notify();
+    _notifyOutsideBuild();
   }
 
   @override
@@ -668,11 +669,27 @@ final class MemorySettingsViewModel extends ChangeNotifier
     _paused = true;
     _retired = true;
     _clearSummary();
-    _notify();
+    _notifyOutsideBuild();
   }
 
   void _notify() {
     if (!_disposed) notifyListeners();
+  }
+
+  void _notifyOutsideBuild() {
+    if (_disposed) return;
+    try {
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        scheduler.addPostFrameCallback((_) {
+          if (!_disposed) _notify();
+        });
+        return;
+      }
+    } on AssertionError {
+      // 纯 Dart 环境未初始化 SchedulerBinding 时直接同步通知。
+    }
+    _notify();
   }
 
   @override

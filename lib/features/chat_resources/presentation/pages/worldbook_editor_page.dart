@@ -512,7 +512,6 @@ class _WorldbookEntryRow extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: radius,
             border: Border(
               top: isFirst
                   ? BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8)

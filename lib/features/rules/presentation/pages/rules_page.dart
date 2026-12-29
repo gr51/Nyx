@@ -145,7 +145,7 @@ class _RulesPageState extends State<RulesPage> {
     return ListenableBuilder(
       listenable: _viewModel,
       builder: (context, _) => NyxPageScaffold(
-        title: s.text('原生规则与变量', 'Native Rules & Variables'),
+        title: s.text('对话规则与变量', 'Chat Rules & Variables'),
         actions: [
           IconButton(
             key: const Key('rules_template_button'),
@@ -340,7 +340,7 @@ class _RulesPageState extends State<RulesPage> {
             ),
           ),
         const SizedBox(height: 18),
-        Text(s.text('空跑', 'Dry Run'), style: theme.textTheme.titleMedium),
+        Text(s.text('试运行', 'Test Run'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         Card(
           child: Padding(
@@ -379,7 +379,7 @@ class _RulesPageState extends State<RulesPage> {
                             messageText: _dryRunController.text,
                           ),
                     icon: const Icon(Icons.play_arrow),
-                    label: Text(s.text('空跑', 'Dry Run')),
+                    label: Text(s.text('开始测试', 'Run Test')),
                   ),
                 ),
                 if (result != null) ...[
@@ -436,18 +436,12 @@ class _RulesPageState extends State<RulesPage> {
   }
 
   static String _eventName(RuleTriggerEvent event, NyxStrings s) => switch (event) {
-    RuleTriggerEvent.beforeSend =>
-      s.text('beforeSend · 发送前', 'beforeSend · Before Send'),
-    RuleTriggerEvent.afterReply =>
-      s.text('afterReply · 回复后', 'afterReply · After Reply'),
-    RuleTriggerEvent.messageEdited =>
-      s.text('messageEdited · 消息编辑', 'messageEdited · Message Edited'),
-    RuleTriggerEvent.messageDeleted =>
-      s.text('messageDeleted · 消息删除', 'messageDeleted · Message Deleted'),
-    RuleTriggerEvent.swipeChanged =>
-      s.text('swipeChanged · Swipe 切换', 'swipeChanged · Swipe Changed'),
-    RuleTriggerEvent.variableChanged =>
-      s.text('variableChanged · 变量变化', 'variableChanged · Variable Changed'),
+    RuleTriggerEvent.beforeSend => s.text('发送消息前', 'Before Send'),
+    RuleTriggerEvent.afterReply => s.text('收到回复后', 'After Reply'),
+    RuleTriggerEvent.messageEdited => s.text('编辑消息时', 'Message Edited'),
+    RuleTriggerEvent.messageDeleted => s.text('删除消息时', 'Message Deleted'),
+    RuleTriggerEvent.swipeChanged => s.text('切换回复分支时', 'Swipe Changed'),
+    RuleTriggerEvent.variableChanged => s.text('变量变化时', 'Variable Changed'),
   };
 }
 

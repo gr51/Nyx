@@ -139,11 +139,11 @@ internal class PluginResources(config: Map<*, *>, sdk: ByteArray? = null) {
             styleLinks + "</head><body><main id=panel></main><script src='${PluginAssetPolicy.ASSET_PREFIX}boot.js'></script></body></html>"
         return Payload(files, sdk?.copyOf(), html.toByteArray(Charsets.UTF_8), boot)
     }
-    private val policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+    private val policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
         "media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; " +
         "worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; " +
         "frame-ancestors 'none'; child-src 'none'; " +
-        "sandbox allow-scripts allow-same-origin; webrtc 'block'"
+        "sandbox allow-scripts allow-same-origin"
 
     fun revoke() {
         assets.revoke()

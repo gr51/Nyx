@@ -275,10 +275,20 @@ class ChatDialogueMessage extends StatelessWidget {
             ? null
             : _dismissThen(
                 context,
-                () => imageGen.onOpenStudio(
-                  messageKey: msgKey,
-                  sceneText: isHidden || isFolded ? null : visibleText,
-                ),
+                () {
+                  final cleanedScene = isHidden || isFolded
+                      ? null
+                      : narrationText(
+                          visibleText,
+                          macros: speech?.macros(),
+                        );
+                  imageGen.onOpenStudio(
+                    messageKey: msgKey,
+                    sceneText: cleanedScene != null && cleanedScene.isNotEmpty
+                        ? cleanedScene
+                        : null,
+                  );
+                },
               ),
         onEdit: onEdit == null
             ? null
@@ -474,13 +484,13 @@ class ChatDialogueMessage extends StatelessWidget {
                       Icon(
                         Icons.check_circle_rounded,
                         size: 14,
-                        color: nyx.accent,
+                        color: userBubble ? nyx.bubbleUserText : nyx.accent,
                       ),
                       Flexible(
                         child: Text(
                           s.text('已选中', 'Selected'),
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: nyx.text,
+                            color: userBubble ? nyx.bubbleUserText : nyx.text,
                           ),
                         ),
                       ),

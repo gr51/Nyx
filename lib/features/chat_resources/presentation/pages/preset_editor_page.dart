@@ -651,7 +651,6 @@ class _PresetPromptRow extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: radius,
             border: Border(
               top: isFirst
                   ? BorderSide(

@@ -46,7 +46,9 @@ class MainActivity : FlutterActivity() {
         }
         super.onCreate(savedInstanceState)
         app.nyx.nyx.sandbox.SandboxResources.initAssetManager(applicationContext.assets)
+        app.nyx.nyx.sandbox.sweepOrphanedInitialDataFiles(applicationContext.cacheDir)
         app.nyx.nyx.webview.NyxWebAssetRouter.initDiskCache(applicationContext.cacheDir)
+        app.nyx.nyx.webview.NyxWebProfileLease.sweepOrphanedPluginProfiles()
         app.nyx.nyx.webview.NyxWebHostView.warmUp(applicationContext)
     }
 

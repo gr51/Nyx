@@ -13,6 +13,7 @@ class ChatActionSheet extends StatefulWidget {
     this.repository,
     this.enabledQuickPhraseIds = const [],
     this.onInsertQuickPhrase,
+    this.onOpenQuickPhrases,
     this.onInsertAction,
     this.onInsertDialogue,
     this.onContinue,
@@ -23,6 +24,7 @@ class ChatActionSheet extends StatefulWidget {
   final ResourceCatalogRepository? repository;
   final List<String> enabledQuickPhraseIds;
   final Future<bool> Function(String)? onInsertQuickPhrase;
+  final VoidCallback? onOpenQuickPhrases;
   final VoidCallback? onInsertAction;
   final VoidCallback? onInsertDialogue;
   final VoidCallback? onContinue;
@@ -98,7 +100,7 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                 final textScale = MediaQuery.textScalerOf(context).scale(1);
                 final cols = constraints.maxWidth < 340 || textScale > 1.4
                     ? 2
-                    : 4;
+                    : 3;
                 const gap = 8.0;
                 final tileWidth =
                     (constraints.maxWidth - gap * (cols - 1)) / cols;
@@ -167,6 +169,18 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                           ? null
                           : () => _runAndClose(widget.onImpersonate!),
                     ),
+                    if (widget.onOpenQuickPhrases != null)
+                      _ActionGridCard(
+                        key: const Key('chat-action-quick-phrases'),
+                        width: tileWidth,
+                        icon: Icons.bolt_rounded,
+                        label: s.text('快捷短语', 'Quick phrases'),
+                        tooltip: s.text(
+                          '管理当前会话的快捷短语',
+                          'Manage quick phrases for this session',
+                        ),
+                        onTap: () => _runAndClose(widget.onOpenQuickPhrases!),
+                      ),
                   ],
                 );
               },
@@ -182,6 +196,38 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       if (plugin.id == id) plugin,
                 ];
                 if (actions.isEmpty) {
+                  if (widget.onOpenQuickPhrases != null) {
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _runAndClose(widget.onOpenQuickPhrases!),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                s.text(
+                                  '尚未启用快捷短语，点此前往选择',
+                                  'No quick phrases enabled. Tap to select.',
+                                ),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: nyx.muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   return Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 4,

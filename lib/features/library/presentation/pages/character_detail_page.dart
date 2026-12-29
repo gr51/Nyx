@@ -238,7 +238,7 @@ class _CharacterDetailPageState extends State<CharacterDetailPage> {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 112),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 132),
                   sliver: SliverToBoxAdapter(
                     child: CharacterOpeningList(
                       card: card,
@@ -351,15 +351,17 @@ class _CharacterDetailActions extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
+          stops: const [0.0, 0.28, 0.52, 1.0],
           colors: [
             nyx.bg.withValues(alpha: 0.0),
-            nyx.bg.withValues(alpha: 0.92),
+            nyx.bg.withValues(alpha: 0.88),
+            nyx.bg,
             nyx.bg,
           ],
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, 14 + bottomInset),
+        padding: EdgeInsets.fromLTRB(20, 26, 20, 14 + bottomInset),
         child: Row(
           spacing: 12,
           children: [
@@ -370,7 +372,7 @@ class _CharacterDetailActions extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: size,
                     shape: const StadiumBorder(),
-                    backgroundColor: nyx.surface.withValues(alpha: 0.92),
+                    backgroundColor: nyx.surface,
                   ),
                   child: Text(s.text('继续最近对话', 'Resume Recent Chat')),
                 ),

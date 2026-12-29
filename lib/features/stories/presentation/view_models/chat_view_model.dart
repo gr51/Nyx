@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/features/rules/data/mappers/rule_pack_codec.dart';
@@ -1323,7 +1324,7 @@ final class ChatViewModel extends _ChatViewModelBase
     _persistence.pauseForBackup();
     _generation._stopAll(notify: false, persist: false);
     _settings._cancelMemorySummary();
-    _notify();
+    _notifyOutsideBuild();
   }
 
   @override
@@ -1376,6 +1377,22 @@ final class ChatViewModel extends _ChatViewModelBase
     _persistence.retireAfterRestore();
     _generation._stopAll(notify: false, persist: false);
     _settings._cancelMemorySummary();
+    _notifyOutsideBuild();
+  }
+
+  void _notifyOutsideBuild() {
+    if (_disposed) return;
+    try {
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        scheduler.addPostFrameCallback((_) {
+          if (!_disposed) _notify();
+        });
+        return;
+      }
+    } on AssertionError {
+      // 纯 Dart 环境未初始化 SchedulerBinding 时直接同步通知。
+    }
     _notify();
   }
 

@@ -78,6 +78,7 @@ export async function preloadHelper(nyx, isCurrent = () => true, presetVariables
     (async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
+          if (attempt > 0) inflightDocs.clear();
           const base = await context.document('conversation.snapshot');
           const preset = await presetVariables.snapshot(context, base);
           return await scopedVariables.snapshot(context, preset);

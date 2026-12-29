@@ -1,5 +1,6 @@
 // 将聊天面挂载到会话执行实例，并为真实加载、失败和未就绪状态提供恢复入口。
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
@@ -75,14 +76,24 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
         final panelHeight = widget.height.clamp(64, 1600).toDouble();
         final placeholderHeight = panelHeight.clamp(64, 240).toDouble();
         if (params != null && state == PluginRuntimeState.ready) {
-          return SizedBox(
-            height: panelHeight,
-            child: AndroidView(
-              key: ObjectKey(runtime),
-              viewType: localPluginViewType,
-              creationParams: params,
-              creationParamsCodec: localPluginCreationParamsCodec,
-            ),
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final effectiveHeight = constraints.hasBoundedHeight
+                  ? math.min(panelHeight, constraints.maxHeight)
+                  : panelHeight;
+              if (effectiveHeight <= 0) {
+                return const SizedBox.shrink();
+              }
+              return SizedBox(
+                height: effectiveHeight,
+                child: AndroidView(
+                  key: ObjectKey(runtime),
+                  viewType: localPluginViewType,
+                  creationParams: params,
+                  creationParamsCodec: localPluginCreationParamsCodec,
+                ),
+              );
+            },
           );
         }
         final theme = Theme.of(context);
@@ -95,7 +106,7 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
             ? (widget.failedLabel ?? s.text('插件未能运行', 'Plugin failed to run'))
             : (widget.unreadyLabel ?? s.text('插件界面尚未就绪', 'Plugin UI not ready'));
         if (widget.compact) {
-          return Semantics(
+          final compactBody = Semantics(
             liveRegion: true,
             child: ColoredBox(
               color: theme.colorScheme.surfaceContainerLow.withValues(
@@ -157,19 +168,40 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
               ),
             ),
           );
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              if (!constraints.hasBoundedHeight || constraints.maxHeight >= 44) {
+                return compactBody;
+              }
+              return SizedBox(
+                height: constraints.maxHeight,
+                child: ClipRect(
+                  child: SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: compactBody,
+                  ),
+                ),
+              );
+            },
+          );
         }
         return Semantics(
           liveRegion: true,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: placeholderHeight),
-            child: ColoredBox(
-              color: theme.colorScheme.surfaceContainerLow,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final minHeight = constraints.hasBoundedHeight
+                  ? math.min(placeholderHeight, constraints.maxHeight)
+                  : placeholderHeight;
+              return ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight),
+                child: ColoredBox(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                     if (loading)
                       const SizedBox.square(
                         dimension: 22,
@@ -204,6 +236,8 @@ class _PluginRuntimePanelState extends State<PluginRuntimePanel> {
                 ),
               ),
             ),
+              );
+            },
           ),
         );
       },

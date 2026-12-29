@@ -1,4 +1,5 @@
 // 组装工坊共享配置与资源入口并在行尾显示当前值，备份与设置只在已装配时开放。
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/l10n/nyx_strings.dart';
@@ -114,12 +115,14 @@ class _StudioPageState extends State<StudioPage> {
 
   Widget _build(BuildContext context, StudioSummary? values) {
     final s = NyxStrings.of(context);
+    final nyx = context.nyx;
     String? count(int? n, String zhUnit, String enUnit) =>
-        n == null || n == 0 ? null : '$n ${s.text(zhUnit, enUnit)}';
+        n == null ? null : (n == 0 ? s.text('暂无', 'None') : '$n ${s.text(zhUnit, enUnit)}');
     final modules = <StudioModuleTile>[
       if (widget.onOpenAppearance case final open?)
         StudioModuleTile(
           title: s.workshopDefaultAppearance,
+          value: nyx.name,
           icon: NyxIcons.appearance,
           group: s.workshopAppearanceAndPersona,
           onTap: open,
@@ -163,6 +166,7 @@ class _StudioPageState extends State<StudioPage> {
       if (widget.onOpenResourceBackup case final open?)
         StudioModuleTile(
           title: s.workshopResourceBackup,
+          value: s.text('仅含创作资产，不含角色与对话', 'Assets only, excludes chats'),
           icon: NyxIcons.backup,
           group: s.workshopAssets,
           onTap: open,
@@ -170,6 +174,7 @@ class _StudioPageState extends State<StudioPage> {
       if (widget.onOpenMemory case final open?)
         StudioModuleTile(
           title: s.chatMemory,
+          value: s.text('默认策略', 'Defaults'),
           icon: NyxIcons.memory,
           group: s.workshopExtensions,
           onTap: open,
@@ -177,6 +182,7 @@ class _StudioPageState extends State<StudioPage> {
       if (widget.onOpenImageGeneration case final open?)
         StudioModuleTile(
           title: s.workshopImageGen,
+          value: s.text('模型与工作流', 'Providers & flows'),
           icon: Icons.image_outlined,
           group: s.workshopExtensions,
           onTap: open,

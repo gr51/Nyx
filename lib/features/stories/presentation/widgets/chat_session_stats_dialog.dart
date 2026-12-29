@@ -60,8 +60,8 @@ class ChatSessionStatsDialog extends StatelessWidget {
                     child: _StatGridTile(
                       key: const Key('session-stats-days'),
                       icon: Icons.calendar_today_outlined,
-                      label: s.text('相伴天数', 'Days together'),
-                      value: '${stats.days}',
+                      label: s.text('对话跨度', 'Active days'),
+                      value: s.text('${stats.days} 天', '${stats.days}d'),
                     ),
                   ),
                   Expanded(

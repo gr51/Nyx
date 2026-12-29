@@ -36,6 +36,7 @@ final class ChatMessageActions {
       s.text('消息已隐藏，不再发送给模型', 'Message hidden and will no longer be sent to the model.'),
       actionLabel: undo == null ? null : s.text('撤销', 'Undo'),
       onAction: undo == null ? null : () => change(undo, target.visibility),
+      duration: const Duration(seconds: 6),
     );
   }
 
@@ -314,7 +315,8 @@ final class ChatMessageActions {
       s.text('正在翻译为${language.label}…', 'Translating to ${language.label}…'),
       actionLabel: s.cancel,
       onAction: started.job.cancel,
-      duration: const Duration(seconds: 6),
+      // 翻译进行中必须保留取消入口，完成或失败时由调用方关闭。
+      persistent: true,
     );
     try {
       final inserted = await started.done;

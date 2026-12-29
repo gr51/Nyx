@@ -66,10 +66,27 @@ class ChatPageComposerPanels extends StatelessWidget {
           );
     final bar = ChatScriptButtonsBar(chat: model, port: cardSessionPort);
     if (panel == null && nativeCardScript == null) return bar;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [bar, ?nativeCardScript, ?panel],
+    final scriptPanel = nativeCardScript;
+    if (scriptPanel == null) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [bar, ?panel],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          bar,
+          if (constraints.hasBoundedHeight)
+            Flexible(fit: FlexFit.loose, child: scriptPanel)
+          else
+            scriptPanel,
+          ?panel,
+        ],
+      ),
     );
   }
 }

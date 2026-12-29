@@ -15,7 +15,6 @@ class SettingsPage extends StatelessWidget {
     this.onLanguageChanged,
     this.saveFailed = false,
     this.onRetrySave,
-    this.onOpenKernelDiagnosis,
     this.onOpenBackup,
     this.onOpenTrash,
     this.onOpenStorage,
@@ -46,7 +45,6 @@ class SettingsPage extends StatelessWidget {
   /// 外观未能写入本机时才显示原因与重试入口，正常保存不提示。
   final bool saveFailed;
   final VoidCallback? onRetrySave;
-  final VoidCallback? onOpenKernelDiagnosis;
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenTrash;
   final VoidCallback? onOpenStorage;
@@ -527,7 +525,6 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ],
                 if (onOpenOnboarding != null ||
-                    onOpenKernelDiagnosis != null ||
                     openCrashLogs != null) ...[
                   const SizedBox(height: 20),
                   Card(
@@ -549,26 +546,8 @@ class SettingsPage extends StatelessWidget {
                             trailing: const Icon(NyxIcons.chevronRight),
                             onTap: onOpenOnboarding,
                           ),
-                        if (onOpenOnboarding != null &&
-                            onOpenKernelDiagnosis != null)
-                          const Divider(height: 1, indent: 52),
-                        if (onOpenKernelDiagnosis != null)
-                          ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 4,
-                            ),
-                            leading: Icon(
-                              Icons.monitor_heart_outlined,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            title: Text(s.settingsKernelDiagnosis),
-                            trailing: const Icon(NyxIcons.chevronRight),
-                            onTap: onOpenKernelDiagnosis,
-                          ),
                         if (openCrashLogs != null) ...[
-                          if (onOpenOnboarding != null ||
-                              onOpenKernelDiagnosis != null)
+                          if (onOpenOnboarding != null)
                             const Divider(height: 1, indent: 52),
                           ListTile(
                             key: const Key('settings-crash-logs'),

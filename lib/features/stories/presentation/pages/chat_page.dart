@@ -1058,7 +1058,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             : _openSessionMemory,
         onOpenVisualStudio: model?.sessionId == null
             ? null
-            : () => _openVisualStudio(),
+            : () => _openVisualStudio(initialTab: 1),
         autoGenerateImages: model?.sessionId == null
             ? false
             : _imageScheduler.stateOf(model!.sessionId!).autoGenerateImages,

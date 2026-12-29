@@ -361,15 +361,13 @@ extension _ChatPageSheets on _ChatPageState {
         ),
       ),
     );
-    if (!mounted || result != ChatMessageEditResult.saved) return;
-    if (part == ChatMessagePart.user &&
-        turnId != null &&
-        model.currentSession?.turns.lastOrNull?.id == turnId) {
-      if (model.canRegenerate) {
-        model.regenerateLast();
-      } else if (model.retryableTurn?.id == turnId) {
-        model.retryLast();
-      }
+    if (!mounted ||
+        (result != ChatMessageEditResult.saved &&
+            result != ChatMessageEditResult.unchanged)) {
+      return;
+    }
+    if (part == ChatMessagePart.user && turnId != null) {
+      model.resendFromEditedTurn(turnId);
     }
   }
 

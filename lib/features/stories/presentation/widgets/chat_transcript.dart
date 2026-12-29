@@ -354,10 +354,23 @@ class _ChatTranscriptState extends State<ChatTranscript> {
               // A lazy-sliver metrics update can arrive before a slow drag has
               // crossed the follow threshold. Never let it cancel that drag.
               if (notification.depth != 0 || _userDragging) return false;
-              if (!_follow && notification.metrics.extentAfter < 48) {
+              final metrics = notification.metrics;
+              if (_scroll.hasClients &&
+                  metrics.pixels > metrics.maxScrollExtent + 1) {
+                // 内嵌卡片切换页签导致高度大幅收缩时，立即钳制到新 maxScrollExtent，避免视口悬空在空白区。
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted || _userDragging || !_scroll.hasClients) return;
+                  final pos = _scroll.position;
+                  if (pos.pixels > pos.maxScrollExtent + 0.5) {
+                    _scroll.jumpTo(pos.maxScrollExtent);
+                  }
+                });
+                return false;
+              }
+              if (!_follow && metrics.extentAfter < 48) {
                 setState(() => _follow = true);
               }
-              if (_follow && notification.metrics.extentAfter > 0.5) {
+              if (_follow && metrics.extentAfter > 0.5) {
                 _scheduleFollow();
               }
               return false;
@@ -372,9 +385,8 @@ class _ChatTranscriptState extends State<ChatTranscript> {
           ),
         ),
         PositionedDirectional(
-          start: 16,
-          end: 16,
-          bottom: 8,
+          end: 14,
+          bottom: 10,
           child: IgnorePointer(
             ignoring: _follow || !_showReturnToLatest,
             child: AnimatedSlide(
@@ -387,14 +399,19 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                 duration: NyxMotion.duration(context, NyxMotion.short),
                 curve: Curves.easeOutCubic,
                 opacity: (_follow || !_showReturnToLatest) ? 0.0 : 1.0,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: FilledButton.tonalIcon(
-                    onPressed: _returnToLatest,
-                    icon: const Icon(Icons.arrow_downward_rounded, size: 16),
-                    label: Text(
-                      NyxStrings.tr(context, '回到最新', 'Jump to latest'),
+                child: FilledButton.tonalIcon(
+                  onPressed: _returnToLatest,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
                     ),
+                  ),
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 15),
+                  label: Text(
+                    NyxStrings.tr(context, '回到最新', 'Jump to latest'),
                   ),
                 ),
               ),

@@ -151,11 +151,11 @@ class _RuleChoiceField<T extends Enum> extends StatelessWidget {
               ),
               Flexible(
                 child: SingleChildScrollView(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerLow,
+                  child: Material(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
+                      side: BorderSide(
                         color: nyx.border.withValues(alpha: 0.7),
                       ),
                     ),

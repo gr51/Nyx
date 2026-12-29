@@ -150,18 +150,26 @@ final class ModelCatalogClient {
       if (entries is! List) throw _invalidResponse;
       if (entries.length > entriesLeft) throw _responseTooLarge;
       entriesLeft -= entries.length;
+      var skippedInvalid = false;
       for (final entry in entries) {
         final id = _readId(entry, protocol);
         if (id == null) continue;
-        try {
-          if (ModelConnectionValidation.normalizeModelId(id) != id ||
-              credentials.any(id.contains)) {
-            throw _invalidResponse;
-          }
-        } on ModelConnectionFailure {
+        if (credentials.any(id.contains)) {
           throw _invalidResponse;
         }
+        try {
+          if (ModelConnectionValidation.normalizeModelId(id) != id) {
+            skippedInvalid = true;
+            continue;
+          }
+        } on ModelConnectionFailure {
+          skippedInvalid = true;
+          continue;
+        }
         ids.add(id);
+      }
+      if (ids.isEmpty && skippedInvalid) {
+        throw _invalidResponse;
       }
       final next = _nextPage(page, protocol);
       if (next == null) return List.unmodifiable(ids.toList()..sort());

@@ -15,6 +15,9 @@ void hideCurrentNyxNotice() {
 }
 
 /// 展示顶部通知并返回只关闭本条通知的幂等回调。
+///
+/// 非错误提示默认在 [duration] 后自动消失，带操作按钮的提示同样适用；
+/// 需要一直停留直到手动关闭时传 `persistent: true`。
 VoidCallback showNyxNotice(
   BuildContext context,
   String message, {
@@ -24,6 +27,7 @@ VoidCallback showNyxNotice(
   Duration duration = const Duration(seconds: 3),
   IconData? icon,
   VoidCallback? onDismissed,
+  bool persistent = false,
 }) {
   if (!context.mounted) return () {};
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -76,6 +80,7 @@ VoidCallback showNyxNotice(
       isError: isError,
       icon: icon,
       duration: duration,
+      persistent: persistent,
       entranceDuration: entranceDuration,
       onDismissed: dismiss,
       onDisposed: notifyDismissed,
@@ -93,6 +98,7 @@ class _NyxTopNoticeHost extends StatefulWidget {
     required this.message,
     required this.isError,
     required this.duration,
+    required this.persistent,
     required this.entranceDuration,
     required this.onDismissed,
     required this.onDisposed,
@@ -109,6 +115,7 @@ class _NyxTopNoticeHost extends StatefulWidget {
   final bool isError;
   final IconData? icon;
   final Duration duration;
+  final bool persistent;
   final Duration entranceDuration;
   final VoidCallback onDismissed;
   final VoidCallback onDisposed;
@@ -139,7 +146,8 @@ class _NyxTopNoticeHostState extends State<_NyxTopNoticeHost>
   void initState() {
     super.initState();
     _controller.forward();
-    if (!widget.isError && widget.onAction == null) {
+    // 错误提示保留到手动关闭，避免失败原因在阅读前消失。
+    if (!widget.persistent && !widget.isError) {
       _timer = Timer(widget.duration, _dismiss);
     }
   }

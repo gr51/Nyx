@@ -31,7 +31,6 @@ class ChatHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nyx = context.nyx;
-    final accent = nyx.accent;
     final title = session.displayTitle;
     final preview = readableChatHistoryPreview(
       session.preview,
@@ -44,6 +43,7 @@ class ChatHistoryTile extends StatelessWidget {
             '群聊 · ${session.group!.members.length} 人',
             'Group · ${session.group!.members.length}',
           );
+    final timeLabel = _formatRelativeTime(session.updatedAt, s);
     final subtitle = [
       groupLabel,
       if (preview.isNotEmpty) preview,
@@ -116,16 +116,38 @@ class ChatHistoryTile extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      color: nyx.text,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                color: nyx.text,
+                                                fontWeight: selected
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w500,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        timeLabel,
+                                        maxLines: 1,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: nyx.muted.withValues(
+                                                alpha: 0.78,
+                                              ),
+                                              fontSize: 11,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                      ),
+                                    ],
                                   ),
                                   if (subtitle.isNotEmpty) ...[
                                     const SizedBox(height: 2),
@@ -150,22 +172,6 @@ class ChatHistoryTile extends StatelessWidget {
                                     size: 15,
                                     semanticLabel: s.text('已置顶', 'Pinned'),
                                     color: nyx.muted,
-                                  ),
-                                ),
-                              ),
-                            if (selected)
-                              SizedBox(
-                                width: 22,
-                                height: 40,
-                                child: Center(
-                                  child: Icon(
-                                    Icons.check_circle_rounded,
-                                    color: accent,
-                                    semanticLabel: s.text(
-                                      '当前对话',
-                                      'Current conversation',
-                                    ),
-                                    size: 16,
                                   ),
                                 ),
                               ),
@@ -196,4 +202,23 @@ class ChatHistoryTile extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatRelativeTime(DateTime timestamp, NyxStrings s) {
+  final now = DateTime.now();
+  final local = timestamp.toLocal();
+  final diff = now.difference(local);
+  if (diff.inMinutes < 1) return s.text('刚刚', 'Now');
+  if (diff.inHours < 1) return s.text('${diff.inMinutes}分钟前', '${diff.inMinutes}m');
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(local.year, local.month, local.day);
+  final dayDiff = today.difference(day).inDays;
+  if (dayDiff == 0) {
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+  if (dayDiff == 1) return s.text('昨天', 'Yesterday');
+  if (local.year == now.year) return '${local.month}/${local.day}';
+  return '${local.year}/${local.month}/${local.day}';
 }

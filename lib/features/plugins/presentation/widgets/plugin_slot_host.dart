@@ -89,6 +89,18 @@ class PluginSlotHost extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: children,
           );
+        } else if (slot == PluginSlotId.composerSuggestions) {
+          content = Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: children,
+              ),
+            ),
+          );
         } else {
           content = Wrap(
             spacing: 4,
@@ -228,8 +240,11 @@ class PluginSlotHost extends StatelessWidget {
           onTap: onPressed,
         );
       case PluginSlotId.composerSuggestions:
+        final iconName = item.iconName?.trim();
         return NyxOptionChip(
-          icon: pluginSlotIcon(item.iconName),
+          icon: iconName == null || iconName.isEmpty
+              ? null
+              : pluginSlotIcon(iconName),
           label: item.label,
           compact: true,
           selected: false,

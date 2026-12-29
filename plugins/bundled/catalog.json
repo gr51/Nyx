@@ -31,6 +31,7 @@
     "summary": "酒馆脚本与消息视图，提供持久变量、原始导入、正则和显示处理的公开 SDK 适配。",
     "defaultEnabled": true,
     "previousDigests": [
+      "ff5b52c98e1c8fc7fd178e50b09f452d40427a6f76326ceaec43626ffbbd6570",
       "db12480e76fb649ec9e8868f02403c0afe20269b170f194411091858580f87cb",
       "21b5c967119fe6c82e655ecca40aacd839ca20c71dfc636a6f9b7d51d6cba6ce",
       "78c47f798ff96c389a408700785dc6adc355fef3a2300d0a94548aefe06717bf",

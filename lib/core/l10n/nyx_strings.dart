@@ -92,7 +92,6 @@ abstract class NyxStrings {
   String get settingsUsageStats;
   String get settingsOfflineSpeech;
   String get settingsOfflineSpeechSubtitle;
-  String get settingsKernelDiagnosis;
   String get settingsOnboarding;
   String get settingsSaveFailed;
 
@@ -245,8 +244,6 @@ final class _NyxStringsZh extends NyxStrings {
   String get settingsOfflineSpeech => '离线语音输入';
   @override
   String get settingsOfflineSpeechSubtitle => '按需下载本地语音识别包';
-  @override
-  String get settingsKernelDiagnosis => '内核诊断';
   @override
   String get settingsOnboarding => '重新查看引导';
   @override
@@ -455,8 +452,6 @@ final class _NyxStringsEn extends NyxStrings {
   @override
   String get settingsOfflineSpeechSubtitle =>
       'Download optional on-device speech packs';
-  @override
-  String get settingsKernelDiagnosis => 'Kernel Diagnostics';
   @override
   String get settingsOnboarding => 'Replay Onboarding';
   @override
