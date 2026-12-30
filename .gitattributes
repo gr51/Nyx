@@ -1,0 +1,2 @@
+# 生成产物统一以 LF 存储与检出，避免 Windows autocrlf 让 Pigeon 字节门禁误报。
+lib/core/platform/generated/**/*.dart text eol=lf
