@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 2,
+  "id": "nyx-tavern-format",
+  "name": "酒馆格式",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "entry": "index.js",
+  "capabilities": ["chat.read", "ui.render"],
+  "contributions": {
+    "sessionAutoStart": true,
+    "applicationImportEntry": "application_import.js",
+    "slots": ["pluginSettings"],
+    "settingsSchema": [
+      {"key": "exportUserName", "label": "导出的用户署名", "type": "text", "defaultValue": ""},
+      {"key": "exportCharacterName", "label": "导出的角色署名", "type": "text", "defaultValue": ""}
+    ],
+    "permissions": ["chat.read", "ui.render"],
+    "dependencies": {}
+  }
+}
