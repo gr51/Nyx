@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 定义统一浅色原生启动背景色，与默认 Flutter 界面底色保持一致。 -->
+<resources>
+    <color name="launch_background">#F7F7F8</color>
+</resources>
